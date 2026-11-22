@@ -1,0 +1,5 @@
+# OSM-Rohdaten und Zwischenstände (groß, jederzeit neu erzeugbar)
+/data/
+
+# Build-Artefakte
+/bin/

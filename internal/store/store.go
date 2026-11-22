@@ -1,0 +1,165 @@
+// Package store schreibt das Netz in PostgreSQL/PostGIS.
+package store
+
+import (
+	"context"
+	_ "embed" // erlaubt //go:embed: die Datei wird beim Kompilieren ins Programm eingebettet
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/geo"
+	"trainsimulator/internal/topology"
+)
+
+//go:embed schema.sql
+var schemaSQL string
+
+const batchSize = 2000
+
+// WriteNetwork ersetzt das Netz in der Datenbank durch net – alles in einer Transaktion.
+// Schlägt etwas fehl, bleibt der vorherige Stand erhalten.
+func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) // nach erfolgreichem Commit ist das ein No-op
+
+	if _, err := tx.Exec(ctx, schemaSQL); err != nil {
+		return fmt.Errorf("Schema anlegen: %w", err)
+	}
+
+	w := &batchWriter{ctx: ctx, tx: tx}
+
+	for _, n := range net.Nodes {
+		w.add(`INSERT INTO net.node (id, kind, degree, can_reverse, tagged, geom)
+		       VALUES ($1, $2, $3, $4, $5, ST_GeomFromText($6, 4326))`,
+			n.ID, string(n.Kind), n.Degree, n.CanReverse, n.Tagged, pointWKT(n.Point))
+	}
+	for _, p := range net.Paths {
+		a := p.Attrs
+		w.add(`INSERT INTO net.path (id, from_node, to_node, railway, gauge, electrified, voltage, service,
+		       usage, maxspeed, name, ref, length_m, osm_ways, geom)
+		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, ST_GeomFromText($15, 4326))`,
+			p.ID, p.From, p.To, a.Railway, null(a.Gauge), null(a.Electrified), null(a.Voltage), null(a.Service),
+			null(a.Usage), null(a.Maxspeed), null(a.Name), null(a.Ref), p.Length, p.WayIDs, lineWKT(p.Points))
+	}
+	// Erst Knoten und Pfade schreiben, dann alles, was per Fremdschlüssel darauf verweist.
+	if err := w.flush(); err != nil {
+		return err
+	}
+	for _, t := range net.Transitions {
+		w.add(`INSERT INTO net.transition (node_id, path_a, end_a, path_b, end_b, angle) VALUES ($1,$2,$3,$4,$5,$6)`,
+			t.Node, t.A.Path, t.A.End, t.B.Path, t.B.End, t.Angle)
+	}
+	for _, s := range net.Stations {
+		w.add(`INSERT INTO net.station (id, osm_type, osm_id, name, mode, geom)
+		       VALUES ($1,$2,$3,$4,$5, ST_GeomFromText($6, 4326))`,
+			s.ID, null(s.OSMType), nullID(s.OSMID), null(s.Name), s.Mode, pointWKT(s.Point))
+	}
+	if err := w.flush(); err != nil {
+		return err
+	}
+	for _, s := range net.Stops {
+		w.add(`INSERT INTO net.stop_position (id, station_id, node_id, source, track_ref, name, osm_type, osm_id, geom)
+		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, ST_GeomFromText($9, 4326))`,
+			s.ID, s.Station, s.Node, s.Source, null(s.TrackRef), null(s.Name), null(s.OSMType), nullID(s.OSMID), pointWKT(s.Point))
+	}
+	for _, s := range net.Signals {
+		w.add(`INSERT INTO net.signal (id, path_id, offset_m, direction, source, block, type, ref, osm_id, geom)
+		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, ST_GeomFromText($10, 4326))`,
+			s.ID, s.Path, s.Offset, s.Direction, s.Source, s.Block, s.Type, null(s.Ref), nullID(s.OSMID), pointWKT(s.Point))
+	}
+	for _, is := range net.Issues {
+		w.add(`INSERT INTO net.issue (kind, message, osm_type, osm_id, geom)
+		       VALUES ($1,$2,$3,$4, ST_GeomFromText($5, 4326))`,
+			is.Kind, is.Message, null(is.OSMType), nullID(is.OSMID), pointWKT(is.Point))
+	}
+	stats, _ := json.Marshal(net.Stats)
+	w.add(`INSERT INTO net.import_meta (key, value) VALUES ('stats', $1), ('imported_at', to_jsonb(now()))`, stats)
+	if err := w.flush(); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		CREATE INDEX ON net.path USING gist (geom);
+		CREATE INDEX ON net.node USING gist (geom);
+		CREATE INDEX ON net.transition (node_id);
+		CREATE INDEX ON net.signal (path_id);
+		CREATE INDEX ON net.stop_position (station_id);
+		ANALYZE;`); err != nil {
+		return fmt.Errorf("Indizes anlegen: %w", err)
+	}
+	return tx.Commit(ctx)
+}
+
+// batchWriter sammelt INSERTs und schickt sie gebündelt an die Datenbank.
+// Das ist um ein Vielfaches schneller als jede Zeile einzeln.
+type batchWriter struct {
+	ctx   context.Context
+	tx    pgx.Tx
+	batch pgx.Batch
+	err   error
+}
+
+func (w *batchWriter) add(sql string, args ...any) {
+	w.batch.Queue(sql, args...)
+	if w.batch.Len() >= batchSize {
+		if err := w.flush(); err != nil && w.err == nil {
+			w.err = err
+		}
+	}
+}
+
+func (w *batchWriter) flush() error {
+	if w.err != nil {
+		return w.err
+	}
+	if w.batch.Len() == 0 {
+		return nil
+	}
+	err := w.tx.SendBatch(w.ctx, &w.batch).Close()
+	w.batch = pgx.Batch{}
+	return err
+}
+
+// null wandelt "" in SQL NULL um.
+func null(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func nullID(id int64) any {
+	if id == 0 {
+		return nil
+	}
+	return id
+}
+
+func pointWKT(p geo.Point) string {
+	return "POINT(" + coord(p) + ")"
+}
+
+func lineWKT(pts []geo.Point) string {
+	var sb strings.Builder
+	sb.WriteString("LINESTRING(")
+	for i, p := range pts {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		sb.WriteString(coord(p))
+	}
+	sb.WriteByte(')')
+	return sb.String()
+}
+
+func coord(p geo.Point) string {
+	return strconv.FormatFloat(p.Lon, 'f', 7, 64) + " " + strconv.FormatFloat(p.Lat, 'f', 7, 64)
+}

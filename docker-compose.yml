@@ -1,0 +1,73 @@
+# Entwicklungsumgebung: Alles läuft in Docker, lokal muss nur Docker installiert sein.
+#
+#   docker compose up -d db                      # Datenbank starten
+#   docker compose run --rm osmium ...           # OSM-Daten filtern (siehe scripts/prepare-data.sh)
+#   docker compose run --rm go go run ./cmd/importer
+#   docker compose up server                     # Viewer auf http://localhost:8080
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: train
+      POSTGRES_PASSWORD: train
+      POSTGRES_DB: train
+    ports:
+      - "5433:5432"   # 5433, damit es nicht mit einem evtl. lokal laufenden Postgres kollidiert
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U train -d train"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Werkzeugkiste für OSM-Dateien (osmium-tool)
+  osmium:
+    build: ./docker/osmium
+    working_dir: /work
+    volumes:
+      - ./data:/work/data
+      - ./scripts:/work/scripts:ro
+    profiles: ["tools"]
+
+  # Go-Toolchain zum Bauen, Testen und Ausführen
+  go:
+    image: golang:1.27
+    working_dir: /src
+    environment:
+      DATABASE_URL: postgres://train:train@db:5432/train?sslmode=disable
+      GOFLAGS: -buildvcs=false
+      CGO_ENABLED: "0"
+    volumes:
+      - .:/src
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["tools"]
+
+  server:
+    image: golang:1.27
+    working_dir: /src
+    command: go run ./cmd/server
+    environment:
+      DATABASE_URL: postgres://train:train@db:5432/train?sslmode=disable
+      LISTEN_ADDR: ":8080"
+      GOFLAGS: -buildvcs=false
+      CGO_ENABLED: "0"
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/src
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  gomod:
+  gocache:

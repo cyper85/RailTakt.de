@@ -1,0 +1,175 @@
+// Package topology baut aus den rohen OSM-Gleisen ein befahrbares Netz:
+// Knoten (Weichen, Kreuzungen, Haltepositionen, Gleisenden …), Pfade zwischen diesen
+// Knoten, erlaubte Übergänge an den Knoten, Stationen mit Haltepositionen und Signale.
+package topology
+
+import (
+	"strings"
+
+	"trainsimulator/internal/geo"
+	"trainsimulator/internal/osmdata"
+)
+
+// NodeKind beschreibt, warum ein Knoten ein Pfad-Ende ist.
+type NodeKind string
+
+const (
+	KindSwitch   NodeKind = "switch"   // Weiche (getaggt oder implizit: ≥3 Gleise)
+	KindCrossing NodeKind = "crossing" // Kreuzung ohne Abbiegemöglichkeit
+	KindSlip     NodeKind = "slip"     // Kreuzungsweiche (einfach/doppelt)
+	KindEnd      NodeKind = "end"      // Prellbock oder Gleisende
+	KindBorder   NodeKind = "border"   // Gleis verlässt das Importgebiet
+	KindStop     NodeKind = "stop"     // Halteposition
+	KindJoint    NodeKind = "joint"    // Wechsel der Gleiseigenschaften (z. B. Spurweite) oder Ringschluss
+)
+
+// Node ist ein Knoten, an dem Pfade beginnen bzw. enden.
+type Node struct {
+	ID         int64 // OSM-Node-ID; erzeugte Knoten haben negative IDs
+	Kind       NodeKind
+	Point      geo.Point
+	Degree     int  // Anzahl angeschlossener Gleisstücke
+	CanReverse bool // Richtungswechsel erlaubt (Halteposition, Gleisende)
+	Tagged     bool // Knotentyp stammt aus einem OSM-Tag (statt aus der Geometrie abgeleitet)
+}
+
+// TrackAttrs sind die Gleiseigenschaften eines Pfades (aus den OSM-Tags).
+type TrackAttrs struct {
+	Railway     string // rail, light_rail, tram, narrow_gauge
+	Gauge       string
+	Electrified string
+	Voltage     string
+	Service     string // leer = Strecken-/Hauptgleis
+	Usage       string
+	Maxspeed    string
+	Name        string
+	Ref         string
+}
+
+func attrsFromTags(t map[string]string) TrackAttrs {
+	return TrackAttrs{
+		Railway:     t["railway"],
+		Gauge:       t["gauge"],
+		Electrified: t["electrified"],
+		Voltage:     t["voltage"],
+		Service:     t["service"],
+		Usage:       t["usage"],
+		Maxspeed:    t["maxspeed"],
+		Name:        t["name"],
+		Ref:         t["ref"],
+	}
+}
+
+// topoKey enthält die Eigenschaften, deren Wechsel einen Pfad beendet.
+func (a TrackAttrs) topoKey() string {
+	return a.Railway + "|" + a.Gauge + "|" + a.Service + "|" + a.Electrified
+}
+
+// gaugesCompatible prüft, ob es mindestens eine gemeinsame Spurweite gibt.
+// Fehlt die Angabe auf einer Seite, nehmen wir Kompatibilität an.
+func gaugesCompatible(a, b string) bool {
+	if a == "" || b == "" {
+		return true
+	}
+	for _, ga := range strings.Split(a, ";") {
+		for _, gb := range strings.Split(b, ";") {
+			if strings.TrimSpace(ga) == strings.TrimSpace(gb) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Path ist ein Gleisstück zwischen zwei Knoten, ohne Verzweigung dazwischen.
+type Path struct {
+	ID       int
+	From, To int64 // Knoten-IDs
+	NodeIDs  []int64
+	Points   []geo.Point
+	Cum      []float64 // Entfernung vom Pfadanfang bis zum i-ten Punkt
+	Length   float64
+	Attrs    TrackAttrs
+	WayIDs   []int64
+
+	segWays    []*osmdata.Way // OSM-Way des Abschnitts i → i+1
+	segForward []bool         // läuft der Abschnitt in Richtung des OSM-Ways?
+}
+
+// PathEnd bezeichnet ein Ende eines Pfades: End 0 = Anfang (From), 1 = Ende (To).
+type PathEnd struct {
+	Path int
+	End  int
+}
+
+// Transition ist ein erlaubter Übergang zwischen zwei Pfad-Enden an einem Knoten.
+// Übergänge gelten in beide Fahrtrichtungen.
+type Transition struct {
+	Node  int64
+	A, B  PathEnd
+	Angle float64 // 180° = geradeaus
+}
+
+// Station gruppiert Haltepositionen (Bahnhof, Haltepunkt, Straßenbahnhaltestelle).
+type Station struct {
+	ID      int
+	OSMType string // node, way, relation – leer, wenn nur aus Haltepositionen abgeleitet
+	OSMID   int64
+	Name    string
+	Mode    string // rail oder tram
+	Point   geo.Point
+}
+
+// Quellen einer Halteposition – entspricht der Fallback-Kette.
+const (
+	SourceOSM       = "osm"       // public_transport=stop_position o. ä. direkt am Gleis
+	SourcePlatform  = "platform"  // aus einem Bahnsteig auf das Gleis projiziert
+	SourceGenerated = "generated" // aus dem Bahnhofspunkt erzeugt
+)
+
+type StopPosition struct {
+	ID       int
+	Station  int
+	Node     int64
+	Source   string
+	TrackRef string
+	Name     string
+	OSMID    int64 // OSM-Objekt, aus dem die Position stammt (Node, Bahnsteig oder Station)
+	OSMType  string
+	Point    geo.Point
+}
+
+// Signal steht an einer Stelle eines Pfades und gilt für eine Fahrtrichtung.
+type Signal struct {
+	ID        int
+	Path      int
+	Offset    float64 // Meter ab Pfadanfang
+	Direction int     // +1 = in Pfadrichtung, -1 = gegen die Pfadrichtung
+	Source    string  // osm oder virtual
+	Block     bool    // begrenzt einen Blockabschnitt (Haupt-/Kombinationssignal)
+	Type      string
+	Ref       string
+	OSMID     int64
+	Point     geo.Point
+}
+
+// Issue ist eine Auffälligkeit, die wir beim Import gefunden haben.
+type Issue struct {
+	Kind    string
+	Message string
+	OSMType string
+	OSMID   int64
+	Point   geo.Point
+}
+
+// Network ist das Ergebnis des Imports.
+type Network struct {
+	Nodes       map[int64]*Node
+	Paths       []*Path
+	Transitions []Transition
+	Stations    []*Station
+	Stops       []*StopPosition
+	Signals     []*Signal
+	Issues      []Issue
+	Stats       map[string]int
+}

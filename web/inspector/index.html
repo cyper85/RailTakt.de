@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Netz-Inspektor</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <aside id="panel">
+    <h1>Netz-Inspektor</h1>
+    <p class="hint">Klick auf ein Element zeigt Details. Klick auf einen Knoten hebt die erlaubten Übergänge hervor.</p>
+
+    <h2>Ebenen</h2>
+    <div id="toggles"></div>
+
+    <h2>Legende</h2>
+    <div id="legend"></div>
+
+    <details>
+      <summary>Statistik des Imports</summary>
+      <table id="stats"></table>
+    </details>
+  </aside>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

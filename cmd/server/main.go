@@ -1,0 +1,138 @@
+// Der Server liefert das importierte Netz als GeoJSON und den Kartenviewer aus.
+//
+//	docker compose up server   →   http://localhost:8080
+package main
+
+import (
+	"compress/gzip"
+	"context"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// layers: Name → SQL. Jede Abfrage liefert genau eine Zeile mit einer fertigen
+// GeoJSON-FeatureCollection. ST_AsGeoJSON(t.*) macht aus jeder Zeile ein Feature,
+// alle Nicht-Geometrie-Spalten landen in "properties".
+var layers = map[string]string{
+	"paths": `SELECT id, from_node, to_node, railway, gauge, electrified, voltage, service, usage,
+	                 maxspeed, name, ref, round(length_m::numeric, 1) AS length_m, osm_ways, geom
+	          FROM net.path`,
+	"nodes": `SELECT id, kind, degree, can_reverse, tagged, geom FROM net.node WHERE kind <> 'stop'`,
+	"stations": `SELECT s.id, s.osm_type, s.osm_id, s.name, s.mode,
+	                    (SELECT count(*) FROM net.stop_position p WHERE p.station_id = s.id) AS stops, s.geom
+	             FROM net.station s`,
+	"stops": `SELECT p.id, p.station_id, s.name AS station, p.node_id, p.source, p.track_ref, p.osm_type, p.osm_id, p.geom
+	          FROM net.stop_position p JOIN net.station s ON s.id = p.station_id`,
+	"signals": `SELECT s.id, s.path_id, round(s.offset_m::numeric, 1) AS offset_m, s.direction, s.source, s.block,
+	                   s.type, s.ref, s.osm_id,
+	                   -- Blickrichtung des Signals (für die Pfeildarstellung im Viewer)
+	                   degrees(ST_Azimuth(
+	                     ST_LineInterpolatePoint(p.geom, greatest(0, least(1, (s.offset_m - 3 * s.direction) / nullif(p.length_m, 0)))),
+	                     ST_LineInterpolatePoint(p.geom, greatest(0, least(1, (s.offset_m + 3 * s.direction) / nullif(p.length_m, 0))))
+	                   )) AS bearing,
+	                   s.geom
+	            FROM net.signal s JOIN net.path p ON p.id = s.path_id`,
+	"issues": `SELECT id, kind, message, osm_type, osm_id, geom FROM net.issue`,
+}
+
+func main() {
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer pool.Close()
+
+	mux := http.NewServeMux()
+
+	// Seit Go 1.22 kann der Standard-Router Methoden und Platzhalter wie {name}.
+	mux.HandleFunc("GET /api/layer/{name}", func(w http.ResponseWriter, r *http.Request) {
+		query, ok := layers[r.PathValue("name")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		var body []byte
+		err := pool.QueryRow(r.Context(), `
+			SELECT json_build_object('type', 'FeatureCollection',
+			       'features', coalesce(json_agg(ST_AsGeoJSON(t.*, 'geom', 6)::json), '[]'::json))
+			FROM (`+query+`) t`).Scan(&body)
+		writeJSON(w, body, err)
+	})
+
+	mux.HandleFunc("GET /api/node/{id}/transitions", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "ungültige ID", http.StatusBadRequest)
+			return
+		}
+		var body []byte
+		err = pool.QueryRow(r.Context(), `
+			SELECT coalesce(json_agg(json_build_object(
+			         'path_a', path_a, 'end_a', end_a, 'path_b', path_b, 'end_b', end_b,
+			         'angle', round(angle::numeric, 1)) ORDER BY path_a, path_b), '[]'::json)
+			FROM net.transition WHERE node_id = $1`, id).Scan(&body)
+		writeJSON(w, body, err)
+	})
+
+	mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) {
+		var body []byte
+		err := pool.QueryRow(r.Context(), `
+			SELECT json_object_agg(key, value) FROM net.import_meta`).Scan(&body)
+		writeJSON(w, body, err)
+	})
+
+	mux.Handle("GET /", http.FileServer(http.Dir("web")))
+
+	addr := os.Getenv("LISTEN_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	log.Printf("Viewer läuft auf http://localhost%s", addr)
+	log.Fatal(http.ListenAndServe(addr, gzipMiddleware(mux)))
+}
+
+// gzipMiddleware komprimiert Antworten, wenn der Browser das unterstützt.
+// GeoJSON schrumpft dadurch auf etwa ein Zehntel.
+//
+// Ein Middleware ist in Go einfach eine Funktion, die einen http.Handler
+// entgegennimmt und einen neuen Handler zurückgibt, der den alten "umhüllt".
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Nur die API: Der Dateiserver setzt Content-Length, das passt nach dem Komprimieren nicht mehr.
+		if !strings.HasPrefix(r.URL.Path, "/api/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Add("Vary", "Accept-Encoding")
+		gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		defer gz.Close()
+		next.ServeHTTP(gzipResponseWriter{ResponseWriter: w, w: gz}, r)
+	})
+}
+
+// gzipResponseWriter leitet alle Schreibzugriffe durch den gzip-Writer.
+// Durch das Einbetten von http.ResponseWriter "erbt" er alle übrigen Methoden.
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	w io.Writer
+}
+
+func (g gzipResponseWriter) Write(b []byte) (int, error) { return g.w.Write(b) }
+
+func writeJSON(w http.ResponseWriter, body []byte, err error) {
+	if err != nil {
+		log.Printf("Abfrage fehlgeschlagen: %v", err)
+		http.Error(w, "Datenbankfehler", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(body)
+}
