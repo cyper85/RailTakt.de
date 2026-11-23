@@ -17,8 +17,15 @@ func TestParsePopulation(t *testing.T) {
 func TestClassOf(t *testing.T) {
 	cases := map[float64]int{100000: 1, 80000: 1, 79999: 2, 33000: 3, 15000: 5, 3199: 7, 0: 7}
 	for score, want := range cases {
-		if got := classOf(score); got != want {
-			t.Errorf("classOf(%v) = %d, erwartet %d", score, got, want)
+		if got := classOf(score, ModeRail); got != want {
+			t.Errorf("classOf(%v, rail) = %d, erwartet %d", score, got, want)
+		}
+	}
+	// Straßenbahn: eigene, niedrigere Schwellen
+	tram := map[float64]int{20000: 1, 10000: 3, 5000: 6, 1999: 7}
+	for score, want := range tram {
+		if got := classOf(score, ModeTram); got != want {
+			t.Errorf("classOf(%v, tram) = %d, erwartet %d", score, got, want)
 		}
 	}
 }

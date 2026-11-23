@@ -45,9 +45,16 @@ var (
 	minDensity       = 1.0 / 200 // Grenzen für die aus Ortsangaben errechnete Dichte
 	maxDensity       = 1.0 / 25
 	jobWeight        = 0.8 // Arbeitsplätze zählen etwas weniger als Einwohner
-	// Score-Schwellen für Klasse 1 … 6, kalibriert an den DB-Preisklassen der Thüringer Bahnhöfe:
-	// gleiche Verteilung (z. B. 32 % Kategorie 7 ↔ 32 % unserer Klasse 7).
-	classThresholds = []float64{80000, 57000, 33000, 24000, 14500, 3200}
+	// Score-Schwellen für Klasse 1 … 6 je Verkehrsart.
+	// Bahn: kalibriert an den DB-Preisklassen der Thüringer Bahnhöfe – gleiche Verteilung
+	// (z. B. 32 % Kategorie 7 ↔ 32 % unserer Klasse 7).
+	// Straßenbahn: kleines Einzugsgebiet und dichte Haltestellenfolge – mit den Bahn-Schwellen
+	// wäre fast alles Klasse 6–7. Deshalb eigene Schwellen, so gewählt, dass sich die
+	// Haltestellen genauso auf die Klassen verteilen wie die Bahnhöfe.
+	classThresholds = map[string][]float64{
+		ModeRail: {80000, 57000, 33000, 24000, 14500, 3200},
+		ModeTram: {19000, 11500, 8300, 6900, 5100, 2000},
+	}
 )
 
 // placeRadius: Bis zu dieser Entfernung (m) gehört ein Gebäude zu einem Ort dieser Art.
@@ -81,13 +88,17 @@ var leisureWeights = map[string]struct{ known, other float64 }{
 // nicht entsprechend getaggt sind.
 var amenityJobs = map[string]float64{"hospital": 800, "university": 2000, "college": 500}
 
-func classOf(score float64) int {
-	for i, t := range classThresholds {
+func classOf(score float64, mode string) int {
+	thresholds, ok := classThresholds[mode]
+	if !ok {
+		thresholds = classThresholds[ModeRail]
+	}
+	for i, t := range thresholds {
 		if score >= t {
 			return i + 1
 		}
 	}
-	return len(classThresholds) + 1
+	return len(thresholds) + 1
 }
 
 // stationIndex findet die nächste Station einer Verkehrsart (Raster über Haltepositionen).

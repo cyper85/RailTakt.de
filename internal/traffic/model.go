@@ -1,0 +1,246 @@
+// Package traffic ist das Fahrgastmodell: Wie viele Fahrgäste warten wo auf welches Ziel,
+// wer steigt an einem Halt ein und aus, wer steigt um.
+//
+// Grundsatz „rechnen statt simulieren“: Für jedes Paar (Station A → Ziel D) merken wir uns nur
+// die Zahl der Wartenden und wann sie zuletzt berechnet wurde. Fahrgäste entstehen mit einer
+// Rate r und verfallen mit der Zeitkonstante τ. Kommt ein Zug, wird der Stand mit
+//
+//	W(t) = W₀ · e^(−Δt/τ) + r · τ · (1 − e^(−Δt/τ))
+//
+// nachgeführt – stundenweise, weil r über den Tag schwankt (Tageszeit, Wochenende).
+//
+// Nachfrage gibt es nur zwischen Stationen, die ein gespeicherter Zuglauf (irgendeines
+// Spielers) in dieser Reihenfolge verbindet. Ihre Höhe folgt einem Gravitationsmodell:
+// Station A „könnte“ α · Größe(A) Fahrten am Tag erzeugen, wenn sie überallhin verbunden wäre;
+// ein Ziel D bekommt davon den Anteil, den seine Anziehung (gewichtet mit der Entfernung) an
+// der Anziehung aller Stationen derselben Verkehrsart hat.
+package traffic
+
+import (
+	"math"
+	"sort"
+)
+
+// Station ist eine Station aus Sicht des Fahrgastmodells.
+type Station struct {
+	Key       string
+	Name      string
+	Mode      string // rail | tram
+	Lon, Lat  float64
+	Residents float64
+	Jobs      float64
+	Leisure   float64
+}
+
+// Parameter – an einer Stelle, damit man sie beim Abstimmen findet.
+var (
+	Tau            = 3 * 3600.0 // s Spielzeit: so lange warten Fahrgäste im Mittel, dann verfallen sie
+	TransferRadius = 300.0      // m: Stationen in diesem Abstand bilden einen Umsteigeknoten (auch Bahn ↔ Straßenbahn)
+	MaxLevel       = 2          // so oft darf ein Fahrgast umsteigen
+	ServiceFull    = 8.0        // Abfahrten je Spieltag für volle Versorgung (etwa Zweistundentakt)
+	ServiceMin     = 0.1        // Versorgung ohne Bedienung: 10 % des Möglichen
+	ServiceMemory  = 86400.0    // s Spielzeit: so lange wirken Abfahrten auf die Versorgung nach
+	maxDistKm      = map[string]float64{"rail": 120, "tram": 25}
+)
+
+// Fahrtzwecke mit Quelle, Ziel und Tagesgang.
+const (
+	purposeWork    = iota // Wohnen → Arbeit (morgens)
+	purposeHome           // Arbeit → Wohnen (nachmittags)
+	purposeLeisure        // Wohnen → Freizeit/Einkauf (tagsüber, am Wochenende mehr)
+	purposeBack           // Freizeit/Einkauf → Wohnen
+	numPurposes
+)
+
+// alpha: Fahrten je „Größeneinheit“ der Quelle und Tag, wenn alles verbunden wäre.
+var alpha = [numPurposes]float64{0.25, 0.2, 0.12, 0.12}
+
+func origin(p int, s *Station) float64 {
+	switch p {
+	case purposeWork, purposeLeisure:
+		return s.Residents
+	case purposeHome:
+		return s.Jobs
+	default:
+		return s.Leisure + 0.3*s.Jobs
+	}
+}
+
+func attraction(p int, s *Station) float64 {
+	switch p {
+	case purposeWork:
+		return s.Jobs
+	case purposeLeisure:
+		return s.Leisure + 0.3*s.Jobs
+	default:
+		return s.Residents
+	}
+}
+
+// distanceFactor: Sehr kurze Wege fährt kaum jemand mit der Bahn (da geht man zu Fuß oder nimmt
+// das Rad), lange Wege werden langsam seltener. Die Straßenbahn hat kürzere Wege.
+func distanceFactor(mode string, km float64) float64 {
+	if mode == "tram" {
+		return (1 - math.Exp(-km/0.8)) * math.Exp(-km/8)
+	}
+	return (1 - math.Exp(-km/3)) * math.Exp(-km/20)
+}
+
+// Tagesgang je Zweck (Werktag), Stunde 0–23 – wird auf Summe 1 normiert.
+var weekdayProfile = [numPurposes][24]float64{
+	purposeWork:    {0, 0, 0, 0, 0.2, 1, 4, 6, 4, 2, 1, 0.8, 0.8, 0.8, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.1, 0.05, 0},
+	purposeHome:    {0.05, 0, 0, 0, 0, 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.7, 1, 1.5, 2.5, 4, 5, 4, 2.5, 1.5, 1, 0.6, 0.4, 0.2},
+	purposeLeisure: {0, 0, 0, 0, 0, 0.1, 0.3, 0.6, 1, 1.5, 2, 2, 1.8, 1.6, 1.6, 1.5, 1.4, 1.4, 1.2, 1, 0.6, 0.3, 0.1, 0.05},
+	purposeBack:    {0.1, 0, 0, 0, 0, 0, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2, 1.5, 1.6, 1.8, 2, 2, 1.8, 1.6, 1.4, 1, 0.7, 0.4, 0.2},
+}
+
+// Am Wochenende: weniger Berufsverkehr, mehr Freizeit.
+var weekendFactor = [numPurposes]float64{0.25, 0.25, 2, 2}
+
+var hourShare [numPurposes][24]float64
+
+func init() {
+	for p := range numPurposes {
+		sum := 0.0
+		for _, v := range weekdayProfile[p] {
+			sum += v
+		}
+		for h, v := range weekdayProfile[p] {
+			hourShare[p][h] = v / sum
+		}
+	}
+}
+
+// Clock: Spielzeit in Sekunden. Tag 0 ist ein Montag, 0:00 Uhr.
+func hourOf(t float64) (hour int, weekend bool) {
+	day := math.Floor(t / 86400)
+	hour = int(math.Floor((t - day*86400) / 3600))
+	wd := int(day) % 7
+	if wd < 0 {
+		wd += 7
+	}
+	return hour, wd >= 5
+}
+
+// node ist eine Station im Modell.
+type node struct {
+	*Station
+	cluster int
+	norm    [numPurposes]float64 // Σ Anziehung · Entfernungsfaktor über alle Stationen derselben Art
+	mass    float64              // für die Verteilung der Umsteiger
+}
+
+// pair ist eine verbundene Relation A → D mit ihrer Nachfrage.
+type pair struct {
+	from, to *node
+	daily    [numPurposes]float64 // Fahrten je Tag bei voller Versorgung
+}
+
+func (p *pair) ratePerSecond(t float64) float64 {
+	hour, weekend := hourOf(t)
+	r := 0.0
+	for k := range numPurposes {
+		f := hourShare[k][hour] * p.daily[k]
+		if weekend {
+			f *= weekendFactor[k]
+		}
+		r += f
+	}
+	return r / 3600
+}
+
+// Kilometers: Luftlinie zwischen zwei Stationen.
+func Kilometers(a, b *Station) float64 {
+	const r = 6371.0
+	la1, la2 := a.Lat*math.Pi/180, b.Lat*math.Pi/180
+	dla, dlo := la2-la1, (b.Lon-a.Lon)*math.Pi/180
+	h := math.Sin(dla/2)*math.Sin(dla/2) + math.Cos(la1)*math.Cos(la2)*math.Sin(dlo/2)*math.Sin(dlo/2)
+	return 2 * r * math.Asin(math.Sqrt(h))
+}
+
+// buildNodes legt die Stationen an: Umsteigeknoten und Normierung der Anziehung.
+func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
+	nodes := make(map[string]*node, len(stations))
+	list := make([]*node, 0, len(stations))
+	for i := range stations {
+		s := &stations[i]
+		if _, dup := nodes[s.Key]; dup {
+			continue
+		}
+		n := &node{Station: s, mass: s.Residents + s.Jobs + s.Leisure}
+		nodes[s.Key] = n
+		list = append(list, n)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key }) // reproduzierbar
+
+	// Umsteigeknoten: Union-Find über nahe Stationen (Raster ~ 0,005° ≈ 350–550 m)
+	parent := make([]int, len(list))
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	const cell = 0.005
+	grid := make(map[[2]int][]int)
+	for i, n := range list {
+		k := [2]int{int(math.Floor(n.Lon / cell)), int(math.Floor(n.Lat / cell))}
+		grid[k] = append(grid[k], i)
+	}
+	for i, n := range list {
+		cx, cy := int(math.Floor(n.Lon/cell)), int(math.Floor(n.Lat/cell))
+		for dx := -1; dx <= 1; dx++ {
+			for dy := -1; dy <= 1; dy++ {
+				for _, j := range grid[[2]int{cx + dx, cy + dy}] {
+					if j > i && Kilometers(n.Station, list[j].Station)*1000 <= TransferRadius {
+						parent[find(i)] = find(j)
+					}
+				}
+			}
+		}
+	}
+	clusters := make(map[int][]*node)
+	for i, n := range list {
+		n.cluster = find(i)
+		clusters[n.cluster] = append(clusters[n.cluster], n)
+	}
+
+	// Normierung: Anziehung aller Stationen derselben Verkehrsart in Reichweite
+	for _, a := range list {
+		for _, d := range list {
+			if a == d || a.Mode != d.Mode {
+				continue
+			}
+			km := Kilometers(a.Station, d.Station)
+			if km > maxDistKm[a.Mode] {
+				continue
+			}
+			f := distanceFactor(a.Mode, km)
+			for p := range numPurposes {
+				a.norm[p] += attraction(p, d.Station) * f
+			}
+		}
+	}
+	return nodes, clusters
+}
+
+func newPair(a, d *node) *pair {
+	pr := &pair{from: a, to: d}
+	km := Kilometers(a.Station, d.Station)
+	f := distanceFactor(a.Mode, km)
+	for p := range numPurposes {
+		if a.norm[p] > 0 {
+			pr.daily[p] = alpha[p] * origin(p, a.Station) * attraction(p, d.Station) * f / a.norm[p]
+		}
+	}
+	return pr
+}
+
+// Fare: Fahrpreis je Fahrgast und Teilstrecke in Euro (Grundpreis + Kilometer Luftlinie).
+// Die Luftlinie zählt, nicht der gefahrene Umweg – Fahrgäste zahlen für ihr Ziel.
+func Fare(km float64) float64 { return 0.6 + 0.2*km }

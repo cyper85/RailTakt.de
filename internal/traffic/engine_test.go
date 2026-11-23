@@ -1,0 +1,184 @@
+package traffic
+
+import (
+	"fmt"
+	"math"
+	"testing"
+)
+
+// Eine Nebenbahn: Kleinstadt am Ende, Dörfer dazwischen, alle ~4 km.
+func branchLine() []Station {
+	st := []Station{{Key: "stadt", Name: "Stadt", Mode: "rail", Lon: 11.0, Lat: 50.9, Residents: 15000, Jobs: 12000, Leisure: 300}}
+	for i := 1; i <= 5; i++ {
+		st = append(st, Station{Key: fmt.Sprintf("dorf%d", i), Name: fmt.Sprintf("Dorf %d", i), Mode: "rail",
+			Lon: 11.0 + 0.057*float64(i), Lat: 50.9, Residents: 1500, Jobs: 300})
+	}
+	// weitere Stationen in der Region (nicht verbunden), damit die Normierung realistisch ist
+	for i := range 40 {
+		st = append(st, Station{Key: fmt.Sprintf("x%d", i), Mode: "rail", Lon: 10.5 + 0.03*float64(i), Lat: 51.2,
+			Residents: 4000, Jobs: 2500})
+	}
+	return st
+}
+
+func keys(prefix ...string) []string { return prefix }
+
+func TestGenerationGrowsAndExpires(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	e.SetRoutes(0, [][]string{keys("dorf1", "stadt")})
+	// Montag 6–9 Uhr: Berufsverkehr Dorf → Stadt
+	w := e.WaitingAt("dorf1", 9*3600)
+	if w.Total <= 0 {
+		t.Fatal("keine Fahrgäste entstanden")
+	}
+	// ohne Bedienung bleibt die Versorgung bei 10 %
+	if math.Abs(w.Service-ServiceMin) > 1e-9 {
+		t.Errorf("Versorgung %v, erwartet %v", w.Service, ServiceMin)
+	}
+	// Nachts verfallen sie: 9 Uhr → 3 Uhr am nächsten Tag
+	later := e.WaitingAt("dorf1", 27*3600)
+	if later.Total >= w.Total/4 {
+		t.Errorf("Wartende verfallen nicht: %.1f → %.1f", w.Total, later.Total)
+	}
+	// Gegenrichtung ist nicht verbunden
+	if back := e.WaitingAt("stadt", 9*3600); back.Total != 0 {
+		t.Errorf("Gegenrichtung ohne Zuglauf hat %.1f Wartende", back.Total)
+	}
+}
+
+func TestHaltBoardsAlightsAndPays(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	halts := keys("dorf2", "dorf1", "stadt")
+	e.SetRoutes(0, [][]string{halts})
+	now := 8 * 3600.0
+	r0 := e.Halt(HaltInput{Now: now, Halts: halts, Index: 0, Capacity: 1000})
+	if r0.Boarded <= 0 || r0.Revenue != 0 {
+		t.Fatalf("Start: eingestiegen %.1f, Einnahmen %.2f", r0.Boarded, r0.Revenue)
+	}
+	r1 := e.Halt(HaltInput{Now: now + 300, Halts: halts, Index: 1, Load: r0.Load, Capacity: 1000})
+	r2 := e.Halt(HaltInput{Now: now + 600, Halts: halts, Index: 2, Load: r1.Load, Capacity: 1000})
+	if len(r2.Load) != 0 {
+		t.Errorf("am Ende sitzen noch %d Gruppen im Zug", len(r2.Load))
+	}
+	if math.Abs(r2.Alighted-(r0.Boarded+r1.Boarded-r1.Alighted)) > 1e-6 {
+		t.Errorf("Fahrgäste gehen verloren: %.2f + %.2f ≠ %.2f", r0.Boarded, r1.Boarded, r2.Alighted)
+	}
+	if r2.Revenue <= r2.Alighted*Fare(0) {
+		t.Errorf("Einnahmen %.2f zu klein für %.1f Fahrgäste", r2.Revenue, r2.Alighted)
+	}
+	// Wer eingestiegen ist, wartet nicht mehr
+	if w := e.WaitingAt("dorf2", now); w.Total > 1e-6 {
+		t.Errorf("nach der Abfahrt warten noch %.2f", w.Total)
+	}
+}
+
+func TestCapacityAndCompetition(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	halts := keys("dorf1", "stadt")
+	e.SetRoutes(0, [][]string{halts})
+	now := 9 * 3600.0
+	waiting := e.WaitingAt("dorf1", now).Total
+	a := e.Halt(HaltInput{Now: now, Halts: halts, Index: 0, Capacity: 1})
+	if math.Abs(a.Boarded-1) > 1e-9 {
+		t.Errorf("Zug mit 1 Platz nimmt %.2f mit", a.Boarded)
+	}
+	// Zweiter Zug kurz danach bekommt den Rest – Fahrgäste gibt es nur einmal.
+	b := e.Halt(HaltInput{Now: now, Halts: halts, Index: 0, Capacity: 1000})
+	if math.Abs(a.Boarded+b.Boarded-waiting) > 1e-6 {
+		t.Errorf("%.2f + %.2f ≠ %.2f Wartende", a.Boarded, b.Boarded, waiting)
+	}
+}
+
+// Umsteigen an einem Knoten aus Bahnhof und naher Straßenbahnhaltestelle.
+func TestTransferAcrossModes(t *testing.T) {
+	st := branchLine()
+	st = append(st,
+		Station{Key: "tram_bf", Name: "Bahnhof (Tram)", Mode: "tram", Lon: 11.001, Lat: 50.901, Residents: 500, Jobs: 500},
+		Station{Key: "tram_uni", Name: "Universität", Mode: "tram", Lon: 11.03, Lat: 50.92, Residents: 2000, Jobs: 8000},
+	)
+	e := NewEngine()
+	e.SetStations(st)
+	bahn := keys("dorf1", "stadt")
+	tram := keys("tram_bf", "tram_uni")
+	e.SetRoutes(0, [][]string{bahn, tram})
+	now := 8 * 3600.0
+	r0 := e.Halt(HaltInput{Now: now, Halts: bahn, Index: 0, Capacity: 1000})
+	r1 := e.Halt(HaltInput{Now: now + 600, Halts: bahn, Index: 1, Load: r0.Load, Capacity: 1000})
+	if r1.Transferred < 0.49*r1.Alighted || r1.Transferred > 0.71*r1.Alighted {
+		t.Fatalf("%.1f von %.1f steigen um, erwartet 50–70 %%", r1.Transferred, r1.Alighted)
+	}
+	w := e.WaitingAt("tram_bf", now+600)
+	var toUni float64
+	for _, d := range w.ByDest {
+		if d.Key == "tram_uni" {
+			toUni = d.N
+		}
+	}
+	if toUni < r1.Transferred-1e-6 {
+		t.Errorf("an der Straßenbahn warten %.2f Umsteiger zur Uni, erwartet ≥ %.2f", toUni, r1.Transferred)
+	}
+	// Umgestiegene fahren mit der Straßenbahn weiter und steigen dort nicht noch einmal
+	// zurück Richtung Dorf um (das ist ohnehin nicht verbunden).
+	t0 := e.Halt(HaltInput{Now: now + 700, Halts: tram, Index: 0, Capacity: 1000})
+	if t0.Boarded < toUni-1e-6 {
+		t.Errorf("Straßenbahn nimmt %.2f mit, erwartet ≥ %.2f", t0.Boarded, toUni)
+	}
+}
+
+func TestSnapshotRoundTrip(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	halts := keys("dorf1", "stadt")
+	e.SetRoutes(0, [][]string{halts})
+	e.Halt(HaltInput{Now: 3600, Halts: halts, Index: 0, Capacity: 10})
+	now := 8 * 3600.0
+	want := e.WaitingAt("dorf1", now)
+	snap := e.Snapshot(now)
+
+	f := NewEngine()
+	f.SetStations(branchLine())
+	f.Restore(snap)
+	f.SetRoutes(now, [][]string{halts})
+	got := f.WaitingAt("dorf1", now)
+	if math.Abs(got.Total-want.Total) > 1e-9 || math.Abs(got.Service-want.Service) > 1e-9 {
+		t.Errorf("nach dem Laden %.3f/%.3f, vorher %.3f/%.3f", got.Total, got.Service, want.Total, want.Service)
+	}
+}
+
+// Kalibrierung: Ein Schienenbus pendelt alle 2 Spielstunden auf der Nebenbahn (6 Halte,
+// ~16 km). Erwartung für den Einstieg: einige Dutzend Fahrgäste und gut 100 € je Fahrt.
+func TestCalibrationBranchLine(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	out := keys("dorf5", "dorf4", "dorf3", "dorf2", "dorf1", "stadt")
+	back := keys("stadt", "dorf1", "dorf2", "dorf3", "dorf4", "dorf5")
+	e.SetRoutes(0, [][]string{out, back})
+	var trips, pax, revenue float64
+	for day := range 3 {
+		for h := 5; h <= 21; h += 2 {
+			for dir, halts := range [][]string{out, back} {
+				start := float64(day*86400 + h*3600 + dir*3600)
+				var load []Group
+				for i := range halts {
+					r := e.Halt(HaltInput{Now: start + float64(i)*240, Halts: halts, Index: i, Load: load, Capacity: 96})
+					load = r.Load
+					if day == 2 { // erst messen, wenn die Versorgung eingeschwungen ist
+						pax += r.Boarded
+						revenue += r.Revenue
+					}
+				}
+				if day == 2 {
+					trips++
+				}
+			}
+		}
+	}
+	w := e.WaitingAt("dorf1", 2*86400+12*3600)
+	t.Logf("je Fahrt: %.1f Fahrgäste, %.2f € Einnahmen; Versorgung Dorf 1: %.0f %%", pax/trips, revenue/trips, w.Service*100)
+	if pax/trips < 10 || pax/trips > 96 {
+		t.Errorf("%.1f Fahrgäste je Fahrt – Kalibrierung prüfen", pax/trips)
+	}
+}

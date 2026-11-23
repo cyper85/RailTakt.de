@@ -44,7 +44,7 @@ func (c *graphCache) get(ctx context.Context) (*network.Graph, error) {
 	return c.g, nil
 }
 
-func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
+func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy) {
 
 	// Der befahrbare Graph in kompakter Form für den Planer im Browser.
 	// Geometrien und Haltepositionen kommen aus /api/layer/paths und /api/layer/stops.
@@ -111,6 +111,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			serverError(w, err)
 			return
 		}
+		go econ.routesChanged(context.Background()) // neue Verbindungen für das Fahrgastmodell
 		rec.StartPlace = g.PlaceOf(g.NodeAt(rec.Route, 0))
 		writeJSON(w, http.StatusCreated, rec)
 	})
@@ -132,6 +133,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		case !found:
 			http.NotFound(w, r)
 		default:
+			go econ.routesChanged(context.Background())
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})

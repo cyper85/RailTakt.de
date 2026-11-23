@@ -51,11 +51,12 @@ services:
   server:
     image: golang:1.27
     working_dir: /src
-    command: go run ./cmd/server
+    # bauen und per exec starten: so kommt das Stoppsignal beim Server an (Zustand wird gesichert)
+    command: sh -c "go build -o /tmp/server ./cmd/server && exec /tmp/server"
     environment:
       DATABASE_URL: postgres://train:train@db:5432/train?sslmode=disable
       LISTEN_ADDR: ":8080"
-      DEV_MODE: "1"   # Entwicklerfunktionen (z. B. Kontingente aufstocken)
+      DEV_MODE: "1"   # Entwicklerfunktionen (z. B. Geld aufs Konto)
       GOFLAGS: -buildvcs=false
       CGO_ENABLED: "0"
     ports:

@@ -11,7 +11,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -95,8 +98,12 @@ func main() {
 	})
 
 	cache := &graphCache{pool: pool}
-	registerRouteAPI(mux, pool, cache)
-	registerFleetAPI(mux, pool, cache)
+	econ, err := newEconomy(ctx, pool, cache)
+	if err != nil {
+		log.Fatalf("Fahrgastmodell: %v", err)
+	}
+	registerRouteAPI(mux, pool, cache, econ)
+	registerFleetAPI(mux, pool, cache, econ)
 
 	mux.Handle("GET /", http.FileServer(http.Dir("web")))
 
@@ -104,8 +111,28 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
-	log.Printf("Server läuft auf http://localhost%s", addr)
-	log.Fatal(http.ListenAndServe(addr, gzipMiddleware(mux)))
+	// Beim Beenden (Strg+C, docker stop) den Zustand des Fahrgastmodells sichern.
+	runCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	econDone := make(chan struct{})
+	go func() {
+		econ.run(runCtx)
+		close(econDone)
+	}()
+
+	srv := &http.Server{Addr: addr, Handler: gzipMiddleware(mux)}
+	go func() {
+		log.Printf("Server läuft auf http://localhost%s", addr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatal(err)
+		}
+	}()
+	<-runCtx.Done()
+	log.Print("Server wird beendet …")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+	<-econDone
 }
 
 // writeRaw schreibt fertiges JSON aus der Datenbank.

@@ -149,6 +149,24 @@ func (t Train) Seats() int {
 	return n
 }
 
+// Capacity: Sitz- und Stehplätze zusammen – so viele Fahrgäste passen hinein.
+func (t Train) Capacity() int {
+	n := 0
+	for _, u := range t.Units {
+		n += u.Seats + u.Standing
+	}
+	return n
+}
+
+// Price: Neupreis aller Fahrzeuge in Euro.
+func (t Train) Price() int {
+	n := 0
+	for _, u := range t.Units {
+		n += u.Price
+	}
+	return n
+}
+
 // Summary beschreibt die Zusammenstellung kurz, z. B. "E-Lok (Fernverkehr) + 8× Reisezugwagen".
 func (t Train) Summary() string {
 	var parts []string

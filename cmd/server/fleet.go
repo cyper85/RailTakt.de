@@ -78,7 +78,25 @@ func writeErr(w http.ResponseWriter, err error) {
 	serverError(w, err)
 }
 
-func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
+// money formatiert Cent als Euro für Meldungen.
+func money(c int64) string {
+	s := strconv.FormatFloat(float64(c)/100, 'f', 2, 64)
+	return strings.Replace(s, ".", ",", 1) + " €"
+}
+
+// charge bucht eine Ausgabe; reicht das Geld nicht, gibt es eine verständliche Meldung.
+func charge(ctx context.Context, tx pgx.Tx, playerID int, amount int64, kind, text string, runID *int) error {
+	if amount == 0 {
+		return nil
+	}
+	err := store.Book(ctx, tx, playerID, -amount, kind, text, runID)
+	if errors.Is(err, store.ErrNoMoney) {
+		return userErr("Nicht genug Geld: %s kostet %s", text, money(amount))
+	}
+	return err
+}
+
+func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy) {
 	devMode := os.Getenv("DEV_MODE") == "1"
 
 	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
@@ -105,10 +123,11 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 	mux.HandleFunc("GET /api/units", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"units": game.UnitTypes, "presets": game.Presets, "game_speed": game.GameSpeed,
+			"resale_share": game.ResaleShare,
 		})
 	})
 
-	// Alles, was der Spieler über sich wissen muss: Kontingente, Basen, Fahrzeuge.
+	// Alles, was der Spieler über sich wissen muss: Konto, Basen, Fahrzeuge.
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requirePlayer(w, r, pool)
 		if !ok {
@@ -139,19 +158,21 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			Place  string    `json:"place,omitempty"`
 			AtBase bool      `json:"at_base"`
 			Spec   trainSpec `json:"spec"`
+			Value  int64     `json:"value"` // Verkaufserlös (Cent)
 		}
 		basePlaces := map[string]string{} // Ort → Verkehrsart
 		type baseOut struct {
 			*store.Base
-			Place    string `json:"place,omitempty"`
-			StopNode int64  `json:"stop_node,omitempty"` // Knoten der Halteposition im aktuellen Netz (für die Karte)
+			Place     string `json:"place,omitempty"`
+			StopNode  int64  `json:"stop_node,omitempty"` // Knoten der Halteposition im aktuellen Netz (für die Karte)
+			SlotPrice int64  `json:"slot_price"`
 		}
 		outBases := []baseOut{}
 		for _, b := range bases {
 			place := placeOf(g, b.Stop)
 			basePlaces[place+"|"+b.Mode] = b.Mode
 			node, _ := g.FindStop(b.Stop)
-			outBases = append(outBases, baseOut{b, place, node})
+			outBases = append(outBases, baseOut{b, place, node, game.SlotPrice(b.SizeClass, b.Mode)})
 		}
 		outVehicles := []placed{}
 		for _, v := range vehicles {
@@ -160,6 +181,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			if err == nil {
 				pv.Composition = train.IDs()
 				pv.Spec = specOf(train)
+				pv.Value = game.ResaleValue(train.IDs())
 			}
 			if v.Location != nil {
 				pv.Place = placeOf(g, *v.Location)
@@ -171,11 +193,116 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"player": p, "bases": outBases, "vehicles": outVehicles,
-			"game_speed": game.GameSpeed, "dev_mode": devMode,
+			"game_speed": game.GameSpeed, "game_time": gameNow(), "dev_mode": devMode,
+		})
+	})
+
+	// Kontoauszug: die letzten Buchungen.
+	mux.HandleFunc("GET /api/ledger", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		entries, err := store.ListLedger(r.Context(), pool, p.ID, 100)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, entries)
+	})
+
+	// Station an einer Halteposition: Größe, Preis einer Basis, wartende Fahrgäste.
+	mux.HandleFunc("GET /api/stations/at/{node}", func(w http.ResponseWriter, r *http.Request) {
+		node, _ := strconv.ParseInt(r.PathValue("node"), 10, 64)
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		st := g.StationAt(node)
+		if st == nil {
+			http.NotFound(w, r)
+			return
+		}
+		railway, _ := g.RailwayAt(node)
+		mode := game.ModeOfRailway(railway)
+		out := map[string]any{
+			"name": st.Name, "mode": mode, "size_class": st.Class,
+			"residents": math.Round(st.Residents), "jobs": math.Round(st.Jobs), "leisure": math.Round(st.Leisure),
+			"base_price": game.BasePrice(st.Class, mode), "waiting": econ.engine.WaitingAt(st.Key, gameNow()),
+		}
+		if p, err := currentPlayer(r, pool); err == nil {
+			bases, err := store.ListBases(r.Context(), pool, p.ID)
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+			place := g.PlaceOf(node)
+			has := false
+			for _, b := range bases {
+				if b.Mode == mode && placeOf(g, b.Stop) == place {
+					has = true
+				}
+			}
+			out["has_base"] = has
+			out["free_start"] = len(bases) == 0 && st.Class >= game.StartBaseClass
+			out["first_base"] = len(bases) == 0
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+
+	// Wartende je Station – für die Anzeige auf der Karte (an der ersten Halteposition).
+	mux.HandleFunc("GET /api/waiting", func(w http.ResponseWriter, r *http.Request) {
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		totals := econ.engine.WaitingTotals(gameNow(), 1)
+		type out struct {
+			Name string  `json:"name"`
+			Lon  float64 `json:"lon"`
+			Lat  float64 `json:"lat"`
+			N    float64 `json:"n"`
+		}
+		res := []out{}
+		seen := map[int]bool{}
+		for _, s := range g.Stops {
+			st := g.Stations[s.Station]
+			if st == nil || seen[st.ID] {
+				continue
+			}
+			if n, ok := totals[st.Key]; ok {
+				seen[st.ID] = true
+				res = append(res, out{st.Name, s.Lon, s.Lat, math.Round(n)})
+			}
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	// Fahrgäste einer Fahrt nach Ziel.
+	mux.HandleFunc("GET /api/runs/{id}/load", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		load, capacity, err := store.RunLoad(r.Context(), pool, id)
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		total := 0.0
+		for _, g := range load {
+			total += g.N
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"on_board": round1(total), "capacity": capacity, "by_destination": econ.engine.LoadByDestination(load),
 		})
 	})
 
 	// Basis gründen: an der Station einer Halteposition, Verkehrsart nach dem Gleis dort.
+	// Die erste Basis an einer kleinen Station (Klasse 6–7) ist kostenlos.
 	mux.HandleFunc("POST /api/bases", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requirePlayer(w, r, pool)
 		if !ok {
@@ -197,9 +324,14 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			clientError(w, "keine Halteposition")
 			return
 		}
+		class := 7
+		if st := g.StationAt(req.StopNode); st != nil {
+			class = st.Class
+		}
 		railway, gauge := g.RailwayAt(req.StopNode)
 		ref, _ := g.HaltRefAt(req.StopNode)
-		base := &store.Base{PlayerID: p.ID, Mode: game.ModeOfRailway(railway), StationName: stop.Name, Stop: ref, Gauge: gauge}
+		base := &store.Base{PlayerID: p.ID, Mode: game.ModeOfRailway(railway), StationName: stop.Name, Stop: ref, Gauge: gauge,
+			Slots: game.StartSlots, SizeClass: class}
 		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			existing, err := store.ListBases(r.Context(), tx, p.ID)
 			if err != nil {
@@ -211,10 +343,18 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 					return userErr("Hier gibt es schon eine Basis für diese Verkehrsart")
 				}
 			}
-			if err := store.AddTokens(r.Context(), tx, p.ID, 0, -1); err != nil {
-				return userErr("Keine Basis mehr verfügbar")
+			price := game.BasePrice(class, base.Mode)
+			if len(existing) == 0 {
+				if class < game.StartBaseClass {
+					return userErr("Die erste Basis muss an einem kleinen Bahnhof oder einer kleinen Haltestelle liegen "+
+						"(Klasse %d oder kleiner) – %s hat Klasse %d", game.StartBaseClass, stop.Name, class)
+				}
+				price = 0
 			}
-			return store.InsertBase(r.Context(), tx, base)
+			if err := store.InsertBase(r.Context(), tx, base); err != nil {
+				return err
+			}
+			return charge(r.Context(), tx, p.ID, price, "base", "Basis "+stop.Name, nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -223,8 +363,33 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		writeJSON(w, http.StatusCreated, base)
 	})
 
-	// Neuen Zug an einer Basis bilden – aus einer Vorlage oder einer eigenen Zusammenstellung.
-	// Verbraucht ein Zug-Kontingent (der ganze Zug zählt als eins).
+	// Basis vergrößern: ein Stellplatz mehr.
+	mux.HandleFunc("POST /api/bases/{id}/slots", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		baseID, _ := strconv.Atoi(r.PathValue("id"))
+		err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
+			base, err := findBase(r.Context(), tx, p.ID, baseID)
+			if err != nil {
+				return err
+			}
+			if err := store.AddSlot(r.Context(), tx, base.ID); err != nil {
+				return err
+			}
+			return charge(r.Context(), tx, p.ID, game.SlotPrice(base.SizeClass, base.Mode), "slot",
+				"Stellplatz in "+base.StationName, nil)
+		})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	// Neuen Zug an einer Basis kaufen – aus einer Vorlage oder einer eigenen Zusammenstellung.
+	// Der Zug belegt einen Stellplatz der Basis.
 	mux.HandleFunc("POST /api/bases/{id}/vehicles", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requirePlayer(w, r, pool)
 		if !ok {
@@ -246,6 +411,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 				return
 			}
 			req.Units, name = preset.Units, preset.Name
+			if i := strings.Index(name, " ("); i > 0 {
+				name = name[:i]
+			}
 		}
 		var vehicle *store.Vehicle
 		err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
@@ -253,12 +421,13 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			if err != nil {
 				return err
 			}
+			if base.Used >= base.Slots {
+				return userErr("Alle %d Stellplätze in %s sind belegt – vergrößere die Basis oder verkaufe einen Zug",
+					base.Slots, base.StationName)
+			}
 			train, err := buildTrain(req.Units, base)
 			if err != nil {
 				return err
-			}
-			if err := store.AddTokens(r.Context(), tx, p.ID, -1, 0); err != nil {
-				return userErr("Kein Zug mehr verfügbar")
 			}
 			vehicles, err := store.ListVehicles(r.Context(), tx, p.ID)
 			if err != nil {
@@ -268,8 +437,12 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			vehicle = &store.Vehicle{
 				PlayerID: p.ID, Type: "train", Name: fmt.Sprintf("%s %d", name, len(vehicles)+1),
 				Gauge: train.Gauge, Composition: train.IDs(), Location: &stop, LocationName: base.StationName,
+				HomeBase: &base.ID,
 			}
-			return store.InsertVehicle(r.Context(), tx, vehicle)
+			if err := store.InsertVehicle(r.Context(), tx, vehicle); err != nil {
+				return err
+			}
+			return charge(r.Context(), tx, p.ID, game.UnitsPrice(train.IDs()), "vehicle", "Kauf "+vehicle.Name, nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -279,6 +452,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 	})
 
 	// Umbauen: neue Zusammenstellung (Fahrzeuge an-/abhängen, umsortieren) – nur an einer Basis.
+	// Neue Fahrzeuge kosten den Neupreis, abgehängte bringen den Verkaufserlös.
 	mux.HandleFunc("PATCH /api/vehicles/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requirePlayer(w, r, pool)
 		if !ok {
@@ -296,11 +470,22 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			if err != nil {
 				return err
 			}
+			old, err := trainOf(v)
+			if err != nil {
+				return err
+			}
 			train, err := buildTrain(req.Units, base)
 			if err != nil {
 				return err
 			}
-			return store.UpdateComposition(r.Context(), tx, v.ID, train.IDs(), train.Gauge)
+			if err := store.UpdateComposition(r.Context(), tx, v.ID, train.IDs(), train.Gauge); err != nil {
+				return err
+			}
+			cost := game.RebuildCost(old.IDs(), train.IDs())
+			if cost < 0 {
+				return store.Book(r.Context(), tx, p.ID, -cost, "rebuild", "Umbau "+v.Name+" (Fahrzeuge verkauft)", nil)
+			}
+			return charge(r.Context(), tx, p.ID, cost, "rebuild", "Umbau "+v.Name, nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -309,7 +494,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	// Verkaufen – nur an einer Basis. Das Kontingent wird zurückgegeben.
+	// Verkaufen – nur an einer Basis. Bringt den Verkaufserlös und gibt den Stellplatz frei.
 	mux.HandleFunc("DELETE /api/vehicles/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requirePlayer(w, r, pool)
 		if !ok {
@@ -321,10 +506,14 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			if err != nil {
 				return err
 			}
+			train, err := trainOf(v)
+			if err != nil {
+				return err
+			}
 			if err := store.DeleteVehicle(r.Context(), tx, v.ID); err != nil {
 				return err
 			}
-			return store.AddTokens(r.Context(), tx, p.ID, 1, 0)
+			return store.Book(r.Context(), tx, p.ID, game.ResaleValue(train.IDs()), "sale", "Verkauf "+v.Name, nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -333,7 +522,54 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	// Losschicken: Fahrzeug fährt jetzt auf einem gespeicherten Zuglauf los.
+	// Kostenvoranschlag: Trassengebühr und Fahrzeit für alle Zugläufe, die das Fahrzeug von
+	// seinem Standort aus fahren könnte.
+	mux.HandleFunc("GET /api/vehicles/{id}/quotes", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		v, err := store.GetVehicle(r.Context(), pool, id)
+		if err != nil || v.PlayerID != p.ID {
+			http.NotFound(w, r)
+			return
+		}
+		g, routes, err := loadRoutes(r.Context(), pool, cache, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		type quoteOut struct {
+			RouteID  int      `json:"route_id"`
+			Fee      game.Fee `json:"fee"`
+			Duration float64  `json:"duration"` // Spielsekunden
+			Error    string   `json:"error,omitempty"`
+		}
+		out := []quoteOut{}
+		train, err := trainOf(v)
+		if v.Location == nil || err != nil {
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+		here := placeOf(g, *v.Location)
+		for _, rec := range routes {
+			if rec.Status != "ok" || rec.StartPlace != here {
+				continue
+			}
+			q := quoteOut{RouteID: rec.ID}
+			if _, prof, fee, err := plan(g, rec, train); err != nil {
+				q.Error = err.Error()
+			} else {
+				q.Fee, q.Duration = fee, prof.Duration
+			}
+			out = append(out, q)
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+
+	// Losschicken: Fahrzeug fährt jetzt auf einem gespeicherten Zuglauf los. Die
+	// Trassengebühr wird vorher bezahlt.
 	mux.HandleFunc("POST /api/runs", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requirePlayer(w, r, pool)
 		if !ok {
@@ -384,11 +620,10 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			if placeOf(g, *v.Location) != g.PlaceOf(start) {
 				return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
 			}
-			revs, err := train.Check(g, route.Route) // Gleisart, Spurweite, Fahrdraht, Wenden
+			_, prof, fee, err := plan(g, route, train)
 			if err != nil {
 				return userError{err.Error()}
 			}
-			prof := game.Compute(g, route.Route, train, revs)
 			profJSON, _ := json.Marshal(prof)
 			last := route.Route.Halts[len(route.Route.Halts)-1]
 			endNode := g.NodeAt(route.Route, last)
@@ -405,8 +640,12 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 				RouteID:     &route.ID, RouteName: route.Name, Route: route.Route, HaltNames: names,
 				Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
 				EndStop: endRef, EndName: g.StopAt(endNode).Name,
+				Fee: fee.Total, Capacity: train.Capacity(), HaltKeys: haltKeys(g, route.Route),
 			}
 			if err := store.InsertRun(r.Context(), tx, run); err != nil {
+				return err
+			}
+			if err := charge(r.Context(), tx, p.ID, fee.Total, "fee", "Trassengebühr "+route.Name, &run.ID); err != nil {
 				return err
 			}
 			return store.SetVehicleLocation(r.Context(), tx, v.ID, nil, "")
@@ -441,16 +680,17 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			if len(run.Composition) == 0 { // Zug aus der Zeit vor der Zugbildung
 				run.Composition = game.LegacyComposition(run.VehicleType)
 			}
+			run.OnBoard, run.Passengers = round1(run.OnBoard), round1(run.Passengers)
 			if run.NetworkVersion == g.Version {
 				out = append(out, run)
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"runs": out, "server_time": time.Now(), "game_speed": game.GameSpeed,
+			"runs": out, "server_time": time.Now(), "game_speed": game.GameSpeed, "game_time": gameNow(),
 		})
 	})
 
-	// Entwicklerfunktion: Kontingente aufstocken, bis es eine Wirtschaft gibt.
+	// Entwicklerfunktion: Geld aufs Konto.
 	mux.HandleFunc("POST /api/dev/grant", func(w http.ResponseWriter, r *http.Request) {
 		if !devMode {
 			http.NotFound(w, r)
@@ -461,18 +701,26 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			return
 		}
 		var req struct {
-			Vehicles int `json:"vehicles"`
-			Bases    int `json:"bases"`
+			Euro int64 `json:"euro"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		if err := store.AddTokens(r.Context(), pool, p.ID, max(req.Vehicles, 0), max(req.Bases, 0)); err != nil {
+		if err := store.Book(r.Context(), pool, p.ID, max(req.Euro, 0)*100, "dev", "Entwicklung: Gutschrift", nil); err != nil {
 			serverError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// plan prüft, ob ein Zug einen Zuglauf fahren kann, und rechnet Fahrtverlauf und Gebühr.
+func plan(g *network.Graph, rec *store.RouteRecord, train game.Train) ([]game.Reversal, game.Profile, game.Fee, error) {
+	revs, err := train.Check(g, rec.Route) // Gleisart, Spurweite, Fahrdraht, Wenden
+	if err != nil {
+		return nil, game.Profile{}, game.Fee{}, err
+	}
+	return revs, game.Compute(g, rec.Route, train, revs), game.TrackFee(g, rec.Route, train), nil
 }
 
 // placeOf liefert den Ort (Bahnhof bzw. Bahnhofsbereich) einer gespeicherten Halteposition.
@@ -570,6 +818,8 @@ type trainSpec struct {
 	PowerKW       float64 `json:"power_kw"`
 	VmaxKmh       float64 `json:"vmax_kmh"`
 	Seats         int     `json:"seats"`
+	Capacity      int     `json:"capacity"`
+	Price         int64   `json:"price"`
 	CabBothEnds   bool    `json:"cab_both_ends"`
 	NeedsCatenary bool    `json:"needs_catenary"`
 	Mode          string  `json:"mode"`
@@ -578,6 +828,6 @@ type trainSpec struct {
 func specOf(t game.Train) trainSpec {
 	return trainSpec{
 		Summary: t.Summary(), LengthM: t.Length(), MassT: t.MassT(), PowerKW: t.PowerKW(), VmaxKmh: t.VmaxKmh(),
-		Seats: t.Seats(), CabBothEnds: t.CabBothEnds(), NeedsCatenary: t.NeedsCatenary(), Mode: t.Mode(),
+		Seats: t.Seats(), Capacity: t.Capacity(), Price: game.UnitsPrice(t.IDs()), CabBothEnds: t.CabBothEnds(), NeedsCatenary: t.NeedsCatenary(), Mode: t.Mode(),
 	}
 }

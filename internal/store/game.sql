@@ -76,3 +76,49 @@ CREATE INDEX IF NOT EXISTS run_running ON game.run (status) WHERE status = 'runn
 -- Zugbildung: Reihenfolge der Fahrzeuge (Einheiten-IDs aus dem Katalog), vorne → hinten.
 -- NULL bei älteren Zügen – dann gilt die Zusammenstellung des früheren Zugtyps.
 ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS composition jsonb;
+
+-- ── Wirtschaft (Phase 6) ────────────────────────────────────────────────────
+-- Geld ersetzt die Kontingente (vehicle_tokens/base_tokens werden nicht mehr benutzt).
+-- Beträge in Cent.
+ALTER TABLE game.player ADD COLUMN IF NOT EXISTS money bigint NOT NULL DEFAULT 2000000;
+
+-- Basis: Stellplätze (Fahrzeuglimit) und Größenklasse beim Kauf
+ALTER TABLE game.base ADD COLUMN IF NOT EXISTS slots int NOT NULL DEFAULT 2;
+ALTER TABLE game.base ADD COLUMN IF NOT EXISTS size_class int NOT NULL DEFAULT 7;
+
+-- Fahrzeug gehört zu einer Heimatbasis (belegt dort einen Stellplatz)
+ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS home_base int REFERENCES game.base ON DELETE SET NULL;
+UPDATE game.vehicle v SET home_base = (SELECT min(b.id) FROM game.base b WHERE b.player_id = v.player_id)
+WHERE home_base IS NULL;
+
+-- Fahrt: Gebühr, Fahrgäste und Abrechnung Halt für Halt
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS fee bigint NOT NULL DEFAULT 0;
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS revenue bigint NOT NULL DEFAULT 0;
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS capacity int NOT NULL DEFAULT 0;
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS halt_keys jsonb;              -- Stationsschlüssel je Halt
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS halts_done int NOT NULL DEFAULT 0;  -- schon abgerechnete Halte
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS load jsonb NOT NULL DEFAULT '[]';    -- Fahrgäste im Zug
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS passengers double precision NOT NULL DEFAULT 0; -- eingestiegen insgesamt
+-- Fahrten von vor der Wirtschaft gelten als abgerechnet
+UPDATE game.run SET halts_done = jsonb_array_length(halts) WHERE halt_keys IS NULL AND halts_done = 0;
+CREATE INDEX IF NOT EXISTS run_pending ON game.run (id) WHERE halt_keys IS NOT NULL;
+
+-- Kontobuchungen
+CREATE TABLE IF NOT EXISTS game.ledger (
+    id        bigserial PRIMARY KEY,
+    player_id int NOT NULL REFERENCES game.player,
+    at        timestamptz NOT NULL DEFAULT now(),
+    amount    bigint NOT NULL,            -- Cent, negativ = Ausgabe
+    kind      text NOT NULL,              -- start, base, slot, vehicle, rebuild, sale, fee, fares, dev
+    text      text NOT NULL,
+    run_id    int REFERENCES game.run ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS ledger_player ON game.ledger (player_id, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_run_fares ON game.ledger (run_id) WHERE kind = 'fares';
+
+-- Zustand des Fahrgastmodells (Wartende, Versorgung) – regelmäßig gesichert
+CREATE TABLE IF NOT EXISTS game.traffic_state (
+    id       int PRIMARY KEY,
+    data     jsonb NOT NULL,
+    saved_at timestamptz NOT NULL DEFAULT now()
+);

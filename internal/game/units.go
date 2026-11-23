@@ -25,6 +25,8 @@ type UnitType struct {
 	WidthM   float64  `json:"width_m"`
 	VmaxKmh  float64  `json:"vmax_kmh"`
 	Seats    int      `json:"seats,omitempty"`
+	Standing int      `json:"standing,omitempty"` // Stehplätze
+	Price    int      `json:"price"`              // Neupreis in Euro
 	Railways []string `json:"railways"`
 	Gauge    string   `json:"gauge,omitempty"` // feste Spurweite; leer = die der Basis
 	Image    string   `json:"image"`           // Draufsicht: frontend/public/units/<image>.svg
@@ -45,48 +47,55 @@ var (
 var UnitTypes = []UnitType{
 	// Eisenbahn – Loks
 	{ID: "e_lok_regio", Name: "E-Lok (Regionalverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
-		PowerKW: 5600, MassT: 84, LengthM: 19, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Image: "e_lok_regio"},
+		PowerKW: 5600, MassT: 84, LengthM: 19, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Price: 45000, Image: "e_lok_regio"},
 	{ID: "e_lok_fern", Name: "E-Lok (Fernverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
-		PowerKW: 6400, MassT: 87, LengthM: 19, WidthM: 3.0, VmaxKmh: 220, Railways: railways, Gauge: "1435", Image: "e_lok_fern"},
+		PowerKW: 6400, MassT: 87, LengthM: 19, WidthM: 3.0, VmaxKmh: 220, Railways: railways, Gauge: "1435", Price: 60000, Image: "e_lok_fern"},
 	{ID: "e_lok_gueter", Name: "E-Lok (Güterverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
-		PowerKW: 5600, MassT: 85, LengthM: 19, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Image: "e_lok_gueter"},
+		PowerKW: 5600, MassT: 85, LengthM: 19, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Price: 45000, Image: "e_lok_gueter"},
 	{ID: "diesellok", Name: "Diesellok", Kind: KindLoco, Mode: ModeRail, Traction: "diesel",
-		PowerKW: 1850, MassT: 79, LengthM: 16.5, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Image: "diesellok"},
+		PowerKW: 1850, MassT: 79, LengthM: 16.5, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Price: 25000, Image: "diesellok"},
 	{ID: "dampflok", Name: "Dampflok mit Tender", Kind: KindLoco, Mode: ModeRail, Traction: "steam",
-		PowerKW: 1500, MassT: 110, LengthM: 23, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Image: "dampflok"},
+		PowerKW: 1500, MassT: 110, LengthM: 23, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Price: 30000, Image: "dampflok"},
 	// Eisenbahn – Triebzüge
 	{ID: "et_regio", Name: "Elektrotriebzug", Kind: KindMU, Mode: ModeRail, Traction: "electric",
-		PowerKW: 2000, MassT: 120, LengthM: 70, WidthM: 2.9, VmaxKmh: 160, Seats: 200, Railways: railways, Gauge: "1435", Image: "et_regio"},
+		PowerKW: 2000, MassT: 120, LengthM: 70, WidthM: 2.9, VmaxKmh: 160, Seats: 200, Railways: railways, Gauge: "1435", Standing: 150, Price: 70000, Image: "et_regio"},
 	{ID: "vt_regio", Name: "Dieseltriebwagen", Kind: KindMU, Mode: ModeRail, Traction: "diesel",
-		PowerKW: 800, MassT: 70, LengthM: 42, WidthM: 2.9, VmaxKmh: 120, Seats: 120, Railways: railways, Gauge: "1435", Image: "vt_regio"},
+		PowerKW: 800, MassT: 70, LengthM: 42, WidthM: 2.9, VmaxKmh: 120, Seats: 120, Railways: railways, Gauge: "1435", Standing: 80, Price: 35000, Image: "vt_regio"},
+	// Einsteigerfahrzeug: alt, langsam, leicht – kostet wenig Trassengebühr
+	{ID: "schienenbus", Name: "Schienenbus", Kind: KindMU, Mode: ModeRail, Traction: "diesel",
+		PowerKW: 300, MassT: 27, LengthM: 13.3, WidthM: 2.9, VmaxKmh: 90, Seats: 56, Standing: 40, Price: 8000, Railways: railways, Gauge: "1435", Image: "schienenbus"},
 	// Eisenbahn – Personenwagen
 	{ID: "dosto", Name: "Doppelstockwagen", Kind: KindCar, Mode: ModeRail,
-		MassT: 50, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 120, Railways: railways, Gauge: "1435", Image: "dosto"},
+		MassT: 50, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 120, Railways: railways, Gauge: "1435", Standing: 40, Price: 18000, Image: "dosto"},
 	{ID: "dosto_steuer", Name: "Doppelstock-Steuerwagen", Kind: KindControl, Mode: ModeRail,
-		MassT: 52, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 100, Railways: railways, Gauge: "1435", Image: "dosto_steuer"},
+		MassT: 52, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 100, Railways: railways, Gauge: "1435", Standing: 30, Price: 24000, Image: "dosto_steuer"},
 	{ID: "reisezugwagen", Name: "Reisezugwagen", Kind: KindCar, Mode: ModeRail,
-		MassT: 45, LengthM: 26.4, WidthM: 2.8, VmaxKmh: 200, Seats: 70, Railways: railways, Gauge: "1435", Image: "reisezugwagen"},
+		MassT: 45, LengthM: 26.4, WidthM: 2.8, VmaxKmh: 200, Seats: 70, Railways: railways, Gauge: "1435", Standing: 10, Price: 12000, Image: "reisezugwagen"},
 	// Eisenbahn – Güterwagen (beladen)
 	{ID: "containerwagen", Name: "Containertragwagen", Kind: KindCar, Mode: ModeRail,
-		MassT: 60, LengthM: 19.7, WidthM: 2.8, VmaxKmh: 120, Railways: railways, Gauge: "1435", Image: "containerwagen"},
+		MassT: 60, LengthM: 19.7, WidthM: 2.8, VmaxKmh: 120, Railways: railways, Gauge: "1435", Price: 6000, Image: "containerwagen"},
 	{ID: "kesselwagen", Name: "Kesselwagen", Kind: KindCar, Mode: ModeRail,
-		MassT: 80, LengthM: 16, WidthM: 2.9, VmaxKmh: 100, Railways: railways, Gauge: "1435", Image: "kesselwagen"},
+		MassT: 80, LengthM: 16, WidthM: 2.9, VmaxKmh: 100, Railways: railways, Gauge: "1435", Price: 7000, Image: "kesselwagen"},
 	{ID: "schuettgutwagen", Name: "Schüttgutwagen", Kind: KindCar, Mode: ModeRail,
-		MassT: 90, LengthM: 15, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Image: "schuettgutwagen"},
+		MassT: 90, LengthM: 15, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Price: 6000, Image: "schuettgutwagen"},
 
 	// Straßenbahn
 	{ID: "tram", Name: "Niederflur-Straßenbahn", Kind: KindMU, Mode: ModeTram, Traction: "electric",
-		PowerKW: 400, MassT: 40, LengthM: 30, WidthM: 2.3, VmaxKmh: 70, Seats: 60, Railways: tramways, Image: "tram"},
+		PowerKW: 400, MassT: 40, LengthM: 30, WidthM: 2.3, VmaxKmh: 70, Seats: 60, Railways: tramways, Standing: 120, Price: 30000, Image: "tram"},
 	{ID: "tram_beiwagen", Name: "Straßenbahn-Beiwagen", Kind: KindCar, Mode: ModeTram,
-		MassT: 15, LengthM: 15, WidthM: 2.3, VmaxKmh: 70, Seats: 40, Railways: tramways, Image: "tram_beiwagen"},
+		MassT: 15, LengthM: 15, WidthM: 2.3, VmaxKmh: 70, Seats: 40, Railways: tramways, Standing: 60, Price: 8000, Image: "tram_beiwagen"},
+
+	// Einsteigerfahrzeug: alter Zweiachser
+	{ID: "tram_alt", Name: "Alte Straßenbahn (Zweiachser)", Kind: KindMU, Mode: ModeTram, Traction: "electric",
+		PowerKW: 120, MassT: 15, LengthM: 11, WidthM: 2.2, VmaxKmh: 50, Seats: 22, Standing: 50, Price: 6000, Railways: tramways, Image: "tram_alt"},
 
 	// Schmalspur
 	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampflok", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
-		PowerKW: 700, MassT: 60, LengthM: 13, WidthM: 2.6, VmaxKmh: 40, Railways: narrowways, Image: "schmalspur_dampf"},
+		PowerKW: 700, MassT: 60, LengthM: 13, WidthM: 2.6, VmaxKmh: 40, Railways: narrowways, Price: 15000, Image: "schmalspur_dampf"},
 	{ID: "schmalspur_vt", Name: "Schmalspur-Triebwagen", Kind: KindMU, Mode: ModeNarrowGauge, Traction: "diesel",
-		PowerKW: 300, MassT: 25, LengthM: 17, WidthM: 2.6, VmaxKmh: 50, Seats: 50, Railways: narrowways, Image: "schmalspur_vt"},
+		PowerKW: 300, MassT: 25, LengthM: 17, WidthM: 2.6, VmaxKmh: 50, Seats: 50, Railways: narrowways, Standing: 20, Price: 12000, Image: "schmalspur_vt"},
 	{ID: "schmalspur_wagen", Name: "Schmalspur-Personenwagen", Kind: KindCar, Mode: ModeNarrowGauge,
-		MassT: 12, LengthM: 11, WidthM: 2.5, VmaxKmh: 50, Seats: 40, Railways: narrowways, Image: "schmalspur_wagen"},
+		MassT: 12, LengthM: 11, WidthM: 2.5, VmaxKmh: 50, Seats: 40, Railways: narrowways, Standing: 10, Price: 4000, Image: "schmalspur_wagen"},
 }
 
 func UnitByID(id string) (UnitType, bool) {
@@ -115,6 +124,7 @@ func repeat(id string, n int) []string {
 }
 
 var Presets = []Preset{
+	{ID: "schienenbus", Name: "Schienenbus (Einsteiger)", Mode: ModeRail, Units: []string{"schienenbus"}},
 	{ID: "rb_et", Name: "Regionalbahn (Elektrotriebzug)", Mode: ModeRail, Units: []string{"et_regio"}},
 	{ID: "rb_vt", Name: "Regionalbahn (Dieseltriebwagen)", Mode: ModeRail, Units: []string{"vt_regio"}},
 	{ID: "re_dosto", Name: "Regionalexpress (Wendezug)", Mode: ModeRail,
@@ -124,6 +134,7 @@ var Presets = []Preset{
 	{ID: "gueter_diesel", Name: "Güterzug (Diesel)", Mode: ModeRail,
 		Units: append(append([]string{"diesellok"}, repeat("kesselwagen", 6)...), repeat("schuettgutwagen", 6)...)},
 	{ID: "dampf_sonderzug", Name: "Dampf-Sonderzug", Mode: ModeRail, Units: append([]string{"dampflok"}, repeat("reisezugwagen", 5)...)},
+	{ID: "tram_alt", Name: "Alte Straßenbahn (Einsteiger)", Mode: ModeTram, Units: []string{"tram_alt"}},
 	{ID: "tram", Name: "Straßenbahn", Mode: ModeTram, Units: []string{"tram"}},
 	{ID: "tram_beiwagen", Name: "Straßenbahn mit Beiwagen", Mode: ModeTram, Units: []string{"tram", "tram_beiwagen"}},
 	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampfzug", Mode: ModeNarrowGauge,

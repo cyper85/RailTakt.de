@@ -3,7 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 
 import * as api from './api';
-import type { Me, Preset, SavedRoute, UnitType, Vehicle } from './api';
+import type { LedgerEntry, Me, Preset, Quote, SavedRoute, StationInfo, UnitType, Vehicle } from './api';
 import { Graph, type LngLat } from './graph';
 import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
@@ -18,7 +18,7 @@ const RAILWAY_COLORS: Record<string, string> = {
 };
 const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur' };
 
-type Tab = 'fleet' | 'bases' | 'routes';
+type Tab = 'fleet' | 'bases' | 'routes' | 'account';
 
 const content = document.getElementById('content')!;
 let graph: Graph;
@@ -42,6 +42,12 @@ let shownRoute: number | null = null;
 let dispatchFor: number | null = null; // Fahrzeug, für das gerade ein Zuglauf gewählt wird
 let pickingBase = false;
 let message: { text: string; error?: boolean } | null = null;
+let resaleShare = 0.6;
+const quotes = new Map<number, Quote[] | 'loading'>(); // Kostenvoranschläge je Fahrzeug
+let ledger: LedgerEntry[] | null = null;
+// Spielzeit: Stand vom Server plus seither vergangene Zeit × Spielgeschwindigkeit
+let clock = { game: 0, real: 0, speed: 4 };
+let loadShown: number | null = null; // Fahrt, deren Fahrgäste nach Ziel aufgeklappt sind
 
 const map = new maplibregl.Map({
   container: 'map',
@@ -73,6 +79,7 @@ Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve)
     const cat = await api.loadUnits();
     units = cat.units;
     presets = cat.presets;
+    resaleShare = cat.resale_share ?? resaleShare;
     for (const u of units) catalog.set(u.id, u);
     await loadUnitImages();
     if (api.storedPlayerId() !== null) await refreshMe().catch(() => api.setPlayer(null));
@@ -122,11 +129,34 @@ async function loadUnitImages() {
 
 async function refreshMe() {
   me = await api.loadMe();
+  clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
 }
 
 async function refreshRuns() {
-  const res = await api.loadRuns();
+  const [res, waiting] = await Promise.all([api.loadRuns(), api.loadWaiting().catch(() => null)]);
   live.update(res.runs, res.server_time, res.game_speed);
+  if (waiting && overlay) {
+    overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
+    map.triggerRepaint();
+  }
+}
+
+/** Liste „Ziel: Anzahl“ – für Wartende an Stationen und Fahrgäste im Zug. */
+function destListHTML(list: api.DestCount[], total: number, what: string): string {
+  if (!list.length) return `<div class="muted">${what === 'warten' ? 'Gerade wartet kaum jemand.' : 'Der Zug ist leer.'}</div>`;
+  return `<div class="waiting"><b>${num(total)} ${what}</b>
+    <div class="dest-list">${list.map((d) => `<div><span>→ ${esc(d.name)}</span><b>${num(d.n)}</b></div>`).join('')}</div></div>`;
+}
+
+/** Fahrgäste im Zug nach Ziel in ein Element laden. */
+async function fillRunLoad(el: Element | null, runId: number) {
+  if (!el) return;
+  try {
+    const l = await api.loadRunLoad(runId);
+    el.innerHTML = `${num(l.on_board)} von ${l.capacity} Plätzen besetzt${destListHTML(l.by_destination, l.on_board, 'an Bord')}`;
+  } catch {
+    el.textContent = '';
+  }
 }
 
 /** Regelmäßig: Fahrten aller Spieler und eigener Stand (Ankünfte). */
@@ -136,9 +166,16 @@ async function poll() {
     await refreshRuns();
     const after = new Set(live.runs.map((r) => r.id));
     const changed = before.size !== after.size || [...before].some((id) => !after.has(id));
-    if (me && changed) {
+    if (me) {
+      // Einnahmen kommen Halt für Halt – Kontostand daher immer auffrischen.
       await refreshMe();
-      if (tab !== 'routes') render();
+      if (changed && tab !== 'routes' && !editing) {
+        quotes.clear();
+        render();
+      } else {
+        updateCountdowns();
+        content.querySelectorAll('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
+      }
     }
   } catch {
     /* Server kurz nicht erreichbar – beim nächsten Mal wieder */
@@ -255,12 +292,12 @@ function onMapClick(e: MapMouseEvent) {
   const train = overlay.hitTest(e.point.x, e.point.y);
   if (train !== null) return showTrainPopup(train, e.lngLat);
 
-  if (pickingBase) {
+  if (pickingBase || tab !== 'routes' || !me) {
+    // Außerhalb der Planung: Bahnhofsinfo (Größe, Wartende, Preis einer Basis)
     const stop = map.queryRenderedFeatures(box, { layers: ['stops'] })[0];
-    if (stop) void onCreateBase(stop.properties.node, stop.properties.station);
+    if (stop) void showStationPopup(stop.properties.node, e.lngLat);
     return;
   }
-  if (tab !== 'routes' || !me) return;
 
   if (!planner.started) {
     const stop = map.queryRenderedFeatures(box, { layers: ['stops'] })[0];
@@ -288,12 +325,59 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
       `<div class="popup"><b>${esc(run.vehicle_name)}</b><br>
        <span class="muted">${esc(run.player_name)} · ${esc(run.route_name)}</span><br>
        Nächster Halt: ${esc(next)}<br>Ziel: ${esc(run.end_name)}, Ankunft in ${duration(live.remainingReal(run))}<br>
+       <div data-popup-load>${Math.round(run.on_board)} von ${run.capacity} Plätzen besetzt</div>
        <button class="link" data-popup-follow>${CAMERA} verfolgen</button></div>`,
     )
     .addTo(map);
+  void fillRunLoad(popup.getElement().querySelector('[data-popup-load]'), run.id);
   popup.getElement().querySelector('[data-popup-follow]')?.addEventListener('click', () => {
     popup.remove();
     startFollow(run.id);
+  });
+}
+
+const SIZE_LABEL = ['', 'sehr groß', 'groß', 'größer', 'mittel', 'kleiner', 'klein', 'sehr klein'];
+
+/** Bahnhofsinfo: Größe, Wartende nach Ziel, Versorgung – und beim Gründen der Preis. */
+async function showStationPopup(node: number, at: maplibregl.LngLat) {
+  let info: StationInfo;
+  try {
+    info = await api.loadStation(node);
+  } catch {
+    return;
+  }
+  const w = info.waiting;
+  const dests = w.by_destination ?? [];
+  let base = '';
+  if (me) {
+    if (info.has_base) base = `<p class="muted">Hier hast du schon eine ${esc(MODE_LABEL[info.mode] ?? '')}-Basis.</p>`;
+    else if (info.first_base && !info.free_start)
+      base = `<p class="warn">Die erste Basis muss an einem kleinen Bahnhof liegen (Klasse 6–7).</p>`;
+    else {
+      const price = info.free_start ? 0 : info.base_price;
+      const afford = price <= me.player.money;
+      base = `<button data-popup-base ${afford ? '' : 'disabled'}>${MODE_LABEL[info.mode] ?? ''}-Basis gründen – ${price ? eur(price) : 'kostenlos'}</button>
+        ${afford ? '' : '<div class="muted">Nicht genug Geld</div>'}`;
+    }
+  }
+  const popup = new maplibregl.Popup({ maxWidth: '320px' })
+    .setLngLat(at)
+    .setHTML(
+      `<div class="popup"><b>${esc(info.name)}</b> <span class="muted">${esc(MODE_LABEL[info.mode] ?? info.mode)}</span><br>
+       Klasse ${info.size_class} (${SIZE_LABEL[info.size_class] ?? ''}) ·
+       ${num(info.residents)} Einwohner · ${num(info.jobs)} Arbeitsplätze${info.leisure ? ` · Freizeit ${num(info.leisure)}` : ''}<br>
+       <span class="muted">Versorgung ${Math.round(w.service * 100)} % · etwa ${num(w.per_day)} Fahrgäste am Tag</span>
+       ${dests.length
+         ? destListHTML(dests, w.total, 'warten')
+         : w.per_day > 0
+           ? '<div class="muted">Gerade wartet kaum jemand.</div>'
+           : '<div class="muted">Keine Fahrgäste – kein Zuglauf verbindet diese Station mit einem Ziel.</div>'}
+       ${pickingBase || !me?.bases.length ? base : ''}</div>`,
+    )
+    .addTo(map);
+  popup.getElement().querySelector('[data-popup-base]')?.addEventListener('click', () => {
+    popup.remove();
+    void onCreateBase(node, info.name);
   });
 }
 
@@ -539,7 +623,30 @@ function updateCountdowns() {
     const run = live.runs.find((r) => r.id === Number(el.dataset.etaRun));
     el.textContent = run ? duration(live.remainingReal(run)) : 'gleich';
   });
+  content.querySelectorAll<HTMLElement>('[data-load-run]').forEach((el) => {
+    const run = live.runs.find((r) => r.id === Number(el.dataset.loadRun));
+    if (run) el.textContent = loadText(run);
+  });
+  const moneyEl = content.querySelector<HTMLElement>('[data-money]');
+  if (moneyEl && me) moneyEl.textContent = eur(me.player.money);
+  const clockEl = content.querySelector<HTMLElement>('[data-clock]');
+  if (clockEl) clockEl.textContent = gameClock();
 }
+
+const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+
+/** Spieluhr: Tag 0 ist ein Montag. */
+function gameClock(): string {
+  const t = clock.game + ((Date.now() - clock.real) / 1000) * clock.speed;
+  const day = Math.floor(t / 86400);
+  const sec = t - day * 86400;
+  const hh = String(Math.floor(sec / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  return `${WEEKDAYS[((day % 7) + 7) % 7]} ${hh}:${mm}`;
+}
+
+const loadText = (run: api.Run) =>
+  `${Math.round(run.on_board)}/${run.capacity} Fahrgäste an Bord · bisher ${eur(run.revenue)} Fahrgeld (Gebühr ${eur(run.fee)})`;
 
 // ── Darstellung: Panel ───────────────────────────────────────────────────────
 
@@ -556,14 +663,46 @@ function loginHTML(): string {
 function headerHTML(): string {
   const p = me!.player;
   return `<div class="who">
-      <span><b>${esc(p.name)}</b> <span class="muted">· frei: ${p.vehicle_tokens} Zug/Züge, ${p.base_tokens} Basis/Basen</span></span>
+      <span><b>${esc(p.name)}</b> · <b data-money class="${p.money < 0 ? 'neg' : ''}">${eur(p.money)}</b>
+        <span class="muted" title="Spielzeit (läuft ${clock.speed}× so schnell)">· <span data-clock>${gameClock()}</span></span></span>
       <button class="link" data-logout>abmelden</button>
     </div>
     <nav class="tabs">
-      ${(['fleet', 'bases', 'routes'] as Tab[])
-        .map((t) => `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe' }[t]}</button>`)
+      ${(['fleet', 'bases', 'routes', 'account'] as Tab[])
+        .map(
+          (t) =>
+            `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe', account: 'Konto' }[t]}</button>`,
+        )
         .join('')}
     </nav>`;
+}
+
+const LEDGER_KIND: Record<string, string> = {
+  base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr',
+  fares: 'Fahrgeld', dev: 'Entwicklung', start: 'Start',
+};
+
+function accountHTML(): string {
+  if (!ledger) {
+    void api.loadLedger().then((l) => {
+      ledger = l;
+      if (tab === 'account') render();
+    });
+    return '<p class="muted">Lade Kontoauszug …</p>';
+  }
+  const rows = ledger
+    .map(
+      (e) => `<tr><td class="muted">${new Date(e.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+        <td>${esc(e.text)}<br><span class="muted">${esc(LEDGER_KIND[e.kind] ?? e.kind)}</span></td>
+        <td class="amount ${e.amount < 0 ? 'neg' : 'pos'}">${eur(e.amount)}</td></tr>`,
+    )
+    .join('');
+  return `
+    <p>Kontostand: <b>${eur(me!.player.money)}</b></p>
+    <p class="muted">Einnahmen kommen Halt für Halt: Wer aussteigt, zahlt – je Fahrgast ein Grundpreis plus Kilometer Luftlinie.
+      Vor jeder Fahrt wird die Trassengebühr fällig.</p>
+    ${ledger.length ? `<table class="ledger">${rows}</table>` : '<p class="muted">Noch keine Buchungen.</p>'}
+    <button data-ledger-reload>Aktualisieren</button>`;
 }
 
 function tabHTML(): string {
@@ -574,6 +713,8 @@ function tabHTML(): string {
       return basesHTML();
     case 'routes':
       return planner.started ? planningHTML() : routesHTML();
+    case 'account':
+      return accountHTML();
   }
 }
 
@@ -608,6 +749,8 @@ function specHTML(ids: string[]): string {
   const length = us.reduce((s, u) => s + u.length_m, 0);
   const vmax = Math.min(...us.map((u) => u.vmax_kmh));
   const seats = us.reduce((s, u) => s + (u.seats ?? 0), 0);
+  const standing = us.reduce((s, u) => s + (u.standing ?? 0), 0);
+  const price = us.reduce((s, u) => s + u.price, 0);
   const power = us.reduce((s, u) => s + (u.power_kw ?? 0), 0);
   const mass = us.reduce((s, u) => s + u.mass_t, 0);
   const cab = us[0].kind !== 'car' && us[us.length - 1].kind !== 'car';
@@ -617,7 +760,8 @@ function specHTML(ids: string[]): string {
     `${length.toFixed(0)} m`,
     `${vmax} km/h`,
     `${(power / mass).toFixed(1)} kW/t`,
-    seats ? `${seats} Plätze` : '',
+    seats ? `${seats} Sitz-${standing ? ` + ${standing} Steh` : ''}plätze` : '',
+    `Neupreis ${eur(price * 100)}`,
     cab ? 'Wendezug' : 'Lok muss umsetzen',
     electric ? 'braucht Fahrdraht' : '',
     powered.length ? '' : '⚠ ohne Antrieb',
@@ -639,7 +783,10 @@ function fleetHTML(): string {
       if (!v.place) {
         return `<li class="vehicle">${head}${stripHTML(v.composition)}
             <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
-              <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>` : '<span class="muted">unterwegs</span>'}</div>
+              <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
+              <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>
+              <button class="link" data-show-load="${run.id}">${loadShown === run.id ? 'Ziele ausblenden' : 'Fahrgäste nach Ziel'}</button>
+              ${loadShown === run.id ? `<div data-load-detail="${run.id}" class="muted">Lade …</div>` : ''}` : '<span class="muted">unterwegs</span>'}</div>
           </li>`;
       }
       if (editing?.vehicleId === v.id) return `<li class="vehicle">${head}${editorHTML(v)}</li>`;
@@ -668,6 +815,7 @@ function editorHTML(v: Vehicle): string {
     <p class="muted">Zug umbauen – vorne ist links. Fahrzeuge mit ◀ ▶ verschieben, mit ✕ abhängen.</p>
     ${stripHTML(ids, true)}
     ${specHTML(ids)}
+    ${rebuildCostHTML(v.composition, ids)}
     <div class="row">
       <select data-add-unit>${options.map((u) => `<option value="${u.id}">${esc(u.name)} (${u.length_m} m)</option>`).join('')}</select>
       <button data-add="front">vorne</button><button data-add="back">hinten anhängen</button>
@@ -678,19 +826,53 @@ function editorHTML(v: Vehicle): string {
     </div>`;
 }
 
+/** Umbaukosten wie auf dem Server: neue Fahrzeuge zum Neupreis, abgehängte bringen den Verkaufserlös. */
+function rebuildCostHTML(old: string[], next: string[]): string {
+  const count = new Map<string, number>();
+  for (const id of old) count.set(id, (count.get(id) ?? 0) + 1);
+  let cost = 0;
+  for (const id of next) {
+    const n = count.get(id) ?? 0;
+    if (n > 0) count.set(id, n - 1);
+    else cost += (catalog.get(id)?.price ?? 0) * 100;
+  }
+  for (const [id, n] of count) cost -= Math.round((catalog.get(id)?.price ?? 0) * 100 * resaleShare) * n;
+  if (cost === 0) return '';
+  return cost > 0
+    ? `<p>Umbau kostet <b>${eur(cost)}</b>${cost > me!.player.money ? ' <span class="error">– nicht genug Geld</span>' : ''}</p>`
+    : `<p>Umbau bringt <b>${eur(-cost)}</b> (abgehängte Fahrzeuge werden verkauft)</p>`;
+}
+
 function dispatchHTML(v: Vehicle): string {
   const routes = saved.filter((r) => r.status === 'ok' && r.start_place === v.place && compatible(v, r));
   if (!routes.length) {
     return `<p class="muted">Kein passender Zuglauf ab ${esc(v.location_name ?? '?')}. Plane einen im Reiter <b>Zugläufe</b> – er muss hier beginnen.</p>`;
   }
-  return `<p class="muted">Zuglauf wählen – Abfahrt sofort:</p>
+  const q = quotes.get(v.id);
+  if (q === undefined) {
+    quotes.set(v.id, 'loading');
+    void api
+      .loadQuotes(v.id)
+      .then((list) => quotes.set(v.id, list))
+      .catch(() => quotes.set(v.id, []))
+      .then(() => dispatchFor === v.id && render());
+  }
+  const quoteOf = (id: number) => (Array.isArray(q) ? q.find((x) => x.route_id === id) : undefined);
+  return `<p class="muted">Zuglauf wählen – Abfahrt sofort, die Trassengebühr wird vorher bezahlt:</p>
     ${routes
-      .map(
-        (r) => `<button class="option" data-go="${v.id}:${r.id}">
+      .map((r) => {
+        const quote = quoteOf(r.id);
+        const cost = quote
+          ? quote.error
+            ? `<br><span class="error">${esc(quote.error)}</span>`
+            : `<br>Gebühr <b>${eur(quote.fee.total)}</b> <span class="muted">(Strecke ${eur(quote.fee.track)}, Halte ${eur(quote.fee.stations)}) · Fahrzeit ${duration(quote.duration / clock.speed)}</span>`
+          : q === 'loading' ? '<br><span class="muted">Gebühr wird berechnet …</span>' : '';
+        const blocked = !!quote?.error || (!!quote && quote.fee.total > me!.player.money);
+        return `<button class="option" data-go="${v.id}:${r.id}" ${blocked ? 'disabled' : ''}>
           <span class="swatch" style="background:#1d4ed8"></span>
-          <span><b>${esc(r.name)}</b><br><span class="muted">${esc(r.halts[0]?.name ?? '?')} → ${esc(r.halts.at(-1)?.name ?? '?')} · ${r.halts.length} Halte · ${km(r.length_m)}</span></span>
-        </button>`,
-      )
+          <span><b>${esc(r.name)}</b><br><span class="muted">${esc(r.halts[0]?.name ?? '?')} → ${esc(r.halts.at(-1)?.name ?? '?')} · ${r.halts.length} Halte · ${km(r.length_m)}</span>${cost}</span>
+        </button>`;
+      })
       .join('')}`;
 }
 
@@ -699,26 +881,39 @@ function basesHTML(): string {
   const rows = m.bases
     .map((b) => {
       const options = presets.filter((p) => p.mode === b.mode);
+      const full = b.used >= b.slots;
       return `<li class="vehicle">
-          <div><b>${esc(b.station_name)}</b> <span class="muted">${esc(MODE_LABEL[b.mode] ?? b.mode)}</span></div>
+          <div><b>${esc(b.station_name)}</b> <span class="muted">${esc(MODE_LABEL[b.mode] ?? b.mode)} · Klasse ${b.size_class}</span></div>
+          <div>Stellplätze: <b>${b.used}/${b.slots}</b> belegt
+            <button class="link" data-slot="${b.id}" ${b.slot_price > m.player.money ? 'disabled' : ''}>+1 Stellplatz für ${eur(b.slot_price)}</button></div>
           <div class="row">
-            <select data-buy-preset="${b.id}">${options.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
-            <button data-buy="${b.id}" ${m.player.vehicle_tokens > 0 ? '' : 'disabled'}>Zug bilden</button>
+            <select data-buy-preset="${b.id}">${options.map((p) => `<option value="${p.id}">${esc(p.name)} – ${eur(presetPrice(p))}</option>`).join('')}</select>
+            <button data-buy="${b.id}" ${full ? 'disabled title="Alle Stellplätze belegt"' : ''}>Zug kaufen</button>
           </div>
-          <p class="muted">Danach lässt sich der Zug unter <b>Fahrzeuge → Umbauen</b> beliebig zusammenstellen.</p>
+          <p class="muted">Danach lässt sich der Zug unter <b>Züge → Umbauen</b> beliebig zusammenstellen.</p>
         </li>`;
     })
     .join('');
   const pick = pickingBase
-    ? `<p class="warn">Klicke auf der Karte auf eine Halteposition (weißer Punkt). Die Verkehrsart ergibt sich aus dem Gleis dort.</p>
+    ? `<p class="warn">Klicke auf der Karte auf eine Halteposition (weißer Punkt) – dort siehst du Größe, Preis und kannst gründen.
+         Die Verkehrsart ergibt sich aus dem Gleis dort.</p>
        <button data-pick-cancel>Abbrechen</button>`
-    : `<button data-pick-base ${m.player.base_tokens > 0 ? '' : 'disabled'}>Neue Basis gründen</button>`;
+    : `<button data-pick-base>Neue Basis gründen</button>`;
   const dev = m.dev_mode
-    ? `<h2>Entwicklung</h2><div class="row"><button data-grant="1,0">+1 Zug</button><button data-grant="0,1">+1 Basis</button></div>`
+    ? `<h2>Entwicklung</h2><div class="row"><button data-grant="10000">+10.000 €</button><button data-grant="100000">+100.000 €</button></div>`
     : '';
+  const start = m.bases.length
+    ? ''
+    : `<p><b>So geht es los:</b> Gründe deine erste Basis – kostenlos an einem kleinen Bahnhof oder einer kleinen
+         Straßenbahnhaltestelle (Klasse 6–7). Kaufe dort einen günstigen Einsteigerzug, plane im Reiter <b>Zugläufe</b>
+         eine kurze Linie und schicke den Zug los. Die Rückfahrt ist ein eigener Zuglauf.</p>
+       <p class="muted">Fahrgäste gibt es nur zwischen Stationen, die ein Zuglauf verbindet. Anfangs kommen wenige –
+         je öfter du fährst, desto mehr.</p>`;
   return `
-    <p class="muted">An Basen bildest, verkaufst und baust du Züge um. Losfahren kann ein Zug von jedem Bahnhof, an dem er steht.</p>
-    ${m.bases.length ? `<ul class="vehicles">${rows}</ul>` : '<p>Du hast noch keine Basis.</p>'}
+    ${start}
+    <p class="muted">An Basen kaufst, verkaufst und baust du Züge um. Jeder Zug belegt einen Stellplatz seiner Basis.
+      Losfahren kann ein Zug von jedem Bahnhof, an dem er steht.</p>
+    ${m.bases.length ? `<ul class="vehicles">${rows}</ul>` : ''}
     ${pick}
     ${dev}`;
 }
@@ -854,6 +1049,7 @@ function bindPanel() {
   on('[data-logout]', onLogout);
   on('[data-tab]', (el) => {
     tab = el.dataset.tab as Tab;
+    if (tab === 'account') ledger = null; // frisch laden
     message = null;
     pickingBase = false;
     render();
@@ -869,6 +1065,12 @@ function bindPanel() {
     const [v, r] = el.dataset.go!.split(':').map(Number);
     void onDispatch(v, r);
   });
+  on('[data-show-load]', (el) => {
+    const id = Number(el.dataset.showLoad);
+    loadShown = loadShown === id ? null : id;
+    render();
+  });
+  content.querySelectorAll('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
   on('[data-follow]', (el) => {
     const id = Number(el.dataset.follow);
     if (followRun === id) stopFollow();
@@ -910,7 +1112,16 @@ function bindPanel() {
   });
   on('[data-sell]', (el) => {
     const v = me?.vehicles.find((x) => x.id === Number(el.dataset.sell));
-    if (v && confirm(`${v.name} verkaufen?`)) void act(() => api.sellVehicle(v.id), `${v.name} verkauft.`);
+    if (v && confirm(`${v.name} für ${eur(v.value)} verkaufen?`)) void act(() => api.sellVehicle(v.id), `${v.name} verkauft.`);
+  });
+  on('[data-slot]', (el) => {
+    const b = me?.bases.find((x) => x.id === Number(el.dataset.slot));
+    if (b && confirm(`Basis ${b.station_name} um einen Stellplatz für ${eur(b.slot_price)} vergrößern?`))
+      void act(() => api.addSlot(b.id), 'Basis vergrößert.');
+  });
+  on('[data-ledger-reload]', () => {
+    ledger = null;
+    render();
   });
 
   // Basen
@@ -926,10 +1137,7 @@ function bindPanel() {
     pickingBase = false;
     render();
   });
-  on('[data-grant]', (el) => {
-    const [v, b] = el.dataset.grant!.split(',').map(Number);
-    void act(() => api.devGrant(v, b));
-  });
+  on('[data-grant]', (el) => void act(() => api.devGrant(Number(el.dataset.grant))));
 
   // Zugläufe
   on('[data-option]', (el) => chooseLine(Number(el.dataset.option)));
@@ -997,6 +1205,9 @@ function messageHTML(): string {
 const km = (m: number) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km`;
 const duration = (s: number) => (s < 60 ? `${Math.ceil(s)} s` : `${Math.floor(s / 60)} min ${String(Math.floor(s % 60)).padStart(2, '0')} s`);
 const unique = <T,>(a: T[]) => [...new Set(a)];
+const eur = (cents: number) => (cents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const num = (n: number) => Math.round(n).toLocaleString('de-DE');
+const presetPrice = (p: Preset) => p.units.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100;
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 

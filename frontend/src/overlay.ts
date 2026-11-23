@@ -9,6 +9,13 @@ import { placeUnits, type LiveTrains } from './live';
 // nicht hinterher, die Züge würden ruckeln.)
 
 export const UNIT_MIN_ZOOM = 15; // ab hier Draufsicht statt Punkt
+export const LABEL_MIN_ZOOM = 11; // ab hier Wartende und Besetzung als Zahl
+
+/** Wartende Fahrgäste an einer Station (Anzeige als Zahl). */
+export interface WaitingLabel {
+  coord: LngLat;
+  n: number;
+}
 
 interface Hit {
   runId: number;
@@ -24,6 +31,7 @@ export class TrainOverlay {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private hits: Hit[] = [];
+  waiting: WaitingLabel[] = [];
 
   constructor(
     private readonly map: maplibregl.Map,
@@ -68,6 +76,27 @@ export class TrainOverlay {
     this.hits = [];
     const own = this.ownPlayer();
     const px = (c: LngLat) => map.project(c);
+    const labels = map.getZoom() >= LABEL_MIN_ZOOM;
+
+    // Wartende an den Stationen (unter den Zügen)
+    if (labels) {
+      for (const wl of this.waiting) {
+        const s = px(wl.coord);
+        if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
+        this.badge(s.x + 8, s.y - 16, `👤 ${wl.n}`, '#fff7ed', '#c2410c');
+      }
+    }
+    // Besetzung der Züge (über den Zügen, nach dem Zeichnen)
+    const occupancy = () => {
+      if (!labels) return;
+      for (const p of this.live.positions()) {
+        if (!p.run.capacity) continue;
+        const s = px(p.coord);
+        if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
+        const full = p.run.on_board >= p.run.capacity - 0.5;
+        this.badge(s.x + 10, s.y + 10, `${Math.round(p.run.on_board)}/${p.run.capacity}`, full ? '#fee2e2' : '#eff6ff', full ? '#b91c1c' : '#1d4ed8');
+      }
+    };
 
     if (map.getZoom() < UNIT_MIN_ZOOM) {
       const r = Math.max(5, Math.min(9, 5 + (map.getZoom() - 8) * 0.5));
@@ -83,6 +112,7 @@ export class TrainOverlay {
         ctx.stroke();
         this.hits.push({ runId: p.run.id, x1: s.x, y1: s.y, x2: s.x, y2: s.y, r: r + 3 });
       }
+      occupancy();
       return;
     }
 
@@ -117,6 +147,24 @@ export class TrainOverlay {
       ctx.restore();
       this.hits.push({ runId: u.runId, x1: a.x, y1: a.y, x2: b.x, y2: b.y, r: height / 2 + 3 });
     }
+    occupancy();
+  }
+
+  /** Kleines Schild mit Text (linke obere Ecke bei x, y). */
+  private badge(x: number, y: number, text: string, bg: string, fg: string) {
+    const ctx = this.ctx;
+    ctx.font = '600 11px system-ui, sans-serif';
+    const tw = ctx.measureText(text).width;
+    ctx.beginPath();
+    ctx.roundRect(x, y, tw + 8, 16, 4);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = fg;
+    ctx.stroke();
+    ctx.fillStyle = fg;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 4, y + 8.5);
   }
 
   /** Welcher Zug liegt unter diesem Bildschirmpunkt? */

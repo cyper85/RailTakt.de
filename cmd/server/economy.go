@@ -1,0 +1,205 @@
+package main
+
+import (
+	"context"
+	"log"
+	"math"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/game"
+	"trainsimulator/internal/network"
+	"trainsimulator/internal/store"
+	"trainsimulator/internal/traffic"
+)
+
+// economy betreibt das Fahrgastmodell: Ein Takt arbeitet alle fälligen Halte aller Fahrten
+// in zeitlicher Reihenfolge ab (wichtig, weil sich alle Spieler dieselben Fahrgäste teilen),
+// bucht die Einnahmen und sichert den Zustand regelmäßig in der Datenbank.
+type economy struct {
+	pool    *pgxpool.Pool
+	cache   *graphCache
+	engine  *traffic.Engine
+	mu      sync.Mutex // ein Durchlauf zur Zeit
+	version string     // Importstand, dessen Stationen das Modell kennt
+}
+
+const (
+	tickInterval = 2 * time.Second
+	saveInterval = time.Minute
+)
+
+func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*economy, error) {
+	e := &economy{pool: pool, cache: cache, engine: traffic.NewEngine()}
+	snap, err := store.LoadTrafficState(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	e.engine.Restore(snap)
+	if err := e.refresh(ctx, true); err != nil {
+		return nil, err
+	}
+	log.Printf("Fahrgastmodell: %d gespeicherte Wartegruppen geladen", len(snap.Pools))
+	return e, nil
+}
+
+// run läuft bis ctx endet.
+func (e *economy) run(ctx context.Context) {
+	tick := time.NewTicker(tickInterval)
+	defer tick.Stop()
+	lastSave := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			e.save(context.Background())
+			return
+		case <-tick.C:
+		}
+		if err := e.process(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("Abrechnung: %v", err)
+		}
+		if time.Since(lastSave) >= saveInterval {
+			if err := e.refresh(ctx, false); err != nil && ctx.Err() == nil {
+				log.Printf("Fahrgastmodell aktualisieren: %v", err)
+			}
+			e.save(ctx)
+			lastSave = time.Now()
+		}
+	}
+}
+
+func (e *economy) save(ctx context.Context) {
+	if err := store.SaveTrafficState(ctx, e.pool, e.engine.Snapshot(gameNow())); err != nil {
+		log.Printf("Fahrgastmodell sichern: %v", err)
+	}
+}
+
+func gameNow() float64 { return game.GameTime(time.Now()) }
+
+// refresh übernimmt neue Stationen (nach einem Import oder mit force) und liest die Zugläufe
+// aller Spieler neu ein.
+func (e *economy) refresh(ctx context.Context, force bool) error {
+	g, err := e.cache.get(ctx)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if force || g.Version != e.version {
+		e.engine.SetStations(trafficStations(g))
+		e.version = g.Version
+	}
+	return e.loadRoutes(ctx, g)
+}
+
+// routesChanged: Ein Zuglauf wurde gespeichert oder gelöscht.
+func (e *economy) routesChanged(ctx context.Context) {
+	g, err := e.cache.get(ctx)
+	if err == nil {
+		e.mu.Lock()
+		err = e.loadRoutes(ctx, g)
+		e.mu.Unlock()
+	}
+	if err != nil {
+		log.Printf("Fahrgastmodell: Zugläufe einlesen: %v", err)
+	}
+}
+
+func (e *economy) loadRoutes(ctx context.Context, g *network.Graph) error {
+	routes, err := store.ListRoutes(ctx, e.pool, 0)
+	if err != nil {
+		return err
+	}
+	var lists [][]string
+	for _, rec := range routes {
+		if rec.NetworkVersion != g.Version || rec.Plan.Version != network.PlanVersion {
+			resolve(g, rec)
+			if err := store.UpdateResolved(ctx, e.pool, rec); err != nil {
+				return err
+			}
+		}
+		if rec.Status != "ok" || len(rec.Route.Steps) == 0 {
+			continue
+		}
+		lists = append(lists, haltKeys(g, rec.Route))
+	}
+	e.engine.SetRoutes(gameNow(), lists)
+	return nil
+}
+
+// haltKeys: Stationsschlüssel aller Halte eines Zuglaufs ("" wo keine Station).
+func haltKeys(g *network.Graph, r network.Route) []string {
+	sts := g.HaltStations(r)
+	keys := make([]string, len(sts))
+	for i, s := range sts {
+		if s != nil {
+			keys[i] = s.Key
+		}
+	}
+	return keys
+}
+
+func trafficStations(g *network.Graph) []traffic.Station {
+	out := make([]traffic.Station, 0, len(g.Stations))
+	for _, s := range g.Stations {
+		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
+			Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure})
+	}
+	return out
+}
+
+type haltEvent struct {
+	run   *store.PendingRun
+	index int
+	at    time.Time
+}
+
+// process rechnet alle Halte ab, deren Ankunftszeit erreicht ist.
+func (e *economy) process(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	runs, err := store.ListPendingRuns(ctx, e.pool)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	var events []haltEvent
+	for _, r := range runs {
+		for i := r.HaltsDone; i < len(r.HaltKeys) && i < len(r.HaltArr); i++ {
+			at := r.DepartedAt.Add(time.Duration(r.HaltArr[i] / game.GameSpeed * float64(time.Second)))
+			if at.After(now) {
+				break
+			}
+			events = append(events, haltEvent{r, i, at})
+		}
+		if len(r.HaltArr) < len(r.HaltKeys) { // sollte nicht vorkommen – nicht ewig hängen bleiben
+			r.HaltKeys = r.HaltKeys[:len(r.HaltArr)]
+		}
+	}
+	sort.Slice(events, func(i, j int) bool { return events[i].at.Before(events[j].at) })
+	for _, ev := range events {
+		r := ev.run
+		res := e.engine.Halt(traffic.HaltInput{
+			Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Load, Capacity: r.Capacity,
+		})
+		r.Load = res.Load
+		revenue := game.Euro(res.Revenue)
+		err := inTx(ctx, e.pool, func(tx pgx.Tx) error {
+			if err := store.SaveRunProgress(ctx, tx, r.ID, ev.index+1, res.Load, revenue, res.Boarded); err != nil {
+				return err
+			}
+			return store.BookFares(ctx, tx, r.PlayerID, r.ID, revenue, "Fahrgeld: "+r.RouteName)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// round1 rundet Fahrgastzahlen für die Anzeige.
+func round1(x float64) float64 { return math.Round(x*10) / 10 }

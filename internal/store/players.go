@@ -25,17 +25,16 @@ var ErrNotFound = errors.New("nicht gefunden")
 // ── Spieler ──────────────────────────────────────────────────────────────────
 
 type Player struct {
-	ID            int    `json:"id"`
-	Name          string `json:"name"`
-	VehicleTokens int    `json:"vehicle_tokens"`
-	BaseTokens    int    `json:"base_tokens"`
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	Money int64  `json:"money"` // Cent
 }
 
-const playerCols = `id, name, vehicle_tokens, base_tokens`
+const playerCols = `id, name, money`
 
 func scanPlayer(row pgx.Row) (*Player, error) {
 	p := &Player{}
-	err := row.Scan(&p.ID, &p.Name, &p.VehicleTokens, &p.BaseTokens)
+	err := row.Scan(&p.ID, &p.Name, &p.Money)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -54,17 +53,6 @@ func GetPlayer(ctx context.Context, db Querier, id int) (*Player, error) {
 	return scanPlayer(db.QueryRow(ctx, `SELECT `+playerCols+` FROM game.player WHERE id = $1`, id))
 }
 
-// AddTokens ändert die Kontingente. Fehler, wenn eins davon negativ würde.
-func AddTokens(ctx context.Context, db Querier, playerID, vehicles, bases int) error {
-	tag, err := db.Exec(ctx, `
-		UPDATE game.player SET vehicle_tokens = vehicle_tokens + $2, base_tokens = base_tokens + $3
-		WHERE id = $1 AND vehicle_tokens + $2 >= 0 AND base_tokens + $3 >= 0`, playerID, vehicles, bases)
-	if err == nil && tag.RowsAffected() == 0 {
-		return errors.New("Kontingent erschöpft")
-	}
-	return err
-}
-
 // ── Basen ────────────────────────────────────────────────────────────────────
 
 type Base struct {
@@ -74,18 +62,23 @@ type Base struct {
 	StationName string          `json:"station_name"`
 	Stop        network.HaltRef `json:"stop"`
 	Gauge       string          `json:"gauge"`
+	Slots       int             `json:"slots"`      // Stellplätze (Fahrzeuglimit)
+	SizeClass   int             `json:"size_class"` // Größenklasse beim Kauf (bestimmt den Preis weiterer Stellplätze)
+	Used        int             `json:"used"`       // belegte Stellplätze
 }
 
 func InsertBase(ctx context.Context, db Querier, b *Base) error {
 	stop, _ := json.Marshal(b.Stop)
 	return db.QueryRow(ctx, `
-		INSERT INTO game.base (player_id, mode, station_name, stop, gauge) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-		b.PlayerID, b.Mode, b.StationName, stop, b.Gauge).Scan(&b.ID)
+		INSERT INTO game.base (player_id, mode, station_name, stop, gauge, slots, size_class) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		b.PlayerID, b.Mode, b.StationName, stop, b.Gauge, b.Slots, b.SizeClass).Scan(&b.ID)
 }
 
 func ListBases(ctx context.Context, db Querier, playerID int) ([]*Base, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, player_id, mode, station_name, stop, gauge FROM game.base WHERE player_id = $1 ORDER BY id`, playerID)
+		SELECT b.id, b.player_id, b.mode, b.station_name, b.stop, b.gauge, b.slots, b.size_class,
+		       (SELECT count(*) FROM game.vehicle v WHERE v.home_base = b.id)
+		FROM game.base b WHERE b.player_id = $1 ORDER BY b.id`, playerID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +87,7 @@ func ListBases(ctx context.Context, db Querier, playerID int) ([]*Base, error) {
 	for rows.Next() {
 		b := &Base{}
 		var stop []byte
-		if err := rows.Scan(&b.ID, &b.PlayerID, &b.Mode, &b.StationName, &stop, &b.Gauge); err != nil {
+		if err := rows.Scan(&b.ID, &b.PlayerID, &b.Mode, &b.StationName, &stop, &b.Gauge, &b.Slots, &b.SizeClass, &b.Used); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(stop, &b.Stop); err != nil {
@@ -116,14 +109,15 @@ type Vehicle struct {
 	Composition  []string         `json:"composition"`        // Fahrzeuge vorne → hinten
 	Location     *network.HaltRef `json:"location,omitempty"` // nil = unterwegs
 	LocationName string           `json:"location_name,omitempty"`
+	HomeBase     *int             `json:"home_base,omitempty"` // Basis, deren Stellplatz es belegt
 }
 
-const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, ''), composition`
+const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, ''), composition, home_base`
 
 func scanVehicle(row pgx.Row) (*Vehicle, error) {
 	v := &Vehicle{}
 	var loc, comp []byte
-	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName, &comp)
+	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName, &comp, &v.HomeBase)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -148,9 +142,9 @@ func InsertVehicle(ctx context.Context, db Querier, v *Vehicle) error {
 	loc, _ := json.Marshal(v.Location)
 	comp, _ := json.Marshal(v.Composition)
 	return db.QueryRow(ctx, `
-		INSERT INTO game.vehicle (player_id, type, name, gauge, location, location_name, composition)
-		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		v.PlayerID, v.Type, v.Name, v.Gauge, loc, v.LocationName, comp).Scan(&v.ID)
+		INSERT INTO game.vehicle (player_id, type, name, gauge, location, location_name, composition, home_base)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		v.PlayerID, v.Type, v.Name, v.Gauge, loc, v.LocationName, comp, v.HomeBase).Scan(&v.ID)
 }
 
 func GetVehicle(ctx context.Context, db Querier, id int) (*Vehicle, error) {
@@ -216,6 +210,14 @@ type Run struct {
 	ArrivesAt      time.Time       `json:"arrives_at"`
 	EndStop        network.HaltRef `json:"-"`
 	EndName        string          `json:"end_name"`
+	// Wirtschaft
+	Fee        int64    `json:"fee"`        // Trassengebühr (Cent)
+	Revenue    int64    `json:"revenue"`    // bisherige Einnahmen (Cent)
+	Capacity   int      `json:"capacity"`   // Plätze
+	HaltKeys   []string `json:"-"`          // Stationsschlüssel je Halt (Fahrgastmodell)
+	HaltsDone  int      `json:"halts_done"` // abgerechnete Halte
+	OnBoard    float64  `json:"on_board"`   // Fahrgäste im Zug
+	Passengers float64  `json:"passengers"` // eingestiegen insgesamt
 }
 
 func InsertRun(ctx context.Context, db Querier, r *Run) error {
@@ -223,19 +225,22 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 	halts, _ := json.Marshal(r.Route.Halts)
 	names, _ := json.Marshal(r.HaltNames)
 	end, _ := json.Marshal(r.EndStop)
+	keys, _ := json.Marshal(r.HaltKeys)
 	return db.QueryRow(ctx, `
 		INSERT INTO game.run (vehicle_id, player_id, route_id, route_name, steps, halts, halt_names, profile,
-		                      network_version, departed_at, arrives_at, end_stop, end_name)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
 		r.VehicleID, r.PlayerID, r.RouteID, r.RouteName, steps, halts, names, []byte(r.Profile),
-		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName).Scan(&r.ID)
+		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys).Scan(&r.ID)
 }
 
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.
 func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 	rows, err := db.Query(ctx, `
 		SELECT r.id, r.vehicle_id, r.player_id, p.name, v.name, v.type, v.composition, r.route_id, r.route_name,
-		       r.steps, r.halts, r.halt_names, r.profile, r.network_version, r.departed_at, r.arrives_at, r.end_name
+		       r.steps, r.halts, r.halt_names, r.profile, r.network_version, r.departed_at, r.arrives_at, r.end_name,
+		       r.fee, r.revenue, r.capacity, r.halts_done, r.passengers,
+		       coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0)
 		FROM game.run r JOIN game.player p ON p.id = r.player_id JOIN game.vehicle v ON v.id = r.vehicle_id
 		WHERE r.status = 'running' ORDER BY r.id`)
 	if err != nil {
@@ -248,7 +253,8 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 		var steps, halts, names, comp []byte
 		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp,
 			&r.RouteID, &r.RouteName, &steps, &halts, &names, &r.Profile, &r.NetworkVersion,
-			&r.DepartedAt, &r.ArrivesAt, &r.EndName); err != nil {
+			&r.DepartedAt, &r.ArrivesAt, &r.EndName,
+			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &r.OnBoard); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames); err != nil {

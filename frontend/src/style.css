@@ -85,3 +85,13 @@ form#login input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; borde
 
 /* Zeichenfläche für fahrende Züge über der Karte */
 .train-overlay { position: absolute; top: 0; left: 0; pointer-events: none; }
+
+/* Wirtschaft */
+.neg { color: var(--error); }
+.pos { color: var(--ok); }
+table.ledger { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+table.ledger td { padding: 4px 2px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.ledger td.amount { text-align: right; white-space: nowrap; }
+.waiting { margin: 6px 0; padding: 4px 6px; background: #f3f4f6; border-radius: 6px; font-size: 12.5px; }
+.dest-list { max-height: 180px; overflow-y: auto; margin-top: 2px; }
+.dest-list > div { display: flex; justify-content: space-between; gap: 8px; }

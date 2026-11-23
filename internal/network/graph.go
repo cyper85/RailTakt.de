@@ -27,6 +27,7 @@ type Path struct {
 	Gauge       string  // z. B. "1435", "1000" oder "1435;1000"
 	Maxspeed    float64 // km/h aus OSM, 0 = unbekannt
 	Electrified string  // OSM electrified: contact_line, rail, no, … (leer = unbekannt)
+	Usage       string  // OSM usage: main, branch, industrial, tourism, … (leer = unbekannt)
 	Name        string  // Streckenname aus OSM (für Meldungen)
 	NodeIDs     []int64
 	Coords      [][2]float64 // [lon, lat] je Node
@@ -71,8 +72,9 @@ type Graph struct {
 	Paths       map[int]*Path
 	Stops       []*Stop
 	Zones       map[int]*Zone
-	trans       map[End][]End   // von einem Pfad-Ende erreichbare Pfad-Enden
-	nodeEnds    map[int64][]End // Pfad-Enden je Knoten
+	Stations    map[int]*Station // nur aus Load; in Tests ggf. leer
+	trans       map[End][]End    // von einem Pfad-Ende erreichbare Pfad-Enden
+	nodeEnds    map[int64][]End  // Pfad-Enden je Knoten
 	stopsByNode map[int64]*Stop
 	zoneOfNode  map[int64]*Zone
 }
@@ -85,6 +87,7 @@ func New(version string, nodes []*Node, paths []*Path, transitions []Transition,
 		Paths:       make(map[int]*Path, len(paths)),
 		Stops:       stops,
 		Zones:       make(map[int]*Zone, len(zones)),
+		Stations:    make(map[int]*Station),
 		trans:       make(map[End][]End),
 		nodeEnds:    make(map[int64][]End),
 		stopsByNode: make(map[int64]*Stop, len(stops)),
@@ -139,7 +142,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 
 	var paths []*Path
 	rows, err = pool.Query(ctx, `
-		SELECT id, from_node, to_node, length_m, coalesce(service, ''), railway, coalesce(gauge, ''), coalesce(maxspeed, ''), coalesce(electrified, ''), coalesce(name, ''),
+		SELECT id, from_node, to_node, length_m, coalesce(service, ''), railway, coalesce(gauge, ''), coalesce(maxspeed, ''), coalesce(electrified, ''), coalesce(name, ''), coalesce(usage, ''),
 		       node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates'
 		FROM net.path`)
 	if err != nil {
@@ -149,7 +152,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 		p := &Path{}
 		var coords []byte
 		var maxspeed string
-		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Name, &p.NodeIDs, &coords); err != nil {
+		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Name, &p.Usage, &p.NodeIDs, &coords); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(coords, &p.Coords); err != nil {
@@ -229,7 +232,13 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 		zoneList = append(zoneList, z)
 	}
 
-	return New(version, nodes, paths, transitions, stops, zoneList), nil
+	stations, err := loadStations(ctx, pool)
+	if err != nil {
+		return nil, fmt.Errorf("Stationen: %w", err)
+	}
+	g := New(version, nodes, paths, transitions, stops, zoneList)
+	g.Stations = stations
+	return g, nil
 }
 
 // ZoneOf liefert die Zone, zu der ein Knoten gehört (oder nil).

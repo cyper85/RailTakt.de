@@ -1,0 +1,482 @@
+package traffic
+
+import (
+	"math"
+	"sort"
+	"sync"
+)
+
+// minGroup: Kleinere Bruchteile von Fahrgästen steigen nicht ein (hält die Daten klein).
+const minGroup = 0.01
+
+// Group sind Fahrgäste im Zug mit gleicher Teilstrecke.
+type Group struct {
+	From  string  `json:"f"` // Einstiegsstation (Beginn der Teilstrecke)
+	To    string  `json:"t"` // Ziel
+	Level int     `json:"l"` // 0 = frisch, 1 = einmal umgestiegen, …
+	N     float64 `json:"n"`
+}
+
+type poolKey struct {
+	From, To string
+	Level    int
+}
+
+// pool: Wartende an einer Station mit gleichem Ziel.
+type pool struct {
+	W float64 // Wartende
+	T float64 // Spielzeit der letzten Berechnung
+}
+
+// service: Abfahrten an einer Station (gleitende Summe) für die Versorgung.
+type service struct {
+	D float64
+	T float64
+}
+
+// Engine hält den Zustand des Fahrgastmodells. Alle Methoden sind threadsicher.
+type Engine struct {
+	mu       sync.Mutex
+	nodes    map[string]*node
+	clusters map[int][]*node
+	reach    map[string]map[string]*pair // A → D → Nachfrage
+	pools    map[string]map[poolKey]*pool
+	service  map[string]*service
+}
+
+func NewEngine() *Engine {
+	return &Engine{
+		nodes: map[string]*node{}, clusters: map[int][]*node{}, reach: map[string]map[string]*pair{},
+		pools: map[string]map[poolKey]*pool{}, service: map[string]*service{},
+	}
+}
+
+// SetStations übernimmt die Stationen (nach einem Import). Danach SetRoutes aufrufen.
+func (e *Engine) SetStations(stations []Station) {
+	nodes, clusters := buildNodes(stations)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.nodes, e.clusters = nodes, clusters
+	e.reach = map[string]map[string]*pair{}
+}
+
+// SetRoutes legt fest, welche Relationen verbunden sind: Jeder Zuglauf (Liste der
+// Stationsschlüssel seiner Halte) verbindet jeden Halt mit allen späteren.
+// Neue Relationen beginnen mit null Wartenden.
+func (e *Engine) SetRoutes(now float64, routes [][]string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	reach := map[string]map[string]*pair{}
+	for _, halts := range routes {
+		for i, ak := range halts {
+			a := e.nodes[ak]
+			if a == nil {
+				continue
+			}
+			for _, dk := range halts[i+1:] {
+				d := e.nodes[dk]
+				if d == nil || d.cluster == a.cluster {
+					continue
+				}
+				if reach[ak] == nil {
+					reach[ak] = map[string]*pair{}
+				}
+				if reach[ak][dk] == nil {
+					if old := e.reach[ak][dk]; old != nil {
+						reach[ak][dk] = old
+					} else {
+						reach[ak][dk] = newPair(a, d)
+					}
+				}
+			}
+		}
+	}
+	e.reach = reach
+	// Wartende für Relationen, die es nicht mehr gibt, verfallen mit der Zeit von selbst
+	// (Rate 0). Für neue Relationen einen Startstand anlegen.
+	for ak, ds := range reach {
+		for dk := range ds {
+			k := poolKey{ak, dk, 0}
+			if e.poolOf(k) == nil {
+				e.setPool(k, &pool{T: now})
+			}
+		}
+	}
+}
+
+func (e *Engine) poolOf(k poolKey) *pool { return e.pools[k.From][k] }
+
+func (e *Engine) setPool(k poolKey, p *pool) {
+	if e.pools[k.From] == nil {
+		e.pools[k.From] = map[poolKey]*pool{}
+	}
+	e.pools[k.From][k] = p
+}
+
+// serviceLevel: Versorgung einer Station zwischen ServiceMin und 1.
+func (e *Engine) serviceLevel(key string, t float64) float64 {
+	s := e.service[key]
+	if s == nil {
+		return ServiceMin
+	}
+	d := s.D * math.Exp(-(t-s.T)/ServiceMemory)
+	return ServiceMin + (1-ServiceMin)*math.Min(1, d/ServiceFull)
+}
+
+func (e *Engine) addDeparture(key string, t float64) {
+	s := e.service[key]
+	if s == nil {
+		s = &service{T: t}
+		e.service[key] = s
+	}
+	s.D = s.D*math.Exp(-(t-s.T)/ServiceMemory) + 1
+	s.T = t
+}
+
+// advance führt einen Pool bis t nach. Frische Fahrgäste entstehen nur auf Level 0 und nur,
+// solange die Relation verbunden ist.
+func (e *Engine) advance(k poolKey, p *pool, t float64) {
+	if t <= p.T {
+		return
+	}
+	var pr *pair
+	if k.Level == 0 {
+		pr = e.reach[k.From][k.To]
+	}
+	if pr == nil {
+		p.W *= math.Exp(-(t - p.T) / Tau)
+		p.T = t
+		return
+	}
+	if t-p.T > 16*Tau { // lange nichts passiert: was vorher war, ist längst verfallen
+		p.W, p.T = 0, t-16*Tau
+	}
+	svc := e.serviceLevel(k.From, t)
+	for p.T < t {
+		end := math.Min(t, (math.Floor(p.T/3600)+1)*3600)
+		dt := end - p.T
+		r := pr.ratePerSecond(p.T) * svc
+		x := math.Exp(-dt / Tau)
+		p.W = p.W*x + r*Tau*(1-x)
+		p.T = end
+	}
+}
+
+// HaltInput beschreibt einen Halt einer Fahrt.
+type HaltInput struct {
+	Now      float64  // Spielzeit
+	Halts    []string // Stationsschlüssel aller Halte der Fahrt (leer = unbekannt)
+	Index    int      // dieser Halt
+	Load     []Group  // Fahrgäste im Zug vor dem Halt
+	Capacity int
+}
+
+// HaltResult ist das Ergebnis eines Halts.
+type HaltResult struct {
+	Load        []Group
+	Alighted    float64
+	Boarded     float64
+	Transferred float64 // davon steigen hier um
+	Revenue     float64 // Euro für die Fahrgäste, die hier ausgestiegen sind
+}
+
+// Halt: Aussteigen (und Bezahlen), Umsteigen, Einsteigen.
+func (e *Engine) Halt(in HaltInput) HaltResult {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	res := HaltResult{}
+	key := ""
+	if in.Index < len(in.Halts) {
+		key = in.Halts[in.Index]
+	}
+	here := e.nodes[key]
+
+	// 1. Aussteigen
+	var stay []Group
+	var arrived []Group
+	for _, g := range in.Load {
+		if g.To == key {
+			arrived = append(arrived, g)
+			continue
+		}
+		stay = append(stay, g)
+	}
+	for _, g := range arrived {
+		res.Alighted += g.N
+		if from := e.nodes[g.From]; from != nil && here != nil {
+			res.Revenue += g.N * Fare(Kilometers(from.Station, here.Station))
+		}
+	}
+
+	// 2. Umsteigen: ein Teil der Angekommenen fährt von hier (oder einer nahen Station,
+	// auch einer anderen Verkehrsart) weiter – aber nicht zu Halten dieser Fahrt.
+	if here != nil {
+		exclude := map[string]bool{}
+		for _, h := range in.Halts {
+			exclude[h] = true
+		}
+		for _, g := range arrived {
+			if g.Level >= MaxLevel {
+				continue
+			}
+			res.Transferred += e.transfer(here, g, exclude, in.Now)
+		}
+	}
+
+	// 3. Einsteigen: Wartende zu späteren Halten dieser Fahrt
+	load := stay
+	if here != nil && in.Index+1 < len(in.Halts) {
+		later := map[string]bool{}
+		for _, h := range in.Halts[in.Index+1:] {
+			if h != key {
+				later[h] = true
+			}
+		}
+		type cand struct {
+			k poolKey
+			p *pool
+		}
+		var cands []cand
+		waiting := 0.0
+		for k, p := range e.pools[key] {
+			if !later[k.To] {
+				continue
+			}
+			e.advance(k, p, in.Now)
+			if p.W >= minGroup {
+				cands = append(cands, cand{k, p})
+				waiting += p.W
+			}
+		}
+		free := float64(in.Capacity) - sum(load)
+		share := 1.0
+		if waiting > free {
+			share = math.Max(0, free) / waiting
+		}
+		sort.Slice(cands, func(i, j int) bool { return lessKey(cands[i].k, cands[j].k) })
+		for _, c := range cands {
+			n := c.p.W * share
+			if n < minGroup {
+				continue
+			}
+			c.p.W -= n
+			res.Boarded += n
+			load = addGroup(load, Group{From: c.k.From, To: c.k.To, Level: c.k.Level, N: n})
+		}
+		e.addDeparture(key, in.Now)
+	}
+	res.Load = load
+	return res
+}
+
+// transfer verteilt Umsteiger einer angekommenen Gruppe auf die Ziele, die vom
+// Umsteigeknoten aus verbunden sind. Liefert die Zahl der Umsteiger.
+func (e *Engine) transfer(here *node, g Group, exclude map[string]bool, now float64) float64 {
+	type target struct {
+		from, to *node
+		w        float64
+	}
+	var targets []target
+	total := 0.0
+	for _, s := range e.clusters[here.cluster] {
+		for dk, pr := range e.reach[s.Key] {
+			if exclude[dk] || dk == g.From || pr.to.cluster == here.cluster {
+				continue
+			}
+			w := pr.to.mass * distanceFactor(s.Mode, Kilometers(s.Station, pr.to.Station))
+			if w > 0 {
+				targets = append(targets, target{s, pr.to, w})
+				total += w
+			}
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	// 50 % steigen um, wenn es nur ein Ziel gibt, bis 70 % bei zehn und mehr Zielen.
+	share := 0.5 + 0.2*math.Min(1, float64(len(targets)-1)/9)
+	n := g.N * share
+	for _, t := range targets {
+		k := poolKey{t.from.Key, t.to.Key, g.Level + 1}
+		p := e.poolOf(k)
+		if p == nil {
+			p = &pool{T: now}
+			e.setPool(k, p)
+		}
+		e.advance(k, p, now)
+		p.W += n * t.w / total
+	}
+	return n
+}
+
+func sum(gs []Group) float64 {
+	s := 0.0
+	for _, g := range gs {
+		s += g.N
+	}
+	return s
+}
+
+func addGroup(gs []Group, g Group) []Group {
+	for i := range gs {
+		if gs[i].From == g.From && gs[i].To == g.To && gs[i].Level == g.Level {
+			gs[i].N += g.N
+			return gs
+		}
+	}
+	return append(gs, g)
+}
+
+func lessKey(a, b poolKey) bool {
+	if a.To != b.To {
+		return a.To < b.To
+	}
+	return a.Level < b.Level
+}
+
+// Waiting beschreibt die Wartenden an einer Station.
+type Waiting struct {
+	Service float64       `json:"service"` // Versorgung 0,1 … 1
+	Total   float64       `json:"total"`
+	ByDest  []WaitingDest `json:"by_destination"`
+	PerDay  float64       `json:"per_day"` // erwartete neue Fahrgäste je Tag bei heutiger Versorgung
+}
+
+type WaitingDest struct {
+	Key  string  `json:"key"`
+	Name string  `json:"name"`
+	N    float64 `json:"n"`
+}
+
+// WaitingAt liefert die Wartenden an einer Station (sortiert nach Anzahl).
+func (e *Engine) WaitingAt(key string, now float64) Waiting {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	w := Waiting{Service: e.serviceLevel(key, now)}
+	by := map[string]float64{}
+	for k, p := range e.pools[key] {
+		e.advance(k, p, now)
+		by[k.To] += p.W
+		w.Total += p.W
+	}
+	for dk, n := range by {
+		name := dk
+		if d := e.nodes[dk]; d != nil {
+			name = d.Name
+		}
+		if n >= 0.5 {
+			w.ByDest = append(w.ByDest, WaitingDest{dk, name, n})
+		}
+	}
+	sort.Slice(w.ByDest, func(i, j int) bool { return w.ByDest[i].N > w.ByDest[j].N })
+	for _, pr := range e.reach[key] {
+		for p := range numPurposes {
+			w.PerDay += pr.daily[p] * w.Service
+		}
+	}
+	return w
+}
+
+// ── Speichern und Laden ──────────────────────────────────────────────────────
+
+type Snapshot struct {
+	Pools   []SnapPool    `json:"pools"`
+	Service []SnapService `json:"service"`
+}
+
+type SnapPool struct {
+	From  string  `json:"f"`
+	To    string  `json:"t"`
+	Level int     `json:"l"`
+	W     float64 `json:"w"`
+	T     float64 `json:"ts"`
+}
+
+type SnapService struct {
+	Key string  `json:"k"`
+	D   float64 `json:"d"`
+	T   float64 `json:"ts"`
+}
+
+// Snapshot liefert den Zustand zum Speichern. Fast leere Umsteiger-Pools fallen weg.
+func (e *Engine) Snapshot(now float64) Snapshot {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var s Snapshot
+	for from, ps := range e.pools {
+		for k, p := range ps {
+			if k.Level > 0 || e.reach[k.From][k.To] == nil {
+				e.advance(k, p, now)
+				if p.W < 0.05 {
+					delete(ps, k)
+					continue
+				}
+			}
+			s.Pools = append(s.Pools, SnapPool{k.From, k.To, k.Level, p.W, p.T})
+		}
+		if len(ps) == 0 {
+			delete(e.pools, from)
+		}
+	}
+	for k, v := range e.service {
+		if v.D*math.Exp(-(now-v.T)/ServiceMemory) < 0.01 {
+			delete(e.service, k)
+			continue
+		}
+		s.Service = append(s.Service, SnapService{k, v.D, v.T})
+	}
+	return s
+}
+
+// Restore übernimmt einen gespeicherten Zustand (vor SetRoutes aufrufen).
+func (e *Engine) Restore(s Snapshot) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, p := range s.Pools {
+		e.setPool(poolKey{p.From, p.To, p.Level}, &pool{W: p.W, T: p.T})
+	}
+	for _, v := range s.Service {
+		e.service[v.Key] = &service{D: v.D, T: v.T}
+	}
+}
+
+// WaitingTotals liefert die Wartenden je Station (nur Stationen mit mindestens min Wartenden).
+func (e *Engine) WaitingTotals(now, min float64) map[string]float64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := map[string]float64{}
+	for key, ps := range e.pools {
+		total := 0.0
+		for k, p := range ps {
+			e.advance(k, p, now)
+			total += p.W
+		}
+		if total >= min {
+			out[key] = total
+		}
+	}
+	return out
+}
+
+// LoadByDestination fasst Fahrgäste im Zug nach Ziel zusammen (sortiert nach Anzahl).
+func (e *Engine) LoadByDestination(load []Group) []WaitingDest {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	by := map[string]float64{}
+	for _, g := range load {
+		by[g.To] += g.N
+	}
+	out := []WaitingDest{}
+	for k, n := range by {
+		if n < 0.5 {
+			continue
+		}
+		name := k
+		if d := e.nodes[k]; d != nil {
+			name = d.Name
+		}
+		out = append(out, WaitingDest{k, name, n})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].N > out[j].N })
+	return out
+}

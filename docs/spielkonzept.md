@@ -15,12 +15,12 @@ Ein Browser-Multiplayerspiel auf dem **echten Gleisnetz aus OpenStreetMap**. All
 einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber mit eigenem Konzept:
 
 - ✅ **Gleise gehören niemandem** („öffentliche Hand“). Spieler kaufen keine Strecken, sondern
-  zahlen Trassengebühren für deren Nutzung (🟡).
+  zahlen Trassengebühren für deren Nutzung (✅).
 - ✅ **Eisenbahn, Straßenbahn und Schmalspur** in einem Netz; Spurweite und Gleisart entscheiden,
   wer wo fahren darf.
 - ✅ Testgebiet **Thüringen** (mit 20 km Puffer).
-- 🟡 **Konkurrenz** um Fahrgäste und Waren – aber auch Zusammenarbeit, weil Umsteiger zwischen den
-  Linien verschiedener Spieler entstehen (Umsteigebonus).
+- ✅ **Konkurrenz** um Fahrgäste (Waren folgen) – aber auch Zusammenarbeit, weil Umsteiger zwischen den
+  Linien verschiedener Spieler entstehen: Jede Teilstrecke zahlt an den Spieler, der sie fährt.
 
 ## 2. Gleisnetz und Daten
 
@@ -83,33 +83,52 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ Die **Zugmitte** hält an der Halteposition – Züge stehen mittig am Bahnsteig.
 - ✅ **Spielzeit läuft 4× so schnell** wie echte Zeit, für alle gleich.
 - ✅ Live-Karte mit den Zügen aller Spieler, **Verfolgen-Kamera**, eigene Basen orange markiert.
-- 🟡 **Einstieg:** Startbasis an einem kleinen Bahnhof auf dem Land oder an einer
-  Straßenbahnhaltestelle (große Bahnhöfe zunächst zu teuer) → kleiner günstiger Zug → erste kurze
-  Linie (Trassengebühren vor Abfahrt begrenzen die Länge) → Fahrt von Hand auslösen → Rückfahrt planen.
+- ✅ **Einstieg:** Die erste Basis ist kostenlos, aber nur an einer kleinen Station (Klasse 6–7, Bahn
+  oder Straßenbahn) → günstiger Einsteigerzug (Schienenbus 8.000 €, alte Straßenbahn 6.000 €) aus dem
+  Startkapital von 20.000 € → Zuglauf planen → losschicken (Trassengebühr vorher) → Rückfahrt planen.
+  Kurze Hinweise im Reiter „Basen“.
 - 🟡 **Fahrpläne / Takt** sind eine Freischaltung (Züge 1–24 h, Straßenbahn 10–60 min).
 
-## 6. Wirtschaft 🟡
+## 6. Wirtschaft ✅
 
-Kontingente (Anzahl Züge/Basen) werden durch **Geld** ersetzt.
+✅ **Geld (Euro)** ersetzt die Kontingente. Startkapital 20.000 €. Alle Buchungen stehen im Reiter
+„Konto“. Regeln in `internal/game/economy.go`.
 
 **Ausgaben**
-- Fahrzeuge (bessere Fahrzeuge kosten mehr)
-- Basen – Preis je nach Bahnhofsgröße; **Vergrößerung** erhöht die Zahl der Stellplätze
-  (Fahrzeuglimit je Basis)
-- **Trassengebühr** vor jeder Fahrt: etwa Länge × Streckenklasse × Zuggewicht/-länge.
-  Einsteigerzüge kosten (fast) nichts, bringen aber auch wenig.
-- Reparaturen
-- **Freischaltungen:** regelmäßige Starts (Takt), Güterverkehr, Schnellzüge, Elektrozüge, Akkuzüge,
+- ✅ **Fahrzeuge** mit Neupreis je Einheit (Schienenbus 8.000 €, Elektrotriebzug 70.000 €, …).
+  Umbauen: angehängte Fahrzeuge zum Neupreis, abgehängte bringen 60 %. Verkaufen (nur an der Basis):
+  60 % des Neupreises.
+- ✅ **Basen** – Preis nach Größenklasse: Klasse 7: 5.000 € … Klasse 1: 400.000 € (Straßenbahn die
+  Hälfte, Schmalspur 60 %). Die erste Basis ist an Klasse 6–7 kostenlos.
+- ✅ **Stellplätze:** Jede Basis hat anfangs 2; jeder Zug belegt einen Stellplatz seiner Heimatbasis
+  (dort gekauft). Ein weiterer Stellplatz kostet 30 % des Basispreises (mindestens 2.000 €).
+- ✅ **Trassengebühr** vor jeder Fahrt; reicht das Geld nicht, fährt der Zug nicht. Der Planer zeigt sie
+  vor dem Losschicken an.
+  - Strecke: Zugkilometer × Streckensatz × Zugfaktor. Satz je km: Nebenbahn/unbekannt 1,20 €,
+    Hauptbahn (`usage=main`) 2,00 €, ab 200 km/h 3,50 €, Schmalspur 0,80 €, Straßenbahn 0,60 €.
+    Zugfaktor = √(Masse / 100 t), mindestens 0,4 – ein Schienenbus zahlt gut die Hälfte, ein
+    Intercity etwa das Doppelte eines Regionaltriebzugs.
+  - Stationsentgelt je Halt nach Größenklasse: Klasse 1: 40 € … Klasse 7: 0,50 € (Straßenbahn ein
+    Fünftel). Große Bahnhöfe sind lukrativ, aber teuer.
+  - Die Gebühr geht an niemanden – das Netz bleibt öffentlich.
+- 🟡 Reparaturen
+- 🟡 **Freischaltungen:** regelmäßige Starts (Takt), Güterverkehr, Schnellzüge, Elektrozüge, Akkuzüge,
   historische Züge, automatische Reparatur an der Basis
 
 **Einnahmen**
-- Fahrgäste × Entfernung × Tarif, Waren entsprechend
-- **Historische Züge / Sonderzüge** sind langsamer, bringen aber mehr Gewinn
+- ✅ **Fahrgeld** je Fahrgast und Teilstrecke: 0,60 € + 0,20 € je km **Luftlinie** (Umwege bringen
+  nichts – Fahrgäste zahlen für ihr Ziel). Bezahlt wird beim Aussteigen, gutgeschrieben Halt für Halt.
+- 🟡 Waren entsprechend
+- 🟡 **Historische Züge / Sonderzüge** sind langsamer, bringen aber mehr Gewinn
 
-## 7. Fahrgäste 🟡
+**Abstimmung** (mit `cmd/econsim`, echte Stationsdaten, eingeschwungener Zustand): alte Straßenbahn
+auf der Jenaer Linie Zwätzen–Göschwitz ≈ 160–230 € Gewinn je Fahrt, Schienenbus auf einer 16-km-
+Nebenbahn mit Kleinstadt am Ende ≈ 160 €. Die ersten Fahrten bringen deutlich weniger (Versorgung 10 %).
+
+## 7. Fahrgäste ✅
 
 **Bahnhofsgröße** (nicht aus der Weichenanzahl – das überschätzt Umsteige- und Rangierbahnhöfe
-wie Bebra). 🟡 Entschieden: **nur OSM**, damit es auch außerhalb Deutschlands funktioniert.
+wie Bebra). Entschieden: **nur OSM**, damit es auch außerhalb Deutschlands funktioniert.
 
 - **Einwohner aus Gebäuden, nicht aus Flächen:** Geschossfläche = Grundfläche × Geschosse
   (`building:levels`, sonst Standardwert je Gebäudeart). Reine Wohnfläche würde Plattenbau und
@@ -130,26 +149,43 @@ wie Bebra). 🟡 Entschieden: **nur OSM**, damit es auch außerhalb Deutschlands
   Score = Einwohner + 0,8 · Arbeitsplätze + Freizeit. Die Schwellen sind an den DB-Preisklassen der
   Thüringer Bahnhöfe kalibriert (gleiche Verteilung): 51 % treffen die Preisklasse genau, 89 %
   höchstens eine Klasse daneben. Analysewerkzeug zum Nachprüfen einzelner Orte: `cmd/buildingstats`.
-- ❓ Straßenbahnhaltestellen landen mit denselben Schwellen fast alle in Klasse 6–7 (kleines
-  Einzugsgebiet, dichte Haltestellenfolge) – eigene Schwellen für die Straßenbahn?
+- ✅ **Straßenbahn mit eigenen Schwellen** (19.000 / 11.500 / 8.300 / 6.900 / 5.100 / 2.000), so
+  gewählt, dass sich die Haltestellen genauso auf die Klassen verteilen wie die Bahnhöfe. Mit den
+  Bahn-Schwellen wären fast alle Haltestellen Klasse 6–7 gewesen.
 
-Werte werden beim Import berechnet und im Netz-Inspektor prüfbar gemacht.
+Werte werden beim Import berechnet und im Netz-Inspektor prüfbar gemacht; im Spiel zeigt ein Klick
+auf eine Halteposition Größe, Versorgung und Wartende nach Ziel.
 
-**Erzeugung** (Gravitationsmodell): Nachfrage A → B ∝ Größe(A) · Anziehung(B) / Entfernungsfaktor.
+**Erzeugung** ✅ (Gravitationsmodell, `internal/traffic`):
 
-- Nur für Ziele, die tatsächlich mit Zügen erreichbar sind
-- Je größer A, desto mehr Fahrgäste; Anteil je Ziel nach Größe von B
-- **Tageszeit:** morgens Wohnen → Arbeit, nachmittags umgekehrt, am Wochenende mehr Freizeit,
-  nachts wenig
-- **Versorgung:** anfangs 10 % des Möglichen; gute Abfuhr und Ankunft steigern das Aufkommen
-- **Umsteigen:** 50–70 % der an Umsteigepunkten ankommenden Fahrgäste werden zu neuen Fahrgästen
-  mit anderem Ziel – nie in Richtung einer Station, die schon auf ihrem bisherigen Weg lag
-- Fahrgäste **verfallen** nach einigen Stunden
+- ✅ **Nur zwischen verbundenen Stationen:** Ein gespeicherter Zuglauf **irgendeines Spielers**
+  verbindet jeden seiner Halte mit allen späteren (Richtung zählt – die Rückfahrt ist ein eigener
+  Zuglauf). Nur für diese Paare entstehen Fahrgäste.
+- ✅ Station A „könnte“ α · Größe(A) Fahrten am Tag erzeugen, wenn sie überallhin verbunden wäre;
+  Ziel D bekommt davon den Anteil, den seine Anziehung × Entfernungsfaktor an der Anziehung aller
+  Stationen derselben Verkehrsart hat. Neue Verbindungen zu großen Zielen bringen also viel.
+- ✅ **Fahrtzwecke mit Tagesgang:** Wohnen → Arbeit (morgens), Arbeit → Wohnen (nachmittags),
+  Wohnen → Freizeit/Einkauf und zurück (tagsüber, am Wochenende doppelt), nachts fast nichts.
+  Die Spielzeit (4×) hat Wochentage: Tag 0 ist ein Montag; ein Spieltag dauert 6 echte Stunden.
+- ✅ **Entfernung:** sehr kurze Wege fährt kaum jemand mit der Bahn, lange werden seltener
+  (Straßenbahn auf kürzere Wege abgestimmt).
+- ✅ **Versorgung:** anfangs 10 % des Möglichen; jede Abfahrt an der Station hebt sie, volle
+  Versorgung ab etwa 8 Abfahrten je Spieltag. Ohne Bedienung sinkt sie über einen Spieltag wieder.
+- ✅ **Wartende verfallen** mit einer Zeitkonstante von 3 Spielstunden.
+- ✅ **Einsteigen:** Ein Zug nimmt Wartende zu allen seinen späteren Halten mit, bis er voll ist
+  (Sitz- + Stehplätze); reicht der Platz nicht, anteilig je Ziel.
+- ✅ **Konkurrenz:** Wartende sind gemeinsam für alle Spieler – wer zuerst kommt, nimmt sie mit.
+- ✅ **Umsteigen, auch zwischen Bahn und Straßenbahn:** Stationen im Umkreis von 300 m bilden einen
+  Umsteigeknoten. Von den Ankommenden steigen 50 % (ein mögliches Ziel) bis 70 % (zehn und mehr) um
+  und warten dann an der Station des Knotens, von der ihr neues Ziel erreichbar ist – nie zu einem
+  Halt des Zuges, mit dem sie gekommen sind. Höchstens zweimal umsteigen.
+  Vereinfachung: Die Vorgeschichte wird nur eine Fahrt weit gemerkt.
 - ❓ **Zufriedenheit** der Fahrgäste
-- Fahrgäste und Waren einer Station sind **gemeinsam für alle Spieler** (Konkurrenz)
 
-Technisch: *rechnen statt simulieren* – wie viele Fahrgäste seit dem letzten Abruf entstanden bzw.
-verfallen sind, ergibt sich aus Rate × Zeit; Ein-/Ausstieg aus den Halt-Zeiten der Fahrten.
+Technisch: *rechnen statt simulieren* – je Paar (A → Ziel) nur Anzahl und Zeitpunkt; nachgeführt
+wird mit W(t) = W₀·e^(−Δt/τ) + r·τ·(1 − e^(−Δt/τ)) stundenweise. Ein Takt im Server (alle 2 s)
+rechnet alle fälligen Halte aller Fahrten in zeitlicher Reihenfolge ab und bucht die Einnahmen. Der
+Zustand wird jede Minute und beim Beenden in der Datenbank gesichert.
 
 ## 8. Störungen und Verschleiß 🟡
 
@@ -194,8 +230,8 @@ Passwort für die Entwicklung.
 | 2 | Zugläufe planen, Bahnhofsbereiche | ✅ |
 | 3 | Basen, Züge, Fahrten, Live-Karte | ✅ |
 | 4 | Zugbildung, Draufsichten, Halt mittig am Bahnsteig | ✅ |
-| 5 | Bahnhofsgröße (Einwohner, Flächennutzung, Freizeit, Preisklasse) | 🟡 als Nächstes |
-| 6 | Geld, Trassengebühr, Fahrgastmodell, Einsteiger-Ablauf | 🟡 |
-| 7 | Trassen und Konflikte, Störungen und Verschleiß | 🟡 |
+| 5 | Bahnhofsgröße (Einwohner, Flächennutzung, Freizeit, Preisklasse) | ✅ |
+| 6 | Geld, Trassengebühr, Fahrgastmodell, Einsteiger-Ablauf | ✅ |
+| 7 | Trassen und Konflikte, Störungen und Verschleiß | 🟡 als Nächstes |
 | 8 | Freischaltungen (Takt, Güterverkehr, …) | 🟡 |
 | – | Anmeldung über OAuth | 🟡 sobald Name/Domain feststehen |

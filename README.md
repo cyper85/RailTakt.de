@@ -69,13 +69,21 @@ Korrekturen) und `game` (Spielstand) bleiben erhalten.
 
 - **Anmelden** nur mit Namen (noch ohne Passwort; Spieler-ID im Header `X-Player`).
 - **Basen:** Bahnhof einer Verkehrsart (Eisenbahn, Straßenbahn, Schmalspur – ergibt sich aus dem
-  Gleis der gewählten Halteposition). Nur dort bekommt, verkauft und baut man Fahrzeuge um.
-  Startausstattung: 1 Basis, 2 Fahrzeuge; mit `DEV_MODE=1` lassen sich Kontingente aufstocken.
+  Gleis der gewählten Halteposition). Nur dort kauft, verkauft und baut man Fahrzeuge um. Jeder Zug
+  belegt einen Stellplatz seiner Heimatbasis (anfangs 2, ausbaubar).
+- **Geld** (`internal/game/economy.go`): Startkapital 20.000 €; die erste Basis ist an einer kleinen
+  Station (Klasse 6–7) kostenlos. Ausgaben: Basen (nach Größenklasse), Stellplätze, Fahrzeuge,
+  Trassengebühr vor jeder Fahrt (Strecke × Streckensatz × Zugfaktor + Stationsentgelte).
+  Einnahmen: Fahrgeld beim Aussteigen. Mit `DEV_MODE=1` gibt es Geld per Knopfdruck.
+- **Fahrgäste** (`internal/traffic`): Gravitationsmodell zwischen Stationen, die ein gespeicherter
+  Zuglauf verbindet; Tagesgang, Versorgung, Verfall, Umsteigen auch zwischen Bahn und Straßenbahn.
+  Ein Takt im Server rechnet alle fälligen Halte ab; der Zustand liegt in `game.traffic_state`.
+  Zum Abstimmen: `docker compose run --rm go go run ./cmd/econsim -route <id> [-back <id>] -train <einheiten> -every <min>`.
 - **Fahrzeuge** stehen im Inventar des Bahnhofs, an dem sie zuletzt angekommen sind – nie im
   Gleisfeld. Losschicken geht von jedem Gleis desselben Bahnhofs bzw. Bahnhofsbereichs, auf einem
   gespeicherten Zuglauf, der dort beginnt und zum Fahrzeug passt (Gleisart, Spurweite).
 - **Züge** werden aus Einheiten zusammengestellt (`internal/game/units.go`): Loks, Triebzüge,
-  Wagen, Steuerwagen. Kontingent zählt ganze Züge. Umbauen (an-/abhängen, umsortieren) nur an
+  Wagen, Steuerwagen. Umbauen (an-/abhängen, umsortieren) nur an
   Basen. Regeln: mindestens ein Antrieb; elektrische Züge nur unter Fahrdraht (OSM `electrified=no`
   sperrt, fehlende Angabe nicht); Wenden direkt mit Führerstand an beiden Enden, sonst muss die
   Lok umsetzen – das geht nur in Bahnhofsbereichen.
@@ -88,8 +96,8 @@ Korrekturen) und `game` (Spielstand) bleiben erhalten.
   Karte jeden Wagen maßstäblich entlang des Gleises. Eigene Grafiken einfach mit gleichem
   Dateinamen ersetzen. Fahrende Züge zeichnet eine eigene Zeichenfläche über der Karte in jedem
   Bild (`frontend/src/overlay.ts`) – über Kartenebenen würden sie ruckeln.
-- **Spielzeit** läuft für alle 4× so schnell wie echte Zeit. Ankünfte werden bei jeder Abfrage
-  abgeschlossen (kein Hintergrundjob); die Karte interpoliert die Zugpositionen im Browser.
+- **Spielzeit** läuft für alle 4× so schnell wie echte Zeit (mit Wochentagen; Tag 0 ist ein Montag).
+  Ankünfte werden bei jeder Abfrage abgeschlossen; die Karte interpoliert die Zugpositionen im Browser.
 - Fahrpläne/Takt sind bewusst noch nicht drin – sie sollen später freigespielt werden.
 
 ## Zugläufe

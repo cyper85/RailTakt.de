@@ -1,0 +1,73 @@
+package network
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Station ist ein Bahnhof bzw. eine Haltestelle mit ihrer geschätzten Größe
+// (siehe internal/demand). Haltepositionen (Stop) gehören zu einer Station.
+type Station struct {
+	ID        int
+	Key       string // stabil über Importe: OSM-Objekt, sonst Verkehrsart + Name + Lage
+	Name      string
+	Mode      string // rail | tram
+	Lon, Lat  float64
+	Residents float64
+	Jobs      float64
+	Leisure   float64
+	Class     int // 1 (sehr groß) … 7 (sehr klein); 7, wenn unbekannt
+}
+
+// StationKey bildet den stabilen Schlüssel einer Station.
+func StationKey(osmType string, osmID int64, mode, name string, lon, lat float64) string {
+	if osmType != "" && osmID != 0 {
+		return fmt.Sprintf("%s/%d", osmType, osmID)
+	}
+	return fmt.Sprintf("%s:%s@%.3f,%.3f", mode, name, lon, lat)
+}
+
+// loadStations liest die Stationen samt Größe.
+func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT id, coalesce(osm_type, ''), coalesce(osm_id, 0), coalesce(name, ''), mode, ST_X(geom), ST_Y(geom),
+		       coalesce(residents, 0), coalesce(jobs, 0), coalesce(leisure, 0), coalesce(size_class, 7)
+		FROM net.station`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int]*Station)
+	for rows.Next() {
+		s := &Station{}
+		var osmType string
+		var osmID int64
+		if err := rows.Scan(&s.ID, &osmType, &osmID, &s.Name, &s.Mode, &s.Lon, &s.Lat,
+			&s.Residents, &s.Jobs, &s.Leisure, &s.Class); err != nil {
+			return nil, err
+		}
+		s.Key = StationKey(osmType, osmID, s.Mode, s.Name, s.Lon, s.Lat)
+		out[s.ID] = s
+	}
+	return out, rows.Err()
+}
+
+// StationAt liefert die Station der Halteposition an einem Knoten (oder nil).
+func (g *Graph) StationAt(node int64) *Station {
+	s := g.StopAt(node)
+	if s == nil {
+		return nil
+	}
+	return g.Stations[s.Station]
+}
+
+// HaltStations liefert die Stationen aller Halte eines Zuglaufs (nil, wo unbekannt).
+func (g *Graph) HaltStations(r Route) []*Station {
+	out := make([]*Station, len(r.Halts))
+	for i, pos := range r.Halts {
+		out[i] = g.StationAt(g.NodeAt(r, pos))
+	}
+	return out
+}

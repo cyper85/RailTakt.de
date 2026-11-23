@@ -120,8 +120,7 @@ export const deleteRoute = (id: number) => request<void>(`/api/routes/${id}`, { 
 export interface Player {
   id: number;
   name: string;
-  vehicle_tokens: number;
-  base_tokens: number;
+  money: number; // Cent
 }
 
 export interface UnitType {
@@ -136,6 +135,8 @@ export interface UnitType {
   width_m: number;
   vmax_kmh: number;
   seats?: number;
+  standing?: number;
+  price: number; // Euro
   railways: string[];
   image: string;
 }
@@ -154,6 +155,8 @@ export interface TrainSpec {
   power_kw: number;
   vmax_kmh: number;
   seats: number;
+  capacity: number;
+  price: number; // Cent
   cab_both_ends: boolean;
   needs_catenary: boolean;
   mode: string;
@@ -165,6 +168,10 @@ export interface Base {
   station_name: string;
   place?: string;
   stop_node?: number;
+  slots: number;
+  used: number;
+  size_class: number;
+  slot_price: number; // Cent
 }
 
 export interface Vehicle {
@@ -177,6 +184,8 @@ export interface Vehicle {
   location_name?: string;
   place?: string; // fehlt = unterwegs
   at_base: boolean;
+  value: number; // Verkaufserlös (Cent)
+  home_base?: number;
 }
 
 export interface Me {
@@ -184,6 +193,7 @@ export interface Me {
   bases: Base[];
   vehicles: Vehicle[];
   game_speed: number;
+  game_time: number;
   dev_mode: boolean;
 }
 
@@ -210,11 +220,18 @@ export interface Run {
   departed_at: string;
   arrives_at: string;
   end_name: string;
+  fee: number; // Cent
+  revenue: number; // Cent
+  capacity: number;
+  halts_done: number;
+  on_board: number;
+  passengers: number;
 }
 
 export const login = (name: string) => post<Player>('/api/login', { name });
 export const loadMe = () => request<Me>('/api/me');
-export const loadUnits = () => request<{ units: UnitType[]; presets: Preset[]; game_speed: number }>('/api/units');
+export const loadUnits = () =>
+  request<{ units: UnitType[]; presets: Preset[]; game_speed: number; resale_share: number }>('/api/units');
 export const createBase = (stopNode: number) => post<Base>('/api/bases', { stop_node: stopNode });
 export const buyTrain = (baseId: number, what: { preset: string } | { units: string[] }) =>
   post<Vehicle>(`/api/bases/${baseId}/vehicles`, what);
@@ -222,5 +239,64 @@ export const rebuildTrain = (id: number, units: string[]) =>
   request<void>(`/api/vehicles/${id}`, { method: 'PATCH', body: JSON.stringify({ units }) });
 export const sellVehicle = (id: number) => request<void>(`/api/vehicles/${id}`, { method: 'DELETE' });
 export const dispatch = (vehicleId: number, routeId: number) => post<Run>('/api/runs', { vehicle_id: vehicleId, route_id: routeId });
-export const loadRuns = () => request<{ runs: Run[]; server_time: string; game_speed: number }>('/api/runs');
-export const devGrant = (vehicles: number, bases: number) => post<void>('/api/dev/grant', { vehicles, bases });
+export const loadRuns = () =>
+  request<{ runs: Run[]; server_time: string; game_speed: number; game_time: number }>('/api/runs');
+export const devGrant = (euro: number) => post<void>('/api/dev/grant', { euro });
+export const addSlot = (baseId: number) => post<void>(`/api/bases/${baseId}/slots`, {});
+
+export interface Fee {
+  track: number;
+  stations: number;
+  total: number;
+}
+
+export interface Quote {
+  route_id: number;
+  fee: Fee;
+  duration: number; // Spielsekunden
+  error?: string;
+}
+export const loadQuotes = (vehicleId: number) => request<Quote[]>(`/api/vehicles/${vehicleId}/quotes`);
+
+export interface LedgerEntry {
+  at: string;
+  amount: number;
+  kind: string;
+  text: string;
+}
+export const loadLedger = () => request<LedgerEntry[]>('/api/ledger');
+
+export interface StationInfo {
+  name: string;
+  mode: string;
+  size_class: number;
+  residents: number;
+  jobs: number;
+  leisure: number;
+  base_price: number; // Cent
+  has_base?: boolean;
+  free_start?: boolean;
+  first_base?: boolean;
+  waiting: {
+    service: number;
+    total: number;
+    per_day: number;
+    by_destination: { key: string; name: string; n: number }[] | null;
+  };
+}
+export const loadStation = (node: number) => request<StationInfo>(`/api/stations/at/${node}`);
+
+export interface DestCount {
+  key: string;
+  name: string;
+  n: number;
+}
+export interface WaitingAt {
+  name: string;
+  lon: number;
+  lat: number;
+  n: number;
+}
+export const loadWaiting = () => request<WaitingAt[]>('/api/waiting');
+export const loadRunLoad = (runId: number) =>
+  request<{ on_board: number; capacity: number; by_destination: DestCount[] }>(`/api/runs/${runId}/load`);
