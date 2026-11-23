@@ -9,7 +9,7 @@
     main { max-width: 480px; padding: 24px 16px; }
     h1 { font-size: 22px; margin: 0 0 8px; }
     p { margin: 0 0 16px; color: #4b5563; }
-    a.card { display: block; padding: 12px 16px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: inherit; text-decoration: none; }
+    a.card { display: block; margin-bottom: 10px; padding: 12px 16px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: inherit; text-decoration: none; }
     a.card:hover { border-color: #2563eb; }
     a.card b { display: block; }
     a.card span { color: #6b7280; font-size: 13px; }
@@ -19,6 +19,10 @@
   <main>
     <h1>Trainsimulator</h1>
     <p>Das Spiel entsteht hier. Bis dahin:</p>
+    <a class="card" href="/play/">
+      <b>Zugplaner</b>
+      <span>Zugläufe auf dem Gleisnetz zusammenklicken. (Vorher einmal bauen: <code>docker compose run --rm frontend npm run build</code> – oder mit Hot Reload unter Port 5173.)</span>
+    </a>
     <a class="card" href="/inspector/">
       <b>Netz-Inspektor</b>
       <span>Importiertes Gleisnetz prüfen: Pfade, Weichen, Haltepositionen, Signale und Auffälligkeiten mit OSM-Links.</span>

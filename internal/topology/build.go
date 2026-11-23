@@ -86,6 +86,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 	b.buildPaths()
 	b.buildTransitions()
 	b.buildSignals()
+	b.buildZones()
 	b.computeStats()
 	return b.net, nil
 }

@@ -51,15 +51,25 @@ const TOGGLES = [
   { label: 'Haltepositionen', layers: ['stops'], on: true },
   { label: 'Signale', layers: ['signals'], on: true },
   { label: 'Auffälligkeiten', layers: ['issues'], on: false },
+  { label: 'Vorfeld-Zonen', layers: ['zones-fill', 'zones-line'], on: true },
 ];
 
 map.on('load', async () => {
   map.addImage('arrow', arrowImage(), { sdf: true });
 
-  for (const name of ['paths', 'nodes', 'stations', 'stops', 'signals', 'issues']) {
+  for (const name of ['zones', 'paths', 'nodes', 'stations', 'stops', 'signals', 'issues']) {
     map.addSource(name, { type: 'geojson', data: `/api/layer/${name}` });
   }
 
+  // Vorfeld-Zonen unter den Gleisen
+  map.addLayer({
+    id: 'zones-fill', type: 'fill', source: 'zones',
+    paint: { 'fill-color': '#f59e0b', 'fill-opacity': 0.15 },
+  });
+  map.addLayer({
+    id: 'zones-line', type: 'line', source: 'zones',
+    paint: { 'line-color': '#d97706', 'line-width': 1.5, 'line-dasharray': [2, 1] },
+  });
   map.addLayer({
     id: 'paths-service', type: 'line', source: 'paths', filter: isService,
     paint: {
@@ -131,7 +141,7 @@ map.on('load', async () => {
 
 // ── Klick-Details ───────────────────────────────────────────────────────────
 
-const CLICKABLE = ['issues', 'stops', 'signals', 'nodes', 'stations', 'paths-main', 'paths-service'];
+const CLICKABLE = ['issues', 'stops', 'signals', 'nodes', 'stations', 'paths-main', 'paths-service', 'zones-fill'];
 let popup;
 
 map.on('click', async (e) => {
@@ -169,7 +179,7 @@ function setHighlight(pathIds) {
 
 const TITLES = {
   'paths-main': 'Pfad', 'paths-service': 'Pfad (Nebengleis)', nodes: 'Knoten', stations: 'Station',
-  stops: 'Halteposition', signals: 'Signal', issues: 'Auffälligkeit',
+  stops: 'Halteposition', signals: 'Signal', issues: 'Auffälligkeit', 'zones-fill': 'Vorfeld-Zone',
 };
 
 function describe(f) {
@@ -223,6 +233,7 @@ function buildPanel() {
   for (const [k, c] of Object.entries(COLORS.stop)) html += row(c, LABELS.stop[k]);
   for (const [k, c] of Object.entries(COLORS.signal)) html += row(c, LABELS.signal[k] + ' ▲');
   html += row('transparent; border:1.5px solid #ef4444', 'Station ohne Halteposition');
+  html += row('rgba(245,158,11,.3); border:1.5px dashed #d97706; border-radius:3px', 'Vorfeld-Zone');
   legend.innerHTML = html;
 }
 

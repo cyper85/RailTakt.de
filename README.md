@@ -23,20 +23,28 @@ docker compose run --rm go go run ./cmd/importer
 
 # 4. Server starten → http://localhost:8080  (Netz-Inspektor: /inspector/)
 docker compose up server
+
+# 5. Zugplaner (Frontend) entwickeln → http://localhost:5173/play/ (Hot Reload)
+docker compose up frontend
+#    oder bauen und vom Go-Server ausliefern lassen → http://localhost:8080/play/
+docker compose run --rm frontend npm run build
 ```
 
-Tests: `docker compose run --rm --no-deps go go test ./...`
+Tests: `docker compose run --rm --no-deps go go test ./...` ·
+Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typecheck`
 
 ## Aufbau
 
 | Verzeichnis          | Inhalt |
 |----------------------|--------|
 | `cmd/importer`       | Kommandozeilenprogramm: PBF → Netz → PostGIS |
-| `cmd/server`         | HTTP-Server: GeoJSON-API und Viewer |
+| `cmd/server`         | HTTP-Server: GeoJSON-API, Zuglauf-API, statische Seiten |
 | `internal/osmdata`   | PBF-Datei in den Speicher laden |
-| `internal/topology`  | Knoten, Pfade, Übergänge, Stationen/Haltepositionen, Signale |
-| `internal/store`     | Datenbankschema und Schreiben nach PostGIS |
-| `web/`               | Frontend; `web/inspector/` = Netz-Inspektor zum Prüfen der Importdaten |
+| `internal/topology`  | Import: Knoten, Pfade, Übergänge, Stationen/Haltepositionen, Signale |
+| `internal/network`   | Netz zur Laufzeit: Fortsetzungen, Zuglauf prüfen, stabil verankern und nachbauen |
+| `internal/store`     | Datenbankschemata (`net`, `custom`, `game`) und Zugriff |
+| `frontend/`          | Zugplaner (TypeScript + Vite + MapLibre), Build nach `web/play/` |
+| `web/`               | Startseite; `web/inspector/` = Netz-Inspektor zum Prüfen der Importdaten |
 | `scripts/`           | Datenaufbereitung mit osmium |
 
 ## Netzmodell
@@ -51,7 +59,26 @@ Tests: `docker compose run --rm --no-deps go go test ./...`
 - **Signale**: echte OSM-Signale plus virtuelle Blocksignale vor Weichen und hinter
   Haltepositionen (nicht bei Straßenbahnen – die fahren auf Sicht).
 
-Datenbank: Schema `net` wird bei jedem Import neu aufgebaut, Schema `custom` (eigene
-Korrekturen) bleibt erhalten.
+Datenbank: Schema `net` wird bei jedem Import neu aufgebaut, die Schemata `custom` (eigene
+Korrekturen) und `game` (Spielstand) bleiben erhalten.
+
+## Zugläufe
+
+Ein Zuglauf ist eine Folge von Pfaden mit Fahrtrichtung plus die Positionen, an denen der Zug
+hält. Geplant wird auf zwei Ebenen:
+
+- **Freie Strecke:** Der Spieler entscheidet an jeder Weiche selbst.
+- **Bahnhofsbereiche (Vorfeld-Zonen):** Der Importer erkennt sie aus der Weichendichte (Weichen
+  < 300 m auseinander, Bahnsteiggleise bis 1 500 m; Rangier-/Anschlussgleise trennen). Darin
+  wählt der Spieler nur Halt (festes Gleis, „beliebiges Gleis“ oder Durchfahrt) und Ausfahrt.
+  Den Weg durch die Weichen sucht ein Dijkstra innerhalb der Zone – später soll das der Betrieb
+  dynamisch entscheiden.
+
+Weil Pfad-IDs bei jedem Import neu vergeben werden, speichern wir zusätzlich einen **Plan**: nur
+die Absichten des Spielers (Weiche X Richtung Gleispunkt Y, Wenden an Z, Zone: Halt + Ausfahrt),
+verankert an OSM-Node-IDs und Koordinaten. Nach einem Neuimport baut der Server den Zuglauf
+daraus nach. Gelingt das nicht (z. B. Weiche abgebaut), wird er mit Begründung als „prüfen“
+markiert statt stillschweigend verändert. Pläne im alten Format (vor den Zonen) werden beim
+Laden automatisch umgestellt.
 
 Kartendaten © OpenStreetMap-Mitwirkende, ODbL.

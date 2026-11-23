@@ -1,0 +1,266 @@
+import { stepKey, type Graph, type Step, type StopInfo, type Zone } from './graph';
+
+/** Zustand eines Zuglaufs in Planung. Positionen wie im Backend:
+ *  0 = Startknoten, i = Knoten am Ende von steps[i-1]. */
+interface Snapshot {
+  steps: Step[];
+  halts: number[];
+  anyTrack: number[];
+}
+
+export interface StopAlong {
+  pos: number;
+  stop: StopInfo;
+  inZone: boolean;
+}
+
+/** Eine farbige Option auf der Karte: Schritte, die angehängt werden, und eine Vorschau. */
+export interface LineChoice {
+  append: Step[];
+  preview: Step[];
+}
+
+/** Halt in einem Bahnhofsbereich. */
+export interface HaltChoice {
+  stop: StopInfo;
+  path: Step[];
+  anyTrack: boolean;
+}
+
+/** Was an der Spitze des Zuglaufs gerade zu entscheiden ist. */
+export type View =
+  | { mode: 'open'; lines: LineChoice[]; canReverse: boolean }
+  | { mode: 'zoneEntry'; zone: Zone; lines: LineChoice[]; halts: HaltChoice[] }
+  | { mode: 'zoneHalt'; zone: Zone; lines: LineChoice[]; stop: StopInfo }
+  | { mode: 'zoneStart'; zone: Zone; lines: LineChoice[] };
+
+const MAX_AUTO_STEPS = 5000;
+const PREVIEW_LENGTH = 30000;
+
+export class Planner {
+  steps: Step[] = [];
+  halts = new Set<number>();
+  anyTrack = new Set<number>();
+  startNode: number | null = null;
+  private history: Snapshot[] = [];
+
+  constructor(private readonly graph: Graph) {}
+
+  get started(): boolean {
+    return this.startNode !== null;
+  }
+
+  /** Knoten an der Spitze des Zuglaufs (dort wird als Nächstes entschieden). */
+  get tipNode(): number | null {
+    const tip = this.steps.at(-1);
+    return tip ? this.graph.exit(tip) : this.startNode;
+  }
+
+  nodeAt(pos: number): number {
+    if (this.steps.length === 0) return this.startNode!;
+    return pos === 0 ? this.graph.entry(this.steps[0]) : this.graph.exit(this.steps[pos - 1]);
+  }
+
+  /** Was ist an der Spitze zu entscheiden? (Bei Zonen inklusive Wegsuche.) */
+  view(): View | null {
+    if (this.startNode === null) return null;
+    const g = this.graph;
+    const tip = this.steps.at(-1);
+
+    if (!tip) {
+      const zone = g.zoneOf(this.startNode);
+      if (zone) {
+        return { mode: 'zoneStart', zone, lines: this.exitChoices(zone, g.departures(this.startNode)) };
+      }
+      return { mode: 'open', lines: g.departures(this.startNode).map((s) => this.stepChoice(s)), canReverse: false };
+    }
+
+    const node = g.exit(tip);
+    const zone = g.zoneOf(node);
+    if (zone && zone.paths.has(tip.path)) {
+      // Innerhalb einer Zone steht die Spitze nur nach "Halt wählen" – also am Halt.
+      return { mode: 'zoneHalt', zone, stop: g.stopAt(node)!, lines: this.exitChoices(zone, g.departuresAfterHalt(tip)) };
+    }
+    if (zone) {
+      const starts = g.continuations(tip);
+      return { mode: 'zoneEntry', zone, lines: this.exitChoices(zone, starts), halts: this.haltChoices(zone, starts) };
+    }
+    return {
+      mode: 'open',
+      lines: g.continuations(tip).map((s) => this.stepChoice(s)),
+      canReverse: g.canReverse(node),
+    };
+  }
+
+  private stepChoice(s: Step): LineChoice {
+    return { append: [s], preview: [s, ...this.follow(s, PREVIEW_LENGTH)] };
+  }
+
+  /** Ausfahrten aus einer Zone, zusammengefasst nach Ziel: Alle Ausfahrten, die zum selben
+   *  nächsten Bahnhofsbereich bzw. zur selben nächsten Weiche führen (z. B. die beiden Gleise
+   *  einer zweigleisigen Strecke), sind für den Spieler eine Richtung. Angeboten wird der
+   *  kürzeste Weg; welches Gleis der Zug nimmt, soll später der Betrieb entscheiden. */
+  private exitChoices(zone: Zone, starts: Step[]): LineChoice[] {
+    const g = this.graph;
+    const best = new Map<string, { choice: LineChoice; cost: number; deadEnd: boolean }>();
+    for (const { path } of g.zoneExits(zone, starts)) {
+      const preview = [...path, ...this.follow(path[path.length - 1], PREVIEW_LENGTH)];
+      const end = preview[preview.length - 1];
+      const next = g.entersZone(end);
+      if (next?.id === zone.id) continue; // führt nur zurück in denselben Bereich
+      const key = next ? `zone:${next.id}` : `node:${g.exit(end)}`;
+      const cost = g.pathCost(path);
+      const deadEnd = !next && g.continuations(end).length === 0;
+      const old = best.get(key);
+      if (!old || cost < old.cost) best.set(key, { choice: { append: path, preview }, cost, deadEnd });
+    }
+    return [...best.values()]
+      .sort((a, b) => Number(a.deadEnd) - Number(b.deadEnd) || a.cost - b.cost)
+      .map((x) => x.choice);
+  }
+
+  private haltChoices(zone: Zone, starts: Step[]): HaltChoice[] {
+    const out: HaltChoice[] = [];
+    const bestPerStation = new Map<string, HaltChoice>();
+    for (const [node, path] of this.graph.zoneHalts(zone, starts)) {
+      const stop = this.graph.stopAt(node)!;
+      out.push({ stop, path, anyTrack: false });
+      const best = bestPerStation.get(stop.station);
+      if (!best || this.graph.pathCost(path) < this.graph.pathCost(best.path)) {
+        bestPerStation.set(stop.station, { stop, path, anyTrack: true });
+      }
+    }
+    out.sort(
+      (a, b) =>
+        a.stop.station.localeCompare(b.stop.station, 'de') ||
+        (a.stop.trackRef ?? '').localeCompare(b.stop.trackRef ?? '', 'de', { numeric: true }),
+    );
+    // "Beliebiges Gleis" nur anbieten, wenn eine Station mehrere Gleise hat.
+    const counts = new Map<string, number>();
+    for (const h of out) counts.set(h.stop.station, (counts.get(h.stop.station) ?? 0) + 1);
+    const any = [...bestPerStation.values()].filter((h) => counts.get(h.stop.station)! > 1);
+    return [...any, ...out];
+  }
+
+  start(stopNode: number) {
+    this.reset();
+    this.startNode = stopNode;
+    this.halts.add(0);
+  }
+
+  reset() {
+    this.steps = [];
+    this.halts = new Set();
+    this.anyTrack = new Set();
+    this.startNode = null;
+    this.history = [];
+  }
+
+  /** Farbige Option wählen (Weiche auf freier Strecke oder Ausfahrt aus einer Zone). */
+  chooseLine(choice: LineChoice) {
+    this.snapshot();
+    this.steps.push(...choice.append);
+    this.autoAdvance();
+  }
+
+  /** In einer Zone an einem Gleis halten. */
+  chooseHalt(choice: HaltChoice) {
+    this.snapshot();
+    this.steps.push(...choice.path);
+    this.halts.add(this.steps.length);
+    if (choice.anyTrack) this.anyTrack.add(this.steps.length);
+  }
+
+  /** Richtung an der Spitze wechseln (freie Strecke). */
+  reverse() {
+    const tip = this.steps.at(-1);
+    if (!tip || !this.graph.canReverse(this.graph.exit(tip))) return;
+    this.snapshot();
+    this.steps.push({ path: tip.path, dir: tip.dir === 1 ? -1 : 1 });
+    this.autoAdvance();
+  }
+
+  /** An einer bereits passierten Halteposition (freie Strecke) wenden: alles danach verwerfen. */
+  reverseAt(pos: number) {
+    if (pos < 1 || pos > this.steps.length || !this.graph.canReverse(this.nodeAt(pos))) return;
+    this.snapshot();
+    const back = this.steps[pos - 1];
+    this.steps = this.steps.slice(0, pos);
+    this.halts = new Set([...this.halts].filter((h) => h <= pos));
+    this.anyTrack = new Set([...this.anyTrack].filter((h) => h <= pos));
+    this.halts.add(pos); // zum Wenden muss der Zug ohnehin halten
+    this.steps.push({ path: back.path, dir: back.dir === 1 ? -1 : 1 });
+    this.autoAdvance();
+  }
+
+  toggleHalt(pos: number) {
+    if (pos === 0) return; // Start ist immer ein Halt
+    this.snapshot();
+    if (this.halts.has(pos)) {
+      this.halts.delete(pos);
+      this.anyTrack.delete(pos);
+    } else {
+      this.halts.add(pos);
+    }
+  }
+
+  canUndo(): boolean {
+    return this.history.length > 0;
+  }
+
+  undo() {
+    const s = this.history.pop();
+    if (!s) return;
+    this.steps = s.steps;
+    this.halts = new Set(s.halts);
+    this.anyTrack = new Set(s.anyTrack);
+  }
+
+  /** Fährt weiter, solange es nur eine Möglichkeit gibt und kein Bahnhofsbereich kommt. */
+  private autoAdvance() {
+    const tip = this.steps.at(-1)!;
+    this.steps.push(...this.follow(tip, Infinity, new Set(this.steps.map(stepKey))));
+  }
+
+  private follow(from: Step, maxLength: number, seen = new Set([stepKey(from)])): Step[] {
+    const out: Step[] = [];
+    let cur = from;
+    let length = 0;
+    for (let i = 0; i < MAX_AUTO_STEPS && length < maxLength; i++) {
+      if (this.graph.entersZone(cur)) break; // im Bahnhofsbereich entscheidet der Spieler
+      const opts = this.graph.continuations(cur);
+      if (opts.length !== 1 || seen.has(stepKey(opts[0]))) break;
+      cur = opts[0];
+      seen.add(stepKey(cur));
+      out.push(cur);
+      length += this.graph.path(cur.path).length;
+    }
+    return out;
+  }
+
+  /** Haltepositionen entlang des Zuglaufs. In Zonen nur die, an denen gehalten wird –
+   *  wo der Zug dort langfährt, bestimmt ohnehin der Betrieb. */
+  stopsAlong(): StopAlong[] {
+    if (this.startNode === null) return [];
+    const out: StopAlong[] = [];
+    for (let pos = 0; pos <= this.steps.length; pos++) {
+      const node = this.nodeAt(pos);
+      const stop = this.graph.stopAt(node);
+      const inZone = this.graph.zoneOf(node) !== undefined;
+      if (stop && (!inZone || this.halts.has(pos))) out.push({ pos, stop, inZone });
+    }
+    return out;
+  }
+
+  /** Zuglauf zum Speichern: endet am letzten Halt. */
+  result(): { steps: Step[]; halts: number[]; any_track: number[] } | null {
+    const halts = [...this.halts].sort((a, b) => a - b);
+    const last = halts.at(-1) ?? 0;
+    if (last === 0) return null;
+    return { steps: this.steps.slice(0, last), halts, any_track: [...this.anyTrack].sort((a, b) => a - b) };
+  }
+
+  private snapshot() {
+    this.history.push({ steps: [...this.steps], halts: [...this.halts], anyTrack: [...this.anyTrack] });
+  }
+}

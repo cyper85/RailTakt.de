@@ -42,6 +42,12 @@ func (b *builder) computeStats() {
 	for _, sig := range b.net.Signals {
 		s["signals."+sig.Source+"."+sig.Type]++
 	}
+	s["zones"] = len(b.net.Zones)
+	for _, z := range b.net.Zones {
+		s["zones.ports"] += len(z.Ports)
+		s["zones.switches"] += z.Switches
+		s["zones.with_stop"] += min(z.Stops, 1)
+	}
 	for k, v := range b.issueCount {
 		s["issues."+k] = v
 	}

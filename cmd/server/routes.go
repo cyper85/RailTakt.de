@@ -1,0 +1,204 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/network"
+	"trainsimulator/internal/store"
+)
+
+// graphCache hält den Graphen im Speicher und lädt ihn neu, sobald ein neuer
+// Import in der Datenbank liegt. So muss der Server nach einem Import nicht
+// neu gestartet werden.
+type graphCache struct {
+	pool *pgxpool.Pool
+	mu   sync.Mutex // schützt g: HTTP-Handler laufen in Go parallel (je Anfrage eine Goroutine)
+	g    *network.Graph
+}
+
+func (c *graphCache) get(ctx context.Context) (*network.Graph, error) {
+	var version string
+	if err := c.pool.QueryRow(ctx, `SELECT value::text FROM net.import_meta WHERE key = 'imported_at'`).Scan(&version); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.g == nil || c.g.Version != version {
+		g, err := network.Load(ctx, c.pool)
+		if err != nil {
+			return nil, err
+		}
+		log.Printf("Netz geladen: %d Knoten, %d Pfade (Import %s)", len(g.Nodes), len(g.Paths), g.Version)
+		c.g = g
+	}
+	return c.g, nil
+}
+
+func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
+	cache := &graphCache{pool: pool}
+
+	// Der befahrbare Graph in kompakter Form für den Planer im Browser.
+	// Geometrien und Haltepositionen kommen aus /api/layer/paths und /api/layer/stops.
+	mux.HandleFunc("GET /api/graph", func(w http.ResponseWriter, r *http.Request) {
+		var body []byte
+		err := pool.QueryRow(r.Context(), `
+			SELECT json_build_object(
+			  'version', (SELECT value::text FROM net.import_meta WHERE key = 'imported_at'),
+			  'nodes', (SELECT json_agg(json_build_array(id, kind, can_reverse)) FROM net.node),
+			  'transitions', (SELECT json_agg(json_build_array(node_id, path_a, end_a, path_b, end_b)) FROM net.transition),
+			  'zones', (SELECT json_agg(json_build_array(z.id, z.name,
+			      (SELECT json_agg(node_id) FROM net.zone_node WHERE zone_id = z.id),
+			      (SELECT json_agg(path_id) FROM net.zone_path WHERE zone_id = z.id))) FROM net.zone z))`,
+		).Scan(&body)
+		writeRaw(w, body, err)
+	})
+
+	mux.HandleFunc("GET /api/routes", func(w http.ResponseWriter, r *http.Request) {
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		routes, err := store.ListRoutes(r.Context(), pool)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		// Zugläufe aus einem älteren Import bzw. mit altem Planformat auf das aktuelle
+		// Netz übertragen.
+		for _, rec := range routes {
+			if rec.NetworkVersion == g.Version && rec.Plan.Version == network.PlanVersion {
+				continue
+			}
+			resolve(g, rec)
+			if err := store.UpdateResolved(r.Context(), pool, rec); err != nil {
+				serverError(w, err)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, nonNilSlice(routes))
+	})
+
+	mux.HandleFunc("POST /api/routes", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name  string        `json:"name"`
+			Route network.Route `json:"route"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			clientError(w, "ungültiges JSON: "+err.Error())
+			return
+		}
+		req.Name = strings.TrimSpace(req.Name)
+		if req.Name == "" {
+			clientError(w, "Name fehlt")
+			return
+		}
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		plan, err := g.PlanFor(req.Route) // prüft den Zuglauf und erzeugt die stabile Form
+		if err != nil {
+			clientError(w, err.Error())
+			return
+		}
+		rec := &store.RouteRecord{
+			Name: req.Name, Plan: plan, Halts: plan.Halts(), Route: req.Route, Length: plan.Length,
+			NetworkVersion: g.Version, Status: "ok",
+		}
+		if err := store.InsertRoute(r.Context(), pool, rec); err != nil {
+			serverError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, rec)
+	})
+
+	mux.HandleFunc("DELETE /api/routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			clientError(w, "ungültige ID")
+			return
+		}
+		found, err := store.DeleteRoute(r.Context(), pool, id)
+		switch {
+		case err != nil:
+			serverError(w, err)
+		case !found:
+			http.NotFound(w, r)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+}
+
+// resolve baut einen Zuglauf auf dem aktuellen Netz nach und setzt den Status.
+func resolve(g *network.Graph, rec *store.RouteRecord) {
+	rec.NetworkVersion = g.Version
+	var route network.Route
+	var err error
+	if rec.Plan.IsLegacy() {
+		// Altes Format: nachbauen und gleich auf das neue Format (mit Bahnhofsbereichen)
+		// umstellen. Der Plan wird dabei ersetzt.
+		if route, err = g.ResolveLegacy(rec.Plan); err == nil {
+			var plan network.Plan
+			if plan, err = g.PlanFor(route); err == nil {
+				rec.Plan, rec.Halts = plan, plan.Halts()
+			} else {
+				err = fmt.Errorf("Umstellung auf Bahnhofsbereiche: %w", err)
+			}
+		}
+	} else {
+		route, err = g.Resolve(rec.Plan)
+	}
+	if err != nil {
+		// Der Plan bleibt erhalten – nur die aufgelöste Form passt nicht mehr.
+		rec.Route = network.Route{}
+		rec.Status, rec.Problem = "review", err.Error()
+		return
+	}
+	rec.Route, rec.Length = route, g.Length(route)
+	rec.Status, rec.Problem = "ok", ""
+	// Deutlich andere Länge: vermutlich eine andere Strecke erwischt – prüfen lassen.
+	if diff := rec.Length - rec.Plan.Length; diff > 0.05*rec.Plan.Length || -diff > 0.05*rec.Plan.Length {
+		rec.Status = "review"
+		rec.Problem = "Länge hat sich nach dem Neuimport um mehr als 5 % geändert"
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("JSON schreiben: %v", err)
+	}
+}
+
+func clientError(w http.ResponseWriter, msg string) {
+	writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Printf("Fehler: %v", err)
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "interner Fehler"})
+}
+
+func nonNilSlice[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}

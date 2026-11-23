@@ -1,0 +1,127 @@
+package store
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/network"
+)
+
+//go:embed game.sql
+var gameSQL string
+
+// MigrateGame legt das Spiel-Schema an, falls es fehlt.
+func MigrateGame(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, gameSQL)
+	return err
+}
+
+// RouteRecord ist ein gespeicherter Zuglauf.
+type RouteRecord struct {
+	ID             int               `json:"id"`
+	Name           string            `json:"name"`
+	Plan           network.Plan      `json:"plan"`
+	Halts          []network.HaltRef `json:"halts"` // Halte in Fahrtreihenfolge (aus dem Plan, für Anzeige)
+	Route          network.Route     `json:"route"`
+	Length         float64           `json:"length_m"`
+	NetworkVersion string            `json:"-"`
+	Status         string            `json:"status"`
+	Problem        string            `json:"problem,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
+}
+
+func InsertRoute(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) error {
+	plan, steps, halts, anyTrack, err := marshalRoute(r)
+	if err != nil {
+		return err
+	}
+	return pool.QueryRow(ctx, `
+		INSERT INTO game.route (name, plan, steps, halts, any_track, length_m, network_version, status, problem)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''))
+		RETURNING id, created_at`,
+		r.Name, plan, steps, halts, anyTrack, r.Length, r.NetworkVersion, r.Status, r.Problem,
+	).Scan(&r.ID, &r.CreatedAt)
+}
+
+// UpdateResolved speichert eine neu aufgelöste Form (nach einem Neuimport) samt
+// Plan (der bei der Umstellung alter Pläne ersetzt wird).
+func UpdateResolved(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) error {
+	plan, steps, halts, anyTrack, err := marshalRoute(r)
+	if err != nil {
+		return err
+	}
+	_, err = pool.Exec(ctx, `
+		UPDATE game.route SET plan = $9, steps = $2, halts = $3, any_track = $8, length_m = $4, network_version = $5,
+		       status = $6, problem = nullif($7, ''), updated_at = now()
+		WHERE id = $1`,
+		r.ID, steps, halts, r.Length, r.NetworkVersion, r.Status, r.Problem, anyTrack, plan)
+	return err
+}
+
+func ListRoutes(ctx context.Context, pool *pgxpool.Pool) ([]*RouteRecord, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT id, name, plan, steps, halts, any_track, length_m, network_version, status, coalesce(problem, ''), created_at
+		FROM game.route ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*RouteRecord
+	for rows.Next() {
+		r := &RouteRecord{}
+		var plan, steps, halts, anyTrack []byte
+		if err := rows.Scan(&r.ID, &r.Name, &plan, &steps, &halts, &anyTrack, &r.Length, &r.NetworkVersion,
+			&r.Status, &r.Problem, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		if err := unmarshalAll(plan, &r.Plan, steps, &r.Route.Steps, halts, &r.Route.Halts, anyTrack, &r.Route.AnyTrack); err != nil {
+			return nil, fmt.Errorf("Zuglauf %d: %w", r.ID, err)
+		}
+		r.Halts = r.Plan.Halts()
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func DeleteRoute(ctx context.Context, pool *pgxpool.Pool, id int) (bool, error) {
+	tag, err := pool.Exec(ctx, `DELETE FROM game.route WHERE id = $1`, id)
+	return tag.RowsAffected() > 0, err
+}
+
+func marshalRoute(r *RouteRecord) (plan, steps, halts, anyTrack []byte, err error) {
+	if plan, err = json.Marshal(r.Plan); err != nil {
+		return
+	}
+	if steps, err = json.Marshal(nonNil(r.Route.Steps)); err != nil {
+		return
+	}
+	if halts, err = json.Marshal(nonNil(r.Route.Halts)); err != nil {
+		return
+	}
+	anyTrack, err = json.Marshal(nonNil(r.Route.AnyTrack))
+	return
+}
+
+// nonNil sorgt dafür, dass leere Listen als [] statt null gespeichert werden.
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// unmarshalAll dekodiert Paare aus (JSON, Ziel).
+func unmarshalAll(pairs ...any) error {
+	for i := 0; i < len(pairs); i += 2 {
+		if err := json.Unmarshal(pairs[i].([]byte), pairs[i+1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}

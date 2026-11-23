@@ -26,6 +26,7 @@ CREATE TABLE net.path (
     ref         text,
     length_m    double precision NOT NULL,
     osm_ways    bigint[] NOT NULL,
+    node_ids    bigint[] NOT NULL,           -- alle Nodes entlang des Pfades (für stabile Verankerung von Zugläufen)
     geom        geometry(LineString, 4326) NOT NULL
 );
 
@@ -73,6 +74,21 @@ CREATE TABLE net.signal (
     osm_id    bigint,
     geom      geometry(Point, 4326) NOT NULL
 );
+
+-- Vorfeld-Zonen: Bereiche, in denen der Betrieb den Weg wählt.
+CREATE TABLE net.zone (
+    id       int PRIMARY KEY,
+    name     text NOT NULL,
+    switches int NOT NULL,
+    stops    int NOT NULL,
+    ports    int NOT NULL,
+    track_m  double precision NOT NULL,
+    geom     geometry(Geometry, 4326)          -- Umriss (nach dem Import aus den Pfaden berechnet)
+);
+CREATE TABLE net.zone_node (zone_id int NOT NULL REFERENCES net.zone, node_id bigint NOT NULL REFERENCES net.node);
+CREATE TABLE net.zone_path (zone_id int NOT NULL REFERENCES net.zone, path_id int NOT NULL REFERENCES net.path);
+-- Ein- und Ausgänge: Pfad-Ende am Zonenknoten, der Pfad führt aus der Zone hinaus.
+CREATE TABLE net.zone_port (zone_id int NOT NULL REFERENCES net.zone, path_id int NOT NULL REFERENCES net.path, path_end smallint NOT NULL);
 
 CREATE TABLE net.issue (
     id       serial PRIMARY KEY,

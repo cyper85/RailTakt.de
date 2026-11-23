@@ -1,4 +1,5 @@
-// Der Server liefert das importierte Netz als GeoJSON und den Kartenviewer aus.
+// Der Server liefert das importierte Netz als GeoJSON, die Spiel-API und die
+// statischen Seiten (Startseite, Netz-Inspektor, gebautes Spiel-Frontend).
 //
 //	docker compose up server   →   http://localhost:8080
 package main
@@ -10,10 +11,11 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/store"
 )
 
 // layers: Name → SQL. Jede Abfrage liefert genau eine Zeile mit einer fertigen
@@ -39,6 +41,8 @@ var layers = map[string]string{
 	                   s.geom
 	            FROM net.signal s JOIN net.path p ON p.id = s.path_id`,
 	"issues": `SELECT id, kind, message, osm_type, osm_id, geom FROM net.issue`,
+	"zones": `SELECT id, name, switches, stops, ports, round(track_m::numeric) AS track_m, geom
+	          FROM net.zone WHERE geom IS NOT NULL`,
 }
 
 func main() {
@@ -48,6 +52,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pool.Close()
+
+	if err := store.MigrateGame(ctx, pool); err != nil {
+		log.Fatalf("Spiel-Schema anlegen: %v", err)
+	}
 
 	mux := http.NewServeMux()
 
@@ -63,30 +71,27 @@ func main() {
 			SELECT json_build_object('type', 'FeatureCollection',
 			       'features', coalesce(json_agg(ST_AsGeoJSON(t.*, 'geom', 6)::json), '[]'::json))
 			FROM (`+query+`) t`).Scan(&body)
-		writeJSON(w, body, err)
+		writeRaw(w, body, err)
 	})
 
 	mux.HandleFunc("GET /api/node/{id}/transitions", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		if err != nil {
-			http.Error(w, "ungültige ID", http.StatusBadRequest)
-			return
-		}
 		var body []byte
-		err = pool.QueryRow(r.Context(), `
+		err := pool.QueryRow(r.Context(), `
 			SELECT coalesce(json_agg(json_build_object(
 			         'path_a', path_a, 'end_a', end_a, 'path_b', path_b, 'end_b', end_b,
 			         'angle', round(angle::numeric, 1)) ORDER BY path_a, path_b), '[]'::json)
-			FROM net.transition WHERE node_id = $1`, id).Scan(&body)
-		writeJSON(w, body, err)
+			FROM net.transition WHERE node_id = $1::bigint`, r.PathValue("id")).Scan(&body)
+		writeRaw(w, body, err)
 	})
 
 	mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, r *http.Request) {
 		var body []byte
 		err := pool.QueryRow(r.Context(), `
 			SELECT json_object_agg(key, value) FROM net.import_meta`).Scan(&body)
-		writeJSON(w, body, err)
+		writeRaw(w, body, err)
 	})
+
+	registerRouteAPI(mux, pool)
 
 	mux.Handle("GET /", http.FileServer(http.Dir("web")))
 
@@ -94,12 +99,23 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
-	log.Printf("Viewer läuft auf http://localhost%s", addr)
+	log.Printf("Server läuft auf http://localhost%s", addr)
 	log.Fatal(http.ListenAndServe(addr, gzipMiddleware(mux)))
 }
 
-// gzipMiddleware komprimiert Antworten, wenn der Browser das unterstützt.
-// GeoJSON schrumpft dadurch auf etwa ein Zehntel.
+// writeRaw schreibt fertiges JSON aus der Datenbank.
+func writeRaw(w http.ResponseWriter, body []byte, err error) {
+	if err != nil {
+		log.Printf("Abfrage fehlgeschlagen: %v", err)
+		http.Error(w, "Datenbankfehler", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(body)
+}
+
+// gzipMiddleware komprimiert API-Antworten, wenn der Browser das unterstützt.
+// GeoJSON schrumpft dadurch auf etwa ein Fünftel.
 //
 // Ein Middleware ist in Go einfach eine Funktion, die einen http.Handler
 // entgegennimmt und einen neuen Handler zurückgibt, der den alten "umhüllt".
@@ -126,13 +142,3 @@ type gzipResponseWriter struct {
 }
 
 func (g gzipResponseWriter) Write(b []byte) (int, error) { return g.w.Write(b) }
-
-func writeJSON(w http.ResponseWriter, body []byte, err error) {
-	if err != nil {
-		log.Printf("Abfrage fehlgeschlagen: %v", err)
-		http.Error(w, "Datenbankfehler", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(body)
-}

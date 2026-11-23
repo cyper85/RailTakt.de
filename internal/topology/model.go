@@ -170,6 +170,7 @@ type Network struct {
 	Stations    []*Station
 	Stops       []*StopPosition
 	Signals     []*Signal
+	Zones       []*Zone
 	Issues      []Issue
 	Stats       map[string]int
 }

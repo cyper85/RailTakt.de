@@ -67,7 +67,23 @@ services:
       db:
         condition: service_healthy
 
+  # Spiel-Frontend (TypeScript + Vite) mit Hot Reload → http://localhost:5173/play/
+  frontend:
+    image: node:22-alpine
+    working_dir: /src/frontend
+    command: sh -c "npm install && npm run dev"
+    environment:
+      API_URL: http://server:8080
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/src
+      - node_modules:/src/frontend/node_modules
+    depends_on:
+      - server
+
 volumes:
   pgdata:
   gomod:
   gocache:
+  node_modules:

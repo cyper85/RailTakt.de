@@ -1,0 +1,4 @@
+# Einheitlich LF – Skripte laufen in Linux-Containern, CRLF würde sie brechen.
+* text=auto eol=lf
+*.png binary
+*.pbf binary

@@ -1,0 +1,231 @@
+// Package network hält das importierte Gleisnetz als befahrbaren Graphen im Speicher
+// und stellt die Logik für Zugläufe bereit: Fortsetzungen, Prüfung und die stabile
+// Verankerung eines Zuglaufs an OSM-Objekten (damit er einen Neuimport überlebt).
+package network
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Node struct {
+	ID         int64
+	Kind       string
+	CanReverse bool
+	Lon, Lat   float64
+}
+
+type Path struct {
+	ID       int
+	From, To int64
+	Length   float64
+	Service  string
+	NodeIDs  []int64
+	Coords   [][2]float64 // [lon, lat] je Node
+}
+
+// Zone ist ein Vorfeld/Bahnhofsbereich. Darin wählt der Spieler nur Halt und Ausfahrt,
+// den Weg durch die Weichen bestimmt die Wegsuche.
+type Zone struct {
+	ID    int
+	Name  string
+	Nodes map[int64]bool
+	Paths map[int]bool
+}
+
+// End bezeichnet ein Pfad-Ende: End 0 = Anfang (From), 1 = Ende (To).
+type End struct {
+	Path int
+	End  int
+}
+
+type Stop struct {
+	ID       int
+	Station  int
+	Node     int64
+	OSMType  string // Herkunft der Halteposition (Node, Bahnsteig oder Station)
+	OSMID    int64
+	Lon, Lat float64
+	Name     string
+	TrackRef string
+}
+
+// Transition ist ein erlaubter Übergang zwischen zwei Pfad-Enden.
+type Transition struct {
+	Node int64
+	A, B End
+}
+
+// Graph ist das Netz einer bestimmten Importversion.
+type Graph struct {
+	Version     string
+	Nodes       map[int64]*Node
+	Paths       map[int]*Path
+	Stops       []*Stop
+	Zones       map[int]*Zone
+	trans       map[End][]End   // von einem Pfad-Ende erreichbare Pfad-Enden
+	nodeEnds    map[int64][]End // Pfad-Enden je Knoten
+	stopsByNode map[int64]*Stop
+	zoneOfNode  map[int64]*Zone
+}
+
+// New baut einen Graphen aus seinen Bestandteilen (auch für Tests).
+func New(version string, nodes []*Node, paths []*Path, transitions []Transition, stops []*Stop, zones []*Zone) *Graph {
+	g := &Graph{
+		Version:     version,
+		Nodes:       make(map[int64]*Node, len(nodes)),
+		Paths:       make(map[int]*Path, len(paths)),
+		Stops:       stops,
+		Zones:       make(map[int]*Zone, len(zones)),
+		trans:       make(map[End][]End),
+		nodeEnds:    make(map[int64][]End),
+		stopsByNode: make(map[int64]*Stop, len(stops)),
+		zoneOfNode:  make(map[int64]*Zone),
+	}
+	for _, z := range zones {
+		g.Zones[z.ID] = z
+		for n := range z.Nodes {
+			g.zoneOfNode[n] = z
+		}
+	}
+	for _, n := range nodes {
+		g.Nodes[n.ID] = n
+	}
+	for _, p := range paths {
+		g.Paths[p.ID] = p
+		g.nodeEnds[p.From] = append(g.nodeEnds[p.From], End{p.ID, 0})
+		g.nodeEnds[p.To] = append(g.nodeEnds[p.To], End{p.ID, 1})
+	}
+	for _, t := range transitions {
+		g.trans[t.A] = append(g.trans[t.A], t.B)
+		g.trans[t.B] = append(g.trans[t.B], t.A)
+	}
+	for _, s := range stops {
+		g.stopsByNode[s.Node] = s
+	}
+	return g
+}
+
+// Load liest das Netz aus der Datenbank.
+func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
+	var version string
+	if err := pool.QueryRow(ctx, `SELECT value::text FROM net.import_meta WHERE key = 'imported_at'`).Scan(&version); err != nil {
+		return nil, fmt.Errorf("Importversion: %w", err)
+	}
+
+	var nodes []*Node
+	rows, err := pool.Query(ctx, `SELECT id, kind, can_reverse, ST_X(geom), ST_Y(geom) FROM net.node`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		n := &Node{}
+		if err := rows.Scan(&n.ID, &n.Kind, &n.CanReverse, &n.Lon, &n.Lat); err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var paths []*Path
+	rows, err = pool.Query(ctx, `
+		SELECT id, from_node, to_node, length_m, coalesce(service, ''), node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates'
+		FROM net.path`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		p := &Path{}
+		var coords []byte
+		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.NodeIDs, &coords); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(coords, &p.Coords); err != nil {
+			return nil, err
+		}
+		paths = append(paths, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var transitions []Transition
+	rows, err = pool.Query(ctx, `SELECT node_id, path_a, end_a, path_b, end_b FROM net.transition`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var t Transition
+		if err := rows.Scan(&t.Node, &t.A.Path, &t.A.End, &t.B.Path, &t.B.End); err != nil {
+			return nil, err
+		}
+		transitions = append(transitions, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var stops []*Stop
+	rows, err = pool.Query(ctx, `
+		SELECT p.id, p.station_id, p.node_id, coalesce(p.osm_type, ''), coalesce(p.osm_id, 0),
+		       ST_X(p.geom), ST_Y(p.geom), coalesce(s.name, ''), coalesce(p.track_ref, '')
+		FROM net.stop_position p JOIN net.station s ON s.id = p.station_id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		s := &Stop{}
+		if err := rows.Scan(&s.ID, &s.Station, &s.Node, &s.OSMType, &s.OSMID, &s.Lon, &s.Lat, &s.Name, &s.TrackRef); err != nil {
+			return nil, err
+		}
+		stops = append(stops, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	zones := make(map[int]*Zone)
+	rows, err = pool.Query(ctx, `
+		SELECT z.id, z.name,
+		       (SELECT array_agg(node_id) FROM net.zone_node WHERE zone_id = z.id),
+		       (SELECT array_agg(path_id) FROM net.zone_path WHERE zone_id = z.id)
+		FROM net.zone z`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		z := &Zone{Nodes: map[int64]bool{}, Paths: map[int]bool{}}
+		var nodeIDs []int64
+		var pathIDs []int32
+		if err := rows.Scan(&z.ID, &z.Name, &nodeIDs, &pathIDs); err != nil {
+			return nil, err
+		}
+		for _, n := range nodeIDs {
+			z.Nodes[n] = true
+		}
+		for _, p := range pathIDs {
+			z.Paths[int(p)] = true
+		}
+		zones[z.ID] = z
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	zoneList := make([]*Zone, 0, len(zones))
+	for _, z := range zones {
+		zoneList = append(zoneList, z)
+	}
+
+	return New(version, nodes, paths, transitions, stops, zoneList), nil
+}
+
+// ZoneOf liefert die Zone, zu der ein Knoten gehört (oder nil).
+func (g *Graph) ZoneOf(node int64) *Zone { return g.zoneOfNode[node] }
+
+// StopAt liefert die Halteposition an einem Knoten (oder nil).
+func (g *Graph) StopAt(node int64) *Stop { return g.stopsByNode[node] }

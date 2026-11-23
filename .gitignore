@@ -3,3 +3,7 @@
 
 # Build-Artefakte
 /bin/
+
+# Gebautes Spiel-Frontend (npm run build)
+/web/play/
+/frontend/node_modules/

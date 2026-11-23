@@ -44,10 +44,10 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 	for _, p := range net.Paths {
 		a := p.Attrs
 		w.add(`INSERT INTO net.path (id, from_node, to_node, railway, gauge, electrified, voltage, service,
-		       usage, maxspeed, name, ref, length_m, osm_ways, geom)
-		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, ST_GeomFromText($15, 4326))`,
+		       usage, maxspeed, name, ref, length_m, osm_ways, node_ids, geom)
+		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, ST_GeomFromText($16, 4326))`,
 			p.ID, p.From, p.To, a.Railway, null(a.Gauge), null(a.Electrified), null(a.Voltage), null(a.Service),
-			null(a.Usage), null(a.Maxspeed), null(a.Name), null(a.Ref), p.Length, p.WayIDs, lineWKT(p.Points))
+			null(a.Usage), null(a.Maxspeed), null(a.Name), null(a.Ref), p.Length, p.WayIDs, p.NodeIDs, lineWKT(p.Points))
 	}
 	// Erst Knoten und Pfade schreiben, dann alles, was per Fremdschlüssel darauf verweist.
 	if err := w.flush(); err != nil {
@@ -75,6 +75,24 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, ST_GeomFromText($10, 4326))`,
 			s.ID, s.Path, s.Offset, s.Direction, s.Source, s.Block, s.Type, null(s.Ref), nullID(s.OSMID), pointWKT(s.Point))
 	}
+	for _, z := range net.Zones {
+		w.add(`INSERT INTO net.zone (id, name, switches, stops, ports, track_m) VALUES ($1,$2,$3,$4,$5,$6)`,
+			z.ID, z.Name, z.Switches, z.Stops, len(z.Ports), z.TrackM)
+	}
+	if err := w.flush(); err != nil {
+		return err
+	}
+	for _, z := range net.Zones {
+		for _, n := range z.Nodes {
+			w.add(`INSERT INTO net.zone_node (zone_id, node_id) VALUES ($1,$2)`, z.ID, n)
+		}
+		for _, p := range z.Paths {
+			w.add(`INSERT INTO net.zone_path (zone_id, path_id) VALUES ($1,$2)`, z.ID, p)
+		}
+		for _, pe := range z.Ports {
+			w.add(`INSERT INTO net.zone_port (zone_id, path_id, path_end) VALUES ($1,$2,$3)`, z.ID, pe.Path, pe.End)
+		}
+	}
 	for _, is := range net.Issues {
 		w.add(`INSERT INTO net.issue (kind, message, osm_type, osm_id, geom)
 		       VALUES ($1,$2,$3,$4, ST_GeomFromText($5, 4326))`,
@@ -92,6 +110,12 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		CREATE INDEX ON net.transition (node_id);
 		CREATE INDEX ON net.signal (path_id);
 		CREATE INDEX ON net.stop_position (station_id);
+		CREATE INDEX ON net.zone_path (zone_id);
+		CREATE INDEX ON net.zone_node (node_id);
+		-- Umriss je Zone: alle Zonenpfade mit 25 m gepuffert.
+		UPDATE net.zone z SET geom = (
+		  SELECT ST_Buffer(ST_Collect(p.geom)::geography, 25)::geometry
+		  FROM net.zone_path zp JOIN net.path p ON p.id = zp.path_id WHERE zp.zone_id = z.id);
 		ANALYZE;`); err != nil {
 		return fmt.Errorf("Indizes anlegen: %w", err)
 	}
