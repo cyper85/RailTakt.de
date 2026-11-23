@@ -91,7 +91,9 @@ func main() {
 		writeRaw(w, body, err)
 	})
 
-	registerRouteAPI(mux, pool)
+	cache := &graphCache{pool: pool}
+	registerRouteAPI(mux, pool, cache)
+	registerFleetAPI(mux, pool, cache)
 
 	mux.Handle("GET /", http.FileServer(http.Dir("web")))
 

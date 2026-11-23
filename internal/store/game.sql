@@ -18,3 +18,57 @@ CREATE TABLE IF NOT EXISTS game.route (
 
 -- Ergänzungen (idempotent, damit bestehende Datenbanken nachziehen)
 ALTER TABLE game.route ADD COLUMN IF NOT EXISTS any_track jsonb NOT NULL DEFAULT '[]';
+
+-- Spieler (vorerst nur mit Namen, ohne Passwort)
+CREATE TABLE IF NOT EXISTS game.player (
+    id             serial PRIMARY KEY,
+    name           text NOT NULL UNIQUE,
+    vehicle_tokens int NOT NULL DEFAULT 2,   -- Startausstattung: 2 Fahrzeuge …
+    base_tokens    int NOT NULL DEFAULT 1,   -- … und 1 Basis (bis es eine Wirtschaft gibt)
+    created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE game.route ADD COLUMN IF NOT EXISTS player_id int REFERENCES game.player;
+
+-- Basis: Bahnhof einer Verkehrsart, an dem man Fahrzeuge bekommt, verkauft und umbaut.
+CREATE TABLE IF NOT EXISTS game.base (
+    id           serial PRIMARY KEY,
+    player_id    int NOT NULL REFERENCES game.player,
+    mode         text NOT NULL,              -- rail | tram | narrow_gauge
+    station_name text NOT NULL,
+    stop         jsonb NOT NULL,             -- HaltRef (stabil über Importe)
+    gauge        text NOT NULL DEFAULT '',
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+-- Fahrzeug: steht im Inventar eines Bahnhofs (location) oder ist unterwegs (location = NULL).
+CREATE TABLE IF NOT EXISTS game.vehicle (
+    id            serial PRIMARY KEY,
+    player_id     int NOT NULL REFERENCES game.player,
+    type          text NOT NULL,
+    name          text NOT NULL,
+    gauge         text NOT NULL DEFAULT '',
+    location      jsonb,                     -- HaltRef des Bahnhofs, an dem es steht
+    location_name text,
+    created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Fahrt: ein Fahrzeug auf einem Zuglauf, mit berechnetem Fahrtverlauf.
+CREATE TABLE IF NOT EXISTS game.run (
+    id              serial PRIMARY KEY,
+    vehicle_id      int NOT NULL REFERENCES game.vehicle ON DELETE CASCADE,
+    player_id       int NOT NULL REFERENCES game.player,
+    route_id        int REFERENCES game.route ON DELETE SET NULL,
+    route_name      text NOT NULL,
+    steps           jsonb NOT NULL,          -- Zuglauf in der Form von network_version
+    halts           jsonb NOT NULL,
+    halt_names      jsonb NOT NULL,
+    profile         jsonb NOT NULL,          -- Fahrtverlauf (Spielsekunden)
+    network_version text NOT NULL,
+    departed_at     timestamptz NOT NULL,
+    arrives_at      timestamptz NOT NULL,
+    end_stop        jsonb NOT NULL,          -- HaltRef des Zielbahnhofs
+    end_name        text NOT NULL,
+    status          text NOT NULL DEFAULT 'running'  -- running | arrived
+);
+CREATE INDEX IF NOT EXISTS run_running ON game.run (status) WHERE status = 'running';

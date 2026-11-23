@@ -1,0 +1,263 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"trainsimulator/internal/network"
+)
+
+// Querier ist das Gemeinsame von Verbindungspool und Transaktion. So funktionieren
+// dieselben Funktionen innerhalb und außerhalb einer Transaktion.
+type Querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+var ErrNotFound = errors.New("nicht gefunden")
+
+// ── Spieler ──────────────────────────────────────────────────────────────────
+
+type Player struct {
+	ID            int    `json:"id"`
+	Name          string `json:"name"`
+	VehicleTokens int    `json:"vehicle_tokens"`
+	BaseTokens    int    `json:"base_tokens"`
+}
+
+const playerCols = `id, name, vehicle_tokens, base_tokens`
+
+func scanPlayer(row pgx.Row) (*Player, error) {
+	p := &Player{}
+	err := row.Scan(&p.ID, &p.Name, &p.VehicleTokens, &p.BaseTokens)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return p, err
+}
+
+// LoginPlayer liefert den Spieler mit diesem Namen und legt ihn bei Bedarf an.
+func LoginPlayer(ctx context.Context, db Querier, name string) (*Player, error) {
+	return scanPlayer(db.QueryRow(ctx, `
+		INSERT INTO game.player (name) VALUES ($1)
+		ON CONFLICT (name) DO UPDATE SET name = excluded.name
+		RETURNING `+playerCols, name))
+}
+
+func GetPlayer(ctx context.Context, db Querier, id int) (*Player, error) {
+	return scanPlayer(db.QueryRow(ctx, `SELECT `+playerCols+` FROM game.player WHERE id = $1`, id))
+}
+
+// AddTokens ändert die Kontingente. Fehler, wenn eins davon negativ würde.
+func AddTokens(ctx context.Context, db Querier, playerID, vehicles, bases int) error {
+	tag, err := db.Exec(ctx, `
+		UPDATE game.player SET vehicle_tokens = vehicle_tokens + $2, base_tokens = base_tokens + $3
+		WHERE id = $1 AND vehicle_tokens + $2 >= 0 AND base_tokens + $3 >= 0`, playerID, vehicles, bases)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errors.New("Kontingent erschöpft")
+	}
+	return err
+}
+
+// ── Basen ────────────────────────────────────────────────────────────────────
+
+type Base struct {
+	ID          int             `json:"id"`
+	PlayerID    int             `json:"-"`
+	Mode        string          `json:"mode"`
+	StationName string          `json:"station_name"`
+	Stop        network.HaltRef `json:"stop"`
+	Gauge       string          `json:"gauge"`
+}
+
+func InsertBase(ctx context.Context, db Querier, b *Base) error {
+	stop, _ := json.Marshal(b.Stop)
+	return db.QueryRow(ctx, `
+		INSERT INTO game.base (player_id, mode, station_name, stop, gauge) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+		b.PlayerID, b.Mode, b.StationName, stop, b.Gauge).Scan(&b.ID)
+}
+
+func ListBases(ctx context.Context, db Querier, playerID int) ([]*Base, error) {
+	rows, err := db.Query(ctx, `
+		SELECT id, player_id, mode, station_name, stop, gauge FROM game.base WHERE player_id = $1 ORDER BY id`, playerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Base{}
+	for rows.Next() {
+		b := &Base{}
+		var stop []byte
+		if err := rows.Scan(&b.ID, &b.PlayerID, &b.Mode, &b.StationName, &stop, &b.Gauge); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(stop, &b.Stop); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// ── Fahrzeuge ────────────────────────────────────────────────────────────────
+
+type Vehicle struct {
+	ID           int              `json:"id"`
+	PlayerID     int              `json:"-"`
+	Type         string           `json:"type"`
+	Name         string           `json:"name"`
+	Gauge        string           `json:"gauge"`
+	Location     *network.HaltRef `json:"location,omitempty"` // nil = unterwegs
+	LocationName string           `json:"location_name,omitempty"`
+}
+
+const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, '')`
+
+func scanVehicle(row pgx.Row) (*Vehicle, error) {
+	v := &Vehicle{}
+	var loc []byte
+	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if loc != nil {
+		v.Location = &network.HaltRef{}
+		if err := json.Unmarshal(loc, v.Location); err != nil {
+			return nil, err
+		}
+	}
+	return v, nil
+}
+
+func InsertVehicle(ctx context.Context, db Querier, v *Vehicle) error {
+	loc, _ := json.Marshal(v.Location)
+	return db.QueryRow(ctx, `
+		INSERT INTO game.vehicle (player_id, type, name, gauge, location, location_name)
+		VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		v.PlayerID, v.Type, v.Name, v.Gauge, loc, v.LocationName).Scan(&v.ID)
+}
+
+func GetVehicle(ctx context.Context, db Querier, id int) (*Vehicle, error) {
+	return scanVehicle(db.QueryRow(ctx, `SELECT `+vehicleCols+` FROM game.vehicle WHERE id = $1 FOR UPDATE`, id))
+}
+
+func ListVehicles(ctx context.Context, db Querier, playerID int) ([]*Vehicle, error) {
+	rows, err := db.Query(ctx, `SELECT `+vehicleCols+` FROM game.vehicle WHERE player_id = $1 ORDER BY id`, playerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Vehicle{}
+	for rows.Next() {
+		v, err := scanVehicle(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func UpdateVehicleType(ctx context.Context, db Querier, id int, typ, gauge string) error {
+	_, err := db.Exec(ctx, `UPDATE game.vehicle SET type = $2, gauge = $3 WHERE id = $1`, id, typ, gauge)
+	return err
+}
+
+// SetVehicleLocation setzt den Standort; nil = Fahrzeug ist unterwegs.
+func SetVehicleLocation(ctx context.Context, db Querier, id int, loc *network.HaltRef, name string) error {
+	var raw []byte
+	if loc != nil {
+		raw, _ = json.Marshal(loc)
+	}
+	_, err := db.Exec(ctx, `UPDATE game.vehicle SET location = $2, location_name = nullif($3, '') WHERE id = $1`, id, raw, name)
+	return err
+}
+
+func DeleteVehicle(ctx context.Context, db Querier, id int) error {
+	_, err := db.Exec(ctx, `DELETE FROM game.vehicle WHERE id = $1`, id)
+	return err
+}
+
+// ── Fahrten ──────────────────────────────────────────────────────────────────
+
+type Run struct {
+	ID             int             `json:"id"`
+	VehicleID      int             `json:"vehicle_id"`
+	PlayerID       int             `json:"player_id"`
+	PlayerName     string          `json:"player_name"`
+	VehicleName    string          `json:"vehicle_name"`
+	VehicleType    string          `json:"vehicle_type"`
+	RouteID        *int            `json:"route_id,omitempty"`
+	RouteName      string          `json:"route_name"`
+	Route          network.Route   `json:"route"`
+	HaltNames      []string        `json:"halt_names"`
+	Profile        json.RawMessage `json:"profile"`
+	NetworkVersion string          `json:"-"`
+	DepartedAt     time.Time       `json:"departed_at"`
+	ArrivesAt      time.Time       `json:"arrives_at"`
+	EndStop        network.HaltRef `json:"-"`
+	EndName        string          `json:"end_name"`
+}
+
+func InsertRun(ctx context.Context, db Querier, r *Run) error {
+	steps, _ := json.Marshal(r.Route.Steps)
+	halts, _ := json.Marshal(r.Route.Halts)
+	names, _ := json.Marshal(r.HaltNames)
+	end, _ := json.Marshal(r.EndStop)
+	return db.QueryRow(ctx, `
+		INSERT INTO game.run (vehicle_id, player_id, route_id, route_name, steps, halts, halt_names, profile,
+		                      network_version, departed_at, arrives_at, end_stop, end_name)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+		r.VehicleID, r.PlayerID, r.RouteID, r.RouteName, steps, halts, names, []byte(r.Profile),
+		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName).Scan(&r.ID)
+}
+
+// ListActiveRuns liefert alle laufenden Fahrten aller Spieler.
+func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
+	rows, err := db.Query(ctx, `
+		SELECT r.id, r.vehicle_id, r.player_id, p.name, v.name, v.type, r.route_id, r.route_name,
+		       r.steps, r.halts, r.halt_names, r.profile, r.network_version, r.departed_at, r.arrives_at, r.end_name
+		FROM game.run r JOIN game.player p ON p.id = r.player_id JOIN game.vehicle v ON v.id = r.vehicle_id
+		WHERE r.status = 'running' ORDER BY r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Run{}
+	for rows.Next() {
+		r := &Run{}
+		var steps, halts, names []byte
+		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType,
+			&r.RouteID, &r.RouteName, &steps, &halts, &names, &r.Profile, &r.NetworkVersion,
+			&r.DepartedAt, &r.ArrivesAt, &r.EndName); err != nil {
+			return nil, err
+		}
+		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SettleRuns schließt angekommene Fahrten ab: Das Fahrzeug steht danach im Inventar
+// des Zielbahnhofs. Statt eines Hintergrundjobs passiert das bei jeder Abfrage.
+func SettleRuns(ctx context.Context, db Querier) error {
+	_, err := db.Exec(ctx, `
+		WITH done AS (
+		  UPDATE game.run SET status = 'arrived'
+		  WHERE status = 'running' AND arrives_at <= now()
+		  RETURNING vehicle_id, end_stop, end_name)
+		UPDATE game.vehicle v SET location = done.end_stop, location_name = done.end_name
+		FROM done WHERE v.id = done.vehicle_id`)
+	return err
+}

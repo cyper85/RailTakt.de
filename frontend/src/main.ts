@@ -2,8 +2,10 @@ import maplibregl, { type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 
-import { deleteRoute, listRoutes, loadNetwork, saveRoute, type SavedRoute } from './api';
+import * as api from './api';
+import type { Me, SavedRoute, Vehicle, VehicleType } from './api';
 import { Graph, type LngLat } from './graph';
+import { LiveTrains } from './live';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 
 const OPTION_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
@@ -13,13 +15,22 @@ const RAILWAY_COLORS: Record<string, string> = {
   tram: '#f87171',
   narrow_gauge: '#b45309',
 };
+const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur' };
+
+type Tab = 'fleet' | 'bases' | 'routes';
 
 const content = document.getElementById('content')!;
 let graph: Graph;
 let planner: Planner;
-let view: View | null = null; // aktuelle Entscheidung an der Spitze (bei jedem render neu berechnet)
+let live: LiveTrains;
+let view: View | null = null; // Entscheidung an der Spitze des Zuglaufs in Planung
+let me: Me | null = null;
+let types: VehicleType[] = [];
 let saved: SavedRoute[] = [];
+let tab: Tab = 'fleet';
 let shownRoute: number | null = null;
+let dispatchFor: number | null = null; // Fahrzeug, für das gerade ein Zuglauf gewählt wird
+let pickingBase = false;
 let message: { text: string; error?: boolean } | null = null;
 
 const map = new maplibregl.Map({
@@ -46,20 +57,56 @@ map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 
 // ── Start ────────────────────────────────────────────────────────────────────
 
-Promise.all([loadNetwork(), new Promise((resolve) => map.on('load', resolve))])
-  .then(async ([net]) => {
-    graph = new Graph(net.paths, net.stops, net.graph);
-    planner = new Planner(graph);
+Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve))])
+  .then(async () => {
     addLayers();
-    saved = await listRoutes();
+    types = (await api.loadVehicleTypes()).types;
+    if (api.storedPlayerId() !== null) await refreshMe().catch(() => api.setPlayer(null));
+    await refreshRuns();
+    if (me) saved = await api.listRoutes();
     render();
+    setInterval(drawTrains, 250);
+    setInterval(updateCountdowns, 1000);
+    setInterval(() => void poll(), 10000);
     // Nur im Entwicklungsmodus: Zugriff für Browser-Konsole und automatische Tests.
-    if (import.meta.env.DEV) Object.assign(window, { __dev: { map, graph, planner } });
+    if (import.meta.env.DEV) Object.assign(window, { __dev: { map, graph, planner, live } });
   })
   .catch((err) => {
     console.error(err);
     content.innerHTML = `<p class="error">Netz konnte nicht geladen werden: ${esc(String(err))}</p>`;
   });
+
+async function loadNetworkData() {
+  const net = await api.loadNetwork();
+  graph = new Graph(net.paths, net.stops, net.graph);
+  planner = new Planner(graph);
+  live = new LiveTrains(graph);
+}
+
+async function refreshMe() {
+  me = await api.loadMe();
+}
+
+async function refreshRuns() {
+  const res = await api.loadRuns();
+  live.update(res.runs, res.server_time, res.game_speed);
+}
+
+/** Regelmäßig: Fahrten aller Spieler und eigener Stand (Ankünfte). */
+async function poll() {
+  try {
+    const before = new Set(live.runs.map((r) => r.id));
+    await refreshRuns();
+    const after = new Set(live.runs.map((r) => r.id));
+    const changed = before.size !== after.size || [...before].some((id) => !after.has(id));
+    if (me && changed) {
+      await refreshMe();
+      if (tab !== 'routes') render();
+    }
+  } catch {
+    /* Server kurz nicht erreichbar – beim nächsten Mal wieder */
+  }
+}
 
 function addLayers() {
   const fc = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features });
@@ -84,7 +131,7 @@ function addLayers() {
       })),
     ),
   });
-  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip']) {
+  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'trains', 'base-stops']) {
     map.addSource(id, { type: 'geojson', data: fc([]) });
   }
 
@@ -120,6 +167,14 @@ function addLayers() {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 6],
     },
   });
+  // Eigene Basen: orange, größer und schon bei kleinem Maßstab sichtbar.
+  map.addLayer({
+    id: 'base-stops', type: 'circle', source: 'base-stops', minzoom: 7,
+    paint: {
+      'circle-color': '#f59e0b', 'circle-stroke-color': '#7c2d12', 'circle-stroke-width': 2,
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 5, 12, 6, 16, 9],
+    },
+  });
   map.addLayer({
     id: 'zone-halts', type: 'circle', source: 'zone-halts',
     paint: {
@@ -135,15 +190,23 @@ function addLayers() {
     id: 'tip', type: 'circle', source: 'tip',
     paint: { 'circle-color': '#fbbf24', 'circle-stroke-color': '#111827', 'circle-stroke-width': 2, 'circle-radius': 8 },
   });
+  map.addLayer({
+    id: 'trains', type: 'circle', source: 'trains',
+    paint: {
+      'circle-color': ['case', ['get', 'own'], '#1d4ed8', '#6b7280'],
+      'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5,
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 5, 16, 9],
+    },
+  });
 
   map.on('click', onMapClick);
-  for (const id of ['stops', 'candidates', 'zone-halts']) {
+  for (const id of ['stops', 'candidates', 'zone-halts', 'trains']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
     map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
   }
 }
 
-// ── Interaktion ──────────────────────────────────────────────────────────────
+// ── Interaktion auf der Karte ────────────────────────────────────────────────
 
 function onMapClick(e: MapMouseEvent) {
   const pad = 6;
@@ -151,6 +214,16 @@ function onMapClick(e: MapMouseEvent) {
     [e.point.x - pad, e.point.y - pad],
     [e.point.x + pad, e.point.y + pad],
   ];
+  const train = map.queryRenderedFeatures(box, { layers: ['trains'] })[0];
+  if (train) return showTrainPopup(train.properties.run, e.lngLat);
+
+  if (pickingBase) {
+    const stop = map.queryRenderedFeatures(box, { layers: ['stops'] })[0];
+    if (stop) void onCreateBase(stop.properties.node, stop.properties.station);
+    return;
+  }
+  if (tab !== 'routes' || !me) return;
+
   if (!planner.started) {
     const stop = map.queryRenderedFeatures(box, { layers: ['stops'] })[0];
     if (stop) {
@@ -165,6 +238,92 @@ function onMapClick(e: MapMouseEvent) {
   const cand = map.queryRenderedFeatures(box, { layers: ['candidates'] })[0];
   if (cand) chooseLine(cand.properties.option);
 }
+
+function showTrainPopup(runId: number, at: maplibregl.LngLat) {
+  const pos = live.positions().find((p) => p.run.id === runId);
+  if (!pos) return;
+  const run = pos.run;
+  const next = run.halt_names[pos.nextHalt] ?? run.end_name;
+  const popup = new maplibregl.Popup({ maxWidth: '300px' })
+    .setLngLat(at)
+    .setHTML(
+      `<div class="popup"><b>${esc(run.vehicle_name)}</b><br>
+       <span class="muted">${esc(run.player_name)} · ${esc(run.route_name)}</span><br>
+       Nächster Halt: ${esc(next)}<br>Ziel: ${esc(run.end_name)}, Ankunft in ${duration(live.remainingReal(run))}<br>
+       <button class="link" data-popup-follow>${CAMERA} verfolgen</button></div>`,
+    )
+    .addTo(map);
+  popup.getElement().querySelector('[data-popup-follow]')?.addEventListener('click', () => {
+    popup.remove();
+    startFollow(run.id);
+  });
+}
+
+// ── Verfolgen-Kamera ─────────────────────────────────────────────────────────
+// Der verfolgte Zug bleibt in der Mitte des sichtbaren Bereichs (neben dem Panel),
+// die Karte gleitet mit. Verschiebt man die Karte selbst, endet die Verfolgung.
+
+const CAMERA = '<span aria-hidden="true">🎥</span>';
+let followRun: number | null = null;
+let followSince = 0; // Zeitpunkt des Starts – solange die erste Kamerafahrt läuft, nicht nachführen
+const followBadge = document.getElementById('follow-badge')!;
+
+function panelPadding() {
+  const panel = document.getElementById('panel')!;
+  const wide = window.innerWidth > 640;
+  return { left: wide ? panel.offsetWidth + 20 : 0, top: 0, right: 0, bottom: wide ? 0 : panel.offsetHeight };
+}
+
+function startFollow(runId: number) {
+  const pos = live.positions().find((p) => p.run.id === runId);
+  if (!pos) return;
+  followRun = runId;
+  followSince = Date.now();
+  map.easeTo({ center: pos.coord, zoom: Math.max(map.getZoom(), 14), padding: panelPadding(), duration: 600 });
+  updateFollowBadge();
+  render();
+  requestAnimationFrame(cameraLoop);
+}
+
+function stopFollow() {
+  if (followRun === null) return;
+  followRun = null;
+  updateFollowBadge();
+  render();
+}
+
+function updateFollowBadge() {
+  const run = live.runs.find((r) => r.id === followRun);
+  followBadge.hidden = !run;
+  if (run) {
+    followBadge.innerHTML = `${CAMERA} Verfolge <b>${esc(run.vehicle_name)}</b> <span class="muted">(${esc(run.player_name)})</span>
+      <button class="icon" data-stop-follow title="Verfolgung beenden">✕</button>`;
+    followBadge.querySelector('[data-stop-follow]')!.addEventListener('click', stopFollow);
+  }
+}
+
+/** Kamera nachführen – in jedem Bild, damit der Zug ohne Verzögerung mittig bleibt. */
+function cameraLoop() {
+  if (followRun === null) return;
+  if (Date.now() - followSince >= 650) {
+    const coord = live.positionOf(followRun);
+    if (!coord) return stopFollow(); // angekommen
+    map.jumpTo({ center: coord });
+    drawTrains(); // Zugpunkt im selben Takt wie die Kamera, sonst zittert er um die Mitte
+  }
+  requestAnimationFrame(cameraLoop);
+}
+
+// Eigenes Verschieben der Karte (Maus oder Finger) beendet die Verfolgung, Zoomen nicht.
+let pointerDown: { x: number; y: number } | null = null;
+map.on('mousedown', (e) => (pointerDown = e.point));
+map.on('mouseup', () => (pointerDown = null));
+map.on('mousemove', (e) => {
+  if (pointerDown && Math.abs(e.point.x - pointerDown.x) + Math.abs(e.point.y - pointerDown.y) > 5) stopFollow();
+});
+map.on('touchmove', (e) => {
+  if (e.points.length === 1) stopFollow();
+});
 
 function chooseLine(index: number) {
   const choice = view?.lines[index];
@@ -190,12 +349,64 @@ function followTip() {
   }
 }
 
+// ── Aktionen ─────────────────────────────────────────────────────────────────
+
+/** Führt eine Server-Aktion aus, zeigt Erfolg/Fehler an und lädt den Stand neu. */
+async function act(fn: () => Promise<unknown>, success?: string) {
+  try {
+    await fn();
+    message = success ? { text: success } : null;
+  } catch (err) {
+    message = { text: (err as Error).message, error: true };
+  }
+  if (me) await refreshMe().catch(() => {});
+  render();
+}
+
+async function onLogin(name: string) {
+  try {
+    const p = await api.login(name);
+    api.setPlayer(p.id);
+    await refreshMe();
+    saved = await api.listRoutes();
+    message = null;
+    tab = me!.bases.length ? 'fleet' : 'bases';
+  } catch (err) {
+    message = { text: (err as Error).message, error: true };
+  }
+  render();
+}
+
+function onLogout() {
+  api.setPlayer(null);
+  me = null;
+  saved = [];
+  planner.reset();
+  pickingBase = false;
+  dispatchFor = null;
+  render();
+}
+
+async function onCreateBase(node: number, station: string) {
+  pickingBase = false;
+  await act(() => api.createBase(node), `Basis in ${station} gegründet.`);
+}
+
+async function onDispatch(vehicleId: number, routeId: number) {
+  dispatchFor = null;
+  await act(async () => {
+    const run = await api.dispatch(vehicleId, routeId);
+    await refreshRuns();
+    return run;
+  }, 'Zug ist abgefahren.');
+}
+
 async function onSave(name: string) {
   const result = planner.result();
   if (!result) return;
   try {
-    const rec = await saveRoute(name, result);
-    saved = await listRoutes();
+    const rec = await api.saveRoute(name, result);
+    saved = await api.listRoutes();
     planner.reset();
     shownRoute = rec.id;
     message = { text: `„${rec.name}“ gespeichert.` };
@@ -205,21 +416,21 @@ async function onSave(name: string) {
   render();
 }
 
-async function onDelete(id: number) {
+async function onDeleteRoute(id: number) {
   const r = saved.find((s) => s.id === id);
   if (!r || !confirm(`Zuglauf „${r.name}“ löschen?`)) return;
-  await deleteRoute(id);
-  saved = await listRoutes();
+  await act(() => api.deleteRoute(id));
+  saved = await api.listRoutes();
   if (shownRoute === id) shownRoute = null;
   render();
 }
 
-// ── Darstellung ──────────────────────────────────────────────────────────────
+// ── Darstellung: Karte ───────────────────────────────────────────────────────
 
 function render() {
-  view = planner.view();
+  view = planner.started ? planner.view() : null;
   renderMap();
-  content.innerHTML = planner.started ? planningHTML() : idleHTML();
+  content.innerHTML = me ? `${headerHTML()}${messageHTML()}${tabHTML()}` : loginHTML();
   bindPanel();
 }
 
@@ -240,15 +451,14 @@ const pointFeature = (coord: LngLat, props: Record<string, unknown> = {}): GeoJS
 });
 
 function nodeCoord(pos: number): LngLat {
-  if (planner.steps.length === 0) {
-    return graph.stopAt(planner.startNode!)!.coord;
-  }
+  if (planner.steps.length === 0) return graph.stopAt(planner.startNode!)!.coord;
   const s = pos === 0 ? planner.steps[0] : planner.steps[pos - 1];
   const c = graph.coords(s);
   return pos === 0 ? c[0] : c[c.length - 1];
 }
 
 function renderMap() {
+  renderBases();
   const shown = saved.find((r) => r.id === shownRoute);
   setData('saved', shown && shown.route.steps.length ? [lineFeature(graph.line(shown.route.steps))] : []);
 
@@ -275,27 +485,183 @@ function renderMap() {
   setData('tip', [pointFeature(nodeCoord(planner.steps.length))]);
 }
 
-function idleHTML(): string {
+function drawTrains() {
+  if (!live || !map.getSource('trains')) return;
+  setData(
+    'trains',
+    live.positions().map((p) => pointFeature(p.coord, { run: p.run.id, own: p.run.player_id === me?.player.id })),
+  );
+}
+
+/** Haltepositionen der eigenen Basen markieren (bei Bahnhofsbereichen alle Gleise). */
+function renderBases() {
+  const features: GeoJSON.Feature[] = [];
+  for (const b of me?.bases ?? []) {
+    const stop = b.stop_node ? graph.stopAt(b.stop_node) : undefined;
+    if (!stop) continue;
+    const zone = graph.zoneOf(stop.node);
+    const stops = zone
+      ? graph.stops.filter((s) => zone.nodes.has(s.node))
+      : graph.stops.filter((s) => s.station === stop.station && Math.abs(s.coord[0] - stop.coord[0]) + Math.abs(s.coord[1] - stop.coord[1]) < 0.01);
+    for (const s of stops) features.push(pointFeature(s.coord, { base: b.id }));
+  }
+  setData('base-stops', features);
+}
+
+/** Restzeiten im Panel jede Sekunde aktualisieren, ohne alles neu zu zeichnen. */
+function updateCountdowns() {
+  content.querySelectorAll<HTMLElement>('[data-eta-run]').forEach((el) => {
+    const run = live.runs.find((r) => r.id === Number(el.dataset.etaRun));
+    el.textContent = run ? duration(live.remainingReal(run)) : 'gleich';
+  });
+}
+
+// ── Darstellung: Panel ───────────────────────────────────────────────────────
+
+function loginHTML(): string {
+  return `
+    ${messageHTML()}
+    <p>Willkommen! Wähle einen Spielernamen. (Vorerst ohne Passwort.)</p>
+    <form id="login" class="row">
+      <input name="name" placeholder="Spielername" required maxlength="40">
+      <button type="submit">Los</button>
+    </form>`;
+}
+
+function headerHTML(): string {
+  const p = me!.player;
+  return `<div class="who">
+      <span><b>${esc(p.name)}</b> <span class="muted">· frei: ${p.vehicle_tokens} Fahrzeug(e), ${p.base_tokens} Basis/Basen</span></span>
+      <button class="link" data-logout>abmelden</button>
+    </div>
+    <nav class="tabs">
+      ${(['fleet', 'bases', 'routes'] as Tab[])
+        .map((t) => `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Fahrzeuge', bases: 'Basen', routes: 'Zugläufe' }[t]}</button>`)
+        .join('')}
+    </nav>`;
+}
+
+function tabHTML(): string {
+  switch (tab) {
+    case 'fleet':
+      return fleetHTML();
+    case 'bases':
+      return basesHTML();
+    case 'routes':
+      return planner.started ? planningHTML() : routesHTML();
+  }
+}
+
+const typeOf = (id: string) => types.find((t) => t.id === id);
+
+/** Kann dieses Fahrzeug den Zuglauf fahren? (Gleisart; Spurweite prüft der Server.) */
+function compatible(v: Vehicle, r: SavedRoute): boolean {
+  const vt = typeOf(v.type);
+  return !!vt && r.route.steps.every((s) => vt.railways.includes(graph.path(s.path).railway));
+}
+
+function fleetHTML(): string {
+  const m = me!;
+  if (!m.vehicles.length) {
+    return `<p>Du hast noch keine Fahrzeuge.</p>
+      <p class="muted">${m.bases.length ? 'Hole dir im Reiter <b>Basen</b> ein Fahrzeug.' : 'Gründe im Reiter <b>Basen</b> deine erste Basis.'}</p>`;
+  }
+  const runOf = (v: Vehicle) => live.runs.find((r) => r.vehicle_id === v.id);
+  const rows = m.vehicles
+    .map((v) => {
+      const vt = typeOf(v.type);
+      const run = runOf(v);
+      if (!v.place) {
+        return `<li class="vehicle">
+            <div><b>${esc(v.name)}</b> <span class="muted">${esc(vt?.name ?? v.type)}</span><br>
+            ${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
+              <button class="link" data-follow="${run.id}">${followRun === run.id ? "Verfolgung beenden" : `${CAMERA} verfolgen`}</button>` : '<span class="muted">unterwegs</span>'}</div>
+          </li>`;
+      }
+      const dispatchList = dispatchFor === v.id ? dispatchHTML(v) : '';
+      const rebuild = v.at_base
+        ? `<select data-rebuild-type="${v.id}">${types
+            .filter((t) => t.mode === vt?.mode && t.id !== v.type)
+            .map((t) => `<option value="${t.id}">${esc(t.name)}</option>`)
+            .join('')}</select>
+           <button data-rebuild="${v.id}">Umbauen</button>
+           <button data-sell="${v.id}">Verkaufen</button>`
+        : '';
+      return `<li class="vehicle">
+          <div><b>${esc(v.name)}</b> <span class="muted">${esc(vt?.name ?? v.type)}</span><br>
+          steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}</div>
+          <div class="row">
+            <button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>
+            ${rebuild}
+          </div>
+          ${dispatchList}
+        </li>`;
+    })
+    .join('');
+  return `<ul class="vehicles">${rows}</ul>`;
+}
+
+function dispatchHTML(v: Vehicle): string {
+  const routes = saved.filter((r) => r.status === 'ok' && r.start_place === v.place && compatible(v, r));
+  if (!routes.length) {
+    return `<p class="muted">Kein passender Zuglauf ab ${esc(v.location_name ?? '?')}. Plane einen im Reiter <b>Zugläufe</b> – er muss hier beginnen.</p>`;
+  }
+  return `<p class="muted">Zuglauf wählen – Abfahrt sofort:</p>
+    ${routes
+      .map(
+        (r) => `<button class="option" data-go="${v.id}:${r.id}">
+          <span class="swatch" style="background:#1d4ed8"></span>
+          <span><b>${esc(r.name)}</b><br><span class="muted">${esc(r.halts[0]?.name ?? '?')} → ${esc(r.halts.at(-1)?.name ?? '?')} · ${r.halts.length} Halte · ${km(r.length_m)}</span></span>
+        </button>`,
+      )
+      .join('')}`;
+}
+
+function basesHTML(): string {
+  const m = me!;
+  const rows = m.bases
+    .map((b) => {
+      const options = types.filter((t) => t.mode === b.mode);
+      return `<li class="vehicle">
+          <div><b>${esc(b.station_name)}</b> <span class="muted">${esc(MODE_LABEL[b.mode] ?? b.mode)}</span></div>
+          <div class="row">
+            <select data-buy-type="${b.id}">${options.map((t) => `<option value="${t.id}">${esc(t.name)} (${t.vmax_kmh} km/h)</option>`).join('')}</select>
+            <button data-buy="${b.id}" ${m.player.vehicle_tokens > 0 ? '' : 'disabled'}>Fahrzeug holen</button>
+          </div>
+        </li>`;
+    })
+    .join('');
+  const pick = pickingBase
+    ? `<p class="warn">Klicke auf der Karte auf eine Halteposition (weißer Punkt). Die Verkehrsart ergibt sich aus dem Gleis dort.</p>
+       <button data-pick-cancel>Abbrechen</button>`
+    : `<button data-pick-base ${m.player.base_tokens > 0 ? '' : 'disabled'}>Neue Basis gründen</button>`;
+  const dev = m.dev_mode
+    ? `<h2>Entwicklung</h2><div class="row"><button data-grant="1,0">+1 Fahrzeug</button><button data-grant="0,1">+1 Basis</button></div>`
+    : '';
+  return `
+    <p class="muted">An Basen bekommst, verkaufst und baust du Fahrzeuge um. Losfahren kann ein Zug von jedem Bahnhof, an dem er steht.</p>
+    ${m.bases.length ? `<ul class="vehicles">${rows}</ul>` : '<p>Du hast noch keine Basis.</p>'}
+    ${pick}
+    ${dev}`;
+}
+
+function routesHTML(): string {
   const list = saved.length
     ? saved
         .map((r) => {
           const halts = r.halts ?? [];
-          const first = halts[0]?.name ?? '?';
-          const last = halts.at(-1)?.name ?? '?';
           const review = r.status === 'review' ? `<div class="warn">Prüfen: ${esc(r.problem ?? '')}</div>` : '';
           return `<li class="${r.id === shownRoute ? 'active' : ''}" data-show="${r.id}">
               <div><b>${esc(r.name)}</b><br>
-              <span class="muted">${esc(first)} → ${esc(last)} · ${halts.length} Halte · ${km(r.length_m)}</span>${review}</div>
+              <span class="muted">${esc(halts[0]?.name ?? '?')} → ${esc(halts.at(-1)?.name ?? '?')} · ${halts.length} Halte · ${km(r.length_m)}</span>${review}</div>
               <button class="icon" data-delete="${r.id}" title="Löschen">✕</button>
             </li>`;
         })
         .join('')
     : '<li class="muted">Noch keine Zugläufe.</li>';
   return `
-    ${messageHTML()}
     <p><b>Neuer Zuglauf:</b> Klicke auf der Karte auf eine Halteposition (weißer Punkt, ab Zoomstufe 10 sichtbar).</p>
     <p class="muted">In Bahnhofsbereichen wählst du nur Gleis und Ausfahrt – den Weg durch die Weichen bestimmt später der Betrieb.</p>
-    <h2>Gespeicherte Zugläufe</h2>
     <ul class="routes">${list}</ul>`;
 }
 
@@ -310,11 +676,7 @@ function lineButton(c: LineChoice, i: number): string {
   const end = c.preview[c.preview.length - 1];
   const zone = graph.entersZone(end);
   const onward = graph.continuations(end).length;
-  const until = zone
-    ? `bis ${esc(zone.name)}`
-    : onward === 0
-      ? 'bis Gleisende'
-      : 'bis zur nächsten Weiche';
+  const until = zone ? `bis ${esc(zone.name)}` : onward === 0 ? 'bis Gleisende' : 'bis zur nächsten Weiche';
   const via = stopsOnWay.length ? `über ${esc(stopsOnWay.slice(0, 3).join(', '))}${stopsOnWay.length > 3 ? ' …' : ''} · ` : '';
   // Name der Strecke hinter der Ausfahrt bzw. Weiche: ab dem letzten angehängten Schritt
   // (Ausfahrtsgleis) das erste Gleis mit Namen.
@@ -380,7 +742,6 @@ function planningHTML(): string {
 
   const result = planner.result();
   return `
-    ${messageHTML()}
     <h2>Zuglauf planen</h2>
     <p>Start: <b>${esc(graph.stopAt(planner.startNode!)?.station ?? '?')}</b></p>
     ${view ? decisionHTML(view) : ''}
@@ -405,7 +766,65 @@ function bindPanel() {
     render();
     followTip();
   };
+  const selected = (attr: string, id: string) =>
+    content.querySelector<HTMLSelectElement>(`[${attr}="${id}"]`)?.value ?? '';
 
+  content.querySelector<HTMLFormElement>('#login')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void onLogin(String(new FormData(e.target as HTMLFormElement).get('name') ?? '').trim());
+  });
+  on('[data-logout]', onLogout);
+  on('[data-tab]', (el) => {
+    tab = el.dataset.tab as Tab;
+    message = null;
+    pickingBase = false;
+    render();
+  });
+
+  // Fahrzeuge
+  on('[data-dispatch]', (el) => {
+    const id = Number(el.dataset.dispatch);
+    dispatchFor = dispatchFor === id ? null : id;
+    render();
+  });
+  on('[data-go]', (el) => {
+    const [v, r] = el.dataset.go!.split(':').map(Number);
+    void onDispatch(v, r);
+  });
+  on('[data-follow]', (el) => {
+    const id = Number(el.dataset.follow);
+    if (followRun === id) stopFollow();
+    else startFollow(id);
+  });
+  on('[data-rebuild]', (el) => {
+    const id = el.dataset.rebuild!;
+    const type = selected('data-rebuild-type', id);
+    if (type) void act(() => api.rebuildVehicle(Number(id), type), 'Fahrzeug umgebaut.');
+  });
+  on('[data-sell]', (el) => {
+    const v = me?.vehicles.find((x) => x.id === Number(el.dataset.sell));
+    if (v && confirm(`${v.name} verkaufen?`)) void act(() => api.sellVehicle(v.id), `${v.name} verkauft.`);
+  });
+
+  // Basen
+  on('[data-buy]', (el) => {
+    const id = el.dataset.buy!;
+    void act(() => api.buyVehicle(Number(id), selected('data-buy-type', id)), 'Neues Fahrzeug steht bereit.');
+  });
+  on('[data-pick-base]', () => {
+    pickingBase = true;
+    render();
+  });
+  on('[data-pick-cancel]', () => {
+    pickingBase = false;
+    render();
+  });
+  on('[data-grant]', (el) => {
+    const [v, b] = el.dataset.grant!.split(',').map(Number);
+    void act(() => api.devGrant(v, b));
+  });
+
+  // Zugläufe
   on('[data-option]', (el) => chooseLine(Number(el.dataset.option)));
   on('[data-halt-choice]', (el) => chooseHalt(Number(el.dataset.haltChoice)));
   on('[data-reverse]', () => {
@@ -430,7 +849,7 @@ function bindPanel() {
     if (r?.route.steps.length) fitTo(graph.line(r.route.steps));
     render();
   });
-  on('[data-delete]', (el) => void onDelete(Number(el.dataset.delete)));
+  on('[data-delete]', (el) => void onDeleteRoute(Number(el.dataset.delete)));
   content.querySelectorAll<HTMLInputElement>('[data-halt]').forEach((el) =>
     el.addEventListener('change', () => {
       planner.toggleHalt(Number(el.dataset.halt));
@@ -469,6 +888,8 @@ function messageHTML(): string {
 }
 
 const km = (m: number) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km`;
+const duration = (s: number) => (s < 60 ? `${Math.ceil(s)} s` : `${Math.floor(s / 60)} min ${String(Math.floor(s % 60)).padStart(2, '0')} s`);
 const unique = <T,>(a: T[]) => [...new Set(a)];
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+

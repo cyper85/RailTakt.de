@@ -55,3 +55,23 @@ form#save input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border
   #panel { top: auto; right: 10px; width: auto; max-height: 50%; }
 }
 .swatch.halt { background: #fff; border: 3px solid #16a34a; border-radius: 50%; }
+
+/* Spieler, Reiter, Fahrzeuglisten */
+.who { display: flex; justify-content: space-between; align-items: baseline; margin: 8px 0 4px; }
+nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 6px 0 8px; }
+nav.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 8px; }
+nav.tabs button.active { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
+ul.vehicles li.vehicle { padding: 8px 0; border-bottom: 1px solid var(--border); }
+ul.vehicles .row { flex-wrap: wrap; }
+select { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; max-width: 100%; }
+form#login input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.popup { font-size: 13px; line-height: 1.45; }
+
+/* Hinweis während der Verfolgen-Kamera */
+#follow-badge {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 2;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 4px 6px 4px 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .15); white-space: nowrap;
+}
+#follow-badge[hidden] { display: none; }
+@media (min-width: 641px) { #follow-badge { left: calc(50% + 175px); } }

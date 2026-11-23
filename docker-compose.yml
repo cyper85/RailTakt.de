@@ -55,6 +55,7 @@ services:
     environment:
       DATABASE_URL: postgres://train:train@db:5432/train?sslmode=disable
       LISTEN_ADDR: ":8080"
+      DEV_MODE: "1"   # Entwicklerfunktionen (z. B. Kontingente aufstocken)
       GOFLAGS: -buildvcs=false
       CGO_ENABLED: "0"
     ports:

@@ -23,6 +23,9 @@ type Path struct {
 	From, To int64
 	Length   float64
 	Service  string
+	Railway  string  // rail, light_rail, tram, narrow_gauge
+	Gauge    string  // z. B. "1435", "1000" oder "1435;1000"
+	Maxspeed float64 // km/h aus OSM, 0 = unbekannt
 	NodeIDs  []int64
 	Coords   [][2]float64 // [lon, lat] je Node
 }
@@ -134,7 +137,8 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 
 	var paths []*Path
 	rows, err = pool.Query(ctx, `
-		SELECT id, from_node, to_node, length_m, coalesce(service, ''), node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates'
+		SELECT id, from_node, to_node, length_m, coalesce(service, ''), railway, coalesce(gauge, ''), coalesce(maxspeed, ''),
+		       node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates'
 		FROM net.path`)
 	if err != nil {
 		return nil, err
@@ -142,12 +146,14 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 	for rows.Next() {
 		p := &Path{}
 		var coords []byte
-		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.NodeIDs, &coords); err != nil {
+		var maxspeed string
+		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.NodeIDs, &coords); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(coords, &p.Coords); err != nil {
 			return nil, err
 		}
+		p.Maxspeed = ParseMaxspeed(maxspeed)
 		paths = append(paths, p)
 	}
 	if err := rows.Err(); err != nil {

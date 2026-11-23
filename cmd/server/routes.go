@@ -44,8 +44,7 @@ func (c *graphCache) get(ctx context.Context) (*network.Graph, error) {
 	return c.g, nil
 }
 
-func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
-	cache := &graphCache{pool: pool}
+func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
 
 	// Der befahrbare Graph in kompakter Form für den Planer im Browser.
 	// Geometrien und Haltepositionen kommen aus /api/layer/paths und /api/layer/stops.
@@ -64,32 +63,23 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 	})
 
 	mux.HandleFunc("GET /api/routes", func(w http.ResponseWriter, r *http.Request) {
-		g, err := cache.get(r.Context())
+		playerID := 0
+		if p, err := currentPlayer(r, pool); err == nil {
+			playerID = p.ID
+		}
+		_, routes, err := loadRoutes(r.Context(), pool, cache, playerID)
 		if err != nil {
 			serverError(w, err)
 			return
-		}
-		routes, err := store.ListRoutes(r.Context(), pool)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		// Zugläufe aus einem älteren Import bzw. mit altem Planformat auf das aktuelle
-		// Netz übertragen.
-		for _, rec := range routes {
-			if rec.NetworkVersion == g.Version && rec.Plan.Version == network.PlanVersion {
-				continue
-			}
-			resolve(g, rec)
-			if err := store.UpdateResolved(r.Context(), pool, rec); err != nil {
-				serverError(w, err)
-				return
-			}
 		}
 		writeJSON(w, http.StatusOK, nonNilSlice(routes))
 	})
 
 	mux.HandleFunc("POST /api/routes", func(w http.ResponseWriter, r *http.Request) {
+		player, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
 		var req struct {
 			Name  string        `json:"name"`
 			Route network.Route `json:"route"`
@@ -114,23 +104,28 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			return
 		}
 		rec := &store.RouteRecord{
-			Name: req.Name, Plan: plan, Halts: plan.Halts(), Route: req.Route, Length: plan.Length,
+			PlayerID: &player.ID, Name: req.Name, Plan: plan, Halts: plan.Halts(), Route: req.Route, Length: plan.Length,
 			NetworkVersion: g.Version, Status: "ok",
 		}
 		if err := store.InsertRoute(r.Context(), pool, rec); err != nil {
 			serverError(w, err)
 			return
 		}
+		rec.StartPlace = g.PlaceOf(g.NodeAt(rec.Route, 0))
 		writeJSON(w, http.StatusCreated, rec)
 	})
 
 	mux.HandleFunc("DELETE /api/routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		player, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			clientError(w, "ungültige ID")
 			return
 		}
-		found, err := store.DeleteRoute(r.Context(), pool, id)
+		found, err := store.DeleteRoute(r.Context(), pool, id, player.ID)
 		switch {
 		case err != nil:
 			serverError(w, err)
@@ -201,4 +196,32 @@ func nonNilSlice[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+// loadRoutes lädt die Zugläufe eines Spielers und überträgt sie bei Bedarf auf das
+// aktuelle Netz (neuer Import oder altes Planformat).
+func loadRoutes(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, playerID int) (*network.Graph, []*store.RouteRecord, error) {
+	g, err := cache.get(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	routes, err := store.ListRoutes(ctx, pool, playerID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, rec := range routes {
+		if rec.NetworkVersion == g.Version && rec.Plan.Version == network.PlanVersion {
+			continue
+		}
+		resolve(g, rec)
+		if err := store.UpdateResolved(ctx, pool, rec); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, rec := range routes {
+		if len(rec.Route.Steps) > 0 {
+			rec.StartPlace = g.PlaceOf(g.NodeAt(rec.Route, 0))
+		}
+	}
+	return g, routes, nil
 }

@@ -24,9 +24,11 @@ func MigrateGame(ctx context.Context, pool *pgxpool.Pool) error {
 // RouteRecord ist ein gespeicherter Zuglauf.
 type RouteRecord struct {
 	ID             int               `json:"id"`
+	PlayerID       *int              `json:"player_id,omitempty"` // nil = gehört niemandem (ältere Zugläufe)
 	Name           string            `json:"name"`
 	Plan           network.Plan      `json:"plan"`
-	Halts          []network.HaltRef `json:"halts"` // Halte in Fahrtreihenfolge (aus dem Plan, für Anzeige)
+	Halts          []network.HaltRef `json:"halts"`                 // Halte in Fahrtreihenfolge (aus dem Plan, für Anzeige)
+	StartPlace     string            `json:"start_place,omitempty"` // Bahnhof/Bereich des Starts (nur Laufzeit, nicht gespeichert)
 	Route          network.Route     `json:"route"`
 	Length         float64           `json:"length_m"`
 	NetworkVersion string            `json:"-"`
@@ -41,10 +43,10 @@ func InsertRoute(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) error 
 		return err
 	}
 	return pool.QueryRow(ctx, `
-		INSERT INTO game.route (name, plan, steps, halts, any_track, length_m, network_version, status, problem)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''))
+		INSERT INTO game.route (name, plan, steps, halts, any_track, length_m, network_version, status, problem, player_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''), $10)
 		RETURNING id, created_at`,
-		r.Name, plan, steps, halts, anyTrack, r.Length, r.NetworkVersion, r.Status, r.Problem,
+		r.Name, plan, steps, halts, anyTrack, r.Length, r.NetworkVersion, r.Status, r.Problem, r.PlayerID,
 	).Scan(&r.ID, &r.CreatedAt)
 }
 
@@ -63,10 +65,11 @@ func UpdateResolved(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) err
 	return err
 }
 
-func ListRoutes(ctx context.Context, pool *pgxpool.Pool) ([]*RouteRecord, error) {
+// ListRoutes liefert die Zugläufe eines Spielers plus die ohne Besitzer (playerID 0 = alle).
+func ListRoutes(ctx context.Context, pool *pgxpool.Pool, playerID int) ([]*RouteRecord, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT id, name, plan, steps, halts, any_track, length_m, network_version, status, coalesce(problem, ''), created_at
-		FROM game.route ORDER BY id`)
+		SELECT id, player_id, name, plan, steps, halts, any_track, length_m, network_version, status, coalesce(problem, ''), created_at
+		FROM game.route WHERE $1 = 0 OR player_id = $1 OR player_id IS NULL ORDER BY id`, playerID)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +79,7 @@ func ListRoutes(ctx context.Context, pool *pgxpool.Pool) ([]*RouteRecord, error)
 	for rows.Next() {
 		r := &RouteRecord{}
 		var plan, steps, halts, anyTrack []byte
-		if err := rows.Scan(&r.ID, &r.Name, &plan, &steps, &halts, &anyTrack, &r.Length, &r.NetworkVersion,
+		if err := rows.Scan(&r.ID, &r.PlayerID, &r.Name, &plan, &steps, &halts, &anyTrack, &r.Length, &r.NetworkVersion,
 			&r.Status, &r.Problem, &r.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -89,8 +92,9 @@ func ListRoutes(ctx context.Context, pool *pgxpool.Pool) ([]*RouteRecord, error)
 	return out, rows.Err()
 }
 
-func DeleteRoute(ctx context.Context, pool *pgxpool.Pool, id int) (bool, error) {
-	tag, err := pool.Exec(ctx, `DELETE FROM game.route WHERE id = $1`, id)
+// DeleteRoute löscht einen eigenen (oder besitzerlosen) Zuglauf.
+func DeleteRoute(ctx context.Context, pool *pgxpool.Pool, id, playerID int) (bool, error) {
+	tag, err := pool.Exec(ctx, `DELETE FROM game.route WHERE id = $1 AND (player_id = $2 OR player_id IS NULL)`, id, playerID)
 	return tag.RowsAffected() > 0, err
 }
 

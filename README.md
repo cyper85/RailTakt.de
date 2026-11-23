@@ -62,6 +62,21 @@ Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typech
 Datenbank: Schema `net` wird bei jedem Import neu aufgebaut, die Schemata `custom` (eigene
 Korrekturen) und `game` (Spielstand) bleiben erhalten.
 
+## Spielablauf
+
+- **Anmelden** nur mit Namen (noch ohne Passwort; Spieler-ID im Header `X-Player`).
+- **Basen:** Bahnhof einer Verkehrsart (Eisenbahn, Straßenbahn, Schmalspur – ergibt sich aus dem
+  Gleis der gewählten Halteposition). Nur dort bekommt, verkauft und baut man Fahrzeuge um.
+  Startausstattung: 1 Basis, 2 Fahrzeuge; mit `DEV_MODE=1` lassen sich Kontingente aufstocken.
+- **Fahrzeuge** stehen im Inventar des Bahnhofs, an dem sie zuletzt angekommen sind – nie im
+  Gleisfeld. Losschicken geht von jedem Gleis desselben Bahnhofs bzw. Bahnhofsbereichs, auf einem
+  gespeicherten Zuglauf, der dort beginnt und zum Fahrzeug passt (Gleisart, Spurweite).
+- **Fahrzeitrechnung** (`internal/game/timing.go`): konstante Beschleunigung/Bremsung,
+  Höchstgeschwindigkeit = min(OSM-`maxspeed` bzw. Standardwert, Fahrzeug), Haltezeiten.
+- **Spielzeit** läuft für alle 4× so schnell wie echte Zeit. Ankünfte werden bei jeder Abfrage
+  abgeschlossen (kein Hintergrundjob); die Karte interpoliert die Zugpositionen im Browser.
+- Fahrpläne/Takt sind bewusst noch nicht drin – sie sollen später freigespielt werden.
+
 ## Zugläufe
 
 Ein Zuglauf ist eine Folge von Pfaden mit Fahrtrichtung plus die Positionen, an denen der Zug
