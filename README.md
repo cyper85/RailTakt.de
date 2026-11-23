@@ -108,4 +108,6 @@ daraus nach. Gelingt das nicht (z. B. Weiche abgebaut), wird er mit Begründung 
 markiert statt stillschweigend verändert. Pläne im alten Format (vor den Zonen) werden beim
 Laden automatisch umgestellt.
 
+Spielkonzept, Entscheidungen und offene Ideen: [docs/spielkonzept.md](docs/spielkonzept.md).
+
 Kartendaten © OpenStreetMap-Mitwirkende, ODbL.
