@@ -58,9 +58,11 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 			t.Node, t.A.Path, t.A.End, t.B.Path, t.B.End, t.Angle)
 	}
 	for _, s := range net.Stations {
-		w.add(`INSERT INTO net.station (id, osm_type, osm_id, name, mode, geom)
-		       VALUES ($1,$2,$3,$4,$5, ST_GeomFromText($6, 4326))`,
-			s.ID, null(s.OSMType), nullID(s.OSMID), null(s.Name), s.Mode, pointWKT(s.Point))
+		w.add(`INSERT INTO net.station (id, osm_type, osm_id, name, mode, db_category, residents, jobs, leisure,
+		       top_leisure, size_score, size_class, geom)
+		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, ST_GeomFromText($13, 4326))`,
+			s.ID, null(s.OSMType), nullID(s.OSMID), null(s.Name), s.Mode, nullID(int64(s.Category)),
+			s.Residents, s.Jobs, s.Leisure, null(s.TopLeisure), s.SizeScore, nullID(int64(s.SizeClass)), pointWKT(s.Point))
 	}
 	if err := w.flush(); err != nil {
 		return err

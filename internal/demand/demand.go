@@ -1,0 +1,136 @@
+// Package demand schätzt die Größe von Stationen aus OSM-Daten: Einwohner (aus der
+// Geschossfläche der Wohngebäude), Arbeitsplätze (Geschossfläche von Gewerbe, Büros,
+// Handel, Industrie) und Freizeitwert (Freizeitziele in der Nähe).
+//
+// Jedes Gebäude bzw. Ziel gehört zur nächstgelegenen Station derselben Verkehrsart im
+// Umkreis – so wird niemand doppelt gezählt, und benachbarte Stationen teilen sich ihr
+// Umland. Bahn und Straßenbahn werden getrennt gerechnet (sie bedienen dieselben Menschen).
+package demand
+
+import (
+	"math"
+
+	"trainsimulator/internal/geo"
+)
+
+// Verkehrsarten, für die getrennt gerechnet wird.
+const (
+	ModeRail = "rail"
+	ModeTram = "tram"
+)
+
+// Station ist eine Station mit ihren Haltepositionen (an diesen wird gemessen).
+type Station struct {
+	ID     int
+	Mode   string
+	Points []geo.Point
+}
+
+// Result ist die geschätzte Größe einer Station.
+type Result struct {
+	Residents  float64 // Einwohner im Einzugsgebiet
+	Jobs       float64 // Arbeitsplätze und Ausbildungsplätze
+	Leisure    float64 // Freizeitwert (in „Besuchern pro Tag“, grob)
+	TopLeisure string  // wichtigstes Freizeitziel
+	Score      float64
+	Class      int // 1 (sehr groß) … 7 (sehr klein), angelehnt an die DB-Preisklassen
+}
+
+// Parameter – bewusst an einer Stelle, damit man sie beim Kalibrieren findet.
+var (
+	catchment        = map[string]float64{ModeRail: 1500, ModeTram: 500} // m
+	leisureCatchment = map[string]float64{ModeRail: 800, ModeTram: 300}
+	peakCatchment    = 300.0     // Gipfel zählen nur direkt am Halt (Brocken)
+	defaultDensity   = 1.0 / 55  // Einwohner je m² Geschossfläche ohne Ortsangabe
+	minDensity       = 1.0 / 200 // Grenzen für die aus Ortsangaben errechnete Dichte
+	maxDensity       = 1.0 / 25
+	jobWeight        = 0.8 // Arbeitsplätze zählen etwas weniger als Einwohner
+	// Score-Schwellen für Klasse 1 … 6, kalibriert an den DB-Preisklassen der Thüringer Bahnhöfe:
+	// gleiche Verteilung (z. B. 32 % Kategorie 7 ↔ 32 % unserer Klasse 7).
+	classThresholds = []float64{80000, 57000, 33000, 24000, 14500, 3200}
+)
+
+// placeRadius: Bis zu dieser Entfernung (m) gehört ein Gebäude zu einem Ort dieser Art.
+var placeRadius = map[string]float64{"city": 12000, "town": 5000, "village": 2500, "hamlet": 1000}
+
+// Wohngebäude: Standard-Geschosse, wenn building:levels fehlt.
+var residentialLevels = map[string]float64{
+	"apartments": 4, "residential": 3, "house": 2, "detached": 1.5, "semidetached_house": 2,
+	"terrace": 2, "bungalow": 1, "farm": 1.5, "dormitory": 4,
+}
+
+// Arbeitsstätten: Standard-Geschosse und Geschossfläche je Arbeitsplatz (m²).
+var jobBuildings = map[string]struct{ levels, m2PerJob float64 }{
+	"office": {4, 25}, "commercial": {2, 35}, "retail": {1, 45}, "supermarket": {1, 60},
+	"industrial": {1, 100}, "warehouse": {1, 200}, "hospital": {4, 40}, "university": {3, 30},
+	"school": {2, 40}, "college": {3, 30}, "public": {2, 30}, "civic": {2, 30}, "government": {3, 25},
+	"hotel": {4, 60}, "train_station": {2, 80},
+}
+
+// Unbestimmte Gebäude (building=yes) bekommen ihre Art von der Fläche, in der sie stehen.
+var landuseAsBuilding = map[string]string{"residential": "residential", "commercial": "commercial", "retail": "retail", "industrial": "industrial"}
+
+// Freizeitziele: Gewicht mit bzw. ohne Wikidata-Eintrag (bekannte Ziele haben meist einen).
+var leisureWeights = map[string]struct{ known, other float64 }{
+	"tourism=theme_park": {3000, 300}, "tourism=zoo": {2000, 100}, "leisure=stadium": {1500, 200},
+	"leisure=water_park": {800, 200}, "tourism=museum": {300, 30}, "tourism=attraction": {400, 20},
+	"natural=peak": {1500, 0},
+}
+
+// Feste Zuschläge auf Arbeits-/Ausbildungsplätze für Einrichtungen, deren Gebäude oft
+// nicht entsprechend getaggt sind.
+var amenityJobs = map[string]float64{"hospital": 800, "university": 2000, "college": 500}
+
+func classOf(score float64) int {
+	for i, t := range classThresholds {
+		if score >= t {
+			return i + 1
+		}
+	}
+	return len(classThresholds) + 1
+}
+
+// stationIndex findet die nächste Station einer Verkehrsart (Raster über Haltepositionen).
+type stationIndex struct {
+	proj  geo.Projection
+	cell  float64
+	cells map[[2]int32][]stationPoint
+}
+
+type stationPoint struct {
+	x, y    float64
+	station int
+}
+
+func newStationIndex(proj geo.Projection, stations []Station, mode string, cell float64) *stationIndex {
+	idx := &stationIndex{proj: proj, cell: cell, cells: make(map[[2]int32][]stationPoint)}
+	for _, s := range stations {
+		if s.Mode != mode {
+			continue
+		}
+		for _, p := range s.Points {
+			x, y := proj.ToXY(p)
+			k := [2]int32{int32(math.Floor(x / cell)), int32(math.Floor(y / cell))}
+			idx.cells[k] = append(idx.cells[k], stationPoint{x, y, s.ID})
+		}
+	}
+	return idx
+}
+
+// nearest liefert die nächste Station im Umkreis r (0, false wenn keine).
+func (idx *stationIndex) nearest(x, y, r float64) (int, bool) {
+	best, bestD := 0, r
+	found := false
+	c := int32(math.Ceil(r / idx.cell))
+	cx, cy := int32(math.Floor(x/idx.cell)), int32(math.Floor(y/idx.cell))
+	for i := cx - c; i <= cx+c; i++ {
+		for j := cy - c; j <= cy+c; j++ {
+			for _, p := range idx.cells[[2]int32{i, j}] {
+				if d := math.Hypot(p.x-x, p.y-y); d <= bestD {
+					best, bestD, found = p.station, d, true
+				}
+			}
+		}
+	}
+	return best, found
+}

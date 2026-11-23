@@ -9,6 +9,10 @@ const COLORS = {
   highlight: '#06b6d4',
 };
 
+// Farben der Größenklassen 1 (sehr groß) … 7 (sehr klein)
+const SIZE_COLORS = ['#7f1d1d', '#b91c1c', '#ea580c', '#f59e0b', '#84cc16', '#22c55e', '#94a3b8'];
+const SIZE_RADIUS = ['match', ['coalesce', ['get', 'size_class'], 0], 1, 16, 2, 13, 3, 10, 4, 8, 5, 6, 6, 4.5, 7, 3.5, 4];
+
 const LABELS = {
   railway: { rail: 'Eisenbahn', light_rail: 'Stadtbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur' },
   node: { switch: 'Weiche', crossing: 'Kreuzung', slip: 'Kreuzungsweiche', end: 'Gleisende/Prellbock', border: 'Gebietsrand', joint: 'Attributwechsel' },
@@ -111,10 +115,14 @@ map.on('load', async () => {
     },
   });
   map.addLayer({
-    id: 'stations', type: 'circle', source: 'stations', minzoom: 9,
+    id: 'stations', type: 'circle', source: 'stations', minzoom: 8,
     paint: {
-      'circle-color': 'rgba(0,0,0,0)', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3, 16, 10],
-      'circle-stroke-color': ['case', ['==', ['get', 'stops'], 0], '#ef4444', '#374151'], 'circle-stroke-width': 1.5,
+      // Größenklasse: 1 = sehr groß (großer, dunkler Kreis) … 7 = sehr klein
+      'circle-color': ['match', ['coalesce', ['get', 'size_class'], 0], ...SIZE_COLORS.flatMap((c, i) => [i + 1, c]), 'rgba(0,0,0,0)'],
+      'circle-opacity': 0.55,
+      // Zoom-Ausdrücke müssen in MapLibre ganz außen stehen – die Klasse kommt in die Stützstellen.
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, ['*', 0.6, SIZE_RADIUS], 16, ['*', 1.6, SIZE_RADIUS]],
+      'circle-stroke-color': ['case', ['==', ['get', 'stops'], 0], '#ef4444', '#374151'], 'circle-stroke-width': 1,
     },
   });
   map.addLayer({
@@ -233,6 +241,9 @@ function buildPanel() {
   for (const [k, c] of Object.entries(COLORS.stop)) html += row(c, LABELS.stop[k]);
   for (const [k, c] of Object.entries(COLORS.signal)) html += row(c, LABELS.signal[k] + ' ▲');
   html += row('transparent; border:1.5px solid #ef4444', 'Station ohne Halteposition');
+  SIZE_COLORS.forEach((c, i) => {
+    html += row(c, `Größenklasse ${i + 1}${i === 0 ? ' (sehr groß)' : i === 6 ? ' (sehr klein)' : ''}`);
+  });
   html += row('rgba(245,158,11,.3); border:1.5px dashed #d97706; border-radius:3px', 'Vorfeld-Zone');
   legend.innerHTML = html;
 }

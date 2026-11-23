@@ -109,17 +109,31 @@ Kontingente (Anzahl Züge/Basen) werden durch **Geld** ersetzt.
 ## 7. Fahrgäste 🟡
 
 **Bahnhofsgröße** (nicht aus der Weichenanzahl – das überschätzt Umsteige- und Rangierbahnhöfe
-wie Bebra). Vorschlag, alles aus OSM:
+wie Bebra). 🟡 Entschieden: **nur OSM**, damit es auch außerhalb Deutschlands funktioniert.
 
-| Quelle | liefert |
-|---|---|
-| `place=*` mit `population` im Umkreis (auf benachbarte Stationen aufgeteilt) | Einwohner = Quelle |
-| `landuse=residential/commercial/retail/industrial` im Umkreis | Wohnen vs. Arbeit |
-| `tourism=zoo/attraction/theme_park/museum`, `natural=peak`, `leisure=stadium` … | Freizeitziele (z. B. Brocken, Erfurt Zoo) |
-| `railway:station_category` (DB-Preisklasse) | Korrektur, wo vorhanden |
+- **Einwohner aus Gebäuden, nicht aus Flächen:** Geschossfläche = Grundfläche × Geschosse
+  (`building:levels`, sonst Standardwert je Gebäudeart). Reine Wohnfläche würde Plattenbau und
+  Einfamilienhaus gleich behandeln – in Jena haben Lobeda-West und Jena Ost fast gleich viel
+  Wohnfläche, aber fast dreimal so viel Geschossfläche. Die Einwohnerzahl eines Ortes
+  (`place=*` + `population`) wird auf seine Wohngebäude verteilt.
+  Grenze: Wo Geschossangaben fehlen (z. B. Jena Ost: 3 %), wird geschätzt.
+- **Arbeitsplätze:** Geschossfläche von Gewerbe-, Büro-, Handels- und Industriegebäuden, dazu
+  Krankenhäuser und Hochschulen.
+- **Freizeit:** `tourism=zoo/theme_park/attraction/museum`, `leisure=stadium`, Gipfel nur direkt am
+  Halt (Brocken); Objekte mit Wikidata-Eintrag zählen voll, andere gering.
+- Jedes Gebäude/Ziel gehört zur **nächstgelegenen Station derselben Verkehrsart** im Umkreis
+  (Bahn 1,5 km, Straßenbahn 500 m; Freizeit 800 m bzw. 300 m) – niemand wird doppelt gezählt.
+- **DB-Preisklasse** (`railway:station_category`) nur zum Kalibrieren, nicht in der Formel – sie
+  enthält Umsteiger, die bei uns die Fahrgastlogik erzeugt.
+- ❓ Später für Deutschland: **Zensus 2022** (Einwohner je 100-m-Rasterzelle) als genauere Quelle.
+- ✅ **Umgesetzt** (`internal/demand`): Größenklasse 1–7 je Station aus
+  Score = Einwohner + 0,8 · Arbeitsplätze + Freizeit. Die Schwellen sind an den DB-Preisklassen der
+  Thüringer Bahnhöfe kalibriert (gleiche Verteilung): 51 % treffen die Preisklasse genau, 89 %
+  höchstens eine Klasse daneben. Analysewerkzeug zum Nachprüfen einzelner Orte: `cmd/buildingstats`.
+- ❓ Straßenbahnhaltestellen landen mit denselben Schwellen fast alle in Klasse 6–7 (kleines
+  Einzugsgebiet, dichte Haltestellenfolge) – eigene Schwellen für die Straßenbahn?
 
-Kleiner Radius für Straßenbahnhaltestellen; Schmalspur-/Museumsbahnen leben vor allem vom
-Freizeitwert. Werte werden beim Import berechnet und im Netz-Inspektor prüfbar gemacht.
+Werte werden beim Import berechnet und im Netz-Inspektor prüfbar gemacht.
 
 **Erzeugung** (Gravitationsmodell): Nachfrage A → B ∝ Größe(A) · Anziehung(B) / Entfernungsfaktor.
 

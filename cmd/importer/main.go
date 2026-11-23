@@ -17,6 +17,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"trainsimulator/internal/demand"
+	"trainsimulator/internal/geo"
 	"trainsimulator/internal/osmdata"
 	"trainsimulator/internal/store"
 	"trainsimulator/internal/topology"
@@ -27,6 +29,8 @@ func main() {
 	in := flag.String("in", "data/rail-thueringen.osm.pbf", "gefilterte OSM-Datei")
 	bbox := flag.String("bbox", "9.59,50.02,12.94,51.83", "Importgebiet minLon,minLat,maxLon,maxLat")
 	dryRun := flag.Bool("dry-run", false, "nur berechnen, nicht in die Datenbank schreiben")
+	buildings := flag.String("buildings", "data/buildings-thueringen.osm.pbf", "Gebäude (scripts/prepare-context.sh)")
+	contextData := flag.String("context", "data/context-thueringen.geojsonseq", "Flächennutzung, Orte, Freizeitziele")
 	flag.Parse()
 
 	if err := parseBBox(*bbox, &opts.BBox); err != nil {
@@ -50,6 +54,10 @@ func main() {
 		len(net.Nodes), len(net.Paths), len(net.Transitions), len(net.Stations), len(net.Stops), len(net.Signals),
 		time.Since(t).Round(time.Millisecond))
 
+	if err := computeSizes(net, opts, *buildings, *contextData); err != nil {
+		log.Printf("Bahnhofsgröße übersprungen: %v", err)
+	}
+
 	printStats(net.Stats)
 
 	if *dryRun {
@@ -68,6 +76,59 @@ func main() {
 	}
 	log.Printf("in Datenbank geschrieben (%s), gesamt %s",
 		time.Since(t).Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
+}
+
+// computeSizes schätzt die Größe aller Stationen (Einwohner, Arbeitsplätze, Freizeit) und
+// vergleicht sie zur Kalibrierung mit der DB-Preisklasse, wo diese bekannt ist.
+func computeSizes(net *topology.Network, opts topology.Options, buildingsPath, contextPath string) error {
+	for _, p := range []string{buildingsPath, contextPath} {
+		if _, err := os.Stat(p); err != nil {
+			return fmt.Errorf("%s fehlt (scripts/prepare-context.sh ausführen)", p)
+		}
+	}
+	t := time.Now()
+	points := make(map[int][]geo.Point)
+	for _, s := range net.Stops {
+		points[s.Station] = append(points[s.Station], s.Point)
+	}
+	var stations []demand.Station
+	for _, st := range net.Stations {
+		pts := points[st.ID]
+		if len(pts) == 0 {
+			pts = []geo.Point{st.Point}
+		}
+		stations = append(stations, demand.Station{ID: st.ID, Mode: st.Mode, Points: pts})
+	}
+	proj := geo.NewProjection((opts.BBox[0]+opts.BBox[2])/2, (opts.BBox[1]+opts.BBox[3])/2)
+	results, stats, err := demand.Compute(stations, buildingsPath, contextPath, proj)
+	if err != nil {
+		return err
+	}
+	for k, v := range stats {
+		net.Stats["size."+k] = v
+	}
+	for _, st := range net.Stations {
+		r := results[st.ID]
+		st.Residents, st.Jobs, st.Leisure, st.SizeScore = r.Residents, r.Jobs, r.Leisure, r.Score
+		st.TopLeisure, st.SizeClass = r.TopLeisure, r.Class
+		net.Stats[fmt.Sprintf("size.class_%d", r.Class)]++
+		// Kalibrierung: Abweichung von der DB-Preisklasse
+		if st.Category > 0 {
+			diff := r.Class - st.Category
+			switch {
+			case diff == 0:
+				net.Stats["size.vs_db.equal"]++
+			case diff == 1 || diff == -1:
+				net.Stats["size.vs_db.off_by_1"]++
+			case diff > 1:
+				net.Stats["size.vs_db.smaller_by_2plus"]++
+			default:
+				net.Stats["size.vs_db.larger_by_2plus"]++
+			}
+		}
+	}
+	log.Printf("Bahnhofsgröße berechnet (%s)", time.Since(t).Round(time.Millisecond))
+	return nil
 }
 
 func parseBBox(s string, out *[4]float64) error {

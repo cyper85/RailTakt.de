@@ -17,6 +17,9 @@ curl -L -o data/raw/germany-latest.osm.pbf https://download.geofabrik.de/europe/
 docker compose build osmium
 docker compose run --rm osmium sh scripts/prepare-data.sh
 
+# 2b. Umgebungsdaten für die Bahnhofsgröße (Gebäude, Flächennutzung, Orte, Freizeitziele)
+docker compose run --rm osmium sh scripts/prepare-context.sh
+
 # 3. Datenbank starten und Netz importieren
 docker compose up -d db
 docker compose run --rm go go run ./cmd/importer

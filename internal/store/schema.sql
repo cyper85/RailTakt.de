@@ -47,6 +47,13 @@ CREATE TABLE net.station (
     osm_id   bigint,
     name     text,
     mode     text NOT NULL,
+    db_category int,                         -- DB-Preisklasse aus OSM (nur zum Kalibrieren)
+    residents   double precision,            -- Einwohner im Einzugsgebiet (aus Gebäuden)
+    jobs        double precision,            -- Arbeits-/Ausbildungsplätze
+    leisure     double precision,            -- Freizeitwert
+    top_leisure text,
+    size_score  double precision,
+    size_class  int,                         -- 1 sehr groß … 7 sehr klein
     geom     geometry(Point, 4326) NOT NULL
 );
 

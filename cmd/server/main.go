@@ -27,7 +27,10 @@ var layers = map[string]string{
 	          FROM net.path`,
 	"nodes": `SELECT id, kind, degree, can_reverse, tagged, geom FROM net.node WHERE kind <> 'stop'`,
 	"stations": `SELECT s.id, s.osm_type, s.osm_id, s.name, s.mode,
-	                    (SELECT count(*) FROM net.stop_position p WHERE p.station_id = s.id) AS stops, s.geom
+	                    (SELECT count(*) FROM net.stop_position p WHERE p.station_id = s.id) AS stops,
+	                    s.size_class, round(s.residents::numeric) AS residents, round(s.jobs::numeric) AS jobs,
+	                    round(s.leisure::numeric) AS leisure, s.top_leisure, round(s.size_score::numeric) AS size_score,
+	                    s.db_category, s.geom
 	             FROM net.station s`,
 	"stops": `SELECT p.id, p.station_id, s.name AS station, p.node_id, p.source, p.track_ref, p.osm_type, p.osm_id, p.geom
 	          FROM net.stop_position p JOIN net.station s ON s.id = p.station_id`,

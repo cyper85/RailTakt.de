@@ -118,6 +118,13 @@ type Station struct {
 	Name    string
 	Mode    string // rail oder tram
 	Point   geo.Point
+
+	// DB-Preisklasse aus OSM (railway:station_category), 0 = unbekannt – nur zum Kalibrieren.
+	Category int
+	// Größe (siehe internal/demand), vom Importer nachträglich gesetzt.
+	Residents, Jobs, Leisure, SizeScore float64
+	TopLeisure                          string
+	SizeClass                           int
 }
 
 // Quellen einer Halteposition – entspricht der Fallback-Kette.

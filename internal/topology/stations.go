@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"trainsimulator/internal/geo"
@@ -399,6 +400,7 @@ func (b *builder) resolveGroup(g *stationGroup, index *segIndex) []pendingInsert
 	st := &Station{ID: len(b.net.Stations) + 1, Name: g.name, Mode: g.mode, Point: g.center}
 	if g.station != nil {
 		st.OSMType, st.OSMID = g.station.osmType, g.station.id
+		st.Category, _ = strconv.Atoi(g.station.tags["railway:station_category"])
 	} else if g.relID != 0 {
 		st.OSMType, st.OSMID = "relation", g.relID
 	}
