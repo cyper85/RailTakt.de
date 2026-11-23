@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 29" width="700" height="29">
+  <title>Elektrotriebzug – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="698" height="27" fill="#f3f4f6" rx="8" stroke="#9ca3af" stroke-width="1.5"/>
+  <rect x="1" y="1" width="30" height="27" fill="#c8102e" rx="8"/>
+  <rect x="669" y="1" width="30" height="27" fill="#c8102e" rx="8"/>
+  <line x1="233.33333333333334" y1="2" x2="233.33333333333334" y2="27" stroke="#6b7280" stroke-width="2"/>
+  <line x1="466.6666666666667" y1="2" x2="466.6666666666667" y2="27" stroke="#6b7280" stroke-width="2"/>
+  <rect x="253.33333333333334" y="7" width="193.33333333333334" height="15" fill="#d1d5db" rx="2"/>
+  <path d="M341 14.5 L350 5.5 L359 14.5 L350 23.5 Z" fill="none" stroke="#111827" stroke-width="1.5"/>
+  <line x1="350" y1="5.5" x2="350" y2="23.5" stroke="#111827" stroke-width="1"/>
+  <rect x="80" y="9.5" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="89" y="9.5" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="98" y="9.5" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="107" y="9.5" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="585" y="9.5" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="594" y="9.5" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="603" y="9.5" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="612" y="9.5" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="693" y="4" width="4" height="21" fill="#1f2937" rx="1.5"/>
+  <rect x="3" y="4" width="4" height="21" fill="#1f2937" rx="1.5"/>
+</svg>

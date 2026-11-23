@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 165 30" width="165" height="30">
+  <title>Diesellok – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="2" y="2" width="161" height="26" fill="#374151" rx="2"/>
+  <rect x="10" y="5" width="145" height="20" fill="#e0a800" rx="3" stroke="#8a6500" stroke-width="1.5"/>
+  <rect x="68.5" y="3" width="28" height="24" fill="#f2c94c" rx="2" stroke="#8a6500" stroke-width="1.5"/>
+  <rect x="72.5" y="6" width="4" height="18" fill="#1f2937" />
+  <rect x="88.5" y="6" width="4" height="18" fill="#1f2937" />
+  <circle cx="41.25" cy="15" r="4" fill="#111827" />
+  <circle cx="123.75" cy="15" r="4" fill="#111827" />
+</svg>

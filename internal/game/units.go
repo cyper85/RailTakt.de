@@ -1,0 +1,161 @@
+package game
+
+// Fahrzeugkatalog: Loks, Triebwagen, Wagen und Steuerwagen. Ein Zug ist eine
+// Reihenfolge solcher Einheiten (siehe train.go). Die Werte sind an reale Fahrzeuge
+// angelehnt, aber bewusst gerundet und vereinfacht.
+
+type UnitKind string
+
+const (
+	KindLoco    UnitKind = "loco"    // Lokomotive: zieht, keine Plätze, Führerstand an beiden Enden
+	KindMU      UnitKind = "mu"      // Triebwagen/Triebzug: zieht und hat Plätze, Führerstände an beiden Enden
+	KindCar     UnitKind = "car"     // Wagen: gezogen, kein Führerstand
+	KindControl UnitKind = "control" // Steuerwagen: gezogen, mit Führerstand (Wendezug)
+)
+
+type UnitType struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Kind     UnitKind `json:"kind"`
+	Mode     string   `json:"mode"`
+	Traction string   `json:"traction,omitempty"` // electric, diesel, steam (leer = ohne Antrieb)
+	PowerKW  float64  `json:"power_kw,omitempty"`
+	MassT    float64  `json:"mass_t"`
+	LengthM  float64  `json:"length_m"`
+	WidthM   float64  `json:"width_m"`
+	VmaxKmh  float64  `json:"vmax_kmh"`
+	Seats    int      `json:"seats,omitempty"`
+	Railways []string `json:"railways"`
+	Gauge    string   `json:"gauge,omitempty"` // feste Spurweite; leer = die der Basis
+	Image    string   `json:"image"`           // Draufsicht: frontend/public/units/<image>.svg
+}
+
+// Cab: Hat die Einheit einen Führerstand (an ihrem jeweiligen Zugende)?
+func (u UnitType) Cab() bool { return u.Kind != KindCar }
+
+// Powered: Kann die Einheit den Zug antreiben?
+func (u UnitType) Powered() bool { return u.Kind == KindLoco || u.Kind == KindMU }
+
+var (
+	railways   = []string{"rail", "light_rail"}
+	tramways   = []string{"tram", "light_rail"}
+	narrowways = []string{"narrow_gauge"}
+)
+
+var UnitTypes = []UnitType{
+	// Eisenbahn – Loks
+	{ID: "e_lok_regio", Name: "E-Lok (Regionalverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+		PowerKW: 5600, MassT: 84, LengthM: 19, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Image: "e_lok_regio"},
+	{ID: "e_lok_fern", Name: "E-Lok (Fernverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+		PowerKW: 6400, MassT: 87, LengthM: 19, WidthM: 3.0, VmaxKmh: 220, Railways: railways, Gauge: "1435", Image: "e_lok_fern"},
+	{ID: "e_lok_gueter", Name: "E-Lok (Güterverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+		PowerKW: 5600, MassT: 85, LengthM: 19, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Image: "e_lok_gueter"},
+	{ID: "diesellok", Name: "Diesellok", Kind: KindLoco, Mode: ModeRail, Traction: "diesel",
+		PowerKW: 1850, MassT: 79, LengthM: 16.5, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Image: "diesellok"},
+	{ID: "dampflok", Name: "Dampflok mit Tender", Kind: KindLoco, Mode: ModeRail, Traction: "steam",
+		PowerKW: 1500, MassT: 110, LengthM: 23, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Image: "dampflok"},
+	// Eisenbahn – Triebzüge
+	{ID: "et_regio", Name: "Elektrotriebzug", Kind: KindMU, Mode: ModeRail, Traction: "electric",
+		PowerKW: 2000, MassT: 120, LengthM: 70, WidthM: 2.9, VmaxKmh: 160, Seats: 200, Railways: railways, Gauge: "1435", Image: "et_regio"},
+	{ID: "vt_regio", Name: "Dieseltriebwagen", Kind: KindMU, Mode: ModeRail, Traction: "diesel",
+		PowerKW: 800, MassT: 70, LengthM: 42, WidthM: 2.9, VmaxKmh: 120, Seats: 120, Railways: railways, Gauge: "1435", Image: "vt_regio"},
+	// Eisenbahn – Personenwagen
+	{ID: "dosto", Name: "Doppelstockwagen", Kind: KindCar, Mode: ModeRail,
+		MassT: 50, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 120, Railways: railways, Gauge: "1435", Image: "dosto"},
+	{ID: "dosto_steuer", Name: "Doppelstock-Steuerwagen", Kind: KindControl, Mode: ModeRail,
+		MassT: 52, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 100, Railways: railways, Gauge: "1435", Image: "dosto_steuer"},
+	{ID: "reisezugwagen", Name: "Reisezugwagen", Kind: KindCar, Mode: ModeRail,
+		MassT: 45, LengthM: 26.4, WidthM: 2.8, VmaxKmh: 200, Seats: 70, Railways: railways, Gauge: "1435", Image: "reisezugwagen"},
+	// Eisenbahn – Güterwagen (beladen)
+	{ID: "containerwagen", Name: "Containertragwagen", Kind: KindCar, Mode: ModeRail,
+		MassT: 60, LengthM: 19.7, WidthM: 2.8, VmaxKmh: 120, Railways: railways, Gauge: "1435", Image: "containerwagen"},
+	{ID: "kesselwagen", Name: "Kesselwagen", Kind: KindCar, Mode: ModeRail,
+		MassT: 80, LengthM: 16, WidthM: 2.9, VmaxKmh: 100, Railways: railways, Gauge: "1435", Image: "kesselwagen"},
+	{ID: "schuettgutwagen", Name: "Schüttgutwagen", Kind: KindCar, Mode: ModeRail,
+		MassT: 90, LengthM: 15, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Image: "schuettgutwagen"},
+
+	// Straßenbahn
+	{ID: "tram", Name: "Niederflur-Straßenbahn", Kind: KindMU, Mode: ModeTram, Traction: "electric",
+		PowerKW: 400, MassT: 40, LengthM: 30, WidthM: 2.3, VmaxKmh: 70, Seats: 60, Railways: tramways, Image: "tram"},
+	{ID: "tram_beiwagen", Name: "Straßenbahn-Beiwagen", Kind: KindCar, Mode: ModeTram,
+		MassT: 15, LengthM: 15, WidthM: 2.3, VmaxKmh: 70, Seats: 40, Railways: tramways, Image: "tram_beiwagen"},
+
+	// Schmalspur
+	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampflok", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
+		PowerKW: 700, MassT: 60, LengthM: 13, WidthM: 2.6, VmaxKmh: 40, Railways: narrowways, Image: "schmalspur_dampf"},
+	{ID: "schmalspur_vt", Name: "Schmalspur-Triebwagen", Kind: KindMU, Mode: ModeNarrowGauge, Traction: "diesel",
+		PowerKW: 300, MassT: 25, LengthM: 17, WidthM: 2.6, VmaxKmh: 50, Seats: 50, Railways: narrowways, Image: "schmalspur_vt"},
+	{ID: "schmalspur_wagen", Name: "Schmalspur-Personenwagen", Kind: KindCar, Mode: ModeNarrowGauge,
+		MassT: 12, LengthM: 11, WidthM: 2.5, VmaxKmh: 50, Seats: 40, Railways: narrowways, Image: "schmalspur_wagen"},
+}
+
+func UnitByID(id string) (UnitType, bool) {
+	for _, u := range UnitTypes {
+		if u.ID == id {
+			return u, true
+		}
+	}
+	return UnitType{}, false
+}
+
+// Preset ist eine fertige Zusammenstellung zum schnellen Start.
+type Preset struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Mode  string   `json:"mode"`
+	Units []string `json:"units"`
+}
+
+func repeat(id string, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = id
+	}
+	return out
+}
+
+var Presets = []Preset{
+	{ID: "rb_et", Name: "Regionalbahn (Elektrotriebzug)", Mode: ModeRail, Units: []string{"et_regio"}},
+	{ID: "rb_vt", Name: "Regionalbahn (Dieseltriebwagen)", Mode: ModeRail, Units: []string{"vt_regio"}},
+	{ID: "re_dosto", Name: "Regionalexpress (Wendezug)", Mode: ModeRail,
+		Units: append(append([]string{"e_lok_regio"}, repeat("dosto", 4)...), "dosto_steuer")},
+	{ID: "ic", Name: "Intercity", Mode: ModeRail, Units: append([]string{"e_lok_fern"}, repeat("reisezugwagen", 8)...)},
+	{ID: "gueter_container", Name: "Containerzug", Mode: ModeRail, Units: append([]string{"e_lok_gueter"}, repeat("containerwagen", 20)...)},
+	{ID: "gueter_diesel", Name: "Güterzug (Diesel)", Mode: ModeRail,
+		Units: append(append([]string{"diesellok"}, repeat("kesselwagen", 6)...), repeat("schuettgutwagen", 6)...)},
+	{ID: "dampf_sonderzug", Name: "Dampf-Sonderzug", Mode: ModeRail, Units: append([]string{"dampflok"}, repeat("reisezugwagen", 5)...)},
+	{ID: "tram", Name: "Straßenbahn", Mode: ModeTram, Units: []string{"tram"}},
+	{ID: "tram_beiwagen", Name: "Straßenbahn mit Beiwagen", Mode: ModeTram, Units: []string{"tram", "tram_beiwagen"}},
+	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampfzug", Mode: ModeNarrowGauge,
+		Units: append([]string{"schmalspur_dampf"}, repeat("schmalspur_wagen", 4)...)},
+	{ID: "schmalspur_vt", Name: "Schmalspur-Triebwagen", Mode: ModeNarrowGauge, Units: []string{"schmalspur_vt"}},
+}
+
+func PresetByID(id string) (Preset, bool) {
+	for _, p := range Presets {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return Preset{}, false
+}
+
+// LegacyComposition übersetzt die früheren festen Zugtypen in Zusammenstellungen.
+func LegacyComposition(typeID string) []string {
+	switch typeID {
+	case "regio":
+		return []string{"et_regio"}
+	case "ic":
+		p, _ := PresetByID("ic")
+		return p.Units
+	case "freight":
+		p, _ := PresetByID("gueter_diesel")
+		return p.Units
+	case "tram":
+		return []string{"tram"}
+	case "narrow":
+		p, _ := PresetByID("schmalspur_dampf")
+		return p.Units
+	}
+	return nil
+}

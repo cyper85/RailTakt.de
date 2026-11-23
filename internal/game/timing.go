@@ -2,18 +2,24 @@ package game
 
 import (
 	"math"
+	"slices"
 
 	"trainsimulator/internal/network"
 )
 
-// Fahrzeitrechnung mit einem einfachen Modell: konstante Anfahrbeschleunigung,
-// konstante Bremsverzögerung, Höchstgeschwindigkeit = min(Strecke, Fahrzeug).
+// Fahrzeitrechnung mit einfacher Physik:
+//   - Anfahren mit a(v) = min(Haftreibung, Leistung / (Masse · v))  → siehe Train.Accel
+//   - Bremsen mit konstanter Verzögerung                           → Train.Decel
+//   - Höchstgeschwindigkeit = min(Strecke, langsamstes Fahrzeug)
 //
-// Die Strecke wird in kurze Zellen (ca. 10 m) zerlegt. Zwischen zwei Halten rechnen wir
-//  1. vorwärts:  so schnell wie erlaubt beschleunigen  v² ≤ v₀² + 2·a·Δs
+// Die Strecke wird in kurze Zellen (ca. 10 m) zerlegt. Zwischen zwei Stopps (Halt oder
+// Richtungswechsel) rechnen wir
+//  1. vorwärts:  so schnell wie erlaubt beschleunigen  v² ≤ v₀² + 2·a(v₀)·Δs
 //  2. rückwärts: rechtzeitig bremsen                   v² ≤ v₁² + 2·b·Δs
 // Das Minimum beider Durchläufe ist das Geschwindigkeitsprofil, daraus folgt die Zeit.
-// Vereinfachung: Langsamfahrstellen gelten nur, solange die Zugspitze darin ist.
+// Bezugspunkt ist die Zugmitte: Sie fährt von Halteposition zu Halteposition, damit der Zug
+// an jedem Halt mittig am Bahnsteig steht. Vereinfachung: Geschwindigkeitsgrenzen gelten an der
+// Position der Zugmitte (nicht ab Zugspitze bis Zugende).
 
 const cellLength = 10.0 // m
 
@@ -53,6 +59,9 @@ type Profile struct {
 	Halts    []HaltTime `json:"halts"`
 	Length   float64    `json:"length"`
 	Duration float64    `json:"duration"` // Spielsekunden
+	// Positionen (in Metern ab Start), an denen der Zug die Richtung wechselt – die
+	// Karte dreht dort die Zeichnung des Zuges um.
+	Reversals []float64 `json:"reversals,omitempty"`
 }
 
 type cell struct {
@@ -60,9 +69,9 @@ type cell struct {
 	vlim float64 // m/s
 }
 
-// Compute rechnet den Fahrtverlauf eines Zuglaufs für einen Zugtyp.
-func Compute(g *network.Graph, r network.Route, vt VehicleType) Profile {
-	vmax := vt.VmaxKmh / 3.6
+// Compute rechnet den Fahrtverlauf eines Zuglaufs für einen Zug.
+func Compute(g *network.Graph, r network.Route, t Train, revs []Reversal) Profile {
+	vmax := t.VmaxKmh() / 3.6
 
 	// Zellen je Schritt; stepStart[i] = Index der ersten Zelle von Schritt i.
 	var cells []cell
@@ -81,38 +90,72 @@ func Compute(g *network.Graph, r network.Route, vt VehicleType) Profile {
 		}
 	}
 	stepStart[len(r.Steps)] = len(cells)
+	isStepEnd := make(map[int]bool, len(stepStart))
+	for _, s := range stepStart {
+		isStepEnd[s] = true
+	}
 
-	prof := Profile{Points: []Point{{0, 0}}}
-	t, d := 0.0, 0.0
-	for h := 0; h+1 < len(r.Halts); h++ {
-		from, to := stepStart[r.Halts[h]], stepStart[r.Halts[h+1]]
-		if h > 0 {
-			// Zwischenhalt: Haltezeit
-			prof.Halts[len(prof.Halts)-1].Dep = t + vt.DwellS
-			t += vt.DwellS
-			prof.Points = append(prof.Points, Point{d, t})
-		} else {
-			prof.Halts = append(prof.Halts, HaltTime{Pos: r.Halts[0], D: 0, Arr: 0, Dep: 0})
+	// Stopps: alle Halte und alle Richtungswechsel – an beiden steht der Zug.
+	revAt := make(map[int]Reversal, len(revs))
+	stops := slices.Clone(r.Halts)
+	for _, rv := range revs {
+		revAt[rv.Pos] = rv
+		if !slices.Contains(stops, rv.Pos) {
+			stops = append(stops, rv.Pos)
 		}
-		v := speedProfile(cells[from:to], vt.Accel, vt.Decel)
+	}
+	slices.Sort(stops)
+	isHalt := make(map[int]bool, len(r.Halts))
+	for _, h := range r.Halts {
+		isHalt[h] = true
+	}
+
+	prof := Profile{Points: []Point{{0, 0}}, Halts: []HaltTime{{Pos: r.Halts[0]}}}
+	time, dist := 0.0, 0.0
+	for k := 0; k+1 < len(stops); k++ {
+		if k > 0 {
+			// Aufenthalt am Stopp: Haltezeit und/oder Wenden
+			pos := stops[k]
+			wait := 0.0
+			if isHalt[pos] {
+				wait += t.Dwell()
+			}
+			if rv, ok := revAt[pos]; ok {
+				prof.Reversals = append(prof.Reversals, round1(dist))
+				if rv.RunAround {
+					wait = math.Max(wait, runAround)
+				} else {
+					wait = math.Max(wait, turnaroundCab)
+				}
+			}
+			if isHalt[pos] {
+				prof.Halts[len(prof.Halts)-1].Dep = round1(time + wait)
+			}
+			time += wait
+			prof.Points = append(prof.Points, Point{round1(dist), round1(time)})
+		}
+		from, to := stepStart[stops[k]], stepStart[stops[k+1]]
+		v := speedProfile(cells[from:to], t)
 		for i, c := range cells[from:to] {
-			t += 2 * c.dx / math.Max(v[i]+v[i+1], 1e-6)
-			d += c.dx
+			time += 2 * c.dx / math.Max(v[i]+v[i+1], 1e-6)
+			dist += c.dx
 			// Stützpunkte etwa alle 50 m und am Ende jedes Schritts
-			if (from+i+1)%5 == 0 || isStepEnd(stepStart, from+i+1) {
-				prof.Points = append(prof.Points, Point{round1(d), round1(t)})
+			if (from+i+1)%5 == 0 || isStepEnd[from+i+1] {
+				prof.Points = append(prof.Points, Point{round1(dist), round1(time)})
 			}
 		}
-		prof.Halts = append(prof.Halts, HaltTime{Pos: r.Halts[h+1], D: round1(d), Arr: round1(t), Dep: round1(t)})
+		if isHalt[stops[k+1]] {
+			prof.Halts = append(prof.Halts, HaltTime{Pos: stops[k+1], D: round1(dist), Arr: round1(time), Dep: round1(time)})
+		}
 	}
-	prof.Length = round1(d)
-	prof.Duration = round1(t)
+	prof.Length = round1(dist)
+	prof.Duration = round1(time)
 	return prof
 }
 
 // speedProfile liefert die Geschwindigkeit an den Zellgrenzen (len(cells)+1 Werte),
 // Start und Ende mit v = 0.
-func speedProfile(cells []cell, accel, decel float64) []float64 {
+func speedProfile(cells []cell, t Train) []float64 {
 	n := len(cells)
 	v := make([]float64, n+1)
 	for i := 0; i < n; i++ { // vorwärts: beschleunigen
@@ -120,22 +163,14 @@ func speedProfile(cells []cell, accel, decel float64) []float64 {
 		if i+1 < n {
 			lim = math.Min(lim, cells[i+1].vlim) // an der Grenze gilt die strengere Grenze
 		}
-		v[i+1] = math.Min(lim, math.Sqrt(v[i]*v[i]+2*accel*cells[i].dx))
+		v[i+1] = math.Min(lim, math.Sqrt(v[i]*v[i]+2*t.Accel(v[i])*cells[i].dx))
 	}
 	v[n] = 0
+	decel := t.Decel()
 	for i := n - 1; i >= 0; i-- { // rückwärts: bremsen
 		v[i] = math.Min(v[i], math.Sqrt(v[i+1]*v[i+1]+2*decel*cells[i].dx))
 	}
 	return v
-}
-
-func isStepEnd(stepStart []int, idx int) bool {
-	for _, s := range stepStart {
-		if s == idx {
-			return true
-		}
-	}
-	return false
 }
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }

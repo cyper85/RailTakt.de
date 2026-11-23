@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 29" width="420" height="29">
+  <title>Dieseltriebwagen – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="418" height="27" fill="#f3f4f6" rx="8" stroke="#9ca3af" stroke-width="1.5"/>
+  <rect x="1" y="1" width="28" height="27" fill="#1e40af" rx="8"/>
+  <rect x="391" y="1" width="28" height="27" fill="#1e40af" rx="8"/>
+  <line x1="210" y1="2" x2="210" y2="27" stroke="#6b7280" stroke-width="2"/>
+  <rect x="150" y="9.5" width="6" height="10" fill="#4b5563" rx="1"/>
+  <rect x="159" y="9.5" width="6" height="10" fill="#4b5563" rx="1"/>
+  <rect x="168" y="9.5" width="6" height="10" fill="#4b5563" rx="1"/>
+  <rect x="244" y="9.5" width="6" height="10" fill="#4b5563" rx="1"/>
+  <rect x="253" y="9.5" width="6" height="10" fill="#4b5563" rx="1"/>
+  <rect x="262" y="9.5" width="6" height="10" fill="#4b5563" rx="1"/>
+  <circle cx="135" cy="14.5" r="3" fill="#111827" />
+  <circle cx="285" cy="14.5" r="3" fill="#111827" />
+  <rect x="413" y="4" width="4" height="21" fill="#1f2937" rx="1.5"/>
+  <rect x="3" y="4" width="4" height="21" fill="#1f2937" rx="1.5"/>
+</svg>

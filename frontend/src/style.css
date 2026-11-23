@@ -75,3 +75,13 @@ form#login input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; borde
 }
 #follow-badge[hidden] { display: none; }
 @media (min-width: 641px) { #follow-badge { left: calc(50% + 175px); } }
+
+/* Zug als Bildleiste (Draufsichten) und Zugbildung */
+.strip { display: flex; align-items: center; gap: 2px; overflow-x: auto; padding: 6px 0; }
+.strip img { height: auto; flex: none; }
+.strip .unit { display: inline-flex; flex-direction: column; align-items: center; flex: none; }
+.strip .unit-tools { display: flex; }
+.strip .unit-tools .icon { padding: 0 2px; font-size: 11px; }
+
+/* Zeichenfläche für fahrende Züge über der Karte */
+.train-overlay { position: absolute; top: 0; left: 0; pointer-events: none; }

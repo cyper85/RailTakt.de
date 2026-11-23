@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 29" width="160" height="29">
+  <title>Kesselwagen – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="8" width="158" height="13" fill="#374151" />
+  <rect x="8" y="2" width="144" height="25" fill="#d4d4d8" rx="12" stroke="#71717a" stroke-width="1.5"/>
+  <circle cx="80" cy="14.5" r="6" fill="#a1a1aa" stroke="#52525b" stroke-width="1.5"/>
+  <line x1="12" y1="14.5" x2="148" y2="14.5" stroke="#a1a1aa" stroke-width="1"/>
+</svg>

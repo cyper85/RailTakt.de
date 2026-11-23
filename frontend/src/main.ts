@@ -3,9 +3,10 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 
 import * as api from './api';
-import type { Me, SavedRoute, Vehicle, VehicleType } from './api';
+import type { Me, Preset, SavedRoute, UnitType, Vehicle } from './api';
 import { Graph, type LngLat } from './graph';
-import { LiveTrains } from './live';
+import { LiveTrains, placeUnits } from './live';
+import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 
 const OPTION_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
@@ -25,7 +26,16 @@ let planner: Planner;
 let live: LiveTrains;
 let view: View | null = null; // Entscheidung an der Spitze des Zuglaufs in Planung
 let me: Me | null = null;
-let types: VehicleType[] = [];
+let units: UnitType[] = [];
+let presets: Preset[] = [];
+const catalog = new Map<string, UnitType>();
+let editing: { vehicleId: number; units: string[] } | null = null; // Zug im Umbau
+
+// Draufsichten: SVGs werden einmal mit PPM Pixeln je Meter gerastert und dann von der
+// Zeichenfläche (overlay.ts) maßstäblich auf die Karte gezeichnet.
+const PPM = 16;
+const unitImages = new Map<string, CanvasImageSource>();
+let overlay: TrainOverlay;
 let saved: SavedRoute[] = [];
 let tab: Tab = 'fleet';
 let shownRoute: number | null = null;
@@ -60,16 +70,19 @@ map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve))])
   .then(async () => {
     addLayers();
-    types = (await api.loadVehicleTypes()).types;
+    const cat = await api.loadUnits();
+    units = cat.units;
+    presets = cat.presets;
+    for (const u of units) catalog.set(u.id, u);
+    await loadUnitImages();
     if (api.storedPlayerId() !== null) await refreshMe().catch(() => api.setPlayer(null));
     await refreshRuns();
     if (me) saved = await api.listRoutes();
     render();
-    setInterval(drawTrains, 250);
     setInterval(updateCountdowns, 1000);
     setInterval(() => void poll(), 10000);
     // Nur im Entwicklungsmodus: Zugriff für Browser-Konsole und automatische Tests.
-    if (import.meta.env.DEV) Object.assign(window, { __dev: { map, graph, planner, live } });
+    if (import.meta.env.DEV) Object.assign(window, { __dev: { map, graph, planner, live, placeUnits, catalog, overlay } });
   })
   .catch((err) => {
     console.error(err);
@@ -81,6 +94,30 @@ async function loadNetworkData() {
   graph = new Graph(net.paths, net.stops, net.graph);
   planner = new Planner(graph);
   live = new LiveTrains(graph);
+}
+
+/** Draufsichten (SVG) laden und mit PPM Pixeln je Meter rastern. */
+async function loadUnitImages() {
+  await Promise.all(
+    units.map(
+      (u) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            const w = Math.round(u.length_m * PPM);
+            const h = Math.round(u.width_m * PPM);
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d')!.drawImage(img, 0, 0, w, h);
+            unitImages.set(u.image, canvas);
+            resolve();
+          };
+          img.onerror = () => resolve(); // fehlende Grafik: dann eben kein Bild für diesen Typ
+          img.src = unitURL(u.image);
+        }),
+    ),
+  );
 }
 
 async function refreshMe() {
@@ -131,7 +168,7 @@ function addLayers() {
       })),
     ),
   });
-  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'trains', 'base-stops']) {
+  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops']) {
     map.addSource(id, { type: 'geojson', data: fc([]) });
   }
 
@@ -190,20 +227,21 @@ function addLayers() {
     id: 'tip', type: 'circle', source: 'tip',
     paint: { 'circle-color': '#fbbf24', 'circle-stroke-color': '#111827', 'circle-stroke-width': 2, 'circle-radius': 8 },
   });
-  map.addLayer({
-    id: 'trains', type: 'circle', source: 'trains',
-    paint: {
-      'circle-color': ['case', ['get', 'own'], '#1d4ed8', '#6b7280'],
-      'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5,
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 5, 16, 9],
-    },
-  });
+  // Fahrende Züge: eigene Zeichenfläche über der Karte (siehe overlay.ts)
+  overlay = new TrainOverlay(map, live, catalog, unitImages, () => me?.player.id, followStep);
 
   map.on('click', onMapClick);
-  for (const id of ['stops', 'candidates', 'zone-halts', 'trains']) {
+  for (const id of ['stops', 'candidates', 'zone-halts']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
     map.on('mouseleave', id, () => (map.getCanvas().style.cursor = ''));
   }
+  // Zeiger über Zügen (die liegen nicht in einer Kartenebene, daher eigener Treffertest)
+  let overTrain = false;
+  map.on('mousemove', (e) => {
+    const hit = overlay.hitTest(e.point.x, e.point.y) !== null;
+    if (hit !== overTrain) map.getCanvas().style.cursor = hit ? 'pointer' : '';
+    overTrain = hit;
+  });
 }
 
 // ── Interaktion auf der Karte ────────────────────────────────────────────────
@@ -214,8 +252,8 @@ function onMapClick(e: MapMouseEvent) {
     [e.point.x - pad, e.point.y - pad],
     [e.point.x + pad, e.point.y + pad],
   ];
-  const train = map.queryRenderedFeatures(box, { layers: ['trains'] })[0];
-  if (train) return showTrainPopup(train.properties.run, e.lngLat);
+  const train = overlay.hitTest(e.point.x, e.point.y);
+  if (train !== null) return showTrainPopup(train, e.lngLat);
 
   if (pickingBase) {
     const stop = map.queryRenderedFeatures(box, { layers: ['stops'] })[0];
@@ -282,7 +320,6 @@ function startFollow(runId: number) {
   map.easeTo({ center: pos.coord, zoom: Math.max(map.getZoom(), 14), padding: panelPadding(), duration: 600 });
   updateFollowBadge();
   render();
-  requestAnimationFrame(cameraLoop);
 }
 
 function stopFollow() {
@@ -302,16 +339,12 @@ function updateFollowBadge() {
   }
 }
 
-/** Kamera nachführen – in jedem Bild, damit der Zug ohne Verzögerung mittig bleibt. */
-function cameraLoop() {
-  if (followRun === null) return;
-  if (Date.now() - followSince >= 650) {
-    const coord = live.positionOf(followRun);
-    if (!coord) return stopFollow(); // angekommen
-    map.jumpTo({ center: coord });
-    drawTrains(); // Zugpunkt im selben Takt wie die Kamera, sonst zittert er um die Mitte
-  }
-  requestAnimationFrame(cameraLoop);
+/** Kamera nachführen – wird in jedem Bild vor dem Zeichnen der Züge aufgerufen. */
+function followStep() {
+  if (followRun === null || Date.now() - followSince < 650) return;
+  const coord = live.positionOf(followRun);
+  if (!coord) return stopFollow(); // angekommen
+  map.jumpTo({ center: coord });
 }
 
 // Eigenes Verschieben der Karte (Maus oder Finger) beendet die Verfolgung, Zoomen nicht.
@@ -485,14 +518,6 @@ function renderMap() {
   setData('tip', [pointFeature(nodeCoord(planner.steps.length))]);
 }
 
-function drawTrains() {
-  if (!live || !map.getSource('trains')) return;
-  setData(
-    'trains',
-    live.positions().map((p) => pointFeature(p.coord, { run: p.run.id, own: p.run.player_id === me?.player.id })),
-  );
-}
-
 /** Haltepositionen der eigenen Basen markieren (bei Bahnhofsbereichen alle Gleise). */
 function renderBases() {
   const features: GeoJSON.Feature[] = [];
@@ -531,12 +556,12 @@ function loginHTML(): string {
 function headerHTML(): string {
   const p = me!.player;
   return `<div class="who">
-      <span><b>${esc(p.name)}</b> <span class="muted">· frei: ${p.vehicle_tokens} Fahrzeug(e), ${p.base_tokens} Basis/Basen</span></span>
+      <span><b>${esc(p.name)}</b> <span class="muted">· frei: ${p.vehicle_tokens} Zug/Züge, ${p.base_tokens} Basis/Basen</span></span>
       <button class="link" data-logout>abmelden</button>
     </div>
     <nav class="tabs">
       ${(['fleet', 'bases', 'routes'] as Tab[])
-        .map((t) => `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Fahrzeuge', bases: 'Basen', routes: 'Zugläufe' }[t]}</button>`)
+        .map((t) => `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe' }[t]}</button>`)
         .join('')}
     </nav>`;
 }
@@ -552,53 +577,105 @@ function tabHTML(): string {
   }
 }
 
-const typeOf = (id: string) => types.find((t) => t.id === id);
-
-/** Kann dieses Fahrzeug den Zuglauf fahren? (Gleisart; Spurweite prüft der Server.) */
+/** Kann dieser Zug den Zuglauf fahren? (Gleisart; Spurweite, Fahrdraht und Wenden prüft der Server.) */
 function compatible(v: Vehicle, r: SavedRoute): boolean {
-  const vt = typeOf(v.type);
-  return !!vt && r.route.steps.every((s) => vt.railways.includes(graph.path(s.path).railway));
+  const kinds = v.composition.map((id) => catalog.get(id));
+  return r.route.steps.every((s) => kinds.every((u) => u?.railways.includes(graph.path(s.path).railway)));
+}
+
+const unitURL = (image: string) => `${import.meta.env.BASE_URL}units/${image}.svg`;
+
+/** Zug als Bildleiste (Draufsichten, maßstäblich). */
+function stripHTML(ids: string[], editable = false): string {
+  return `<div class="strip">${ids
+    .map((id, i) => {
+      const u = catalog.get(id);
+      if (!u) return '';
+      const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="width:${(u.length_m * 3).toFixed(0)}px">`;
+      if (!editable) return img;
+      return `<span class="unit">${img}<span class="unit-tools">
+          <button class="icon" data-unit-move="${i}:-1" title="nach vorne">◀</button>
+          <button class="icon" data-unit-move="${i}:1" title="nach hinten">▶</button>
+          <button class="icon" data-unit-remove="${i}" title="abhängen">✕</button></span></span>`;
+    })
+    .join('')}</div>`;
+}
+
+/** Kennzahlen eines Zuges – im Editor aus dem Katalog gerechnet, sonst vom Server. */
+function specHTML(ids: string[]): string {
+  const us = ids.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
+  if (!us.length) return '';
+  const length = us.reduce((s, u) => s + u.length_m, 0);
+  const vmax = Math.min(...us.map((u) => u.vmax_kmh));
+  const seats = us.reduce((s, u) => s + (u.seats ?? 0), 0);
+  const power = us.reduce((s, u) => s + (u.power_kw ?? 0), 0);
+  const mass = us.reduce((s, u) => s + u.mass_t, 0);
+  const cab = us[0].kind !== 'car' && us[us.length - 1].kind !== 'car';
+  const powered = us.filter((u) => u.kind === 'loco' || u.kind === 'mu');
+  const electric = powered.length > 0 && powered.every((u) => u.traction === 'electric');
+  const facts = [
+    `${length.toFixed(0)} m`,
+    `${vmax} km/h`,
+    `${(power / mass).toFixed(1)} kW/t`,
+    seats ? `${seats} Plätze` : '',
+    cab ? 'Wendezug' : 'Lok muss umsetzen',
+    electric ? 'braucht Fahrdraht' : '',
+    powered.length ? '' : '⚠ ohne Antrieb',
+  ].filter(Boolean);
+  return `<div class="muted">${facts.join(' · ')}</div>`;
 }
 
 function fleetHTML(): string {
   const m = me!;
   if (!m.vehicles.length) {
-    return `<p>Du hast noch keine Fahrzeuge.</p>
-      <p class="muted">${m.bases.length ? 'Hole dir im Reiter <b>Basen</b> ein Fahrzeug.' : 'Gründe im Reiter <b>Basen</b> deine erste Basis.'}</p>`;
+    return `<p>Du hast noch keine Züge.</p>
+      <p class="muted">${m.bases.length ? 'Bilde im Reiter <b>Basen</b> einen Zug.' : 'Gründe im Reiter <b>Basen</b> deine erste Basis.'}</p>`;
   }
   const runOf = (v: Vehicle) => live.runs.find((r) => r.vehicle_id === v.id);
   const rows = m.vehicles
     .map((v) => {
-      const vt = typeOf(v.type);
       const run = runOf(v);
+      const head = `<div><b>${esc(v.name)}</b><br><span class="muted">${esc(v.spec?.summary ?? '')}</span></div>`;
       if (!v.place) {
-        return `<li class="vehicle">
-            <div><b>${esc(v.name)}</b> <span class="muted">${esc(vt?.name ?? v.type)}</span><br>
-            ${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
-              <button class="link" data-follow="${run.id}">${followRun === run.id ? "Verfolgung beenden" : `${CAMERA} verfolgen`}</button>` : '<span class="muted">unterwegs</span>'}</div>
+        return `<li class="vehicle">${head}${stripHTML(v.composition)}
+            <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
+              <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>` : '<span class="muted">unterwegs</span>'}</div>
           </li>`;
       }
-      const dispatchList = dispatchFor === v.id ? dispatchHTML(v) : '';
-      const rebuild = v.at_base
-        ? `<select data-rebuild-type="${v.id}">${types
-            .filter((t) => t.mode === vt?.mode && t.id !== v.type)
-            .map((t) => `<option value="${t.id}">${esc(t.name)}</option>`)
-            .join('')}</select>
-           <button data-rebuild="${v.id}">Umbauen</button>
-           <button data-sell="${v.id}">Verkaufen</button>`
+      if (editing?.vehicleId === v.id) return `<li class="vehicle">${head}${editorHTML(v)}</li>`;
+      const baseTools = v.at_base
+        ? `<button data-edit="${v.id}">Umbauen</button><button data-sell="${v.id}">Verkaufen</button>`
         : '';
-      return `<li class="vehicle">
-          <div><b>${esc(v.name)}</b> <span class="muted">${esc(vt?.name ?? v.type)}</span><br>
-          steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}</div>
+      return `<li class="vehicle">${head}${stripHTML(v.composition)}${specHTML(v.composition)}
+          <div>steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}</div>
           <div class="row">
             <button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>
-            ${rebuild}
+            ${baseTools}
           </div>
-          ${dispatchList}
+          ${dispatchFor === v.id ? dispatchHTML(v) : ''}
         </li>`;
     })
     .join('');
   return `<ul class="vehicles">${rows}</ul>`;
+}
+
+/** Zugbildung an der Basis: Fahrzeuge an-/abhängen und umsortieren. Vorne = links. */
+function editorHTML(v: Vehicle): string {
+  const ids = editing!.units;
+  const mode = v.spec?.mode ?? catalog.get(ids[0])?.mode;
+  const options = units.filter((u) => u.mode === mode);
+  return `
+    <p class="muted">Zug umbauen – vorne ist links. Fahrzeuge mit ◀ ▶ verschieben, mit ✕ abhängen.</p>
+    ${stripHTML(ids, true)}
+    ${specHTML(ids)}
+    <div class="row">
+      <select data-add-unit>${options.map((u) => `<option value="${u.id}">${esc(u.name)} (${u.length_m} m)</option>`).join('')}</select>
+      <button data-add="front">vorne</button><button data-add="back">hinten anhängen</button>
+    </div>
+    <div class="row">
+      <button data-edit-save="${v.id}">Speichern</button>
+      <button data-edit-cancel>Abbrechen</button>
+    </div>`;
 }
 
 function dispatchHTML(v: Vehicle): string {
@@ -621,13 +698,14 @@ function basesHTML(): string {
   const m = me!;
   const rows = m.bases
     .map((b) => {
-      const options = types.filter((t) => t.mode === b.mode);
+      const options = presets.filter((p) => p.mode === b.mode);
       return `<li class="vehicle">
           <div><b>${esc(b.station_name)}</b> <span class="muted">${esc(MODE_LABEL[b.mode] ?? b.mode)}</span></div>
           <div class="row">
-            <select data-buy-type="${b.id}">${options.map((t) => `<option value="${t.id}">${esc(t.name)} (${t.vmax_kmh} km/h)</option>`).join('')}</select>
-            <button data-buy="${b.id}" ${m.player.vehicle_tokens > 0 ? '' : 'disabled'}>Fahrzeug holen</button>
+            <select data-buy-preset="${b.id}">${options.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
+            <button data-buy="${b.id}" ${m.player.vehicle_tokens > 0 ? '' : 'disabled'}>Zug bilden</button>
           </div>
+          <p class="muted">Danach lässt sich der Zug unter <b>Fahrzeuge → Umbauen</b> beliebig zusammenstellen.</p>
         </li>`;
     })
     .join('');
@@ -636,10 +714,10 @@ function basesHTML(): string {
        <button data-pick-cancel>Abbrechen</button>`
     : `<button data-pick-base ${m.player.base_tokens > 0 ? '' : 'disabled'}>Neue Basis gründen</button>`;
   const dev = m.dev_mode
-    ? `<h2>Entwicklung</h2><div class="row"><button data-grant="1,0">+1 Fahrzeug</button><button data-grant="0,1">+1 Basis</button></div>`
+    ? `<h2>Entwicklung</h2><div class="row"><button data-grant="1,0">+1 Zug</button><button data-grant="0,1">+1 Basis</button></div>`
     : '';
   return `
-    <p class="muted">An Basen bekommst, verkaufst und baust du Fahrzeuge um. Losfahren kann ein Zug von jedem Bahnhof, an dem er steht.</p>
+    <p class="muted">An Basen bildest, verkaufst und baust du Züge um. Losfahren kann ein Zug von jedem Bahnhof, an dem er steht.</p>
     ${m.bases.length ? `<ul class="vehicles">${rows}</ul>` : '<p>Du hast noch keine Basis.</p>'}
     ${pick}
     ${dev}`;
@@ -796,10 +874,39 @@ function bindPanel() {
     if (followRun === id) stopFollow();
     else startFollow(id);
   });
-  on('[data-rebuild]', (el) => {
-    const id = el.dataset.rebuild!;
-    const type = selected('data-rebuild-type', id);
-    if (type) void act(() => api.rebuildVehicle(Number(id), type), 'Fahrzeug umgebaut.');
+  // Zugbildung (Umbauen an der Basis)
+  on('[data-edit]', (el) => {
+    const v = me?.vehicles.find((x) => x.id === Number(el.dataset.edit));
+    if (v) editing = { vehicleId: v.id, units: [...v.composition] };
+    dispatchFor = null;
+    render();
+  });
+  on('[data-unit-move]', (el) => {
+    const [i, delta] = el.dataset.unitMove!.split(':').map(Number);
+    const list = editing!.units;
+    const j = i + delta;
+    if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+    render();
+  });
+  on('[data-unit-remove]', (el) => {
+    editing!.units.splice(Number(el.dataset.unitRemove), 1);
+    render();
+  });
+  on('[data-add]', (el) => {
+    const id = content.querySelector<HTMLSelectElement>('[data-add-unit]')?.value;
+    if (!id) return;
+    if (el.dataset.add === 'front') editing!.units.unshift(id);
+    else editing!.units.push(id);
+    render();
+  });
+  on('[data-edit-save]', (el) => {
+    const units = editing!.units;
+    editing = null;
+    void act(() => api.rebuildTrain(Number(el.dataset.editSave), units), 'Zug umgebaut.');
+  });
+  on('[data-edit-cancel]', () => {
+    editing = null;
+    render();
   });
   on('[data-sell]', (el) => {
     const v = me?.vehicles.find((x) => x.id === Number(el.dataset.sell));
@@ -809,7 +916,7 @@ function bindPanel() {
   // Basen
   on('[data-buy]', (el) => {
     const id = el.dataset.buy!;
-    void act(() => api.buyVehicle(Number(id), selected('data-buy-type', id)), 'Neues Fahrzeug steht bereit.');
+    void act(() => api.buyTrain(Number(id), { preset: selected('data-buy-preset', id) }), 'Neuer Zug steht bereit.');
   });
   on('[data-pick-base]', () => {
     pickingBase = true;

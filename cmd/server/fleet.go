@@ -101,8 +101,11 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		writeJSON(w, http.StatusOK, p)
 	})
 
-	mux.HandleFunc("GET /api/vehicle-types", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"types": game.VehicleTypes, "game_speed": game.GameSpeed})
+	// Fahrzeugkatalog und Vorlagen für die Zugbildung.
+	mux.HandleFunc("GET /api/units", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"units": game.UnitTypes, "presets": game.Presets, "game_speed": game.GameSpeed,
+		})
 	})
 
 	// Alles, was der Spieler über sich wissen muss: Kontingente, Basen, Fahrzeuge.
@@ -133,8 +136,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		// Für die Anzeige: Ort (Bahnhof bzw. Bahnhofsbereich) je Fahrzeug und Basis.
 		type placed struct {
 			*store.Vehicle
-			Place  string `json:"place,omitempty"`
-			AtBase bool   `json:"at_base"`
+			Place  string    `json:"place,omitempty"`
+			AtBase bool      `json:"at_base"`
+			Spec   trainSpec `json:"spec"`
 		}
 		basePlaces := map[string]string{} // Ort → Verkehrsart
 		type baseOut struct {
@@ -152,10 +156,15 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		outVehicles := []placed{}
 		for _, v := range vehicles {
 			pv := placed{Vehicle: v}
+			train, err := trainOf(v)
+			if err == nil {
+				pv.Composition = train.IDs()
+				pv.Spec = specOf(train)
+			}
 			if v.Location != nil {
 				pv.Place = placeOf(g, *v.Location)
-				if vt, ok := game.TypeByID(v.Type); ok {
-					_, pv.AtBase = basePlaces[pv.Place+"|"+vt.Mode]
+				if err == nil {
+					_, pv.AtBase = basePlaces[pv.Place+"|"+train.Mode()]
 				}
 			}
 			outVehicles = append(outVehicles, pv)
@@ -214,23 +223,29 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		writeJSON(w, http.StatusCreated, base)
 	})
 
-	// Neues Fahrzeug an einer Basis.
+	// Neuen Zug an einer Basis bilden – aus einer Vorlage oder einer eigenen Zusammenstellung.
+	// Verbraucht ein Zug-Kontingent (der ganze Zug zählt als eins).
 	mux.HandleFunc("POST /api/bases/{id}/vehicles", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requirePlayer(w, r, pool)
 		if !ok {
 			return
 		}
 		var req struct {
-			Type string `json:"type"`
+			Preset string   `json:"preset"`
+			Units  []string `json:"units"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
 		baseID, _ := strconv.Atoi(r.PathValue("id"))
-		vt, ok := game.TypeByID(req.Type)
-		if !ok {
-			clientError(w, "unbekannter Zugtyp")
-			return
+		name := "Zug"
+		if req.Preset != "" {
+			preset, ok := game.PresetByID(req.Preset)
+			if !ok {
+				clientError(w, "unbekannte Vorlage")
+				return
+			}
+			req.Units, name = preset.Units, preset.Name
 		}
 		var vehicle *store.Vehicle
 		err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
@@ -238,11 +253,12 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			if err != nil {
 				return err
 			}
-			if base.Mode != vt.Mode {
-				return userErr("%s passt nicht zu dieser Basis", vt.Name)
+			train, err := buildTrain(req.Units, base)
+			if err != nil {
+				return err
 			}
 			if err := store.AddTokens(r.Context(), tx, p.ID, -1, 0); err != nil {
-				return userErr("Kein Fahrzeug mehr verfügbar")
+				return userErr("Kein Zug mehr verfügbar")
 			}
 			vehicles, err := store.ListVehicles(r.Context(), tx, p.ID)
 			if err != nil {
@@ -250,8 +266,8 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			}
 			stop := base.Stop
 			vehicle = &store.Vehicle{
-				PlayerID: p.ID, Type: vt.ID, Name: fmt.Sprintf("%s %d", vt.Name, len(vehicles)+1),
-				Gauge: vehicleGauge(vt, base.Gauge), Location: &stop, LocationName: base.StationName,
+				PlayerID: p.ID, Type: "train", Name: fmt.Sprintf("%s %d", name, len(vehicles)+1),
+				Gauge: train.Gauge, Composition: train.IDs(), Location: &stop, LocationName: base.StationName,
 			}
 			return store.InsertVehicle(r.Context(), tx, vehicle)
 		})
@@ -262,33 +278,29 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		writeJSON(w, http.StatusCreated, vehicle)
 	})
 
-	// Umbauen (anderer Zugtyp derselben Verkehrsart) – nur an einer Basis.
+	// Umbauen: neue Zusammenstellung (Fahrzeuge an-/abhängen, umsortieren) – nur an einer Basis.
 	mux.HandleFunc("PATCH /api/vehicles/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := requirePlayer(w, r, pool)
 		if !ok {
 			return
 		}
 		var req struct {
-			Type string `json:"type"`
+			Units []string `json:"units"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
 		id, _ := strconv.Atoi(r.PathValue("id"))
-		vt, ok := game.TypeByID(req.Type)
-		if !ok {
-			clientError(w, "unbekannter Zugtyp")
-			return
-		}
 		err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			v, base, err := vehicleAtBase(r.Context(), tx, cache, p.ID, id)
 			if err != nil {
 				return err
 			}
-			if base.Mode != vt.Mode {
-				return userErr("Umbau nur innerhalb derselben Verkehrsart")
+			train, err := buildTrain(req.Units, base)
+			if err != nil {
+				return err
 			}
-			return store.UpdateVehicleType(r.Context(), tx, v.ID, vt.ID, vehicleGauge(vt, base.Gauge))
+			return store.UpdateComposition(r.Context(), tx, v.ID, train.IDs(), train.Gauge)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -364,15 +376,19 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			if v.Location == nil {
 				return userErr("%s ist gerade unterwegs", v.Name)
 			}
-			vt, _ := game.TypeByID(v.Type)
+			train, err := trainOf(v)
+			if err != nil {
+				return userErr("%s: %v", v.Name, err)
+			}
 			start := g.NodeAt(route.Route, 0)
 			if placeOf(g, *v.Location) != g.PlaceOf(start) {
 				return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
 			}
-			if err := game.CheckRoute(g, route.Route, vt, v.Gauge); err != nil {
+			revs, err := train.Check(g, route.Route) // Gleisart, Spurweite, Fahrdraht, Wenden
+			if err != nil {
 				return userError{err.Error()}
 			}
-			prof := game.Compute(g, route.Route, vt)
+			prof := game.Compute(g, route.Route, train, revs)
 			profJSON, _ := json.Marshal(prof)
 			last := route.Route.Halts[len(route.Route.Halts)-1]
 			endNode := g.NodeAt(route.Route, last)
@@ -385,7 +401,8 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			realDuration := time.Duration(math.Ceil(prof.Duration/game.GameSpeed)) * time.Second
 			run = &store.Run{
 				VehicleID: v.ID, PlayerID: p.ID, PlayerName: p.Name, VehicleName: v.Name, VehicleType: v.Type,
-				RouteID: &route.ID, RouteName: route.Name, Route: route.Route, HaltNames: names,
+				Composition: train.IDs(),
+				RouteID:     &route.ID, RouteName: route.Name, Route: route.Route, HaltNames: names,
 				Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
 				EndStop: endRef, EndName: g.StopAt(endNode).Name,
 			}
@@ -421,6 +438,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		// stimmen nicht) – sie laufen weiter, erscheinen aber nicht auf der Karte.
 		out := []*store.Run{}
 		for _, run := range runs {
+			if len(run.Composition) == 0 { // Zug aus der Zeit vor der Zugbildung
+				run.Composition = game.LegacyComposition(run.VehicleType)
+			}
 			if run.NetworkVersion == g.Version {
 				out = append(out, run)
 			}
@@ -491,27 +511,73 @@ func vehicleAtBase(ctx context.Context, tx pgx.Tx, cache *graphCache, playerID, 
 	if err != nil {
 		return nil, nil, err
 	}
-	vt, _ := game.TypeByID(v.Type)
+	train, err := trainOf(v)
+	if err != nil {
+		return nil, nil, err
+	}
 	bases, err := store.ListBases(ctx, tx, playerID)
 	if err != nil {
 		return nil, nil, err
 	}
 	here := placeOf(g, *v.Location)
 	for _, b := range bases {
-		if b.Mode == vt.Mode && placeOf(g, b.Stop) == here {
+		if b.Mode == train.Mode() && placeOf(g, b.Stop) == here {
 			return v, b, nil
 		}
 	}
 	return nil, nil, userErr("Das geht nur an einer Basis – %s steht in %s", v.Name, v.LocationName)
 }
 
-// vehicleGauge: feste Spurweite des Typs, sonst die der Basis (bei mehreren die erste).
-func vehicleGauge(vt game.VehicleType, baseGauge string) string {
-	if vt.Gauge != "" {
-		return vt.Gauge
+// trainOf liefert den Zug eines Fahrzeugs. Ältere Fahrzeuge ohne Zusammenstellung
+// bekommen die ihres früheren Zugtyps.
+func trainOf(v *store.Vehicle) (game.Train, error) {
+	ids := v.Composition
+	if len(ids) == 0 {
+		ids = game.LegacyComposition(v.Type)
 	}
-	if i := strings.IndexByte(baseGauge, ';'); i >= 0 {
-		return baseGauge[:i]
+	return game.NewTrain(ids, v.Gauge)
+}
+
+// buildTrain bildet einen Zug an einer Basis: Verkehrsart muss passen; Spurweite fest
+// (Eisenbahn) oder die der Basis (Straßenbahn, Schmalspur – bei mehreren die erste).
+func buildTrain(ids []string, base *store.Base) (game.Train, error) {
+	gauge := base.Gauge
+	if i := strings.IndexByte(gauge, ';'); i >= 0 {
+		gauge = gauge[:i]
 	}
-	return baseGauge
+	if len(ids) > 0 {
+		if u, ok := game.UnitByID(ids[0]); ok && u.Gauge != "" {
+			gauge = u.Gauge
+		}
+	}
+	train, err := game.NewTrain(ids, gauge)
+	if err != nil {
+		return game.Train{}, userError{err.Error()}
+	}
+	if train.Mode() != base.Mode {
+		return game.Train{}, userErr("Diese Fahrzeuge passen nicht zu einer %s-Basis", modeLabel[base.Mode])
+	}
+	return train, nil
+}
+
+var modeLabel = map[string]string{game.ModeRail: "Eisenbahn", game.ModeTram: "Straßenbahn", game.ModeNarrowGauge: "Schmalspur"}
+
+// trainSpec sind die abgeleiteten Werte eines Zuges für die Anzeige.
+type trainSpec struct {
+	Summary       string  `json:"summary"`
+	LengthM       float64 `json:"length_m"`
+	MassT         float64 `json:"mass_t"`
+	PowerKW       float64 `json:"power_kw"`
+	VmaxKmh       float64 `json:"vmax_kmh"`
+	Seats         int     `json:"seats"`
+	CabBothEnds   bool    `json:"cab_both_ends"`
+	NeedsCatenary bool    `json:"needs_catenary"`
+	Mode          string  `json:"mode"`
+}
+
+func specOf(t game.Train) trainSpec {
+	return trainSpec{
+		Summary: t.Summary(), LengthM: t.Length(), MassT: t.MassT(), PowerKW: t.PowerKW(), VmaxKmh: t.VmaxKmh(),
+		Seats: t.Seats(), CabBothEnds: t.CabBothEnds(), NeedsCatenary: t.NeedsCatenary(), Mode: t.Mode(),
+	}
 }

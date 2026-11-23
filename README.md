@@ -71,8 +71,20 @@ Korrekturen) und `game` (Spielstand) bleiben erhalten.
 - **Fahrzeuge** stehen im Inventar des Bahnhofs, an dem sie zuletzt angekommen sind – nie im
   Gleisfeld. Losschicken geht von jedem Gleis desselben Bahnhofs bzw. Bahnhofsbereichs, auf einem
   gespeicherten Zuglauf, der dort beginnt und zum Fahrzeug passt (Gleisart, Spurweite).
-- **Fahrzeitrechnung** (`internal/game/timing.go`): konstante Beschleunigung/Bremsung,
-  Höchstgeschwindigkeit = min(OSM-`maxspeed` bzw. Standardwert, Fahrzeug), Haltezeiten.
+- **Züge** werden aus Einheiten zusammengestellt (`internal/game/units.go`): Loks, Triebzüge,
+  Wagen, Steuerwagen. Kontingent zählt ganze Züge. Umbauen (an-/abhängen, umsortieren) nur an
+  Basen. Regeln: mindestens ein Antrieb; elektrische Züge nur unter Fahrdraht (OSM `electrified=no`
+  sperrt, fehlende Angabe nicht); Wenden direkt mit Führerstand an beiden Enden, sonst muss die
+  Lok umsetzen – das geht nur in Bahnhofsbereichen.
+- **Fahrzeitrechnung** (`internal/game/timing.go`): Anfahren mit min(Haftreibung,
+  Leistung/(Masse·v)), konstante Bremsung, Höchstgeschwindigkeit = min(OSM-`maxspeed` bzw.
+  Standardwert, langsamstes Fahrzeug), Haltezeiten, Zeit fürs Wenden/Umsetzen. Gerechnet wird
+  für die Zugmitte – sie hält genau an der Halteposition, der Zug steht also mittig am Bahnsteig.
+- **Draufsichten:** je Fahrzeugtyp eine SVG unter `frontend/public/units/<id>.svg`
+  (Front rechts, 1 SVG-Einheit = 10 cm, also echte Länge × Breite). Ab Zoomstufe 15 zeigt die
+  Karte jeden Wagen maßstäblich entlang des Gleises. Eigene Grafiken einfach mit gleichem
+  Dateinamen ersetzen. Fahrende Züge zeichnet eine eigene Zeichenfläche über der Karte in jedem
+  Bild (`frontend/src/overlay.ts`) – über Kartenebenen würden sie ruckeln.
 - **Spielzeit** läuft für alle 4× so schnell wie echte Zeit. Ankünfte werden bei jeder Abfrage
   abgeschlossen (kein Hintergrundjob); die Karte interpoliert die Zugpositionen im Browser.
 - Fahrpläne/Takt sind bewusst noch nicht drin – sie sollen später freigespielt werden.

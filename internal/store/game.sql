@@ -72,3 +72,7 @@ CREATE TABLE IF NOT EXISTS game.run (
     status          text NOT NULL DEFAULT 'running'  -- running | arrived
 );
 CREATE INDEX IF NOT EXISTS run_running ON game.run (status) WHERE status = 'running';
+
+-- Zugbildung: Reihenfolge der Fahrzeuge (Einheiten-IDs aus dem Katalog), vorne → hinten.
+-- NULL bei älteren Zügen – dann gilt die Zusammenstellung des früheren Zugtyps.
+ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS composition jsonb;

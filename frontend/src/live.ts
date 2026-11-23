@@ -1,16 +1,33 @@
-import type { Run } from './api';
-import type { Graph, LngLat } from './graph';
+import type { Run, UnitType } from './api';
+import type { Graph, LngLat, Step } from './graph';
 
 // Live-Positionen fahrender Züge. Der Server liefert je Fahrt den Fahrtverlauf
 // (Stützpunkte: nach d Metern bei t Spielsekunden); der Browser rechnet daraus
 // die aktuelle Position und bewegt den Punkt auf der Strecke.
+//
+// Bezugspunkt ist die ZUGMITTE: Sie fährt von Halteposition zu Halteposition, damit der
+// Zug an jedem Halt mittig am Bahnsteig steht (Haltepositionen liegen in der Regel in
+// Bahnsteigmitte). Vorder- und Hinterteil ragen dabei über die Halteposition hinaus.
 
 interface Prepared {
   run: Run;
   line: LngLat[];
   cum: number[]; // Entfernung bis zum i-ten Punkt der Linie
   departed: number; // ms (Serverzeit)
+  legs: Leg[];
 }
+
+/** Abschnitt zwischen zwei Richtungswechseln, für die Darstellung an beiden Enden um das
+ *  tatsächliche Gleis verlängert (dort stehen Zugspitze bzw. -ende, wenn die Mitte am Halt ist). */
+interface Leg {
+  from: number; // Fahrtverlauf-Entfernung (Zugmitte) am Abschnittsbeginn
+  to: number;
+  back: number; // Länge der Verlängerung vor dem Abschnitt
+  line: LngLat[];
+  cum: number[];
+}
+
+const LEG_EXTENSION = 400; // m – mehr als die halbe Länge des längsten Zuges
 
 export interface TrainPosition {
   run: Run;
@@ -32,6 +49,9 @@ function distance(a: LngLat, b: LngLat): number {
 export class LiveTrains {
   private prepared = new Map<number, Prepared>();
   private clockOffset = 0; // Serverzeit − Browserzeit (ms)
+  // Zeitpunkt des aktuellen Bildes: Kamera und Zeichnen rechnen mit derselben Zeit, sonst
+  // stünde der Zug je nach Reihenfolge ein Bild vor oder hinter der Kamera.
+  private frameTime: number | null = null;
   gameSpeed = 4;
 
   constructor(private readonly graph: Graph) {}
@@ -48,9 +68,8 @@ export class LiveTrains {
       }
       try {
         const line = this.graph.line(run.route.steps);
-        const cum = [0];
-        for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + distance(line[i - 1], line[i]));
-        next.set(run.id, { run, line, cum, departed: Date.parse(run.departed_at) });
+        const cum = cumulative(line);
+        next.set(run.id, { run, line, cum, departed: Date.parse(run.departed_at), legs: this.buildLegs(run.route.steps) });
       } catch {
         /* Pfade aus einem anderen Import – nicht darstellbar */
       }
@@ -58,15 +77,72 @@ export class LiveTrains {
     this.prepared = next;
   }
 
+  /** Zerlegt den Zuglauf an Richtungswechseln und verlängert jeden Abschnitt um das Gleis davor und dahinter. */
+  private buildLegs(steps: Step[]): Leg[] {
+    const g = this.graph;
+    const legs: Leg[] = [];
+    let start = 0;
+    let from = 0;
+    for (let i = 1; i <= steps.length; i++) {
+      const reversal = i < steps.length && steps[i].path === steps[i - 1].path && steps[i].dir === -steps[i - 1].dir;
+      if (i < steps.length && !reversal) continue;
+      const legSteps = steps.slice(start, i);
+      const first = legSteps[0];
+      const last = legSteps[legSteps.length - 1];
+      const behind = this.follow(g.continuations({ path: first.path, dir: first.dir === 1 ? -1 : 1 }));
+      const ahead = this.follow(g.continuations(last));
+      const backLine = behind.length ? g.line(behind).reverse() : [];
+      const mainLine = g.line(legSteps);
+      const aheadLine = ahead.length ? g.line(ahead) : [];
+      const line = [...backLine.slice(0, -1), ...mainLine, ...aheadLine.slice(1)];
+      const cum = cumulative(line);
+      const length = g.length(legSteps);
+      legs.push({ from, to: from + length, back: backLine.length ? cumulative(backLine).at(-1)! : 0, line, cum });
+      from += length;
+      start = i;
+    }
+    return legs;
+  }
+
+  /** Folgt dem Gleis ab den gegebenen Fortsetzungen, bis LEG_EXTENSION erreicht ist. */
+  private follow(options: Step[]): Step[] {
+    const out: Step[] = [];
+    const seen = new Set<string>();
+    let length = 0;
+    while (options.length && length < LEG_EXTENSION) {
+      const s = options[0];
+      const key = `${s.path}:${s.dir}`;
+      if (seen.has(key)) break;
+      seen.add(key);
+      out.push(s);
+      length += this.graph.path(s.path).length;
+      options = this.graph.continuations(s);
+    }
+    return out;
+  }
+
+  preparedRuns(): Prepared[] {
+    return [...this.prepared.values()];
+  }
+
   get runs(): Run[] {
     return [...this.prepared.values()].map((p) => p.run);
+  }
+
+  /** Zeit für das aktuelle Bild festhalten (einmal je Bild aufrufen). */
+  beginFrame() {
+    this.frameTime = Date.now();
+  }
+
+  private now(): number {
+    return this.frameTime ?? Date.now();
   }
 
   /** Spielsekunden seit Abfahrt. */
   gameElapsed(run: Run): number {
     const p = this.prepared.get(run.id);
     if (!p) return 0;
-    return ((Date.now() + this.clockOffset - p.departed) / 1000) * this.gameSpeed;
+    return ((this.now() + this.clockOffset - p.departed) / 1000) * this.gameSpeed;
   }
 
   /** Verbleibende Echtzeit bis zur Ankunft (s). */
@@ -113,10 +189,17 @@ function distanceAt(points: { d: number; t: number }[], t: number): number {
   return b.t === a.t ? a.d : a.d + ((b.d - a.d) * (t - a.t)) / (b.t - a.t);
 }
 
+function cumulative(line: LngLat[]): number[] {
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + distance(line[i - 1], line[i]));
+  return cum;
+}
+
 function pointAt(line: LngLat[], cum: number[], d: number): LngLat {
   let lo = 0;
   let hi = cum.length - 1;
   if (d >= cum[hi]) return line[hi];
+  if (d <= 0) return line[0];
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
     if (cum[mid] <= d) lo = mid;
@@ -124,4 +207,78 @@ function pointAt(line: LngLat[], cum: number[], d: number): LngLat {
   }
   const f = cum[hi] === cum[lo] ? 0 : (d - cum[lo]) / (cum[hi] - cum[lo]);
   return [line[lo][0] + f * (line[hi][0] - line[lo][0]), line[lo][1] + f * (line[hi][1] - line[lo][1])];
+}
+
+// ── Draufsicht: einzelne Fahrzeuge entlang des Gleises ───────────────────────
+
+export interface UnitPlacement {
+  runId: number;
+  own: boolean;
+  image: string;
+  coord: LngLat; // Mitte des Fahrzeugs
+  front: LngLat; // Ende, zu dem die Grafik zeigt (rechte Seite der SVG)
+  rear: LngLat;
+  widthM: number;
+  lengthM: number;
+}
+
+const COUPLING_GAP = 0.6; // m zwischen zwei Fahrzeugen
+
+/** Reihenfolge der Fahrzeuge nach k Richtungswechseln. Mit Führerstand an beiden Enden
+ *  dreht sich der Zug einfach um; sonst setzt die Lok ans andere Ende um. */
+function orderAfter(units: UnitType[], k: number): UnitType[] {
+  let order = units;
+  const cabBothEnds = units[0].kind !== 'car' && units[units.length - 1].kind !== 'car';
+  for (let i = 0; i < k; i++) {
+    if (cabBothEnds) {
+      order = [...order].reverse();
+    } else {
+      const locos = order.filter((u) => u.kind === 'loco');
+      const rest = order.filter((u) => u.kind !== 'loco').reverse();
+      order = [...locos, ...rest];
+    }
+  }
+  return order;
+}
+
+/** Fahrzeuge, deren Grafik eine Richtung hat (Führerstand nur vorne, Tender hinten). */
+const directional = (u: UnitType) => u.kind === 'control' || u.traction === 'steam';
+
+export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, ownPlayer: number | undefined): UnitPlacement[] {
+  const out: UnitPlacement[] = [];
+  for (const p of live.preparedRuns()) {
+    const units = p.run.composition.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
+    if (!units.length) continue;
+    const t = live.gameElapsed(p.run);
+    if (t >= p.run.profile.duration) continue;
+    const d = distanceAt(p.run.profile.points, t); // Position der Zugmitte
+    // Abschnitt (zwischen Richtungswechseln), in dem die Zugmitte gerade ist. Am Wendepunkt
+    // selbst gehört sie noch zum alten Abschnitt, bis sie ihn wieder verlässt.
+    let k = p.legs.findIndex((leg) => d < leg.to - 0.01);
+    if (k < 0) k = p.legs.length - 1;
+    const leg = p.legs[k];
+    const order = orderAfter(units, k);
+    const trainLength = order.reduce((s, u) => s + u.length_m, 0) + COUPLING_GAP * (order.length - 1);
+    // Spitze eine halbe Zuglänge vor der Mitte – auf der verlängerten Abschnittslinie gemessen.
+    const head = d - leg.from + leg.back + trainLength / 2;
+    let offset = 0;
+    order.forEach((u, i) => {
+      const center = head - offset - u.length_m / 2;
+      const a = pointAt(leg.line, leg.cum, center - u.length_m / 2);
+      const b = pointAt(leg.line, leg.cum, center + u.length_m / 2);
+      const flip = directional(u) && i > 0 && i >= order.length / 2;
+      out.push({
+        runId: p.run.id,
+        own: p.run.player_id === ownPlayer,
+        image: u.image,
+        coord: pointAt(leg.line, leg.cum, center),
+        front: flip ? a : b,
+        rear: flip ? b : a,
+        widthM: u.width_m,
+        lengthM: u.length_m,
+      });
+      offset += u.length_m + COUPLING_GAP;
+    });
+  }
+  return out;
 }

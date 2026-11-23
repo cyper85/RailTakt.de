@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 23" width="300" height="23">
+  <title>Niederflur-Straßenbahn – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="298" height="21" fill="#fef3c7" rx="7" stroke="#b45309" stroke-width="1.5"/>
+  <rect x="1" y="1" width="22" height="21" fill="#dc2626" rx="7"/>
+  <rect x="277" y="1" width="22" height="21" fill="#dc2626" rx="7"/>
+  <line x1="100" y1="2" x2="100" y2="21" stroke="#92400e" stroke-width="2"/>
+  <line x1="200" y1="2" x2="200" y2="21" stroke="#92400e" stroke-width="2"/>
+  <rect x="120" y="5" width="60" height="13" fill="#d6d3d1" rx="2"/>
+  <path d="M141 11.5 L150 2.5 L159 11.5 L150 20.5 Z" fill="none" stroke="#111827" stroke-width="1.5"/>
+  <line x1="150" y1="2.5" x2="150" y2="20.5" stroke="#111827" stroke-width="1"/>
+  <rect x="60" y="6.5" width="6" height="10" fill="#a8a29e" rx="1"/>
+  <rect x="80" y="6.5" width="6" height="10" fill="#a8a29e" rx="1"/>
+  <rect x="218" y="6.5" width="6" height="10" fill="#a8a29e" rx="1"/>
+  <rect x="238" y="6.5" width="6" height="10" fill="#a8a29e" rx="1"/>
+  <rect x="293" y="4" width="4" height="15" fill="#1f2937" rx="1.5"/>
+  <rect x="3" y="4" width="4" height="15" fill="#1f2937" rx="1.5"/>
+</svg>

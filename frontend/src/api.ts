@@ -124,12 +124,39 @@ export interface Player {
   base_tokens: number;
 }
 
-export interface VehicleType {
+export interface UnitType {
+  id: string;
+  name: string;
+  kind: 'loco' | 'mu' | 'car' | 'control';
+  mode: string;
+  traction?: string;
+  power_kw?: number;
+  mass_t: number;
+  length_m: number;
+  width_m: number;
+  vmax_kmh: number;
+  seats?: number;
+  railways: string[];
+  image: string;
+}
+
+export interface Preset {
   id: string;
   name: string;
   mode: string;
-  railways: string[];
+  units: string[];
+}
+
+export interface TrainSpec {
+  summary: string;
+  length_m: number;
+  mass_t: number;
+  power_kw: number;
   vmax_kmh: number;
+  seats: number;
+  cab_both_ends: boolean;
+  needs_catenary: boolean;
+  mode: string;
 }
 
 export interface Base {
@@ -145,6 +172,8 @@ export interface Vehicle {
   type: string;
   name: string;
   gauge: string;
+  composition: string[];
+  spec: TrainSpec;
   location_name?: string;
   place?: string; // fehlt = unterwegs
   at_base: boolean;
@@ -163,6 +192,7 @@ export interface Profile {
   halts: { pos: number; d: number; arr: number; dep: number }[];
   length: number;
   duration: number;
+  reversals?: number[];
 }
 
 export interface Run {
@@ -172,6 +202,7 @@ export interface Run {
   player_name: string;
   vehicle_name: string;
   vehicle_type: string;
+  composition: string[];
   route_name: string;
   route: RouteData;
   halt_names: string[];
@@ -183,11 +214,12 @@ export interface Run {
 
 export const login = (name: string) => post<Player>('/api/login', { name });
 export const loadMe = () => request<Me>('/api/me');
-export const loadVehicleTypes = () => request<{ types: VehicleType[]; game_speed: number }>('/api/vehicle-types');
+export const loadUnits = () => request<{ units: UnitType[]; presets: Preset[]; game_speed: number }>('/api/units');
 export const createBase = (stopNode: number) => post<Base>('/api/bases', { stop_node: stopNode });
-export const buyVehicle = (baseId: number, type: string) => post<Vehicle>(`/api/bases/${baseId}/vehicles`, { type });
-export const rebuildVehicle = (id: number, type: string) =>
-  request<void>(`/api/vehicles/${id}`, { method: 'PATCH', body: JSON.stringify({ type }) });
+export const buyTrain = (baseId: number, what: { preset: string } | { units: string[] }) =>
+  post<Vehicle>(`/api/bases/${baseId}/vehicles`, what);
+export const rebuildTrain = (id: number, units: string[]) =>
+  request<void>(`/api/vehicles/${id}`, { method: 'PATCH', body: JSON.stringify({ units }) });
 export const sellVehicle = (id: number) => request<void>(`/api/vehicles/${id}`, { method: 'DELETE' });
 export const dispatch = (vehicleId: number, routeId: number) => post<Run>('/api/runs', { vehicle_id: vehicleId, route_id: routeId });
 export const loadRuns = () => request<{ runs: Run[]; server_time: string; game_speed: number }>('/api/runs');

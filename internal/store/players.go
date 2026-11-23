@@ -113,16 +113,17 @@ type Vehicle struct {
 	Type         string           `json:"type"`
 	Name         string           `json:"name"`
 	Gauge        string           `json:"gauge"`
+	Composition  []string         `json:"composition"`        // Fahrzeuge vorne → hinten
 	Location     *network.HaltRef `json:"location,omitempty"` // nil = unterwegs
 	LocationName string           `json:"location_name,omitempty"`
 }
 
-const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, '')`
+const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, ''), composition`
 
 func scanVehicle(row pgx.Row) (*Vehicle, error) {
 	v := &Vehicle{}
-	var loc []byte
-	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName)
+	var loc, comp []byte
+	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName, &comp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -135,15 +136,21 @@ func scanVehicle(row pgx.Row) (*Vehicle, error) {
 			return nil, err
 		}
 	}
+	if comp != nil {
+		if err := json.Unmarshal(comp, &v.Composition); err != nil {
+			return nil, err
+		}
+	}
 	return v, nil
 }
 
 func InsertVehicle(ctx context.Context, db Querier, v *Vehicle) error {
 	loc, _ := json.Marshal(v.Location)
+	comp, _ := json.Marshal(v.Composition)
 	return db.QueryRow(ctx, `
-		INSERT INTO game.vehicle (player_id, type, name, gauge, location, location_name)
-		VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-		v.PlayerID, v.Type, v.Name, v.Gauge, loc, v.LocationName).Scan(&v.ID)
+		INSERT INTO game.vehicle (player_id, type, name, gauge, location, location_name, composition)
+		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		v.PlayerID, v.Type, v.Name, v.Gauge, loc, v.LocationName, comp).Scan(&v.ID)
 }
 
 func GetVehicle(ctx context.Context, db Querier, id int) (*Vehicle, error) {
@@ -167,8 +174,10 @@ func ListVehicles(ctx context.Context, db Querier, playerID int) ([]*Vehicle, er
 	return out, rows.Err()
 }
 
-func UpdateVehicleType(ctx context.Context, db Querier, id int, typ, gauge string) error {
-	_, err := db.Exec(ctx, `UPDATE game.vehicle SET type = $2, gauge = $3 WHERE id = $1`, id, typ, gauge)
+// UpdateComposition baut einen Zug um.
+func UpdateComposition(ctx context.Context, db Querier, id int, composition []string, gauge string) error {
+	comp, _ := json.Marshal(composition)
+	_, err := db.Exec(ctx, `UPDATE game.vehicle SET composition = $2, gauge = $3 WHERE id = $1`, id, comp, gauge)
 	return err
 }
 
@@ -196,6 +205,7 @@ type Run struct {
 	PlayerName     string          `json:"player_name"`
 	VehicleName    string          `json:"vehicle_name"`
 	VehicleType    string          `json:"vehicle_type"`
+	Composition    []string        `json:"composition"` // für die Draufsicht auf der Karte
 	RouteID        *int            `json:"route_id,omitempty"`
 	RouteName      string          `json:"route_name"`
 	Route          network.Route   `json:"route"`
@@ -224,7 +234,7 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.
 func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 	rows, err := db.Query(ctx, `
-		SELECT r.id, r.vehicle_id, r.player_id, p.name, v.name, v.type, r.route_id, r.route_name,
+		SELECT r.id, r.vehicle_id, r.player_id, p.name, v.name, v.type, v.composition, r.route_id, r.route_name,
 		       r.steps, r.halts, r.halt_names, r.profile, r.network_version, r.departed_at, r.arrives_at, r.end_name
 		FROM game.run r JOIN game.player p ON p.id = r.player_id JOIN game.vehicle v ON v.id = r.vehicle_id
 		WHERE r.status = 'running' ORDER BY r.id`)
@@ -235,14 +245,17 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 	out := []*Run{}
 	for rows.Next() {
 		r := &Run{}
-		var steps, halts, names []byte
-		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType,
+		var steps, halts, names, comp []byte
+		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp,
 			&r.RouteID, &r.RouteName, &steps, &halts, &names, &r.Profile, &r.NetworkVersion,
 			&r.DepartedAt, &r.ArrivesAt, &r.EndName); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames); err != nil {
 			return nil, err
+		}
+		if comp != nil {
+			_ = json.Unmarshal(comp, &r.Composition)
 		}
 		out = append(out, r)
 	}

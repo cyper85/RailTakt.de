@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 30" width="230" height="30">
+  <title>Dampflok mit Tender – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="2" y="3" width="78" height="24" fill="#3f3f46" rx="3" stroke="#111" stroke-width="1.5"/>
+  <rect x="8" y="7" width="66" height="16" fill="#1c1917" rx="2"/>
+  <rect x="84" y="1" width="40" height="28" fill="#27272a" rx="3" stroke="#111" stroke-width="1.5"/>
+  <rect x="90" y="4" width="8" height="22" fill="#a1a1aa" rx="1"/>
+  <rect x="122" y="6" width="104" height="18" fill="#18181b" rx="9" stroke="#111" stroke-width="1.5"/>
+  <circle cx="208" cy="15" r="5" fill="#09090b" stroke="#52525b" stroke-width="1.5"/>
+  <circle cx="170" cy="15" r="4" fill="#3f3f46" />
+  <circle cx="145" cy="15" r="3.5" fill="#3f3f46" />
+  <rect x="224" y="8" width="4" height="14" fill="#b91c1c" />
+</svg>
