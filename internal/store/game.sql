@@ -122,3 +122,17 @@ CREATE TABLE IF NOT EXISTS game.traffic_state (
     data     jsonb NOT NULL,
     saved_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- ── Betrieb (Phase 7) ───────────────────────────────────────────────────────
+-- Wartehalte der Trassenbuchung (zum Nachrechnen bei Neuplanung)
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS waits jsonb NOT NULL DEFAULT '[]';
+-- Störung: verdeckt ausgewürfelte Stelle (m ab Start); NULL = keine
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS breakdown_d double precision;
+-- liegengeblieben seit / an Stelle (Zugmitte, m ab Start)
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS broken_since timestamptz;
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS broken_at_d double precision;
+
+-- Verschleiß: Zustand 1 (neu) … 0; nach einem Ausfall defekt bis zur Reparatur
+ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS condition double precision NOT NULL DEFAULT 1;
+ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS broken boolean NOT NULL DEFAULT false;
+ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS repair_until timestamptz;

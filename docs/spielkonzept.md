@@ -187,17 +187,29 @@ wird mit W(t) = W₀·e^(−Δt/τ) + r·τ·(1 − e^(−Δt/τ)) stundenweise.
 rechnet alle fälligen Halte aller Fahrten in zeitlicher Reihenfolge ab und bucht die Einnahmen. Der
 Zustand wird jede Minute und beim Beenden in der Datenbank gesichert.
 
-## 8. Störungen und Verschleiß 🟡
+## 8. Störungen und Verschleiß ✅ (7b)
 
-- Fahrzeuge verschleißen; **Einsteigerzüge** werden mit der Laufzeit störanfälliger.
-- **Störung:** Zug bleibt **10 Minuten echte Zeit** stehen. Der Spieler kann entstören. Tut er es
-  nicht, wird der Zug aus dem Lauf genommen, erscheint wieder an seiner Basis und muss repariert
-  werden.
-- Ob und wann eine Störung eintritt, wird beim Losschicken festgelegt (abhängig vom Verschleiß,
-  für den Spieler unsichtbar) – reproduzierbar und trotzdem überraschend.
-- ❓ **Entstören bei Deadlocks:** zurücksetzen, auf ein Abstellgleis fahren und Gegenzug abwarten,
-  auf einen anderen Zuglauf umbuchen – und was, wenn der Zug nicht zurückfahren kann? Gehört zur
-  Phase „Trassen und Konflikte“.
+Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
+
+- ✅ **Zustand** je Zug von 100 % abwärts; er sinkt mit jedem Kilometer: 0,05 %/km, alte
+  Einsteigerfahrzeuge (Schienenbus, Zweiachser) 0,2 %/km – eine Fahrt auf der Jenaer Linie kostet
+  sie gut 4 %.
+- ✅ **Störanfälligkeit** je km = 0,03 % + 0,8 % · (1 − Zustand)². Ein neuer Zug bleibt auf 22 km
+  in etwa 1 % der Fahrten liegen, bei 50 % Zustand in 6 %, bei 20 % in 13 %.
+- ✅ Ob und wo, wird **beim Losschicken verdeckt ausgewürfelt** (nicht sichtbar für den Spieler).
+- ✅ **Störung:** Der Zug bremst und steht. Der Spieler kann ihn für **5 % des Neupreises
+  entstören** – dann fährt er sofort weiter. Tut er es nicht, wird er nach **10 Minuten echter Zeit
+  abgeschleppt**: Die Fahrt endet (Fahrgäste verloren), der Zug steht **defekt** an seiner Basis.
+- ✅ **Werkstatt an der Basis:** Reparatur nach Ausfall 20 % des Neupreises und 30 Minuten; Wartung
+  eines verschlissenen Zuges anteilig (20 % × Verschleiß, mindestens 5 Minuten). Danach 100 %.
+- ✅ **Folgen für andere:** Ein liegengebliebener Zug belegt seinen Abschnitt weiter. Alle Fahrten
+  werden ab ihrer aktuellen Position neu geplant: Wartehalte kommen nur dort hinzu, wo ein Zug noch
+  rechtzeitig halten kann – was schon gefahren ist, ändert sich nicht (kein Springen auf der Karte).
+  Steckt ein Zug schon im Konflikt, muss der andere warten. Nach dem Entstören wird ebenso nachgeplant.
+- ❓ **Entstören bei Deadlocks** (zurücksetzen, Abstellgleis, umbuchen) ist durch die Buchung
+  bisher nicht nötig – offen, falls es doch auftritt.
+- ❓ Wird ein Zug abgeschleppt, behalten die anderen ihre zusätzlichen Wartezeiten (sicher, aber
+  nicht optimal).
 
 ## 9. Güterverkehr ❓
 
@@ -209,12 +221,33 @@ Zustand wird jede Minute und beim Beenden in der Datenbank gesichert.
 - Offen: feste Lieferketten (Quelle → Verarbeitung → Ziel, wie Simutrans/Transport Tycoon) oder nur
   Verbrauch ohne feste Quelle?
 
-## 10. Betrieb: Trassen und Konflikte 🟡
+## 10. Betrieb: Trassen und Konflikte ✅ (7a)
 
-- Feste Blockteilung (Signale), Richtungssperren auf eingleisigen Strecken.
-- **Hybrid:** Trassen werden bei der Planung/Abfahrt gebucht, Signale sichern zur Laufzeit.
-- In Bahnhofsbereichen wählt der Betrieb das Gleis bzw. den Weg dynamisch.
-- Störungen wirken sich dann auch auf andere Züge aus.
+✅ **Trassenbuchung beim Losschicken** (`internal/game/booking.go`) – *rechnen statt simulieren*:
+
+- **Blöcke:** Gleisstück zwischen zwei Weichen, Kreuzungen oder Gleisenden; Haltepunkte unterbrechen
+  ihn nicht. Eine eingleisige Strecke zwischen zwei Kreuzungsbahnhöfen ist damit ein Block – das wirkt
+  automatisch als Richtungssperre. **Weichen und Kreuzungen** sind eigene Ressourcen: dort immer nur
+  ein Zug zur Zeit.
+- Belegt ist eine Ressource vom Erreichen durch die Zugspitze bis zur Räumung durch das Zugende.
+- **Eisenbahn:** höchstens ein Zug je Block (30 s Puffer).
+- **Straßenbahn fährt auf Sicht:** mehrere Bahnen in derselben Richtung dürfen sich einen Block
+  teilen (in Reihenfolge, mindestens 20 s Abstand), entgegenkommende nicht.
+- **Konflikt:** Der neue Zug wartet am letzten Wartepunkt vor dem belegten Abschnitt (vor einer
+  Weiche oder an einem Halt) oder fährt später ab. Wartet er dabei selbst jemandem im Weg, weicht er
+  weiter zurück. Wer zuerst bucht, hat Vorrang; gebuchte Fahrten ändern sich nicht → keine Deadlocks.
+  Mehr als 2 Spielstunden Warten: „Strecke belegt – später versuchen“.
+- Vor dem Losschicken zeigt der Planer Wartezeit bzw. spätere Abfahrt an; unterwegs steht
+  „wartet auf freie Strecke“ am Zug.
+- ✅ **Selbsttätiger Streckenblock:** Lange Abschnitte der Eisenbahn werden für Folgezüge in
+  Unterblöcke geteilt – je etwa 1,5 Bremswege bei der mittleren erlaubten Geschwindigkeit
+  (1,5 · v² / (2 · 0,7 m/s²)), mindestens 1 km; geteilt wird nur, was für zwei Unterblöcke reicht.
+  Bei 160 km/h rund 2 km, bei 100 km/h 1 km. Folgezüge brauchen nur einen freien Unterblock und
+  können an dessen Grenze warten; die Richtungssperre gilt weiter für den ganzen Abschnitt.
+  In Thüringen: 867 Abschnitte → 4.852 Unterblöcke, im Mittel 1,2 km.
+- ❓ In Bahnhofsbereichen wählt die Buchung noch kein anderes Gleis bzw. keinen anderen Weg bei
+  Konflikten – geplant.
+- ✅ Störungen (7b) blockieren ihren Abschnitt; die übrigen Fahrten werden dann neu geplant.
 
 ## 11. Anmeldung 🟡
 
@@ -232,6 +265,6 @@ Passwort für die Entwicklung.
 | 4 | Zugbildung, Draufsichten, Halt mittig am Bahnsteig | ✅ |
 | 5 | Bahnhofsgröße (Einwohner, Flächennutzung, Freizeit, Preisklasse) | ✅ |
 | 6 | Geld, Trassengebühr, Fahrgastmodell, Einsteiger-Ablauf | ✅ |
-| 7 | Trassen und Konflikte, Störungen und Verschleiß | 🟡 als Nächstes |
-| 8 | Freischaltungen (Takt, Güterverkehr, …) | 🟡 |
+| 7 | Trassen und Konflikte, Störungen und Verschleiß | ✅ |
+| 8 | Freischaltungen (Takt, Güterverkehr, …) | 🟡 als Nächstes |
 | – | Anmeldung über OAuth | 🟡 sobald Name/Domain feststehen |

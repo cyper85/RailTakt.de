@@ -1,0 +1,78 @@
+package game
+
+import (
+	"math"
+	"math/rand/v2"
+	"time"
+)
+
+// Verschleiß und Störungen.
+//
+// Jeder Zug hat einen Zustand von 1 (neu) bis 0. Er sinkt mit jedem gefahrenen Kilometer;
+// Einsteigerfahrzeuge (alt) verschleißen schneller. Je schlechter der Zustand, desto eher bleibt
+// ein Zug liegen. Ob und wo, wird beim Losschicken verdeckt ausgewürfelt.
+
+const (
+	FixShare          = 0.05             // Entstören kostet diesen Anteil des Neupreises
+	RepairShare       = 0.20             // Reparatur nach einem Ausfall
+	RepairTime        = 30 * time.Minute // echte Zeit für eine Reparatur nach Ausfall
+	minRepairTime     = 5 * time.Minute
+	BreakdownDuration = 10 * time.Minute // echte Zeit, bis ein liegengebliebener Zug abgeschleppt wird
+)
+
+// Verschleiß je Kilometer: alte Einsteigerfahrzeuge viermal so schnell.
+var wearPerKm = map[string]float64{"schienenbus": 0.002, "tram_alt": 0.002}
+
+const defaultWearPerKm = 0.0005
+
+// WearPerKm: Der am stärksten verschleißende Wagen bestimmt den Zug.
+func (t Train) WearPerKm() float64 {
+	w := defaultWearPerKm
+	for _, u := range t.Units {
+		if x, ok := wearPerKm[u.ID]; ok {
+			w = math.Max(w, x)
+		}
+	}
+	return w
+}
+
+// hazardPerKm: Störungen je Kilometer – auch neue Züge bleiben selten liegen.
+func hazardPerKm(condition float64) float64 {
+	worn := 1 - math.Max(0, math.Min(1, condition))
+	return 0.0003 + 0.008*worn*worn
+}
+
+// BreakdownChance: Wahrscheinlichkeit, auf einer Fahrt dieser Länge liegen zu bleiben.
+func BreakdownChance(condition, lengthM float64) float64 {
+	return 1 - math.Exp(-hazardPerKm(condition)*lengthM/1000)
+}
+
+// DrawBreakdown würfelt aus, ob und nach wie vielen Metern der Zug liegen bleibt.
+func DrawBreakdown(condition, lengthM float64, rng *rand.Rand) (float64, bool) {
+	d := rng.ExpFloat64() / hazardPerKm(condition) * 1000
+	// nicht direkt beim Anfahren und nicht erst am Ziel
+	if d < 200 || d > lengthM-100 {
+		return 0, false
+	}
+	return d, true
+}
+
+// FixPrice: Entstören unterwegs.
+func FixPrice(ids []string) Cents { return Cents(float64(UnitsPrice(ids)) * FixShare) }
+
+// RepairPrice und RepairDuration: Reparatur an der Basis. Nach einem Ausfall voller Preis,
+// sonst (Wartung) anteilig zum Verschleiß.
+func RepairPrice(ids []string, condition float64, broken bool) Cents {
+	share := RepairShare * (1 - condition)
+	if broken {
+		share = RepairShare
+	}
+	return Cents(float64(UnitsPrice(ids)) * share)
+}
+
+func RepairDuration(condition float64, broken bool) time.Duration {
+	if broken {
+		return RepairTime
+	}
+	return max(minRepairTime, time.Duration(float64(RepairTime)*(1-condition)))
+}

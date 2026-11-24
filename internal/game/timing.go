@@ -3,6 +3,7 @@ package game
 import (
 	"math"
 	"slices"
+	"sort"
 
 	"trainsimulator/internal/network"
 )
@@ -62,6 +63,8 @@ type Profile struct {
 	// Positionen (in Metern ab Start), an denen der Zug die Richtung wechselt – die
 	// Karte dreht dort die Zeichnung des Zuges um.
 	Reversals []float64 `json:"reversals,omitempty"`
+	// Wartehalte unterwegs (Trassenkonflikt)
+	Waits []WaitTime `json:"waits,omitempty"`
 }
 
 type cell struct {
@@ -69,8 +72,36 @@ type cell struct {
 	vlim float64 // m/s
 }
 
+// Wait ist ein zusätzlicher Halt (z. B. vor einer belegten Weiche): Die Zugmitte steht bei
+// D Metern ab Start für Seconds Spielsekunden. Liegt D an einem Halt, verlängert sich dort
+// die Haltezeit.
+type Wait struct {
+	D       float64 `json:"d"`
+	Seconds float64 `json:"s"`
+}
+
+// WaitTime: wann und wo der Zug unterwegs warten muss (für die Anzeige).
+type WaitTime struct {
+	D   float64 `json:"d"`
+	Arr float64 `json:"arr"`
+	Dur float64 `json:"dur"`
+}
+
 // Compute rechnet den Fahrtverlauf eines Zuglaufs für einen Zug.
 func Compute(g *network.Graph, r network.Route, t Train, revs []Reversal) Profile {
+	return ComputeWithWaits(g, r, t, revs, nil)
+}
+
+// stopInfo: was an einer Zellgrenze passiert, an der der Zug steht.
+type stopInfo struct {
+	halt    bool
+	haltPos int
+	rev     *Reversal
+	wait    float64
+}
+
+// ComputeWithWaits rechnet den Fahrtverlauf mit zusätzlichen Wartehalten.
+func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversal, waits []Wait) Profile {
 	vmax := t.VmaxKmh() / 3.6
 
 	// Zellen je Schritt; stepStart[i] = Index der ersten Zelle von Schritt i.
@@ -94,58 +125,88 @@ func Compute(g *network.Graph, r network.Route, t Train, revs []Reversal) Profil
 	for _, s := range stepStart {
 		isStepEnd[s] = true
 	}
+	bound := make([]float64, len(cells)+1) // Strecke an den Zellgrenzen
+	for i, c := range cells {
+		bound[i+1] = bound[i] + c.dx
+	}
 
-	// Stopps: alle Halte und alle Richtungswechsel – an beiden steht der Zug.
-	revAt := make(map[int]Reversal, len(revs))
-	stops := slices.Clone(r.Halts)
-	for _, rv := range revs {
-		revAt[rv.Pos] = rv
-		if !slices.Contains(stops, rv.Pos) {
-			stops = append(stops, rv.Pos)
+	// Stopps: Halte, Richtungswechsel und Wartehalte – an allen steht der Zug.
+	stops := map[int]*stopInfo{}
+	at := func(ci int) *stopInfo {
+		if stops[ci] == nil {
+			stops[ci] = &stopInfo{}
+		}
+		return stops[ci]
+	}
+	for _, h := range r.Halts {
+		s := at(stepStart[h])
+		s.halt, s.haltPos = true, h
+	}
+	for i := range revs {
+		at(stepStart[revs[i].Pos]).rev = &revs[i]
+	}
+	for _, w := range waits {
+		ci := sort.SearchFloat64s(bound, w.D)
+		if ci > 0 && ci < len(bound) && w.D-bound[ci-1] < bound[ci]-w.D {
+			ci--
+		}
+		ci = max(1, min(len(cells)-1, ci)) // nicht am Start oder Ziel
+		if ci > 0 {
+			at(ci).wait += w.Seconds
 		}
 	}
-	slices.Sort(stops)
-	isHalt := make(map[int]bool, len(r.Halts))
-	for _, h := range r.Halts {
-		isHalt[h] = true
+	idx := make([]int, 0, len(stops)+2)
+	for ci := range stops {
+		idx = append(idx, ci)
 	}
+	if stops[0] == nil {
+		idx = append(idx, 0)
+	}
+	if stops[len(cells)] == nil {
+		idx = append(idx, len(cells))
+	}
+	slices.Sort(idx)
 
 	prof := Profile{Points: []Point{{0, 0}}, Halts: []HaltTime{{Pos: r.Halts[0]}}}
 	time, dist := 0.0, 0.0
-	for k := 0; k+1 < len(stops); k++ {
+	for k := 0; k+1 < len(idx); k++ {
 		if k > 0 {
-			// Aufenthalt am Stopp: Haltezeit und/oder Wenden
-			pos := stops[k]
+			// Aufenthalt am Stopp: Haltezeit, Wenden, Warten
+			s := stops[idx[k]]
 			wait := 0.0
-			if isHalt[pos] {
+			if s.halt {
 				wait += t.Dwell()
 			}
-			if rv, ok := revAt[pos]; ok {
+			if s.rev != nil {
 				prof.Reversals = append(prof.Reversals, round1(dist))
-				if rv.RunAround {
+				if s.rev.RunAround {
 					wait = math.Max(wait, runAround)
 				} else {
 					wait = math.Max(wait, turnaroundCab)
 				}
 			}
-			if isHalt[pos] {
+			if s.wait > 0 {
+				prof.Waits = append(prof.Waits, WaitTime{D: round1(dist), Arr: round1(time + wait), Dur: round1(s.wait)})
+				wait += s.wait
+			}
+			if s.halt {
 				prof.Halts[len(prof.Halts)-1].Dep = round1(time + wait)
 			}
 			time += wait
 			prof.Points = append(prof.Points, Point{round1(dist), round1(time)})
 		}
-		from, to := stepStart[stops[k]], stepStart[stops[k+1]]
+		from, to := idx[k], idx[k+1]
 		v := speedProfile(cells[from:to], t)
 		for i, c := range cells[from:to] {
 			time += 2 * c.dx / math.Max(v[i]+v[i+1], 1e-6)
 			dist += c.dx
 			// Stützpunkte etwa alle 50 m und am Ende jedes Schritts
-			if (from+i+1)%5 == 0 || isStepEnd[from+i+1] {
+			if (from+i+1)%5 == 0 || isStepEnd[from+i+1] || from+i+1 == to {
 				prof.Points = append(prof.Points, Point{round1(dist), round1(time)})
 			}
 		}
-		if isHalt[stops[k+1]] {
-			prof.Halts = append(prof.Halts, HaltTime{Pos: stops[k+1], D: round1(dist), Arr: round1(time), Dep: round1(time)})
+		if s := stops[to]; s != nil && s.halt {
+			prof.Halts = append(prof.Halts, HaltTime{Pos: s.haltPos, D: round1(dist), Arr: round1(time), Dep: round1(time)})
 		}
 	}
 	prof.Length = round1(dist)

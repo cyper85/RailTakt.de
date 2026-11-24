@@ -325,6 +325,8 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
       `<div class="popup"><b>${esc(run.vehicle_name)}</b><br>
        <span class="muted">${esc(run.player_name)} · ${esc(run.route_name)}</span><br>
        Nächster Halt: ${esc(next)}<br>Ziel: ${esc(run.end_name)}, Ankunft in ${duration(live.remainingReal(run))}<br>
+       ${waitingState(run) ? `<div class="warn">${waitingState(run)}</div>` : ''}
+       ${run.broken_since ? `<div class="error">⚠ Störung – der Zug steht${run.player_id === me?.player.id ? ' (entstören im Reiter Züge)' : ''}</div>` : ''}
        <div data-popup-load>${Math.round(run.on_board)} von ${run.capacity} Plätzen besetzt</div>
        <button class="link" data-popup-follow>${CAMERA} verfolgen</button></div>`,
     )
@@ -627,6 +629,15 @@ function updateCountdowns() {
     const run = live.runs.find((r) => r.id === Number(el.dataset.loadRun));
     if (run) el.textContent = loadText(run);
   });
+  content.querySelectorAll<HTMLElement>('[data-tow-run]').forEach((el) => {
+    const run = live.runs.find((r) => r.id === Number(el.dataset.towRun));
+    const left = run ? towIn(run) : null;
+    el.textContent = left === null ? 'gleich' : duration(left);
+  });
+  content.querySelectorAll<HTMLElement>('[data-wait-run]').forEach((el) => {
+    const run = live.runs.find((r) => r.id === Number(el.dataset.waitRun));
+    el.textContent = run ? waitingState(run) : '';
+  });
   const moneyEl = content.querySelector<HTMLElement>('[data-money]');
   if (moneyEl && me) moneyEl.textContent = eur(me.player.money);
   const clockEl = content.querySelector<HTMLElement>('[data-clock]');
@@ -679,7 +690,7 @@ function headerHTML(): string {
 
 const LEDGER_KIND: Record<string, string> = {
   base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr',
-  fares: 'Fahrgeld', dev: 'Entwicklung', start: 'Start',
+  fares: 'Fahrgeld', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt',
 };
 
 function accountHTML(): string {
@@ -783,6 +794,8 @@ function fleetHTML(): string {
       if (!v.place) {
         return `<li class="vehicle">${head}${stripHTML(v.composition)}
             <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
+              ${breakdownHTML(run)}
+              <br><span class="warn" data-wait-run="${run.id}">${waitingState(run)}</span>
               <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
               <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>
               <button class="link" data-show-load="${run.id}">${loadShown === run.id ? 'Ziele ausblenden' : 'Fahrgäste nach Ziel'}</button>
@@ -790,16 +803,29 @@ function fleetHTML(): string {
           </li>`;
       }
       if (editing?.vehicleId === v.id) return `<li class="vehicle">${head}${editorHTML(v)}</li>`;
+      const inRepair = !!v.repair_until && Date.parse(v.repair_until) > Date.now();
+      const repairBtn =
+        v.at_base && !inRepair && (v.broken || v.condition < 0.995)
+          ? `<button data-repair="${v.id}" ${v.repair_price > me!.player.money ? 'disabled' : ''}>${v.broken ? 'Reparieren' : 'Warten'} (${eur(v.repair_price)}, ${Math.round(v.repair_minutes)} min)</button>`
+          : '';
       const baseTools = v.at_base
-        ? `<button data-edit="${v.id}">Umbauen</button><button data-sell="${v.id}">Verkaufen</button>`
+        ? `<button data-edit="${v.id}">Umbauen</button><button data-sell="${v.id}">Verkaufen</button>${repairBtn}`
         : '';
+      const state = v.broken
+        ? `<div class="error">⚠ defekt – ${v.at_base ? 'hier reparieren lassen' : 'muss an seiner Basis repariert werden'}</div>`
+        : inRepair
+          ? `<div class="warn">in der Werkstatt bis ${new Date(v.repair_until!).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</div>`
+          : '';
+      const canGo = !v.broken && !inRepair;
       return `<li class="vehicle">${head}${stripHTML(v.composition)}${specHTML(v.composition)}
-          <div>steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}</div>
+          <div>steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}
+            · ${conditionHTML(v.condition)}</div>
+          ${state}
           <div class="row">
-            <button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>
+            ${canGo ? `<button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>` : ''}
             ${baseTools}
           </div>
-          ${dispatchFor === v.id ? dispatchHTML(v) : ''}
+          ${dispatchFor === v.id && canGo ? dispatchHTML(v) : ''}
         </li>`;
     })
     .join('');
@@ -824,6 +850,43 @@ function editorHTML(v: Vehicle): string {
       <button data-edit-save="${v.id}">Speichern</button>
       <button data-edit-cancel>Abbrechen</button>
     </div>`;
+}
+
+/** Hinweis, wenn die Trasse belegt ist (Zeiten in Echtzeit). */
+function waitText(q: Quote): string {
+  const parts = [];
+  if (q.delay > 1) parts.push(`fährt erst in ${duration(q.delay / clock.speed)} ab`);
+  if (q.wait > 1) parts.push(`wartet unterwegs ${duration(q.wait / clock.speed)} auf freie Strecke`);
+  return parts.length ? `<br><span class="warn">Strecke belegt: ${parts.join(', ')}</span>` : '';
+}
+
+/** Steht der Zug gerade vor einem belegten Abschnitt oder wartet er auf die Abfahrt? */
+/** Zustand eines Zuges in Prozent, farbig. */
+function conditionHTML(c: number): string {
+  const pct = Math.round(c * 100);
+  const cls = pct >= 70 ? 'ok' : pct >= 40 ? 'warn' : 'error';
+  return `Zustand <span class="${cls}">${pct} %</span>`;
+}
+
+/** Liegengeblieben? Restzeit bis zum Abschleppen (echte Sekunden) oder null. */
+function towIn(run: api.Run): number | null {
+  if (!run.broken_since) return null;
+  return Math.max(0, (Date.parse(run.broken_since) + api.BREAKDOWN_MINUTES * 60000 - Date.now()) / 1000);
+}
+
+function breakdownHTML(run: api.Run): string {
+  const left = towIn(run);
+  if (left === null) return '';
+  return `<div class="error">⚠ Störung – der Zug steht. Ohne Entstören wird er in <span data-tow-run="${run.id}">${duration(left)}</span> abgeschleppt (zurück zur Basis, defekt).</div>
+    <button data-fix="${run.id}" ${(run.fix_price ?? 0) > (me?.player.money ?? 0) ? 'disabled' : ''}>Entstören (${eur(run.fix_price ?? 0)})</button>`;
+}
+
+function waitingState(run: api.Run): string {
+  if (run.broken_since) return '';
+  const t = live.gameElapsed(run);
+  if (t < 0) return `wartet auf freie Strecke – Abfahrt in ${duration(-t / clock.speed)}`;
+  const w = run.profile.waits?.find((x) => t >= x.arr && t < x.arr + x.dur);
+  return w ? `wartet auf freie Strecke (noch ${duration((w.arr + w.dur - t) / clock.speed)})` : '';
 }
 
 /** Umbaukosten wie auf dem Server: neue Fahrzeuge zum Neupreis, abgehängte bringen den Verkaufserlös. */
@@ -865,7 +928,7 @@ function dispatchHTML(v: Vehicle): string {
         const cost = quote
           ? quote.error
             ? `<br><span class="error">${esc(quote.error)}</span>`
-            : `<br>Gebühr <b>${eur(quote.fee.total)}</b> <span class="muted">(Strecke ${eur(quote.fee.track)}, Halte ${eur(quote.fee.stations)}) · Fahrzeit ${duration(quote.duration / clock.speed)}</span>`
+            : `<br>Gebühr <b>${eur(quote.fee.total)}</b> <span class="muted">(Strecke ${eur(quote.fee.track)}, Halte ${eur(quote.fee.stations)}) · Fahrzeit ${duration(quote.duration / clock.speed)}</span>${waitText(quote)}`
           : q === 'loading' ? '<br><span class="muted">Gebühr wird berechnet …</span>' : '';
         const blocked = !!quote?.error || (!!quote && quote.fee.total > me!.player.money);
         return `<button class="option" data-go="${v.id}:${r.id}" ${blocked ? 'disabled' : ''}>
@@ -1113,6 +1176,17 @@ function bindPanel() {
   on('[data-sell]', (el) => {
     const v = me?.vehicles.find((x) => x.id === Number(el.dataset.sell));
     if (v && confirm(`${v.name} für ${eur(v.value)} verkaufen?`)) void act(() => api.sellVehicle(v.id), `${v.name} verkauft.`);
+  });
+  on('[data-fix]', (el) => {
+    void act(async () => {
+      await api.fixRun(Number(el.dataset.fix));
+      await refreshRuns();
+    }, 'Entstört – der Zug fährt weiter.');
+  });
+  on('[data-repair]', (el) => {
+    const v = me?.vehicles.find((x) => x.id === Number(el.dataset.repair));
+    if (v && confirm(`${v.name} für ${eur(v.repair_price)} in die Werkstatt geben (${Math.round(v.repair_minutes)} min)?`))
+      void act(() => api.repairVehicle(v.id), `${v.name} ist in der Werkstatt.`);
   });
   on('[data-slot]', (el) => {
     const b = me?.bases.find((x) => x.id === Number(el.dataset.slot));

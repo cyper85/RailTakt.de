@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
 )
 
@@ -110,14 +111,17 @@ type Vehicle struct {
 	Location     *network.HaltRef `json:"location,omitempty"` // nil = unterwegs
 	LocationName string           `json:"location_name,omitempty"`
 	HomeBase     *int             `json:"home_base,omitempty"` // Basis, deren Stellplatz es belegt
+	Condition    float64          `json:"condition"`           // 1 = neu … 0 = verschlissen
+	Broken       bool             `json:"broken"`              // nach Ausfall defekt – Reparatur nötig
+	RepairUntil  *time.Time       `json:"repair_until,omitempty"`
 }
 
-const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, ''), composition, home_base`
+const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, ''), composition, home_base, condition, broken, repair_until`
 
 func scanVehicle(row pgx.Row) (*Vehicle, error) {
 	v := &Vehicle{}
 	var loc, comp []byte
-	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName, &comp, &v.HomeBase)
+	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName, &comp, &v.HomeBase, &v.Condition, &v.Broken, &v.RepairUntil)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -218,6 +222,12 @@ type Run struct {
 	HaltsDone  int      `json:"halts_done"` // abgerechnete Halte
 	OnBoard    float64  `json:"on_board"`   // Fahrgäste im Zug
 	Passengers float64  `json:"passengers"` // eingestiegen insgesamt
+	// Betrieb
+	Waits       []game.Wait `json:"-"`                      // Wartehalte der Trassenbuchung
+	BreakdownD  *float64    `json:"-"`                      // verdeckt: hier bleibt der Zug liegen
+	BrokenSince *time.Time  `json:"broken_since,omitempty"` // liegengeblieben seit
+	BrokenAtD   *float64    `json:"-"`                      // Zugmitte des liegengebliebenen Zuges
+	FixPrice    int64       `json:"fix_price,omitempty"`    // Entstören (Cent), nur zur Anzeige
 }
 
 func InsertRun(ctx context.Context, db Querier, r *Run) error {
@@ -226,12 +236,13 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 	names, _ := json.Marshal(r.HaltNames)
 	end, _ := json.Marshal(r.EndStop)
 	keys, _ := json.Marshal(r.HaltKeys)
+	waits, _ := json.Marshal(nonNil(r.Waits))
 	return db.QueryRow(ctx, `
 		INSERT INTO game.run (vehicle_id, player_id, route_id, route_name, steps, halts, halt_names, profile,
-		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys, waits, breakdown_d)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
 		r.VehicleID, r.PlayerID, r.RouteID, r.RouteName, steps, halts, names, []byte(r.Profile),
-		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys).Scan(&r.ID)
+		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys, waits, r.BreakdownD).Scan(&r.ID)
 }
 
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.
@@ -240,6 +251,7 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 		SELECT r.id, r.vehicle_id, r.player_id, p.name, v.name, v.type, v.composition, r.route_id, r.route_name,
 		       r.steps, r.halts, r.halt_names, r.profile, r.network_version, r.departed_at, r.arrives_at, r.end_name,
 		       r.fee, r.revenue, r.capacity, r.halts_done, r.passengers,
+		       r.waits, r.breakdown_d, r.broken_since, r.broken_at_d,
 		       coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0)
 		FROM game.run r JOIN game.player p ON p.id = r.player_id JOIN game.vehicle v ON v.id = r.vehicle_id
 		WHERE r.status = 'running' ORDER BY r.id`)
@@ -250,14 +262,14 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 	out := []*Run{}
 	for rows.Next() {
 		r := &Run{}
-		var steps, halts, names, comp []byte
+		var steps, halts, names, comp, waits []byte
 		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp,
 			&r.RouteID, &r.RouteName, &steps, &halts, &names, &r.Profile, &r.NetworkVersion,
 			&r.DepartedAt, &r.ArrivesAt, &r.EndName,
-			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &r.OnBoard); err != nil {
+			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard); err != nil {
 			return nil, err
 		}
-		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames); err != nil {
+		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames, waits, &r.Waits); err != nil {
 			return nil, err
 		}
 		if comp != nil {

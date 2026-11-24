@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -159,6 +161,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			AtBase bool      `json:"at_base"`
 			Spec   trainSpec `json:"spec"`
 			Value  int64     `json:"value"` // Verkaufserlös (Cent)
+			// Werkstatt: Preis und Dauer einer Reparatur bzw. Wartung
+			RepairPrice   int64   `json:"repair_price"`
+			RepairMinutes float64 `json:"repair_minutes"`
 		}
 		basePlaces := map[string]string{} // Ort → Verkehrsart
 		type baseOut struct {
@@ -182,6 +187,8 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 				pv.Composition = train.IDs()
 				pv.Spec = specOf(train)
 				pv.Value = game.ResaleValue(train.IDs())
+				pv.RepairPrice = game.RepairPrice(train.IDs(), v.Condition, v.Broken)
+				pv.RepairMinutes = game.RepairDuration(v.Condition, v.Broken).Minutes()
 			}
 			if v.Location != nil {
 				pv.Place = placeOf(g, *v.Location)
@@ -543,7 +550,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		type quoteOut struct {
 			RouteID  int      `json:"route_id"`
 			Fee      game.Fee `json:"fee"`
-			Duration float64  `json:"duration"` // Spielsekunden
+			Duration float64  `json:"duration"` // Spielsekunden (mit Wartezeiten)
+			Delay    float64  `json:"delay"`    // spätere Abfahrt (Spielsekunden)
+			Wait     float64  `json:"wait"`     // Wartezeit unterwegs (Spielsekunden)
 			Error    string   `json:"error,omitempty"`
 		}
 		out := []quoteOut{}
@@ -553,15 +562,20 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			return
 		}
 		here := placeOf(g, *v.Location)
+		booked, err := bookedOccupations(r.Context(), pool, g)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 		for _, rec := range routes {
 			if rec.Status != "ok" || rec.StartPlace != here {
 				continue
 			}
 			q := quoteOut{RouteID: rec.ID}
-			if _, prof, fee, err := plan(g, rec, train); err != nil {
+			if b, fee, err := plan(g, rec, train, booked); err != nil {
 				q.Error = err.Error()
 			} else {
-				q.Fee, q.Duration = fee, prof.Duration
+				q.Fee, q.Duration, q.Delay, q.Wait = fee, b.Profile.Duration, b.Delay, b.TotalWait()-b.Delay
 			}
 			out = append(out, q)
 		}
@@ -598,6 +612,13 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			}
 		}
 		var run *store.Run
+		bookMu.Lock()
+		defer bookMu.Unlock()
+		booked, err := bookedOccupations(r.Context(), pool, g)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			if route == nil {
 				return userErr("Zuglauf nicht gefunden")
@@ -612,6 +633,12 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			if v.Location == nil {
 				return userErr("%s ist gerade unterwegs", v.Name)
 			}
+			if v.Broken {
+				return userErr("%s ist defekt und muss erst an einer Basis repariert werden", v.Name)
+			}
+			if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
+				return userErr("%s ist noch %.0f min in der Werkstatt", v.Name, math.Ceil(time.Until(*v.RepairUntil).Minutes()))
+			}
 			train, err := trainOf(v)
 			if err != nil {
 				return userErr("%s: %v", v.Name, err)
@@ -620,10 +647,11 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			if placeOf(g, *v.Location) != g.PlaceOf(start) {
 				return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
 			}
-			_, prof, fee, err := plan(g, route, train)
+			booking, fee, err := plan(g, route, train, booked)
 			if err != nil {
 				return userError{err.Error()}
 			}
+			prof := booking.Profile
 			profJSON, _ := json.Marshal(prof)
 			last := route.Route.Halts[len(route.Route.Halts)-1]
 			endNode := g.NodeAt(route.Route, last)
@@ -632,7 +660,8 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			for i, h := range route.Halts {
 				names[i] = h.Name
 			}
-			now := time.Now()
+			// Muss der Zug auf eine freie Trasse warten, fährt er später ab.
+			now := time.Now().Add(time.Duration(booking.Delay / game.GameSpeed * float64(time.Second)))
 			realDuration := time.Duration(math.Ceil(prof.Duration/game.GameSpeed)) * time.Second
 			run = &store.Run{
 				VehicleID: v.ID, PlayerID: p.ID, PlayerName: p.Name, VehicleName: v.Name, VehicleType: v.Type,
@@ -641,6 +670,16 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 				Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
 				EndStop: endRef, EndName: g.StopAt(endNode).Name,
 				Fee: fee.Total, Capacity: train.Capacity(), HaltKeys: haltKeys(g, route.Route),
+				Waits: booking.Waits,
+			}
+			// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt.
+			rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
+			if d, ok := game.DrawBreakdown(v.Condition, prof.Length, rng); ok {
+				run.BreakdownD = &d
+			}
+			wear := prof.Length / 1000 * train.WearPerKm()
+			if err := store.SetCondition(r.Context(), tx, v.ID, math.Max(0, v.Condition-wear)); err != nil {
+				return err
 			}
 			if err := store.InsertRun(r.Context(), tx, run); err != nil {
 				return err
@@ -681,6 +720,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 				run.Composition = game.LegacyComposition(run.VehicleType)
 			}
 			run.OnBoard, run.Passengers = round1(run.OnBoard), round1(run.Passengers)
+			if run.BrokenSince != nil {
+				run.FixPrice = game.FixPrice(run.Composition)
+			}
 			if run.NetworkVersion == g.Version {
 				out = append(out, run)
 			}
@@ -688,6 +730,88 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		writeJSON(w, http.StatusOK, map[string]any{
 			"runs": out, "server_time": time.Now(), "game_speed": game.GameSpeed, "game_time": gameNow(),
 		})
+	})
+
+	// Entstören: Der liegengebliebene Zug fährt gegen Bezahlung sofort weiter.
+	mux.HandleFunc("POST /api/runs/{id}/fix", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		bookMu.Lock()
+		defer bookMu.Unlock()
+		runs, err := store.ListActiveRuns(r.Context(), pool)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		var run *store.Run
+		for _, x := range runs {
+			if x.ID == id && x.PlayerID == p.ID {
+				run = x
+			}
+		}
+		if run == nil || run.BrokenSince == nil {
+			clientError(w, "Hier gibt es nichts zu entstören")
+			return
+		}
+		comp := run.Composition
+		if len(comp) == 0 {
+			comp = game.LegacyComposition(run.VehicleType)
+		}
+		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
+			return charge(r.Context(), tx, p.ID, game.FixPrice(comp), "repair", "Entstören "+run.VehicleName, &run.ID)
+		})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := econ.fixRun(r.Context(), id); err != nil {
+			serverError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	// Werkstatt: Reparatur (nach Ausfall) oder Wartung – nur an einer Basis, dauert eine Weile.
+	mux.HandleFunc("POST /api/vehicles/{id}/repair", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		var until time.Time
+		err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
+			v, _, err := vehicleAtBase(r.Context(), tx, cache, p.ID, id)
+			if err != nil {
+				return err
+			}
+			if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
+				return userErr("%s ist schon in der Werkstatt", v.Name)
+			}
+			if !v.Broken && v.Condition >= 0.999 {
+				return userErr("%s ist in einwandfreiem Zustand", v.Name)
+			}
+			train, err := trainOf(v)
+			if err != nil {
+				return err
+			}
+			until = time.Now().Add(game.RepairDuration(v.Condition, v.Broken))
+			if err := store.Repair(r.Context(), tx, v.ID, until); err != nil {
+				return err
+			}
+			kind := "Wartung "
+			if v.Broken {
+				kind = "Reparatur "
+			}
+			return charge(r.Context(), tx, p.ID, game.RepairPrice(train.IDs(), v.Condition, v.Broken), "repair", kind+v.Name, nil)
+		})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"repair_until": until})
 	})
 
 	// Entwicklerfunktion: Geld aufs Konto.
@@ -714,13 +838,51 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 	})
 }
 
-// plan prüft, ob ein Zug einen Zuglauf fahren kann, und rechnet Fahrtverlauf und Gebühr.
-func plan(g *network.Graph, rec *store.RouteRecord, train game.Train) ([]game.Reversal, game.Profile, game.Fee, error) {
+// bookMu: Buchungen nacheinander – sonst könnten zwei gleichzeitige Abfahrten dieselbe
+// freie Trasse bekommen.
+var bookMu sync.Mutex
+
+// plan prüft, ob ein Zug einen Zuglauf fahren kann, und bucht die Trasse gegen die laufenden
+// Fahrten (Wartezeiten, spätere Abfahrt) – Ergebnis samt Gebühr.
+func plan(g *network.Graph, rec *store.RouteRecord, train game.Train, booked []game.Occupation) (game.Booking, game.Fee, error) {
 	revs, err := train.Check(g, rec.Route) // Gleisart, Spurweite, Fahrdraht, Wenden
 	if err != nil {
-		return nil, game.Profile{}, game.Fee{}, err
+		return game.Booking{}, game.Fee{}, err
 	}
-	return revs, game.Compute(g, rec.Route, train, revs), game.TrackFee(g, rec.Route, train), nil
+	b, err := game.Book(g, rec.Route, train, revs, gameNow(), booked)
+	if err != nil {
+		return game.Booking{}, game.Fee{}, err
+	}
+	return b, game.TrackFee(g, rec.Route, train), nil
+}
+
+// bookedOccupations: Belegungen aller laufenden Fahrten auf dem aktuellen Netz.
+func bookedOccupations(ctx context.Context, db store.Querier, g *network.Graph) ([]game.Occupation, error) {
+	runs, err := store.ListActiveRuns(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	var out []game.Occupation
+	for _, run := range runs {
+		if run.NetworkVersion != g.Version {
+			continue
+		}
+		comp := run.Composition
+		if len(comp) == 0 {
+			comp = game.LegacyComposition(run.VehicleType)
+		}
+		train, err := game.NewTrain(comp, "")
+		if err != nil {
+			continue
+		}
+		var prof game.Profile
+		if err := json.Unmarshal(run.Profile, &prof); err != nil {
+			continue
+		}
+		out = append(out, game.Occupy(g, run.Route, prof, train.Length(), game.GameTime(run.DepartedAt),
+			train.Mode() == game.ModeTram, run.ID)...)
+	}
+	return out, nil
 }
 
 // placeOf liefert den Ort (Bahnhof bzw. Bahnhofsbereich) einer gespeicherten Halteposition.

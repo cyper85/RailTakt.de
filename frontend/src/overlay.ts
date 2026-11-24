@@ -88,11 +88,14 @@ export class TrainOverlay {
     }
     // Besetzung der Züge (über den Zügen, nach dem Zeichnen)
     const occupancy = () => {
-      if (!labels) return;
       for (const p of this.live.positions()) {
-        if (!p.run.capacity) continue;
         const s = px(p.coord);
         if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
+        if (p.run.broken_since) {
+          this.badge(s.x + 10, s.y + 10, '⚠ Störung', '#b91c1c', '#ffffff');
+          continue;
+        }
+        if (!labels || !p.run.capacity) continue;
         const full = p.run.on_board >= p.run.capacity - 0.5;
         this.badge(s.x + 10, s.y + 10, `${Math.round(p.run.on_board)}/${p.run.capacity}`, full ? '#fee2e2' : '#eff6ff', full ? '#b91c1c' : '#1d4ed8');
       }

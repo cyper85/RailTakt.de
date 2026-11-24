@@ -59,6 +59,9 @@ func (e *economy) run(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
+		if err := e.operations(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("Betrieb: %v", err)
+		}
 		if err := e.process(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Abrechnung: %v", err)
 		}

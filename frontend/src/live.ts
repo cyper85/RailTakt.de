@@ -155,7 +155,7 @@ export class LiveTrains {
     const p = this.prepared.get(runId);
     if (!p) return null;
     const t = this.gameElapsed(p.run);
-    if (t >= p.run.profile.duration) return null;
+    if (t < 0 || t >= p.run.profile.duration) return null;
     return pointAt(p.line, p.cum, distanceAt(p.run.profile.points, t));
   }
 
@@ -165,6 +165,7 @@ export class LiveTrains {
       const t = this.gameElapsed(p.run);
       const prof = p.run.profile;
       if (t >= prof.duration) continue; // angekommen – verschwindet ins Inventar
+      if (t < 0) continue; // wartet noch auf die Abfahrt (Trasse belegt)
       const d = distanceAt(prof.points, t);
       const nextHalt = prof.halts.findIndex((h) => h.d > d + 1 || h.dep > t);
       out.push({ run: p.run, coord: pointAt(p.line, p.cum, d), nextHalt: Math.max(nextHalt, 0), gameElapsed: t });

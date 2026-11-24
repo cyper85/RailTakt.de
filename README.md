@@ -91,6 +91,14 @@ Korrekturen) und `game` (Spielstand) bleiben erhalten.
   Leistung/(Masse·v)), konstante Bremsung, Höchstgeschwindigkeit = min(OSM-`maxspeed` bzw.
   Standardwert, langsamstes Fahrzeug), Haltezeiten, Zeit fürs Wenden/Umsetzen. Gerechnet wird
   für die Zugmitte – sie hält genau an der Halteposition, der Zug steht also mittig am Bahnsteig.
+- **Trassenbuchung** (`internal/game/booking.go`): Beim Losschicken werden Blöcke (Gleis zwischen
+  Weichen) und Weichen gegen alle laufenden Fahrten gebucht. Eisenbahn: ein Zug je Block;
+  Straßenbahn auf Sicht hintereinander, aber nie gegeneinander. Bei Konflikten wartet der Zug vor
+  dem belegten Abschnitt oder fährt später ab – wer zuerst bucht, hat Vorrang.
+- **Störungen und Verschleiß** (`internal/game/failure.go`, `cmd/server/operations.go`): Zustand je Zug
+  sinkt mit den Kilometern; beim Losschicken wird verdeckt ausgewürfelt, ob und wo er liegen bleibt.
+  Entstören (5 % des Neupreises) oder nach 10 Minuten abschleppen; Werkstatt an der Basis.
+  Andere Fahrten werden dann ab ihrer aktuellen Position neu geplant.
 - **Draufsichten:** je Fahrzeugtyp eine SVG unter `frontend/public/units/<id>.svg`
   (Front rechts, 1 SVG-Einheit = 10 cm, also echte Länge × Breite). Ab Zoomstufe 15 zeigt die
   Karte jeden Wagen maßstäblich entlang des Gleises. Eigene Grafiken einfach mit gleichem

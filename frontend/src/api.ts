@@ -186,6 +186,11 @@ export interface Vehicle {
   at_base: boolean;
   value: number; // Verkaufserlös (Cent)
   home_base?: number;
+  condition: number; // 1 = neu … 0
+  broken: boolean; // nach Ausfall defekt
+  repair_until?: string;
+  repair_price: number; // Cent
+  repair_minutes: number;
 }
 
 export interface Me {
@@ -203,6 +208,7 @@ export interface Profile {
   length: number;
   duration: number;
   reversals?: number[];
+  waits?: { d: number; arr: number; dur: number }[];
 }
 
 export interface Run {
@@ -226,6 +232,8 @@ export interface Run {
   halts_done: number;
   on_board: number;
   passengers: number;
+  broken_since?: string; // liegengeblieben seit
+  fix_price?: number; // Cent
 }
 
 export const login = (name: string) => post<Player>('/api/login', { name });
@@ -253,7 +261,9 @@ export interface Fee {
 export interface Quote {
   route_id: number;
   fee: Fee;
-  duration: number; // Spielsekunden
+  duration: number; // Spielsekunden (mit Wartezeiten)
+  delay: number; // spätere Abfahrt (Spielsekunden)
+  wait: number; // Wartezeit unterwegs (Spielsekunden)
   error?: string;
 }
 export const loadQuotes = (vehicleId: number) => request<Quote[]>(`/api/vehicles/${vehicleId}/quotes`);
@@ -300,3 +310,7 @@ export interface WaitingAt {
 export const loadWaiting = () => request<WaitingAt[]>('/api/waiting');
 export const loadRunLoad = (runId: number) =>
   request<{ on_board: number; capacity: number; by_destination: DestCount[] }>(`/api/runs/${runId}/load`);
+
+export const fixRun = (runId: number) => post<void>(`/api/runs/${runId}/fix`, {});
+export const repairVehicle = (id: number) => post<{ repair_until: string }>(`/api/vehicles/${id}/repair`, {});
+export const BREAKDOWN_MINUTES = 10; // so lange steht ein liegengebliebener Zug, dann wird er abgeschleppt
