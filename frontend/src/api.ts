@@ -121,6 +121,7 @@ export interface Player {
   id: number;
   name: string;
   money: number; // Cent
+  created_at: string;
 }
 
 export interface UnitType {
@@ -367,3 +368,13 @@ export const updateSchedule = (
 ) => request<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(s) });
 export const checkSchedule = (routes: number[], vehicles: number[]) =>
   post<{ cycle_min?: number; error?: string }>('/api/schedules/check', { routes, vehicles });
+
+// ── Nutzerkonto ──────────────────────────────────────────────────────────────
+
+export interface AccountInfo {
+  player: Player;
+  stats: { runs: number; passengers: number; revenue: number; vehicles: number; bases: number; routes: number; schedules: number };
+}
+export const loadAccount = () => request<AccountInfo>('/api/account');
+export const deleteAccount = (confirm: string) =>
+  request<void>('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm }) });

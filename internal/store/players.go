@@ -26,16 +26,17 @@ var ErrNotFound = errors.New("nicht gefunden")
 // ── Spieler ──────────────────────────────────────────────────────────────────
 
 type Player struct {
-	ID    int    `json:"id"`
-	Name  string `json:"name"`
-	Money int64  `json:"money"` // Cent
+	ID        int       `json:"id"`
+	Name      string    `json:"name"`
+	Money     int64     `json:"money"` // Cent
+	CreatedAt time.Time `json:"created_at"`
 }
 
-const playerCols = `id, name, money`
+const playerCols = `id, name, money, created_at`
 
 func scanPlayer(row pgx.Row) (*Player, error) {
 	p := &Player{}
-	err := row.Scan(&p.ID, &p.Name, &p.Money)
+	err := row.Scan(&p.ID, &p.Name, &p.Money, &p.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

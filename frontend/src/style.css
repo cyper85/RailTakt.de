@@ -19,7 +19,7 @@ html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, sans-serif; col
 }
 #panel header { display: flex; justify-content: space-between; align-items: baseline; }
 #panel h1 { font-size: 17px; margin: 0; }
-#panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+#panel h2, #dialog h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
 p { margin: 6px 0; }
 .muted { color: var(--muted); font-size: 12.5px; }
 .warn { color: var(--warn); font-size: 12.5px; }
@@ -126,3 +126,13 @@ li.vehicle-row.active { background: #eff6ff; box-shadow: inset 3px 0 0 var(--acc
 @media (max-width: 640px) {
   #dialog { left: 10px; right: 10px; width: auto; top: auto; bottom: 10px; max-height: 60%; }
 }
+
+/* Nutzerkonto */
+button.account-link { padding: 0; font: inherit; color: inherit; }
+button.account-link:hover b { text-decoration: underline; }
+table.stats { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+table.stats td { padding: 3px 2px; border-bottom: 1px solid var(--border); }
+table.stats td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+button.danger { background: var(--error); color: #fff; border-color: var(--error); }
+button.danger:disabled { opacity: .45; }
+#dialog label.check input { display: block; width: 100%; margin-top: 4px; }

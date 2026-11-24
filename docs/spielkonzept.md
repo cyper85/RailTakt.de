@@ -300,6 +300,14 @@ Kein eigenes Login-System: Anmeldung über **OAuth etablierter Anbieter** (OpenS
 Google). Kommt erst, wenn das Spiel einen Namen und eine Domain hat; bis dahin Namens-Login ohne
 Passwort für die Entwicklung.
 
+✅ **Seite „Nutzerkonto“** (Klick auf den eigenen Namen oben im Panel, im Seitenfenster): Name,
+Spieler seit, Kennzahlen (Kontostand, Fahrten, beförderte Fahrgäste, Fahrgeld insgesamt, Züge, Basen,
+Zugläufe, Umläufe), Platz für die spätere Anmeldung.
+- ✅ **Konto löschen:** löscht alles, was dem Spieler gehört – Basen, Züge (auch fahrende), Fahrten,
+  Zugläufe, Umläufe, Freischaltungen, Buchungen. Zur Sicherheit muss der Spielername eingetippt
+  werden; danach ist man abgemeldet.
+- Der bisherige Reiter „Konto“ (Buchungen, Freischaltungen) heißt jetzt **„Finanzen“**.
+
 ## 12. Fahrplan der Entwicklung
 
 | Phase | Inhalt | Status |

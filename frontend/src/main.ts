@@ -114,8 +114,16 @@ function qa<T extends Element = HTMLElement>(sel: string): T[] {
   return [...content.querySelectorAll<T>(sel), ...dialog.querySelectorAll<T>(sel)];
 }
 
-/** Detailfenster zeichnen (oder schließen, wenn der Zug nicht mehr da ist). */
+let accountOpen = false; // Seite „Nutzerkonto“ im Seitenfenster
+let account: api.AccountInfo | null = null;
+
+/** Seitenfenster zeichnen: Nutzerkonto oder Detailansicht eines Zuges (oder schließen). */
 function renderDialog() {
+  if (accountOpen && me) {
+    dialog.hidden = false;
+    dialog.innerHTML = accountPageHTML();
+    return;
+  }
   const v = tab === 'fleet' && me ? me.vehicles.find((x) => x.id === detailVehicle) : undefined;
   if (!v) {
     detailVehicle = null;
@@ -127,7 +135,49 @@ function renderDialog() {
   dialog.innerHTML = vehicleDetailHTML(v);
 }
 
+function openAccount(open: boolean) {
+  accountOpen = open;
+  account = null; // frisch laden
+  if (open) detailVehicle = null;
+  render();
+}
+
+function accountPageHTML(): string {
+  const head = `<div class="dialog-head"><div><b>Nutzerkonto</b></div>
+      <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
+  if (!account) {
+    void api.loadAccount().then((a) => {
+      account = a;
+      if (accountOpen) render();
+    });
+    return `${head}<p class="muted">Lade …</p>`;
+  }
+  const p = account.player;
+  const s = account.stats;
+  const since = new Date(p.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' });
+  return `${head}
+    <p><b>${esc(p.name)}</b><br><span class="muted">Spieler seit ${since}</span></p>
+    <table class="stats">
+      <tr><td>Kontostand</td><td>${eur(p.money)}</td></tr>
+      <tr><td>Fahrten</td><td>${num(s.runs)}</td></tr>
+      <tr><td>Beförderte Fahrgäste</td><td>${num(s.passengers)}</td></tr>
+      <tr><td>Fahrgeld insgesamt</td><td>${eur(s.revenue)}</td></tr>
+      <tr><td>Züge · Basen</td><td>${s.vehicles} · ${s.bases}</td></tr>
+      <tr><td>Zugläufe · Umläufe</td><td>${s.routes} · ${s.schedules}</td></tr>
+    </table>
+    <h2>Anmeldung</h2>
+    <p class="muted">Bisher nur mit Namen, ohne Passwort. Später meldest du dich über ein bestehendes Konto
+      (OpenStreetMap, GitHub oder Google) an.</p>
+    <h2>Konto löschen</h2>
+    <p class="muted">Löscht dein Konto mit allem, was dazugehört: Basen, Züge, auch fahrende, Zugläufe, Umläufe,
+      Freischaltungen und Buchungen. Das lässt sich nicht rückgängig machen.</p>
+    <label class="check">Zur Bestätigung deinen Spielernamen eingeben:
+      <input data-delete-confirm autocomplete="off" placeholder="${esc(p.name)}"></label>
+    <div class="row"><button class="danger" data-account-delete disabled>Konto endgültig löschen</button></div>`;
+}
+
 function openDetail(vehicleId: number | null) {
+  if (vehicleId !== null) accountOpen = false;
   detailVehicle = vehicleId;
   dispatchFor = null;
   editing = null;
@@ -643,6 +693,8 @@ function onLogout() {
   planner.reset();
   pickingBase = false;
   dispatchFor = null;
+  accountOpen = false;
+  detailVehicle = null;
   render();
 }
 
@@ -820,7 +872,7 @@ function loginHTML(): string {
 function headerHTML(): string {
   const p = me!.player;
   return `<div class="who">
-      <span><b>${esc(p.name)}</b> · <b data-money class="${p.money < 0 ? 'neg' : ''}">${eur(p.money)}</b>
+      <span><button class="link account-link" data-account title="Nutzerkonto"><b>${esc(p.name)}</b></button> · <b data-money class="${p.money < 0 ? 'neg' : ''}">${eur(p.money)}</b>
         <span class="muted" title="Spielzeit (läuft ${clock.speed}× so schnell)">· <span data-clock>${gameClock()}</span></span></span>
       <button class="link" data-logout>abmelden</button>
     </div>
@@ -828,7 +880,7 @@ function headerHTML(): string {
       ${(['fleet', 'bases', 'routes', 'takt', 'account'] as Tab[])
         .map(
           (t) =>
-            `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe', takt: 'Takt', account: 'Konto' }[t]}</button>`,
+            `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe', takt: 'Takt', account: 'Finanzen' }[t]}</button>`,
         )
         .join('')}
     </nav>`;
@@ -1414,7 +1466,34 @@ function bindPanel() {
     const id = Number(el.dataset.open);
     openDetail(detailVehicle === id ? null : id);
   });
-  on('[data-dialog-close]', () => openDetail(null));
+  // Nutzerkonto
+  on('[data-account]', () => openAccount(!accountOpen));
+  qa<HTMLInputElement>('[data-delete-confirm]').forEach((input) =>
+    input.addEventListener('input', () => {
+      const btn = dialog.querySelector<HTMLButtonElement>('[data-account-delete]');
+      if (btn) btn.disabled = input.value.trim() !== me?.player.name;
+    }),
+  );
+  on('[data-account-delete]', async () => {
+    const name = dialog.querySelector<HTMLInputElement>('[data-delete-confirm]')?.value.trim() ?? '';
+    if (!me || name !== me.player.name || !confirm('Konto wirklich endgültig löschen?')) return;
+    try {
+      await api.deleteAccount(name);
+    } catch (err) {
+      message = { text: (err as Error).message, error: true };
+      render();
+      return;
+    }
+    accountOpen = false;
+    onLogout();
+    message = { text: `Das Konto „${name}“ wurde gelöscht.` };
+    await refreshRuns().catch(() => {});
+    render();
+  });
+  on('[data-dialog-close]', () => {
+    accountOpen = false;
+    openDetail(null);
+  });
   on('[data-tab]', (el) => {
     tab = el.dataset.tab as Tab;
     if (tab !== 'fleet') detailVehicle = null;
@@ -1681,5 +1760,7 @@ const esc = (s: string) =>
 
 // Esc schließt das Detailfenster
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && detailVehicle !== null) openDetail(null);
+  if (e.key !== 'Escape' || (detailVehicle === null && !accountOpen)) return;
+  accountOpen = false;
+  openDetail(null);
 });
