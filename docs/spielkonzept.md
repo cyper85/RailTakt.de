@@ -266,6 +266,25 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 - Offen: feste Lieferketten (Quelle → Verarbeitung → Ziel, wie Simutrans/Transport Tycoon) oder nur
   Verbrauch ohne feste Quelle?
 
+**Datenauswertung (Nov. 2026)**, Importgebiet um Thüringen (ohne Puffer, aber mit Halle/Leipzig-Rand):
+
+- 2.866 Anschlussgleis-Abschnitte (535 km) mit 1.243 Gleisenden, zu rund **317 Anschlussgruppen**
+  zusammengefasst; **207** davon enden an einer erkennbaren Fläche (Industrie, Werk, Steinbruch,
+  Kraftwerk, Silo, Tanklager), 110 ohne erkennbaren Kunden.
+- Überlappende Flächen zu **177 Kunden** zusammengefasst: 91 mit erkennbarer Ware (aus Name,
+  Betreiber, `industrial=*`, `product=*`), 32 nur mit Namen, 54 völlig unbenannt.
+- Warengruppen per Stichwort: Flüssiggut/Chemie 23, Agrar 19, Stahl/Metall/Schrott 17, Energie 15,
+  Container/Logistik 12, Holz/Papier 9, Steine/Erden 8, Zement/Kalk 6, Bergbau (Kali, Kohle) 6,
+  Fahrzeugbau 5, Glas 1. Bekannte Kunden sind dabei: Stahlwerk Thüringen, Deuna Zement,
+  K+S Werra, Zellstoff Rosenthal, Opel Eisenach, Wiegand Glas, Knauf Gips, GVZ Erfurt,
+  Tanklager Großebersdorf, thomas zement Karsdorf.
+- Stichwörter sind ungenau: Silos und Tanks stehen oft in fremden Werken (Zementsilo ≠ Getreide),
+  Solarparks liegen zufällig an Gleisen, Großanlagen verschmelzen. → Automatik als Vorschlag plus
+  **eigene Korrekturtabelle** (wie `custom.stop_position_override`) für die wichtigen Kunden.
+- Jena hat kaum gemappte Anschlussgleise (realistisch: wenig Güterverkehr); Schwerpunkte liegen
+  um Saalfeld/Unterwellenborn, Erfurt, Eisenach, Nordhausen, Werra-Kalirevier und Leipzig/Halle.
+- 52 Gleisharfen (`railway=yard`) als mögliche Güterbahnhöfe / öffentliche Ladestellen.
+
 ## 10. Betrieb: Trassen und Konflikte ✅ (7a)
 
 ✅ **Trassenbuchung beim Losschicken** (`internal/game/booking.go`) – *rechnen statt simulieren*:
