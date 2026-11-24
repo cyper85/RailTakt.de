@@ -104,6 +104,7 @@ func main() {
 	}
 	registerRouteAPI(mux, pool, cache, econ)
 	registerFleetAPI(mux, pool, cache, econ)
+	registerScheduleAPI(mux, pool, cache)
 
 	mux.Handle("GET /", http.FileServer(http.Dir("web")))
 

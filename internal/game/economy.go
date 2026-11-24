@@ -59,11 +59,16 @@ func ResaleValue(ids []string) Cents { return Cents(float64(UnitsPrice(ids)) * R
 // RebuildCost: Umbauen kostet die neu angehängten Fahrzeuge zum Neupreis; abgehängte bringen den
 // Verkaufserlös. Negativ = der Spieler bekommt Geld zurück.
 func RebuildCost(old, new []string) Cents {
+	added, removed := Diff(old, new)
+	return UnitsPrice(added) - ResaleValue(removed)
+}
+
+// Diff: Welche Fahrzeuge kommen beim Umbau dazu, welche fallen weg?
+func Diff(old, new []string) (added, removed []string) {
 	count := map[string]int{}
 	for _, id := range old {
 		count[id]++
 	}
-	var added []string
 	for _, id := range new {
 		if count[id] > 0 {
 			count[id]--
@@ -71,13 +76,12 @@ func RebuildCost(old, new []string) Cents {
 			added = append(added, id)
 		}
 	}
-	var removed []string
 	for id, n := range count {
 		for range n {
 			removed = append(removed, id)
 		}
 	}
-	return UnitsPrice(added) - ResaleValue(removed)
+	return added, removed
 }
 
 // ── Trassengebühr ────────────────────────────────────────────────────────────
@@ -144,3 +148,9 @@ var Epoch = time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
 
 // GameTime: Spielsekunden seit Epoch für einen echten Zeitpunkt.
 func GameTime(t time.Time) float64 { return t.Sub(Epoch).Seconds() * GameSpeed }
+
+// StarterPreset: Mit der ersten Basis bekommt der Spieler einen Einsteigerzug ihrer Verkehrsart.
+func StarterPreset(mode string) (Preset, bool) {
+	id := map[string]string{ModeRail: "schienenbus", ModeTram: "tram_alt", ModeNarrowGauge: "schmalspur_vt"}[mode]
+	return PresetByID(id)
+}

@@ -50,7 +50,15 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **In Bahnhofsbereichen** wählt er nur Halt (festes Gleis, **beliebiges Gleis** oder Durchfahrt)
   und Ausfahrt; den Weg durch die Weichen sucht eine Wegsuche (später: der Betrieb dynamisch).
   Gleis fest ist Standard – das Gleis kann die Weiterfahrt bestimmen (z. B. Jena-Göschwitz).
-- ✅ Ausfahrten zum gleichen Ziel (parallele Gleise) werden zu einer Option zusammengefasst.
+- ✅ Ausfahrten: je Ausfahrtsgleis eine Option (der Weg durch die Weichen bis dorthin ist der
+  kürzeste). Führen parallele Gleise zum selben Ziel, steht „rechtes Gleis“ / „linkes Gleis“ (in
+  Fahrtrichtung) dabei, das rechte zuerst (bei drei und mehr: „ganz rechts“, „2. Gleis von
+  rechts“, …). Früher wurden sie zusammengefasst – dann landete man u. U. auf dem Gegengleis, was
+  mit der Trassenbuchung Gegenverkehr blockiert. Auch Ausfahrten, die gleich wieder in denselben
+  Bereich führen (der Bereich umschließt ein Gleisstück), werden angeboten.
+- ✅ **Keine Scheinentscheidungen:** Gibt es nur eine Möglichkeit – auf freier Strecke oder in einem
+  Bahnhofsbereich mit nur einer Ausfahrt und ohne Halt –, fährt der Planer selbst weiter bis zur
+  nächsten echten Entscheidung. „Rückgängig“ nimmt das zusammen mit dem eigenen Klick zurück.
 - ✅ Wenden an Haltepositionen und Gleisenden.
 - ✅ **Stabile Speicherung:** gespeichert werden nur die Absichten (Weiche X Richtung Y, Zone: Halt +
   Ausfahrt), verankert an OSM-Nodes. Nach einem Neuimport wird der Zuglauf nachgebaut; klappt das
@@ -84,10 +92,24 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Spielzeit läuft 4× so schnell** wie echte Zeit, für alle gleich.
 - ✅ Live-Karte mit den Zügen aller Spieler, **Verfolgen-Kamera**, eigene Basen orange markiert.
 - ✅ **Einstieg:** Die erste Basis ist kostenlos, aber nur an einer kleinen Station (Klasse 6–7, Bahn
-  oder Straßenbahn) → günstiger Einsteigerzug (Schienenbus 8.000 €, alte Straßenbahn 6.000 €) aus dem
-  Startkapital von 20.000 € → Zuglauf planen → losschicken (Trassengebühr vorher) → Rückfahrt planen.
+  oder Straßenbahn) und kommt **mit einem Einsteigerzug** ihrer Verkehrsart (Schienenbus, alte
+  Straßenbahn bzw. Schmalspur-Triebwagen); das Startkapital von 20.000 € bleibt für weitere Züge,
+  Basen und Gebühren → Zuglauf planen → losschicken (Trassengebühr vorher) → Rückfahrt planen.
   Kurze Hinweise im Reiter „Basen“.
-- 🟡 **Fahrpläne / Takt** sind eine Freischaltung (Züge 1–24 h, Straßenbahn 10–60 min).
+- ✅ **Takt** wird freigespielt (1.000 beförderte Fahrgäste): **Umläufe** = Folge von Zugläufen, die
+  zum Start zurückführt. Der erste Zuglauf fährt im festen Takt der Spieluhr (Eisenbahn 60–1440 min,
+  Straßenbahn 10–480 min, Startminute wählbar); danach fährt der Zug die übrigen Zugläufe gleich
+  weiter und wartet am Start auf die nächste Taktabfahrt. Mehrere Züge fahren reihum. Jede Abfahrt
+  wird gebucht und bezahlt wie von Hand; fehlt Geld, Zug oder Trasse, fällt sie aus (Protokoll im
+  Reiter „Takt“). Verpasste Abfahrten werden nicht nachgeholt. Züge im Umlauf lassen sich nicht von
+  Hand losschicken.
+  - ✅ **Genug Züge:** Umlaufzeit = Summe der Fahrzeiten aller Zugläufe (langsamster Zug, mit Halte-
+    und Wendezeiten). Der Takt braucht mindestens ⌈Umlaufzeit / Takt⌉ Züge (54 min Umlauf bei
+    30-min-Takt → 2 Züge). Das Formular zeigt es live an, mit zu wenigen Zügen lässt sich nicht speichern.
+  - ✅ **Bearbeiten:** Name, Zugläufe, Takt, Startminute und Züge lassen sich ändern. Die Abfahrten
+    werden neu gezählt (nächste Taktabfahrt, nichts wird nachgeholt). Steht ein Zug nicht am Start
+    seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt), nimmt er den Zuglauf des Umlaufs, der
+    an seinem Standort beginnt; beim ersten wartet er auf den Takt.
 
 ## 6. Wirtschaft ✅
 
@@ -111,19 +133,37 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - Stationsentgelt je Halt nach Größenklasse: Klasse 1: 40 € … Klasse 7: 0,50 € (Straßenbahn ein
     Fünftel). Große Bahnhöfe sind lukrativ, aber teuer.
   - Die Gebühr geht an niemanden – das Netz bleibt öffentlich.
-- 🟡 Reparaturen
-- 🟡 **Freischaltungen:** regelmäßige Starts (Takt), Güterverkehr, Schnellzüge, Elektrozüge, Akkuzüge,
-  historische Züge, automatische Reparatur an der Basis
+- ✅ Reparaturen (siehe Abschnitt 8)
+- ✅ **Freischaltungen** (`internal/game/unlocks.go`, Reiter „Konto“) – teils durch Spielfortschritt,
+  teils mit Geld. Fahrzeuge, die man schon besitzt, bleiben nutzbar; gesperrt ist nur Kaufen/Anhängen.
+
+  | Freischaltung | Weg | Inhalt |
+  |---|---|---|
+  | Takt | 1.000 beförderte Fahrgäste | Umläufe mit festen Abfahrten |
+  | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
+  | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |
+  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur) |
+  | Güterverkehr | 60.000 € | Güterlok und Güterwagen (Kunden folgen) |
+  | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis ab 80 % Zustand abwärts gehen von selbst in die Werkstatt |
+
+  Frei ohne Freischaltung: Einsteigerfahrzeuge, Diesellok, Dieseltriebwagen, Doppelstockwagen,
+  Straßenbahn-Beiwagen, Schmalspur-Triebwagen und -Wagen.
+- ❓ Akkuzüge (neues Fahrzeug), höherer Tarif für Schnellzüge, Aufschlag für historische Züge – noch offen.
 
 **Einnahmen**
-- ✅ **Fahrgeld** je Fahrgast und Teilstrecke: 0,60 € + 0,20 € je km **Luftlinie** (Umwege bringen
+- ✅ **Fahrgeld** je Fahrgast und Teilstrecke: 2,50 € + 0,80 € je km **Luftlinie** (Umwege bringen
   nichts – Fahrgäste zahlen für ihr Ziel). Bezahlt wird beim Aussteigen, gutgeschrieben Halt für Halt.
 - 🟡 Waren entsprechend
 - 🟡 **Historische Züge / Sonderzüge** sind langsamer, bringen aber mehr Gewinn
 
-**Abstimmung** (mit `cmd/econsim`, echte Stationsdaten, eingeschwungener Zustand): alte Straßenbahn
-auf der Jenaer Linie Zwätzen–Göschwitz ≈ 160–230 € Gewinn je Fahrt, Schienenbus auf einer 16-km-
-Nebenbahn mit Kleinstadt am Ende ≈ 160 €. Die ersten Fahrten bringen deutlich weniger (Versorgung 10 %).
+**Abstimmung** (mit `cmd/econsim`, echte Stationsdaten, eingeschwungener Zustand). Ziel: Ein
+Einsteigerzug im regelmäßigen Betrieb fährt seinen Preis in **etwa 1–1,5 echten Stunden** ein.
+- Alte Straßenbahn auf Jenaer Linie 1 (Zwätzen–Lobeda und zurück, durchgehend): ≈ 525 € Gewinn je
+  Fahrt, ≈ 25.000 € je Spieltag = **≈ 4.200 € je echter Stunde** → zweite Bahn (6.000 €) nach ~1,4 h.
+- Niederflur-Straßenbahn auf derselben Linie ≈ 6.100 € je echter Stunde.
+- Schienenbus auf einer 16-km-Nebenbahn mit Kleinstadt am Ende ≈ 580 € Fahrgeld je Fahrt.
+- Die ersten Fahrten bringen deutlich weniger (Versorgung beginnt bei 10 %).
+- Erste Fassung (0,60 € + 0,20 €/km) war zu knapp: ~1.200 € je Stunde, 5 Stunden bis zur zweiten Bahn.
 
 ## 7. Fahrgäste ✅
 
@@ -174,6 +214,11 @@ auf eine Halteposition Größe, Versorgung und Wartende nach Ziel.
 - ✅ **Wartende verfallen** mit einer Zeitkonstante von 3 Spielstunden.
 - ✅ **Einsteigen:** Ein Zug nimmt Wartende zu allen seinen späteren Halten mit, bis er voll ist
   (Sitz- + Stehplätze); reicht der Platz nicht, anteilig je Ziel.
+- ✅ **Keine Fahrt in die Gegenrichtung:** Kommt der Zug vor dem Ziel noch einmal an der
+  Einstiegsstation vorbei (Rundfahrt, Hin- und Rückfahrt in einem Zuglauf), steigt niemand jetzt ein,
+  sondern erst beim späteren Durchgang. Als dieselbe Station zählt auch der Umsteigeknoten (300 m),
+  weil Bahnsteige beider Richtungen in OSM manchmal getrennte Stationen sind. Solche „Umweg“-Paare
+  erzeugen auch keine Nachfrage.
 - ✅ **Konkurrenz:** Wartende sind gemeinsam für alle Spieler – wer zuerst kommt, nimmt sie mit.
 - ✅ **Umsteigen, auch zwischen Bahn und Straßenbahn:** Stationen im Umkreis von 300 m bilden einen
   Umsteigeknoten. Von den Ankommenden steigen 50 % (ein mögliches Ziel) bis 70 % (zehn und mehr) um
@@ -266,5 +311,5 @@ Passwort für die Entwicklung.
 | 5 | Bahnhofsgröße (Einwohner, Flächennutzung, Freizeit, Preisklasse) | ✅ |
 | 6 | Geld, Trassengebühr, Fahrgastmodell, Einsteiger-Ablauf | ✅ |
 | 7 | Trassen und Konflikte, Störungen und Verschleiß | ✅ |
-| 8 | Freischaltungen (Takt, Güterverkehr, …) | 🟡 als Nächstes |
+| 8 | Freischaltungen und Takt (✅), Güterverkehr (🟡 als Nächstes: erst Daten auswerten) | 🟡 |
 | – | Anmeldung über OAuth | 🟡 sobald Name/Domain feststehen |

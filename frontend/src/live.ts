@@ -1,4 +1,4 @@
-import type { Run, UnitType } from './api';
+import type { Run, RunStatus, UnitType } from './api';
 import type { Graph, LngLat, Step } from './graph';
 
 // Live-Positionen fahrender Züge. Der Server liefert je Fahrt den Fahrtverlauf
@@ -63,6 +63,10 @@ export class LiveTrains {
     for (const run of runs) {
       const old = this.prepared.get(run.id);
       if (old) {
+        // Geometrie behalten (hängt nur am Zuglauf), aber neue Daten übernehmen: Besetzung,
+        // Störung und – nach einer Neuplanung – der Fahrtverlauf.
+        old.run = run;
+        old.departed = Date.parse(run.departed_at);
         next.set(run.id, old);
         continue;
       }
@@ -75,6 +79,27 @@ export class LiveTrains {
       }
     }
     this.prepared = next;
+  }
+
+  /**
+   * Schnelle Statusmeldung übernehmen (Besetzung, Einnahmen, Störung). Liefert true, wenn ein
+   * voller Abruf nötig ist: neue oder beendete Fahrt, oder ein neu geplanter Fahrtverlauf.
+   */
+  patch(status: RunStatus[]): boolean {
+    let reload = status.length !== this.prepared.size;
+    for (const s of status) {
+      const p = this.prepared.get(s.id);
+      if (!p) {
+        reload = true;
+        continue;
+      }
+      p.run.on_board = s.on_board;
+      p.run.revenue = s.revenue;
+      p.run.broken_since = s.broken_since;
+      p.run.fix_price = s.fix_price;
+      if (s.arrives_at !== p.run.arrives_at) reload = true;
+    }
+    return reload;
   }
 
   /** Zerlegt den Zuglauf an Richtungswechseln und verlängert jeden Abschnitt um das Gleis davor und dahinter. */

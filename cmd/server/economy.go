@@ -52,6 +52,7 @@ func (e *economy) run(ctx context.Context) {
 	tick := time.NewTicker(tickInterval)
 	defer tick.Stop()
 	lastSave := time.Now()
+	rounds := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -61,6 +62,14 @@ func (e *economy) run(ctx context.Context) {
 		}
 		if err := e.operations(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Betrieb: %v", err)
+		}
+		if err := e.runSchedules(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("Takt: %v", err)
+		}
+		if rounds++; rounds%15 == 0 {
+			if err := e.autoRepair(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("Automatische Wartung: %v", err)
+			}
 		}
 		if err := e.process(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Abrechnung: %v", err)

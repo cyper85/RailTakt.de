@@ -136,3 +136,42 @@ ALTER TABLE game.run ADD COLUMN IF NOT EXISTS broken_at_d double precision;
 ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS condition double precision NOT NULL DEFAULT 1;
 ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS broken boolean NOT NULL DEFAULT false;
 ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS repair_until timestamptz;
+
+-- ── Freischaltungen und Takt (Phase 8) ──────────────────────────────────────
+CREATE TABLE IF NOT EXISTS game.unlock (
+    player_id int NOT NULL REFERENCES game.player,
+    unlock_id text NOT NULL,
+    at        timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (player_id, unlock_id)
+);
+
+-- Umlauf: Zugläufe im Kreis, erster Zuglauf im festen Takt (Spielzeit), Fahrzeuge fahren reihum.
+CREATE TABLE IF NOT EXISTS game.schedule (
+    id           serial PRIMARY KEY,
+    player_id    int NOT NULL REFERENCES game.player,
+    name         text NOT NULL,
+    routes       jsonb NOT NULL,          -- Zuglauf-IDs in Reihenfolge
+    interval_min int NOT NULL,            -- Takt in Spielminuten
+    offset_min   int NOT NULL DEFAULT 0,  -- Minute der ersten Abfahrt (ab Mitternacht Spielzeit)
+    active       boolean NOT NULL DEFAULT true,
+    last_slot    bigint,                  -- zuletzt bediente Abfahrt (Nummer ab Spielbeginn)
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+
+-- Fahrzeuge eines Umlaufs und welcher Zuglauf als Nächstes dran ist (0 = wartet auf die Taktabfahrt)
+CREATE TABLE IF NOT EXISTS game.schedule_vehicle (
+    schedule_id int NOT NULL REFERENCES game.schedule ON DELETE CASCADE,
+    vehicle_id  int NOT NULL REFERENCES game.vehicle ON DELETE CASCADE,
+    next_index  int NOT NULL DEFAULT 0,
+    PRIMARY KEY (schedule_id, vehicle_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS schedule_vehicle_once ON game.schedule_vehicle (vehicle_id);
+
+CREATE TABLE IF NOT EXISTS game.schedule_log (
+    id          bigserial PRIMARY KEY,
+    schedule_id int NOT NULL REFERENCES game.schedule ON DELETE CASCADE,
+    at          timestamptz NOT NULL DEFAULT now(),
+    text        text NOT NULL,
+    ok          boolean NOT NULL DEFAULT true
+);
+CREATE INDEX IF NOT EXISTS schedule_log_recent ON game.schedule_log (schedule_id, id DESC);

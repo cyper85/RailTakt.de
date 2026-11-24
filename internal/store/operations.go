@@ -57,3 +57,39 @@ func Repair(ctx context.Context, db Querier, vehicleID int, until time.Time) err
 		vehicleID, until)
 	return err
 }
+
+// RunStatus ist der schnell veränderliche Teil einer Fahrt (für die Live-Karte).
+type RunStatus struct {
+	ID          int        `json:"id"`
+	OnBoard     float64    `json:"on_board"`
+	Revenue     int64      `json:"revenue"`
+	BrokenSince *time.Time `json:"broken_since,omitempty"`
+	ArrivesAt   time.Time  `json:"arrives_at"`
+	Composition []string   `json:"-"`
+}
+
+// ListRunStatus: Besetzung, Einnahmen, Störung und Ankunft aller laufenden Fahrten.
+func ListRunStatus(ctx context.Context, db Querier) ([]RunStatus, error) {
+	rows, err := db.Query(ctx, `
+		SELECT r.id, coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0),
+		       r.revenue, r.broken_since, r.arrives_at, v.composition
+		FROM game.run r JOIN game.vehicle v ON v.id = r.vehicle_id
+		WHERE r.status = 'running' AND r.arrives_at > now() ORDER BY r.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RunStatus{}
+	for rows.Next() {
+		var s RunStatus
+		var comp []byte
+		if err := rows.Scan(&s.ID, &s.OnBoard, &s.Revenue, &s.BrokenSince, &s.ArrivesAt, &comp); err != nil {
+			return nil, err
+		}
+		if comp != nil {
+			_ = json.Unmarshal(comp, &s.Composition)
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}

@@ -243,4 +243,6 @@ func newPair(a, d *node) *pair {
 
 // Fare: Fahrpreis je Fahrgast und Teilstrecke in Euro (Grundpreis + Kilometer Luftlinie).
 // Die Luftlinie zählt, nicht der gefahrene Umweg – Fahrgäste zahlen für ihr Ziel.
-func Fare(km float64) float64 { return 0.6 + 0.2*km }
+// Abgestimmt so, dass ein Einsteigerzug im regelmäßigen Betrieb seinen Preis in etwa 1–1,5 echten
+// Stunden einfährt (siehe cmd/econsim).
+func Fare(km float64) float64 { return 2.5 + 0.8*km }

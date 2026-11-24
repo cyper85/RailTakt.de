@@ -75,8 +75,13 @@ func (e *Engine) SetRoutes(now float64, routes [][]string) {
 			}
 			for _, dk := range halts[i+1:] {
 				d := e.nodes[dk]
-				if d == nil || d.cluster == a.cluster {
+				if d == nil {
 					continue
+				}
+				if d.cluster == a.cluster {
+					// Der Zug kommt hier noch einmal vorbei (z. B. Rundfahrt): Wer weiter will, steigt
+					// erst dann ein – nicht jetzt in die Gegenrichtung.
+					break
 				}
 				if reach[ak] == nil {
 					reach[ak] = map[string]*pair{}
@@ -226,11 +231,15 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 	// 3. Einsteigen: Wartende zu späteren Halten dieser Fahrt
 	load := stay
 	if here != nil && in.Index+1 < len(in.Halts) {
+		// Nur Ziele bis zur nächsten Wiederkehr dieser Station (bzw. ihres Umsteigeknotens):
+		// Wer weiter will, fährt nicht erst in die Gegenrichtung, sondern steigt beim nächsten
+		// Durchgang ein.
 		later := map[string]bool{}
 		for _, h := range in.Halts[in.Index+1:] {
-			if h != key {
-				later[h] = true
+			if n := e.nodes[h]; h == key || (n != nil && n.cluster == here.cluster) {
+				break
 			}
+			later[h] = true
 		}
 		type cand struct {
 			k poolKey

@@ -1,4 +1,4 @@
-import { stepKey, type Graph, type Step, type StopInfo, type Zone } from './graph';
+import { stepKey, type Graph, type LngLat, type Step, type StopInfo, type Zone } from './graph';
 
 /** Zustand eines Zuglaufs in Planung. Positionen wie im Backend:
  *  0 = Startknoten, i = Knoten am Ende von steps[i-1]. */
@@ -18,6 +18,7 @@ export interface StopAlong {
 export interface LineChoice {
   append: Step[];
   preview: Step[];
+  side?: string; // führen mehrere Gleise in dieselbe Richtung: welches (in Fahrtrichtung), z. B. „rechtes Gleis“
 }
 
 /** Halt in einem Bahnhofsbereich. */
@@ -96,26 +97,65 @@ export class Planner {
     return { append: [s], preview: [s, ...this.follow(s, PREVIEW_LENGTH)] };
   }
 
-  /** Ausfahrten aus einer Zone, zusammengefasst nach Ziel: Alle Ausfahrten, die zum selben
-   *  nächsten Bahnhofsbereich bzw. zur selben nächsten Weiche führen (z. B. die beiden Gleise
-   *  einer zweigleisigen Strecke), sind für den Spieler eine Richtung. Angeboten wird der
-   *  kürzeste Weg; welches Gleis der Zug nimmt, soll später der Betrieb entscheiden. */
+  /** Ausfahrten aus einer Zone: je Ausfahrtsgleis eine Option (der Weg durch die Weichen bis
+   *  dorthin ist der kürzeste). Führen mehrere Ausfahrtsgleise zum selben Ziel – etwa die beiden
+   *  Gleise einer zweigleisigen Strecke –, wird angegeben, welches rechts bzw. links liegt; das
+   *  rechte steht vorn. Früher wurden sie zusammengefasst, dann landete man aber u. U. auf dem
+   *  Gegengleis (die Trassenbuchung unterscheidet die Richtung). */
   private exitChoices(zone: Zone, starts: Step[]): LineChoice[] {
     const g = this.graph;
-    const best = new Map<string, { choice: LineChoice; cost: number; deadEnd: boolean }>();
+    type Opt = { choice: LineChoice; cost: number; deadEnd: boolean; dest: string; rank?: number };
+    const best = new Map<string, Opt>();
     for (const { path } of g.zoneExits(zone, starts)) {
       const preview = [...path, ...this.follow(path[path.length - 1], PREVIEW_LENGTH)];
       const end = preview[preview.length - 1];
+      // Auch Ausfahrten, die gleich wieder in denselben Bereich führen (der Bereich umschließt ein
+      // Gleisstück, z. B. am Paradiesbahnhof), sind echte Wege – nicht verwerfen.
       const next = g.entersZone(end);
-      if (next?.id === zone.id) continue; // führt nur zurück in denselben Bereich
-      const key = next ? `zone:${next.id}` : `node:${g.exit(end)}`;
+      const dest = next ? `zone:${next.id}` : `node:${g.exit(end)}`;
+      const exit = path[path.length - 1];
+      const key = `${dest}|${exit.path}:${exit.dir}`;
       const cost = g.pathCost(path);
       const deadEnd = !next && g.continuations(end).length === 0;
       const old = best.get(key);
-      if (!old || cost < old.cost) best.set(key, { choice: { append: path, preview }, cost, deadEnd });
+      if (!old || cost < old.cost) best.set(key, { choice: { append: path, preview }, cost, deadEnd, dest });
     }
-    return [...best.values()]
-      .sort((a, b) => Number(a.deadEnd) - Number(b.deadEnd) || a.cost - b.cost)
+    const opts = [...best.values()];
+    // Gleise mit demselben Ziel: rechts/links in Fahrtrichtung bestimmen
+    const byDest = new Map<string, Opt[]>();
+    for (const o of opts) byDest.set(o.dest, [...(byDest.get(o.dest) ?? []), o]);
+    const groupCost = new Map<string, number>();
+    for (const [dest, group] of byDest) {
+      groupCost.set(dest, Math.min(...group.map((o) => o.cost)));
+      // Schleifen zurück in denselben Bereich: „rechts/links“ wäre irreführend
+      if (group.length < 2 || dest === `zone:${zone.id}`) continue;
+      const from = g.coords(group[0].choice.append[0])[0]; // Einfahrt in den Bereich
+      // 150 m hinter der Ausfahrt aus dem Bereich
+      const ahead = group.map((o) => pointAfter(g.line(o.choice.preview), g.length(o.choice.append) + 150));
+      const mid: LngLat = [ahead.reduce((s, p) => s + p[0], 0) / ahead.length, ahead.reduce((s, p) => s + p[1], 0) / ahead.length];
+      const k = Math.cos((from[1] * Math.PI) / 180);
+      const dx = (mid[0] - from[0]) * k;
+      const dy = mid[1] - from[1];
+      // nach Lage quer zur Fahrtrichtung ordnen: negativ = rechts
+      const lateral = group.map((o, i) => ({ o, x: dx * (ahead[i][1] - mid[1]) - dy * (ahead[i][0] - mid[0]) * k }));
+      lateral.sort((a, b) => a.x - b.x);
+      lateral.forEach(({ o }, i) => {
+        o.rank = i;
+        o.choice.side =
+          lateral.length === 2
+            ? i === 0 ? 'rechtes Gleis' : 'linkes Gleis'
+            : i === 0 ? 'ganz rechts' : i === lateral.length - 1 ? 'ganz links' : `${i + 1}. Gleis von rechts`;
+      });
+    }
+    const sideRank = (o: Opt) => o.rank ?? 0;
+    return opts
+      .sort(
+        (a, b) =>
+          Number(a.deadEnd) - Number(b.deadEnd) ||
+          groupCost.get(a.dest)! - groupCost.get(b.dest)! ||
+          a.dest.localeCompare(b.dest) ||
+          sideRank(a) - sideRank(b),
+      )
       .map((x) => x.choice);
   }
 
@@ -146,6 +186,7 @@ export class Planner {
     this.reset();
     this.startNode = stopNode;
     this.halts.add(0);
+    this.autoAdvance();
   }
 
   reset() {
@@ -216,10 +257,24 @@ export class Planner {
     this.anyTrack = new Set(s.anyTrack);
   }
 
-  /** Fährt weiter, solange es nur eine Möglichkeit gibt und kein Bahnhofsbereich kommt. */
+  /** Fährt weiter, solange es nur eine Möglichkeit gibt – auf freier Strecke und durch
+   *  Bahnhofsbereiche, die nur eine Ausfahrt und keinen Halt bieten (eine Entscheidung mit nur
+   *  einer Lösung ist keine). */
   private autoAdvance() {
-    const tip = this.steps.at(-1)!;
-    this.steps.push(...this.follow(tip, Infinity, new Set(this.steps.map(stepKey))));
+    for (let guard = 0; guard < 50; guard++) {
+      const tip = this.steps.at(-1);
+      if (tip) this.steps.push(...this.follow(tip, Infinity, new Set(this.steps.map(stepKey))));
+      const v = this.view();
+      const only =
+        (v?.mode === 'zoneEntry' && v.lines.length === 1 && v.halts.length === 0) ||
+        (v?.mode === 'zoneStart' && v.lines.length === 1)
+          ? v.lines[0]
+          : null;
+      if (!only) return;
+      const seen = new Set(this.steps.map(stepKey));
+      if (only.append.some((s) => seen.has(stepKey(s)))) return; // im Kreis
+      this.steps.push(...only.append);
+    }
   }
 
   private follow(from: Step, maxLength: number, seen = new Set([stepKey(from)])): Step[] {
@@ -263,4 +318,20 @@ export class Planner {
   private snapshot() {
     this.history.push({ steps: [...this.steps], halts: [...this.halts], anyTrack: [...this.anyTrack] });
   }
+}
+
+/** Punkt nach d Metern entlang einer Linie (oder ihr Ende). */
+function pointAfter(line: LngLat[], d: number): LngLat {
+  let rest = d;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    const k = Math.cos((a[1] * Math.PI) / 180);
+    const len = Math.hypot((b[0] - a[0]) * k, b[1] - a[1]) * 111320;
+    if (len >= rest && len > 0) {
+      const f = rest / len;
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    }
+    rest -= len;
+  }
+  return line[line.length - 1];
 }

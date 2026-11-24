@@ -164,6 +164,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			// Werkstatt: Preis und Dauer einer Reparatur bzw. Wartung
 			RepairPrice   int64   `json:"repair_price"`
 			RepairMinutes float64 `json:"repair_minutes"`
+			Schedule      string  `json:"schedule,omitempty"` // Umlauf, in dem der Zug fährt
 		}
 		basePlaces := map[string]string{} // Ort → Verkehrsart
 		type baseOut struct {
@@ -198,9 +199,36 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			}
 			outVehicles = append(outVehicles, pv)
 		}
+		prog, err := store.LoadProgress(r.Context(), pool, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		unlocked := []string{}
+		for _, u := range game.Unlocks {
+			if prog.Has(u.ID) {
+				unlocked = append(unlocked, u.ID)
+			}
+		}
+		// Umlauf je Fahrzeug (für die Anzeige)
+		schedules, err := store.ListSchedules(r.Context(), pool, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		inSchedule := map[int]string{}
+		for _, s := range schedules {
+			for _, sv := range s.Vehicles {
+				inSchedule[sv.VehicleID] = s.Name
+			}
+		}
+		for i := range outVehicles {
+			outVehicles[i].Schedule = inSchedule[outVehicles[i].ID]
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"player": p, "bases": outBases, "vehicles": outVehicles,
 			"game_speed": game.GameSpeed, "game_time": gameNow(), "dev_mode": devMode,
+			"progress": map[string]any{"passengers": math.Floor(prog.Passengers), "unlocked": unlocked},
 		})
 	})
 
@@ -361,6 +389,25 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			if err := store.InsertBase(r.Context(), tx, base); err != nil {
 				return err
 			}
+			if len(existing) == 0 {
+				// Die erste Basis kommt mit einem Einsteigerzug ihrer Verkehrsart.
+				if preset, ok := game.StarterPreset(base.Mode); ok {
+					train, err := buildTrain(preset.Units, base)
+					if err != nil {
+						return err
+					}
+					stop := base.Stop
+					name := preset.Name
+					if i := strings.Index(name, " ("); i > 0 {
+						name = name[:i]
+					}
+					v := &store.Vehicle{PlayerID: p.ID, Type: "train", Name: name + " 1", Gauge: train.Gauge,
+						Composition: train.IDs(), Location: &stop, LocationName: base.StationName, HomeBase: &base.ID, Condition: 1}
+					if err := store.InsertVehicle(r.Context(), tx, v); err != nil {
+						return err
+					}
+				}
+			}
 			return charge(r.Context(), tx, p.ID, price, "base", "Basis "+stop.Name, nil)
 		})
 		if err != nil {
@@ -436,6 +483,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			if err != nil {
 				return err
 			}
+			if err := requireUnlocked(r.Context(), tx, p.ID, train.IDs()); err != nil {
+				return err
+			}
 			vehicles, err := store.ListVehicles(r.Context(), tx, p.ID)
 			if err != nil {
 				return err
@@ -444,7 +494,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			vehicle = &store.Vehicle{
 				PlayerID: p.ID, Type: "train", Name: fmt.Sprintf("%s %d", name, len(vehicles)+1),
 				Gauge: train.Gauge, Composition: train.IDs(), Location: &stop, LocationName: base.StationName,
-				HomeBase: &base.ID,
+				HomeBase: &base.ID, Condition: 1,
 			}
 			if err := store.InsertVehicle(r.Context(), tx, vehicle); err != nil {
 				return err
@@ -484,6 +534,11 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			train, err := buildTrain(req.Units, base)
 			if err != nil {
 				return err
+			}
+			if added, _ := game.Diff(old.IDs(), train.IDs()); len(added) > 0 {
+				if err := requireUnlocked(r.Context(), tx, p.ID, added); err != nil {
+					return err
+				}
 			}
 			if err := store.UpdateComposition(r.Context(), tx, v.ID, train.IDs(), train.Gauge); err != nil {
 				return err
@@ -596,99 +651,13 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		if !decode(w, r, &req) {
 			return
 		}
-		if err := store.SettleRuns(r.Context(), pool); err != nil {
-			serverError(w, err)
+		if sid, name, _ := store.ScheduleOf(r.Context(), pool, req.VehicleID); sid != 0 {
+			clientError(w, "Der Zug fährt im Umlauf „"+name+"“ – erst dort herausnehmen")
 			return
 		}
-		g, routes, err := loadRoutes(r.Context(), pool, cache, p.ID)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		var route *store.RouteRecord
-		for _, rec := range routes {
-			if rec.ID == req.RouteID {
-				route = rec
-			}
-		}
-		var run *store.Run
 		bookMu.Lock()
 		defer bookMu.Unlock()
-		booked, err := bookedOccupations(r.Context(), pool, g)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
-			if route == nil {
-				return userErr("Zuglauf nicht gefunden")
-			}
-			if route.Status != "ok" {
-				return userErr("Zuglauf muss erst geprüft werden: %s", route.Problem)
-			}
-			v, err := store.GetVehicle(r.Context(), tx, req.VehicleID)
-			if err != nil || v.PlayerID != p.ID {
-				return userErr("Fahrzeug nicht gefunden")
-			}
-			if v.Location == nil {
-				return userErr("%s ist gerade unterwegs", v.Name)
-			}
-			if v.Broken {
-				return userErr("%s ist defekt und muss erst an einer Basis repariert werden", v.Name)
-			}
-			if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
-				return userErr("%s ist noch %.0f min in der Werkstatt", v.Name, math.Ceil(time.Until(*v.RepairUntil).Minutes()))
-			}
-			train, err := trainOf(v)
-			if err != nil {
-				return userErr("%s: %v", v.Name, err)
-			}
-			start := g.NodeAt(route.Route, 0)
-			if placeOf(g, *v.Location) != g.PlaceOf(start) {
-				return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
-			}
-			booking, fee, err := plan(g, route, train, booked)
-			if err != nil {
-				return userError{err.Error()}
-			}
-			prof := booking.Profile
-			profJSON, _ := json.Marshal(prof)
-			last := route.Route.Halts[len(route.Route.Halts)-1]
-			endNode := g.NodeAt(route.Route, last)
-			endRef, _ := g.HaltRefAt(endNode)
-			names := make([]string, len(route.Halts))
-			for i, h := range route.Halts {
-				names[i] = h.Name
-			}
-			// Muss der Zug auf eine freie Trasse warten, fährt er später ab.
-			now := time.Now().Add(time.Duration(booking.Delay / game.GameSpeed * float64(time.Second)))
-			realDuration := time.Duration(math.Ceil(prof.Duration/game.GameSpeed)) * time.Second
-			run = &store.Run{
-				VehicleID: v.ID, PlayerID: p.ID, PlayerName: p.Name, VehicleName: v.Name, VehicleType: v.Type,
-				Composition: train.IDs(),
-				RouteID:     &route.ID, RouteName: route.Name, Route: route.Route, HaltNames: names,
-				Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
-				EndStop: endRef, EndName: g.StopAt(endNode).Name,
-				Fee: fee.Total, Capacity: train.Capacity(), HaltKeys: haltKeys(g, route.Route),
-				Waits: booking.Waits,
-			}
-			// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt.
-			rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
-			if d, ok := game.DrawBreakdown(v.Condition, prof.Length, rng); ok {
-				run.BreakdownD = &d
-			}
-			wear := prof.Length / 1000 * train.WearPerKm()
-			if err := store.SetCondition(r.Context(), tx, v.ID, math.Max(0, v.Condition-wear)); err != nil {
-				return err
-			}
-			if err := store.InsertRun(r.Context(), tx, run); err != nil {
-				return err
-			}
-			if err := charge(r.Context(), tx, p.ID, fee.Total, "fee", "Trassengebühr "+route.Name, &run.ID); err != nil {
-				return err
-			}
-			return store.SetVehicleLocation(r.Context(), tx, v.ID, nil, "")
-		})
+		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -730,6 +699,30 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		writeJSON(w, http.StatusOK, map[string]any{
 			"runs": out, "server_time": time.Now(), "game_speed": game.GameSpeed, "game_time": gameNow(),
 		})
+	})
+
+	// Schneller Status aller laufenden Fahrten (Besetzung, Störung, Ankunft) – die Live-Karte
+	// fragt ihn alle paar Sekunden ab; den vollen Fahrtverlauf holt sie nur bei Änderungen.
+	mux.HandleFunc("GET /api/runs/status", func(w http.ResponseWriter, r *http.Request) {
+		list, err := store.ListRunStatus(r.Context(), pool)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		type out struct {
+			store.RunStatus
+			FixPrice int64 `json:"fix_price,omitempty"`
+		}
+		res := make([]out, 0, len(list))
+		for _, s := range list {
+			o := out{RunStatus: s}
+			o.OnBoard = round1(s.OnBoard)
+			if s.BrokenSince != nil {
+				o.FixPrice = game.FixPrice(s.Composition)
+			}
+			res = append(res, o)
+		}
+		writeJSON(w, http.StatusOK, res)
 	})
 
 	// Entstören: Der liegengebliebene Zug fährt gegen Bezahlung sofort weiter.
@@ -992,4 +985,98 @@ func specOf(t game.Train) trainSpec {
 		Summary: t.Summary(), LengthM: t.Length(), MassT: t.MassT(), PowerKW: t.PowerKW(), VmaxKmh: t.VmaxKmh(),
 		Seats: t.Seats(), Capacity: t.Capacity(), Price: game.UnitsPrice(t.IDs()), CabBothEnds: t.CabBothEnds(), NeedsCatenary: t.NeedsCatenary(), Mode: t.Mode(),
 	}
+}
+
+// dispatchRun schickt ein Fahrzeug auf einem Zuglauf los: prüfen, Trasse buchen, Gebühr
+// bezahlen, Störung auswürfeln. Der Aufrufer hält bookMu.
+func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int) (*store.Run, error) {
+	if err := store.SettleRuns(ctx, pool); err != nil {
+		return nil, err
+	}
+	g, routes, err := loadRoutes(ctx, pool, cache, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	var route *store.RouteRecord
+	for _, rec := range routes {
+		if rec.ID == routeID {
+			route = rec
+		}
+	}
+	booked, err := bookedOccupations(ctx, pool, g)
+	if err != nil {
+		return nil, err
+	}
+	var run *store.Run
+	err = inTx(ctx, pool, func(tx pgx.Tx) error {
+		if route == nil {
+			return userErr("Zuglauf nicht gefunden")
+		}
+		if route.Status != "ok" {
+			return userErr("Zuglauf muss erst geprüft werden: %s", route.Problem)
+		}
+		v, err := store.GetVehicle(ctx, tx, vehicleID)
+		if err != nil || v.PlayerID != p.ID {
+			return userErr("Fahrzeug nicht gefunden")
+		}
+		if v.Location == nil {
+			return userErr("%s ist gerade unterwegs", v.Name)
+		}
+		if v.Broken {
+			return userErr("%s ist defekt und muss erst an einer Basis repariert werden", v.Name)
+		}
+		if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
+			return userErr("%s ist noch %.0f min in der Werkstatt", v.Name, math.Ceil(time.Until(*v.RepairUntil).Minutes()))
+		}
+		train, err := trainOf(v)
+		if err != nil {
+			return userErr("%s: %v", v.Name, err)
+		}
+		start := g.NodeAt(route.Route, 0)
+		if placeOf(g, *v.Location) != g.PlaceOf(start) {
+			return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
+		}
+		booking, fee, err := plan(g, route, train, booked)
+		if err != nil {
+			return userError{err.Error()}
+		}
+		prof := booking.Profile
+		profJSON, _ := json.Marshal(prof)
+		last := route.Route.Halts[len(route.Route.Halts)-1]
+		endNode := g.NodeAt(route.Route, last)
+		endRef, _ := g.HaltRefAt(endNode)
+		names := make([]string, len(route.Halts))
+		for i, h := range route.Halts {
+			names[i] = h.Name
+		}
+		// Muss der Zug auf eine freie Trasse warten, fährt er später ab.
+		now := time.Now().Add(time.Duration(booking.Delay / game.GameSpeed * float64(time.Second)))
+		realDuration := time.Duration(math.Ceil(prof.Duration/game.GameSpeed)) * time.Second
+		run = &store.Run{
+			VehicleID: v.ID, PlayerID: p.ID, PlayerName: p.Name, VehicleName: v.Name, VehicleType: v.Type,
+			Composition: train.IDs(),
+			RouteID:     &route.ID, RouteName: route.Name, Route: route.Route, HaltNames: names,
+			Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
+			EndStop: endRef, EndName: g.StopAt(endNode).Name,
+			Fee: fee.Total, Capacity: train.Capacity(), HaltKeys: haltKeys(g, route.Route),
+			Waits: booking.Waits,
+		}
+		// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt.
+		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
+		if d, ok := game.DrawBreakdown(v.Condition, prof.Length, rng); ok {
+			run.BreakdownD = &d
+		}
+		wear := prof.Length / 1000 * train.WearPerKm()
+		if err := store.SetCondition(ctx, tx, v.ID, math.Max(0, v.Condition-wear)); err != nil {
+			return err
+		}
+		if err := store.InsertRun(ctx, tx, run); err != nil {
+			return err
+		}
+		if err := charge(ctx, tx, p.ID, fee.Total, "fee", "Trassengebühr "+route.Name, &run.ID); err != nil {
+			return err
+		}
+		return store.SetVehicleLocation(ctx, tx, v.ID, nil, "")
+	})
+	return run, err
 }

@@ -182,3 +182,38 @@ func TestCalibrationBranchLine(t *testing.T) {
 		t.Errorf("%.1f Fahrgäste je Fahrt – Kalibrierung prüfen", pax/trips)
 	}
 }
+
+// Rundfahrt Dorf 1 → Dorf 2 → Stadt → Dorf 2 → Dorf 1: In Dorf 2 steigt auf der Hinfahrt niemand
+// nach Dorf 1 ein (das wäre die Gegenrichtung über die Stadt) – erst beim zweiten Durchgang.
+func TestNoBoardingAgainstDirection(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	halts := keys("dorf1", "dorf2", "stadt", "dorf2", "dorf1")
+	e.SetRoutes(0, [][]string{halts})
+	if e.reach["dorf2"]["dorf1"] == nil {
+		t.Fatal("Dorf 2 → Dorf 1 muss verbunden sein (zweiter Durchgang)")
+	}
+	now := 17 * 3600.0
+	r := e.Halt(HaltInput{Now: now, Halts: halts, Index: 1, Capacity: 1000})
+	for _, g := range r.Load {
+		if g.To == "dorf1" {
+			t.Errorf("%.1f Fahrgäste nach Dorf 1 steigen auf der Hinfahrt ein", g.N)
+		}
+	}
+	r = e.Halt(HaltInput{Now: now + 900, Halts: halts, Index: 3, Capacity: 1000})
+	found := false
+	for _, g := range r.Load {
+		found = found || g.To == "dorf1"
+	}
+	if !found {
+		t.Error("beim zweiten Durchgang steigt niemand nach Dorf 1 ein")
+	}
+	// Stadt → Dorf 1 bleibt verbunden (keine Wiederkehr der Stadt dazwischen)
+	if e.reach["stadt"]["dorf1"] == nil {
+		t.Error("Stadt → Dorf 1 fehlt")
+	}
+	// Dorf 1 → Dorf 2: nur bis zur Wiederkehr von Dorf 1 – das ist das Ende, also verbunden
+	if e.reach["dorf1"]["stadt"] == nil {
+		t.Error("Dorf 1 → Stadt fehlt")
+	}
+}

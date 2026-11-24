@@ -139,6 +139,7 @@ export interface UnitType {
   price: number; // Euro
   railways: string[];
   image: string;
+  unlock?: string; // nötige Freischaltung
 }
 
 export interface Preset {
@@ -191,6 +192,7 @@ export interface Vehicle {
   repair_until?: string;
   repair_price: number; // Cent
   repair_minutes: number;
+  schedule?: string; // Umlauf, in dem der Zug fährt
 }
 
 export interface Me {
@@ -200,6 +202,7 @@ export interface Me {
   game_speed: number;
   game_time: number;
   dev_mode: boolean;
+  progress: { passengers: number; unlocked: string[] };
 }
 
 export interface Profile {
@@ -314,3 +317,53 @@ export const loadRunLoad = (runId: number) =>
 export const fixRun = (runId: number) => post<void>(`/api/runs/${runId}/fix`, {});
 export const repairVehicle = (id: number) => post<{ repair_until: string }>(`/api/vehicles/${id}/repair`, {});
 export const BREAKDOWN_MINUTES = 10; // so lange steht ein liegengebliebener Zug, dann wird er abgeschleppt
+
+// ── Freischaltungen und Takt ─────────────────────────────────────────────────
+
+export interface UnlockInfo {
+  id: string;
+  name: string;
+  description: string;
+  price?: number; // Cent
+  passengers?: number;
+  requires?: string[];
+  has: boolean;
+  can_buy: boolean;
+  reason?: string;
+}
+export const loadUnlocks = () => request<{ passengers: number; unlocks: UnlockInfo[] }>('/api/unlocks');
+export const buyUnlock = (id: string) => post<void>(`/api/unlocks/${id}`, {});
+
+export interface Schedule {
+  id: number;
+  name: string;
+  routes: number[];
+  interval_min: number;
+  offset_min: number;
+  active: boolean;
+  vehicles: { vehicle_id: number; next_index: number }[];
+  log: { at: string; text: string; ok: boolean }[];
+  next: number; // nächste Taktabfahrt (Spielsekunden)
+}
+export const loadSchedules = () => request<Schedule[]>('/api/schedules');
+export const createSchedule = (s: { name: string; routes: number[]; interval_min: number; offset_min: number; vehicles: number[] }) =>
+  post<Schedule>('/api/schedules', s);
+export const setScheduleActive = (id: number, active: boolean) =>
+  request<void>(`/api/schedules/${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
+export const deleteSchedule = (id: number) => request<void>(`/api/schedules/${id}`, { method: 'DELETE' });
+
+export interface RunStatus {
+  id: number;
+  on_board: number;
+  revenue: number;
+  broken_since?: string;
+  fix_price?: number;
+  arrives_at: string;
+}
+export const loadRunStatus = () => request<RunStatus[]>('/api/runs/status');
+export const updateSchedule = (
+  id: number,
+  s: { name: string; routes: number[]; interval_min: number; offset_min: number; vehicles: number[] },
+) => request<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(s) });
+export const checkSchedule = (routes: number[], vehicles: number[]) =>
+  post<{ cycle_min?: number; error?: string }>('/api/schedules/check', { routes, vehicles });

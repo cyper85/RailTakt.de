@@ -28,8 +28,9 @@ type UnitType struct {
 	Standing int      `json:"standing,omitempty"` // Stehplätze
 	Price    int      `json:"price"`              // Neupreis in Euro
 	Railways []string `json:"railways"`
-	Gauge    string   `json:"gauge,omitempty"` // feste Spurweite; leer = die der Basis
-	Image    string   `json:"image"`           // Draufsicht: frontend/public/units/<image>.svg
+	Gauge    string   `json:"gauge,omitempty"`  // feste Spurweite; leer = die der Basis
+	Image    string   `json:"image"`            // Draufsicht: frontend/public/units/<image>.svg
+	Unlock   string   `json:"unlock,omitempty"` // nötige Freischaltung (siehe unlocks.go)
 }
 
 // Cab: Hat die Einheit einen Führerstand (an ihrem jeweiligen Zugende)?

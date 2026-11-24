@@ -18,7 +18,7 @@ const RAILWAY_COLORS: Record<string, string> = {
 };
 const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur' };
 
-type Tab = 'fleet' | 'bases' | 'routes' | 'account';
+type Tab = 'fleet' | 'bases' | 'routes' | 'takt' | 'account';
 
 const content = document.getElementById('content')!;
 let graph: Graph;
@@ -45,9 +45,95 @@ let message: { text: string; error?: boolean } | null = null;
 let resaleShare = 0.6;
 const quotes = new Map<number, Quote[] | 'loading'>(); // Kostenvoranschläge je Fahrzeug
 let ledger: LedgerEntry[] | null = null;
+let unlocks: { passengers: number; unlocks: api.UnlockInfo[] } | null = null;
+let schedules: api.Schedule[] | null = null;
+let draftRoutes: number[] = []; // Umlauf in Arbeit
+// übrige Eingaben des Umlauf-Formulars (bleiben beim Neuzeichnen erhalten); id = bearbeiteter Umlauf
+let draft = { id: null as number | null, name: '', interval: 60, offset: 0, vehicles: [] as number[] };
+
+/** Eingaben des Umlauf-Formulars in den Entwurf übernehmen (vor dem Neuzeichnen). */
+function readDraftForm() {
+  const form = content.querySelector<HTMLFormElement>('#schedule');
+  if (!form) return;
+  const f = new FormData(form);
+  draft.name = String(f.get('name') ?? '');
+  draft.interval = Number(f.get('interval')) || draft.interval;
+  draft.offset = Number(f.get('offset')) || 0;
+  draft.vehicles = f.getAll('vehicle').map(Number);
+}
+
+// Umlaufzeit je Auswahl (Zugläufe + Züge) – nur neu abfragen, wenn sich die Auswahl ändert
+let cycleCache: { key: string; cycle?: number; error?: string } | null = null;
+
+/** Hinweis im Umlauf-Formular: Umlaufzeit und wie viele Züge der Takt braucht. */
+async function updateCycleHint() {
+  const el = content.querySelector<HTMLElement>('[data-cycle-hint]');
+  if (!el) return;
+  readDraftForm();
+  const vehicles = draft.vehicles;
+  if (!draftRoutes.length || !vehicles.length) {
+    el.innerHTML = '';
+    return;
+  }
+  const key = `${draftRoutes.join(',')}|${vehicles.join(',')}`;
+  if (cycleCache?.key !== key) {
+    try {
+      const res = await api.checkSchedule(draftRoutes, vehicles);
+      cycleCache = { key, cycle: res.cycle_min, error: res.error };
+    } catch {
+      return;
+    }
+  }
+  if (cycleCache.error) {
+    el.innerHTML = `<p class="warn">${esc(cycleCache.error)}</p>`;
+    return;
+  }
+  if (cycleCache.cycle === undefined) {
+    el.innerHTML = '';
+    return;
+  }
+  const need = Math.max(1, Math.ceil(cycleCache.cycle / Math.max(1, draft.interval)));
+  const enough = vehicles.length >= need;
+  el.innerHTML = `<p class="${enough ? 'ok' : 'warn'}">Ein Umlauf dauert etwa ${cycleCache.cycle} min – für den
+    ${draft.interval}-min-Takt braucht es mindestens <b>${need} ${need === 1 ? 'Zug' : 'Züge'}</b>
+    (ausgewählt: ${vehicles.length}).${enough ? '' : ' So lässt sich der Umlauf nicht speichern.'}</p>`;
+}
+
+function resetDraft() {
+  draft = { id: null, name: '', interval: 60, offset: 0, vehicles: [] };
+  draftRoutes = [];
+}
 // Spielzeit: Stand vom Server plus seither vergangene Zeit × Spielgeschwindigkeit
 let clock = { game: 0, real: 0, speed: 4 };
 let loadShown: number | null = null; // Fahrt, deren Fahrgäste nach Ziel aufgeklappt sind
+let detailVehicle: number | null = null; // Zug, dessen Detailansicht offen ist
+const dialog = document.getElementById('dialog')!;
+
+/** Elemente in Panel und Detailfenster finden (Aktionen und Live-Werte stehen in beiden). */
+function qa<T extends Element = HTMLElement>(sel: string): T[] {
+  return [...content.querySelectorAll<T>(sel), ...dialog.querySelectorAll<T>(sel)];
+}
+
+/** Detailfenster zeichnen (oder schließen, wenn der Zug nicht mehr da ist). */
+function renderDialog() {
+  const v = tab === 'fleet' && me ? me.vehicles.find((x) => x.id === detailVehicle) : undefined;
+  if (!v) {
+    detailVehicle = null;
+    dialog.hidden = true;
+    dialog.innerHTML = '';
+    return;
+  }
+  dialog.hidden = false;
+  dialog.innerHTML = vehicleDetailHTML(v);
+}
+
+function openDetail(vehicleId: number | null) {
+  detailVehicle = vehicleId;
+  dispatchFor = null;
+  editing = null;
+  if (vehicleId !== null) tab = 'fleet';
+  render();
+}
 
 const map = new maplibregl.Map({
   container: 'map',
@@ -88,6 +174,7 @@ Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve)
     render();
     setInterval(updateCountdowns, 1000);
     setInterval(() => void poll(), 10000);
+    setInterval(() => void pollStatus(), 2000);
     // Nur im Entwicklungsmodus: Zugriff für Browser-Konsole und automatische Tests.
     if (import.meta.env.DEV) Object.assign(window, { __dev: { map, graph, planner, live, placeUnits, catalog, overlay } });
   })
@@ -141,9 +228,42 @@ async function refreshRuns() {
   }
 }
 
+let statusRound = 0;
+let statusBusy = false;
+
+/** Alle 2 s: Besetzung und Störungen; alle 4 s die Wartenden. Bei neuen/beendeten oder neu geplanten
+ *  Fahrten wird alles vollständig neu geladen. */
+async function pollStatus() {
+  if (statusBusy) return;
+  statusBusy = true;
+  try {
+    const brokenBefore = live.runs.filter((r) => r.broken_since).length;
+    const status = await api.loadRunStatus();
+    if (live.patch(status)) await poll();
+    if (statusRound++ % 2 === 0) {
+      const waiting = await api.loadWaiting();
+      overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
+    }
+    map.triggerRepaint();
+    const brokenAfter = live.runs.filter((r) => r.broken_since).length;
+    if (brokenAfter !== brokenBefore && tab === 'fleet' && !editing) render();
+    else {
+      updateCountdowns();
+      qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
+    }
+  } catch {
+    /* Server kurz nicht erreichbar */
+  } finally {
+    statusBusy = false;
+  }
+}
+
 /** Liste „Ziel: Anzahl“ – für Wartende an Stationen und Fahrgäste im Zug. */
 function destListHTML(list: api.DestCount[], total: number, what: string): string {
-  if (!list.length) return `<div class="muted">${what === 'warten' ? 'Gerade wartet kaum jemand.' : 'Der Zug ist leer.'}</div>`;
+  if (!list.length) {
+    if (what === 'warten') return '<div class="muted">Gerade wartet kaum jemand.</div>';
+    return `<div class="muted">${total >= 0.5 ? 'Fahrgäste mit vielen verschiedenen Zielen (je weniger als einer).' : 'Der Zug ist leer.'}</div>`;
+  }
   return `<div class="waiting"><b>${num(total)} ${what}</b>
     <div class="dest-list">${list.map((d) => `<div><span>→ ${esc(d.name)}</span><b>${num(d.n)}</b></div>`).join('')}</div></div>`;
 }
@@ -174,7 +294,7 @@ async function poll() {
         render();
       } else {
         updateCountdowns();
-        content.querySelectorAll('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
+        qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
       }
     }
   } catch {
@@ -230,6 +350,15 @@ function addLayers() {
       'line-opacity': 0.85,
     },
   });
+  // Hervorgehobene Option noch einmal obendrauf – sonst liegt sie u. U. unter anderen Optionen,
+  // die dasselbe Gleis nutzen (z. B. in einer Schleife).
+  map.addLayer({
+    id: 'candidates-top', type: 'line', source: 'candidates', filter: ['==', ['get', 'option'], -1],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 10, 'line-opacity': 1 },
+  });
+  map.on('mousemove', 'candidates', (e) => highlightOption(e.features?.[0]?.properties?.option ?? null));
+  map.on('mouseleave', 'candidates', () => highlightOption(null));
   map.addLayer({
     id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#1d4ed8', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 7] },
@@ -328,13 +457,18 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
        ${waitingState(run) ? `<div class="warn">${waitingState(run)}</div>` : ''}
        ${run.broken_since ? `<div class="error">⚠ Störung – der Zug steht${run.player_id === me?.player.id ? ' (entstören im Reiter Züge)' : ''}</div>` : ''}
        <div data-popup-load>${Math.round(run.on_board)} von ${run.capacity} Plätzen besetzt</div>
-       <button class="link" data-popup-follow>${CAMERA} verfolgen</button></div>`,
+       <button class="link" data-popup-follow>${CAMERA} verfolgen</button>
+       ${run.player_id === me?.player.id ? '<button class="link" data-popup-detail>Details</button>' : ''}</div>`,
     )
     .addTo(map);
   void fillRunLoad(popup.getElement().querySelector('[data-popup-load]'), run.id);
   popup.getElement().querySelector('[data-popup-follow]')?.addEventListener('click', () => {
     popup.remove();
     startFollow(run.id);
+  });
+  popup.getElement().querySelector('[data-popup-detail]')?.addEventListener('click', () => {
+    popup.remove();
+    openDetail(run.vehicle_id);
   });
 }
 
@@ -358,7 +492,7 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
     else {
       const price = info.free_start ? 0 : info.base_price;
       const afford = price <= me.player.money;
-      base = `<button data-popup-base ${afford ? '' : 'disabled'}>${MODE_LABEL[info.mode] ?? ''}-Basis gründen – ${price ? eur(price) : 'kostenlos'}</button>
+      base = `<button data-popup-base ${afford ? '' : 'disabled'}>${MODE_LABEL[info.mode] ?? ''}-Basis gründen – ${price ? eur(price) : 'kostenlos'}${info.first_base ? ', mit Einsteigerzug' : ''}</button>
         ${afford ? '' : '<div class="muted">Nicht genug Geld</div>'}`;
     }
   }
@@ -395,7 +529,8 @@ const followBadge = document.getElementById('follow-badge')!;
 function panelPadding() {
   const panel = document.getElementById('panel')!;
   const wide = window.innerWidth > 640;
-  return { left: wide ? panel.offsetWidth + 20 : 0, top: 0, right: 0, bottom: wide ? 0 : panel.offsetHeight };
+  const extra = !dialog.hidden && wide ? dialog.offsetWidth + 10 : 0; // Detailfenster neben dem Panel
+  return { left: wide ? panel.offsetWidth + 20 + extra : 0, top: 0, right: 0, bottom: wide ? 0 : panel.offsetHeight };
 }
 
 function startFollow(runId: number) {
@@ -443,6 +578,11 @@ map.on('mousemove', (e) => {
 map.on('touchmove', (e) => {
   if (e.points.length === 1) stopFollow();
 });
+
+/** Option auf der Karte über alle anderen legen (null = keine). */
+function highlightOption(option: number | null) {
+  map.setFilter('candidates-top', ['==', ['get', 'option'], option ?? -1]);
+}
 
 function chooseLine(index: number) {
   const choice = view?.lines[index];
@@ -550,6 +690,7 @@ function render() {
   view = planner.started ? planner.view() : null;
   renderMap();
   content.innerHTML = me ? `${headerHTML()}${messageHTML()}${tabHTML()}` : loginHTML();
+  renderDialog();
   bindPanel();
 }
 
@@ -578,6 +719,7 @@ function nodeCoord(pos: number): LngLat {
 
 function renderMap() {
   renderBases();
+  highlightOption(null); // Optionen werden neu aufgebaut
   const shown = saved.find((r) => r.id === shownRoute);
   setData('saved', shown && shown.route.steps.length ? [lineFeature(graph.line(shown.route.steps))] : []);
 
@@ -621,20 +763,24 @@ function renderBases() {
 
 /** Restzeiten im Panel jede Sekunde aktualisieren, ohne alles neu zu zeichnen. */
 function updateCountdowns() {
-  content.querySelectorAll<HTMLElement>('[data-eta-run]').forEach((el) => {
+  qa('[data-eta-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.etaRun));
     el.textContent = run ? duration(live.remainingReal(run)) : 'gleich';
   });
-  content.querySelectorAll<HTMLElement>('[data-load-run]').forEach((el) => {
+  qa('[data-load-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.loadRun));
     if (run) el.textContent = loadText(run);
   });
-  content.querySelectorAll<HTMLElement>('[data-tow-run]').forEach((el) => {
+  qa('[data-load-short]').forEach((el) => {
+    const run = live.runs.find((r) => r.id === Number(el.dataset.loadShort));
+    if (run) el.textContent = `${Math.round(run.on_board)}/${run.capacity}`;
+  });
+  qa('[data-tow-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.towRun));
     const left = run ? towIn(run) : null;
     el.textContent = left === null ? 'gleich' : duration(left);
   });
-  content.querySelectorAll<HTMLElement>('[data-wait-run]').forEach((el) => {
+  qa('[data-wait-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.waitRun));
     el.textContent = run ? waitingState(run) : '';
   });
@@ -679,10 +825,10 @@ function headerHTML(): string {
       <button class="link" data-logout>abmelden</button>
     </div>
     <nav class="tabs">
-      ${(['fleet', 'bases', 'routes', 'account'] as Tab[])
+      ${(['fleet', 'bases', 'routes', 'takt', 'account'] as Tab[])
         .map(
           (t) =>
-            `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe', account: 'Konto' }[t]}</button>`,
+            `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe', takt: 'Takt', account: 'Konto' }[t]}</button>`,
         )
         .join('')}
     </nav>`;
@@ -690,7 +836,7 @@ function headerHTML(): string {
 
 const LEDGER_KIND: Record<string, string> = {
   base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr',
-  fares: 'Fahrgeld', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt',
+  fares: 'Fahrgeld', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt', unlock: 'Freischaltung',
 };
 
 function accountHTML(): string {
@@ -713,7 +859,113 @@ function accountHTML(): string {
     <p class="muted">Einnahmen kommen Halt für Halt: Wer aussteigt, zahlt – je Fahrgast ein Grundpreis plus Kilometer Luftlinie.
       Vor jeder Fahrt wird die Trassengebühr fällig.</p>
     ${ledger.length ? `<table class="ledger">${rows}</table>` : '<p class="muted">Noch keine Buchungen.</p>'}
-    <button data-ledger-reload>Aktualisieren</button>`;
+    <button data-ledger-reload>Aktualisieren</button>
+    ${unlocksHTML()}`;
+}
+
+/** Ist die Freischaltung vorhanden? (leer = braucht keine) */
+const unlocked = (id?: string) => !id || !!me?.progress.unlocked.includes(id);
+const presetUnlocked = (p: Preset) => p.units.every((id) => unlocked(catalog.get(id)?.unlock));
+
+function unlocksHTML(): string {
+  if (!unlocks) {
+    void api.loadUnlocks().then((u) => {
+      unlocks = u;
+      if (tab === 'account') render();
+    });
+    return '';
+  }
+  const rows = unlocks.unlocks
+    .map((u) => {
+      let action: string;
+      if (u.has) action = '<span class="ok">✓ freigeschaltet</span>';
+      else if (u.passengers)
+        action = `<span class="muted">ab ${num(u.passengers)} Fahrgästen – noch ${num(Math.max(0, u.passengers - unlocks!.passengers))}</span>`;
+      else if (u.can_buy)
+        action = `<button data-unlock="${u.id}" ${(u.price ?? 0) > me!.player.money ? 'disabled' : ''}>Freischalten für ${eur(u.price ?? 0)}</button>`;
+      else action = `<span class="muted">${esc(u.reason ?? '')} (${eur(u.price ?? 0)})</span>`;
+      return `<li class="vehicle"><b>${esc(u.name)}</b><br><span class="muted">${esc(u.description)}</span><div>${action}</div></li>`;
+    })
+    .join('');
+  return `<h2>Freischaltungen</h2>
+    <p>Bisher beförderte Fahrgäste: <b>${num(unlocks.passengers)}</b></p>
+    <ul class="vehicles">${rows}</ul>`;
+}
+
+/** Spieluhrzeit „Mo 07:30“ aus Spielsekunden. */
+function clockAt(t: number): string {
+  const day = Math.floor(t / 86400);
+  const sec = t - day * 86400;
+  return `${WEEKDAYS[((day % 7) + 7) % 7]} ${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+}
+
+function taktHTML(): string {
+  const m = me!;
+  if (!unlocked('schedule')) {
+    const need = 1000;
+    return `<p><b>Takt</b> – Umläufe mit festen Abfahrten, die der Betrieb selbst losschickt.</p>
+      <p>Freigespielt ab <b>${num(need)} beförderten Fahrgästen</b>. Bisher: ${num(m.progress.passengers)}.</p>
+      <p class="muted">Bis dahin schickst du deine Züge von Hand los.</p>`;
+  }
+  if (!schedules) {
+    void api.loadSchedules().then((s) => {
+      schedules = s;
+      if (tab === 'takt') render();
+    });
+    return '<p class="muted">Lade Umläufe …</p>';
+  }
+  const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? `Zuglauf ${id}`;
+  const vehicleName = (id: number) => m.vehicles.find((v) => v.id === id)?.name ?? `Zug ${id}`;
+  const list = schedules
+    .map(
+      (s) => `<li class="vehicle">
+        <div><b>${esc(s.name)}</b> <span class="muted">alle ${s.interval_min} min${s.active ? ` · nächste Abfahrt ${clockAt(s.next)}` : ' · angehalten'}</span></div>
+        <div class="muted">${s.routes.map((id) => esc(routeName(id))).join(' → ')} → wieder von vorn</div>
+        <div>Züge: ${s.vehicles.map((v) => esc(vehicleName(v.vehicle_id))).join(', ')}</div>
+        ${s.log.length ? `<div class="schedule-log">${s.log.map((l) => `<div class="${l.ok ? '' : 'warn'}">${esc(l.text)}</div>`).join('')}</div>` : ''}
+        <div class="row">
+          <button data-sched-edit="${s.id}">Bearbeiten</button>
+          <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? 'Anhalten' : 'Fortsetzen'}</button>
+          <button data-sched-delete="${s.id}">Löschen</button>
+        </div>
+      </li>`,
+    )
+    .join('');
+  // Neuer Umlauf
+  const usable = saved.filter((r) => r.status === 'ok');
+  // wählbar: freie Züge und – beim Bearbeiten – die des Umlaufs selbst
+  const own = new Set(schedules.find((s) => s.id === draft.id)?.vehicles.map((v) => v.vehicle_id) ?? []);
+  const free = m.vehicles.filter((v) => !v.schedule || own.has(v.id));
+  const isEdit = draft.id !== null;
+  const draftList = draftRoutes.length
+    ? `<ol class="draft">${draftRoutes.map((id, i) => `<li>${esc(routeName(id))} <button class="icon" data-draft-remove="${i}" title="entfernen">✕</button></li>`).join('')}</ol>`
+    : '<p class="muted">Noch kein Zuglauf gewählt.</p>';
+  return `
+    <p class="muted">Ein <b>Umlauf</b> ist eine Folge von Zugläufen, die zum Start zurückführt (z. B. Hin- und Rückfahrt).
+      Der erste Zuglauf fährt im festen Takt (Spielzeit); danach fährt der Zug die übrigen Zugläufe gleich weiter und
+      wartet am Start auf die nächste Taktabfahrt. Mehrere Züge im Umlauf fahren reihum. Gebühren werden bei jeder Abfahrt bezahlt.</p>
+    ${schedules.length ? `<ul class="vehicles">${list}</ul>` : ''}
+    <h2>${isEdit ? `Umlauf „${esc(draft.name)}“ bearbeiten` : 'Neuer Umlauf'}</h2>
+    ${isEdit ? '<p class="muted">Änderungen gelten ab der nächsten Taktabfahrt. Züge mitten im Umlauf fahren mit dem Zuglauf weiter, der an ihrem Standort beginnt.</p>' : ''}
+    <form id="schedule">
+      <input name="name" placeholder="Name, z. B. Linie 1" required value="${esc(draft.name)}">
+      <div class="row">
+        <select data-draft-route>${usable.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select>
+        <button type="button" data-draft-add>Zuglauf anhängen</button>
+      </div>
+      ${draftList}
+      <div class="row">
+        <label>Takt <input name="interval" type="number" min="10" max="1440" value="${draft.interval}" style="width:5em"> min</label>
+        <label>erste Abfahrt Minute <input name="offset" type="number" min="0" value="${draft.offset}" style="width:4em"></label>
+      </div>
+      <p class="muted">Eisenbahn 60–1440 min, Straßenbahn 10–480 min (Spielzeit).</p>
+      <div data-cycle-hint></div>
+      <div>${free.length ? free.map((v) => `<label class="check"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span></label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
+      <div class="row">
+        <button type="submit" ${draftRoutes.length ? '' : 'disabled'}>${isEdit ? 'Änderungen speichern' : 'Umlauf anlegen'}</button>
+        ${isEdit ? '<button type="button" data-sched-cancel>Abbrechen</button>' : ''}
+      </div>
+    </form>`;
 }
 
 function tabHTML(): string {
@@ -724,6 +976,8 @@ function tabHTML(): string {
       return basesHTML();
     case 'routes':
       return planner.started ? planningHTML() : routesHTML();
+    case 'takt':
+      return taktHTML();
     case 'account':
       return accountHTML();
   }
@@ -780,57 +1034,84 @@ function specHTML(ids: string[]): string {
   return `<div class="muted">${facts.join(' · ')}</div>`;
 }
 
+/** Zugliste: eine kompakte Zeile je Zug (feste Höhe, Werte ändern sich nur im Text).
+ *  Ein Klick öffnet die Detailansicht im eigenen Fenster. */
 function fleetHTML(): string {
   const m = me!;
   if (!m.vehicles.length) {
     return `<p>Du hast noch keine Züge.</p>
-      <p class="muted">${m.bases.length ? 'Bilde im Reiter <b>Basen</b> einen Zug.' : 'Gründe im Reiter <b>Basen</b> deine erste Basis.'}</p>`;
+      <p class="muted">${m.bases.length ? 'Kaufe im Reiter <b>Basen</b> einen Zug.' : 'Gründe im Reiter <b>Basen</b> deine erste Basis.'}</p>`;
   }
-  const runOf = (v: Vehicle) => live.runs.find((r) => r.vehicle_id === v.id);
   const rows = m.vehicles
     .map((v) => {
-      const run = runOf(v);
-      const head = `<div><b>${esc(v.name)}</b><br><span class="muted">${esc(v.spec?.summary ?? '')}</span></div>`;
-      if (!v.place) {
-        return `<li class="vehicle">${head}${stripHTML(v.composition)}
-            <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
-              ${breakdownHTML(run)}
-              <br><span class="warn" data-wait-run="${run.id}">${waitingState(run)}</span>
-              <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
-              <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>
-              <button class="link" data-show-load="${run.id}">${loadShown === run.id ? 'Ziele ausblenden' : 'Fahrgäste nach Ziel'}</button>
-              ${loadShown === run.id ? `<div data-load-detail="${run.id}" class="muted">Lade …</div>` : ''}` : '<span class="muted">unterwegs</span>'}</div>
-          </li>`;
-      }
-      if (editing?.vehicleId === v.id) return `<li class="vehicle">${head}${editorHTML(v)}</li>`;
+      const run = live.runs.find((r) => r.vehicle_id === v.id);
       const inRepair = !!v.repair_until && Date.parse(v.repair_until) > Date.now();
-      const repairBtn =
-        v.at_base && !inRepair && (v.broken || v.condition < 0.995)
-          ? `<button data-repair="${v.id}" ${v.repair_price > me!.player.money ? 'disabled' : ''}>${v.broken ? 'Reparieren' : 'Warten'} (${eur(v.repair_price)}, ${Math.round(v.repair_minutes)} min)</button>`
-          : '';
-      const baseTools = v.at_base
-        ? `<button data-edit="${v.id}">Umbauen</button><button data-sell="${v.id}">Verkaufen</button>${repairBtn}`
-        : '';
-      const state = v.broken
-        ? `<div class="error">⚠ defekt – ${v.at_base ? 'hier reparieren lassen' : 'muss an seiner Basis repariert werden'}</div>`
-        : inRepair
-          ? `<div class="warn">in der Werkstatt bis ${new Date(v.repair_until!).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</div>`
-          : '';
-      const canGo = !v.broken && !inRepair;
-      return `<li class="vehicle">${head}${stripHTML(v.composition)}${specHTML(v.composition)}
-          <div>steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}
-            · ${conditionHTML(v.condition)}</div>
-          ${state}
-          <div class="row">
-            ${canGo ? `<button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>` : ''}
-            ${baseTools}
-          </div>
-          ${dispatchFor === v.id && canGo ? dispatchHTML(v) : ''}
+      let status: string;
+      let badge = '';
+      if (run) {
+        status = `→ ${esc(run.end_name)} · <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>`;
+        badge = run.broken_since
+          ? '<span class="badge bad">⚠ Störung</span>'
+          : `<span class="badge" data-load-short="${run.id}">${Math.round(run.on_board)}/${run.capacity}</span>`;
+      } else if (!v.place) {
+        status = 'unterwegs';
+      } else {
+        status = `${esc(v.location_name ?? '?')} · ${conditionHTML(v.condition)}`;
+        if (v.broken) badge = '<span class="badge bad">defekt</span>';
+        else if (inRepair) badge = '<span class="badge warn">Werkstatt</span>';
+      }
+      const sched = v.schedule ? `<span class="badge">⟳ ${esc(v.schedule)}</span>` : '';
+      return `<li class="vehicle-row ${detailVehicle === v.id ? 'active' : ''}" data-open="${v.id}">
+          <div class="vr-main"><b>${esc(v.name)}</b><span class="vr-status muted">${status}</span></div>
+          <div class="vr-badges">${sched}${badge}</div>
         </li>`;
     })
     .join('');
-  return `<ul class="vehicles">${rows}</ul>`;
+  return `<p class="muted">Zug anklicken für Details und Aktionen.</p><ul class="vehicle-list">${rows}</ul>`;
 }
+
+/** Detailansicht eines Zuges (im eigenen Fenster). */
+function vehicleDetailHTML(v: Vehicle): string {
+  const run = live.runs.find((r) => r.vehicle_id === v.id);
+  const head = `<div class="dialog-head"><div><b>${esc(v.name)}</b><br><span class="muted">${esc(v.spec?.summary ?? '')}</span></div>
+      <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
+  if (!v.place) {
+    return `${head}${stripHTML(v.composition)}
+      <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
+        ${breakdownHTML(run)}
+        <br><span class="warn" data-wait-run="${run.id}">${waitingState(run)}</span>
+        <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
+        <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>
+        <div data-load-detail="${run.id}" class="muted">Lade Fahrgäste …</div>` : '<span class="muted">unterwegs</span>'}</div>
+      ${v.schedule ? `<p class="muted">fährt im Umlauf <b>${esc(v.schedule)}</b> (Reiter Takt)</p>` : ''}`;
+  }
+  if (editing?.vehicleId === v.id) return `${head}${editorHTML(v)}`;
+  const inRepair = !!v.repair_until && Date.parse(v.repair_until) > Date.now();
+  const repairBtn =
+    v.at_base && !inRepair && (v.broken || v.condition < 0.995)
+      ? `<button data-repair="${v.id}" ${v.repair_price > me!.player.money ? 'disabled' : ''}>${v.broken ? 'Reparieren' : 'Warten'} (${eur(v.repair_price)}, ${Math.round(v.repair_minutes)} min)</button>`
+      : '';
+  const baseTools = v.at_base
+    ? `<button data-edit="${v.id}">Umbauen</button><button data-sell="${v.id}">Verkaufen</button>${repairBtn}`
+    : '';
+  const state = v.broken
+    ? `<div class="error">⚠ defekt – ${v.at_base ? 'hier reparieren lassen' : 'muss an seiner Basis repariert werden'}</div>`
+    : inRepair
+      ? `<div class="warn">in der Werkstatt bis ${new Date(v.repair_until!).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</div>`
+      : '';
+  const canGo = !v.broken && !inRepair && !v.schedule;
+  return `${head}${stripHTML(v.composition)}${specHTML(v.composition)}
+      <div>steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}
+        · ${conditionHTML(v.condition)}</div>
+      ${state}
+      ${v.schedule ? `<div class="muted">fährt im Umlauf <b>${esc(v.schedule)}</b> (Reiter Takt)</div>` : ''}
+      <div class="row">
+        ${canGo ? `<button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>` : ''}
+        ${baseTools}
+      </div>
+      ${dispatchFor === v.id && canGo ? dispatchHTML(v) : ''}`;
+}
+
 
 /** Zugbildung an der Basis: Fahrzeuge an-/abhängen und umsortieren. Vorne = links. */
 function editorHTML(v: Vehicle): string {
@@ -843,7 +1124,12 @@ function editorHTML(v: Vehicle): string {
     ${specHTML(ids)}
     ${rebuildCostHTML(v.composition, ids)}
     <div class="row">
-      <select data-add-unit>${options.map((u) => `<option value="${u.id}">${esc(u.name)} (${u.length_m} m)</option>`).join('')}</select>
+      <select data-add-unit>${options
+        .map(
+          (u) =>
+            `<option value="${u.id}" ${unlocked(u.unlock) ? '' : 'disabled'}>${unlocked(u.unlock) ? '' : '🔒 '}${esc(u.name)} (${u.length_m} m, ${eur(u.price * 100)})</option>`,
+        )
+        .join('')}</select>
       <button data-add="front">vorne</button><button data-add="back">hinten anhängen</button>
     </div>
     <div class="row">
@@ -950,7 +1236,12 @@ function basesHTML(): string {
           <div>Stellplätze: <b>${b.used}/${b.slots}</b> belegt
             <button class="link" data-slot="${b.id}" ${b.slot_price > m.player.money ? 'disabled' : ''}>+1 Stellplatz für ${eur(b.slot_price)}</button></div>
           <div class="row">
-            <select data-buy-preset="${b.id}">${options.map((p) => `<option value="${p.id}">${esc(p.name)} – ${eur(presetPrice(p))}</option>`).join('')}</select>
+            <select data-buy-preset="${b.id}">${options
+              .map((p) => {
+                const ok = presetUnlocked(p);
+                return `<option value="${p.id}" ${ok ? '' : 'disabled'}>${ok ? '' : '🔒 '}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
+              })
+              .join('')}</select>
             <button data-buy="${b.id}" ${full ? 'disabled title="Alle Stellplätze belegt"' : ''}>Zug kaufen</button>
           </div>
           <p class="muted">Danach lässt sich der Zug unter <b>Züge → Umbauen</b> beliebig zusammenstellen.</p>
@@ -968,7 +1259,7 @@ function basesHTML(): string {
   const start = m.bases.length
     ? ''
     : `<p><b>So geht es los:</b> Gründe deine erste Basis – kostenlos an einem kleinen Bahnhof oder einer kleinen
-         Straßenbahnhaltestelle (Klasse 6–7). Kaufe dort einen günstigen Einsteigerzug, plane im Reiter <b>Zugläufe</b>
+         Straßenbahnhaltestelle (Klasse 6–7). Dort steht gleich ein Einsteigerzug für dich bereit. Plane im Reiter <b>Zugläufe</b>
          eine kurze Linie und schicke den Zug los. Die Rückfahrt ist ein eigener Zuglauf.</p>
        <p class="muted">Fahrgäste gibt es nur zwischen Stationen, die ein Zuglauf verbindet. Anfangs kommen wenige –
          je öfter du fährst, desto mehr.</p>`;
@@ -1007,12 +1298,21 @@ function lineButton(c: LineChoice, i: number): string {
     c.preview
       .map((s) => graph.stopAt(graph.exit(s)))
       .filter((s) => s !== undefined && !graph.zoneOf(s.node))
-      .map((s) => s!.station),
+      // mit Gleis, damit man z. B. in einer Wendeschleife sieht, welcher Bahnsteig zuerst kommt
+      .map((s) => (s!.trackRef ? `${s!.station} Gl. ${s!.trackRef}` : s!.station)),
   );
   const end = c.preview[c.preview.length - 1];
   const zone = graph.entersZone(end);
   const onward = graph.continuations(end).length;
-  const until = zone ? `bis ${esc(zone.name)}` : onward === 0 ? 'bis Gleisende' : 'bis zur nächsten Weiche';
+  const here = view && 'zone' in view ? view.zone : undefined;
+  const until =
+    zone && zone.id === here?.id
+      ? 'durch die Schleife zurück in diesen Bereich'
+      : zone
+        ? `bis ${esc(zone.name)}`
+        : onward === 0
+          ? 'bis Gleisende'
+          : 'bis zur nächsten Weiche';
   const via = stopsOnWay.length ? `über ${esc(stopsOnWay.slice(0, 3).join(', '))}${stopsOnWay.length > 3 ? ' …' : ''} · ` : '';
   // Name der Strecke hinter der Ausfahrt bzw. Weiche: ab dem letzten angehängten Schritt
   // (Ausfahrtsgleis) das erste Gleis mit Namen.
@@ -1022,7 +1322,7 @@ function lineButton(c: LineChoice, i: number): string {
     .find((n) => n);
   return `<button class="option" data-option="${i}">
       <span class="swatch" style="background:${OPTION_COLORS[i % OPTION_COLORS.length]}"></span>
-      <span>${name ? `<b>${esc(name)}</b><br>` : ''}<span class="muted">${via}${until}, ${km(graph.length(c.preview))}</span></span>
+      <span>${name ? `<b>${esc(name)}</b><br>` : ''}${c.side ? `<b>${esc(c.side)}</b><br>` : ''}<span class="muted">${via}${until}, ${km(graph.length(c.preview))}</span></span>
     </button>`;
 }
 
@@ -1097,7 +1397,7 @@ function planningHTML(): string {
 
 function bindPanel() {
   const on = (sel: string, fn: (el: HTMLElement) => void) =>
-    content.querySelectorAll<HTMLElement>(sel).forEach((el) => el.addEventListener('click', () => fn(el)));
+    qa(sel).forEach((el) => el.addEventListener('click', () => fn(el)));
   const afterChange = () => {
     render();
     followTip();
@@ -1110,9 +1410,19 @@ function bindPanel() {
     void onLogin(String(new FormData(e.target as HTMLFormElement).get('name') ?? '').trim());
   });
   on('[data-logout]', onLogout);
+  on('[data-open]', (el) => {
+    const id = Number(el.dataset.open);
+    openDetail(detailVehicle === id ? null : id);
+  });
+  on('[data-dialog-close]', () => openDetail(null));
   on('[data-tab]', (el) => {
     tab = el.dataset.tab as Tab;
-    if (tab === 'account') ledger = null; // frisch laden
+    if (tab !== 'fleet') detailVehicle = null;
+    if (tab === 'account') {
+      ledger = null; // frisch laden
+      unlocks = null;
+    }
+    if (tab === 'takt') schedules = null;
     message = null;
     pickingBase = false;
     render();
@@ -1133,7 +1443,7 @@ function bindPanel() {
     loadShown = loadShown === id ? null : id;
     render();
   });
-  content.querySelectorAll('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
+  qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
   on('[data-follow]', (el) => {
     const id = Number(el.dataset.follow);
     if (followRun === id) stopFollow();
@@ -1158,7 +1468,7 @@ function bindPanel() {
     render();
   });
   on('[data-add]', (el) => {
-    const id = content.querySelector<HTMLSelectElement>('[data-add-unit]')?.value;
+    const id = dialog.querySelector<HTMLSelectElement>('[data-add-unit]')?.value;
     if (!id) return;
     if (el.dataset.add === 'front') editing!.units.unshift(id);
     else editing!.units.push(id);
@@ -1176,6 +1486,83 @@ function bindPanel() {
   on('[data-sell]', (el) => {
     const v = me?.vehicles.find((x) => x.id === Number(el.dataset.sell));
     if (v && confirm(`${v.name} für ${eur(v.value)} verkaufen?`)) void act(() => api.sellVehicle(v.id), `${v.name} verkauft.`);
+  });
+  // Freischaltungen und Takt
+  on('[data-unlock]', (el) => {
+    const u = unlocks?.unlocks.find((x) => x.id === el.dataset.unlock);
+    if (!u || !confirm(`„${u.name}“ für ${eur(u.price ?? 0)} freischalten?`)) return;
+    void act(async () => {
+      await api.buyUnlock(u.id);
+      unlocks = null;
+    }, `${u.name} freigeschaltet.`);
+  });
+  on('[data-draft-add]', () => {
+    readDraftForm();
+    const id = Number(content.querySelector<HTMLSelectElement>('[data-draft-route]')?.value);
+    if (id) draftRoutes.push(id);
+    render();
+  });
+  on('[data-draft-remove]', (el) => {
+    readDraftForm();
+    draftRoutes.splice(Number(el.dataset.draftRemove), 1);
+    render();
+  });
+  on('[data-sched-edit]', (el) => {
+    const s = schedules?.find((x) => x.id === Number(el.dataset.schedEdit));
+    if (!s) return;
+    draft = { id: s.id, name: s.name, interval: s.interval_min, offset: s.offset_min, vehicles: s.vehicles.map((v) => v.vehicle_id) };
+    draftRoutes = [...s.routes];
+    render();
+    content.querySelector('#schedule')?.scrollIntoView({ behavior: 'smooth' });
+  });
+  on('[data-sched-cancel]', () => {
+    resetDraft();
+    render();
+  });
+  on('[data-sched-toggle]', (el) => {
+    const [id, active] = el.dataset.schedToggle!.split(':').map(Number);
+    void act(async () => {
+      await api.setScheduleActive(id, active === 1);
+      schedules = null;
+    });
+  });
+  on('[data-sched-delete]', (el) => {
+    const s = schedules?.find((x) => x.id === Number(el.dataset.schedDelete));
+    if (!s || !confirm(`Umlauf „${s.name}“ löschen? Die Züge bleiben, wo sie sind.`)) return;
+    void act(async () => {
+      await api.deleteSchedule(s.id);
+      if (draft.id === s.id) resetDraft();
+      schedules = null;
+    }, 'Umlauf gelöscht.');
+  });
+  // Hinweis zur Zahl der Züge aktuell halten
+  const schedForm = content.querySelector<HTMLFormElement>('#schedule');
+  if (schedForm) {
+    schedForm.addEventListener('input', () => void updateCycleHint());
+    void updateCycleHint();
+  }
+  content.querySelector<HTMLFormElement>('#schedule')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    readDraftForm();
+    const req = {
+      name: draft.name.trim(),
+      routes: [...draftRoutes],
+      interval_min: draft.interval,
+      offset_min: draft.offset,
+      vehicles: [...draft.vehicles],
+    };
+    const id = draft.id;
+    void act(
+      async () => {
+        if (id === null) await api.createSchedule(req);
+        else await api.updateSchedule(id, req);
+        resetDraft();
+        schedules = null;
+      },
+      id === null
+        ? `Umlauf „${req.name}“ angelegt – die erste Abfahrt kommt mit dem nächsten Takt.`
+        : `Umlauf „${req.name}“ geändert – gilt ab der nächsten Taktabfahrt.`,
+    );
   });
   on('[data-fix]', (el) => {
     void act(async () => {
@@ -1252,8 +1639,14 @@ function bindPanel() {
   const hover = (sel: string, source: string, attr: string) =>
     content.querySelectorAll<HTMLElement>(sel).forEach((el) => {
       const id = Number(el.dataset[attr]);
-      el.addEventListener('mouseenter', () => map.setFeatureState({ source, id }, { hover: true }));
-      el.addEventListener('mouseleave', () => map.setFeatureState({ source, id }, { hover: false }));
+      el.addEventListener('mouseenter', () => {
+        map.setFeatureState({ source, id }, { hover: true });
+        if (source === 'candidates') highlightOption(id);
+      });
+      el.addEventListener('mouseleave', () => {
+        map.setFeatureState({ source, id }, { hover: false });
+        if (source === 'candidates') highlightOption(null);
+      });
     });
   hover('[data-option]', 'candidates', 'option');
   hover('[data-halt-choice]', 'zone-halts', 'haltChoice');
@@ -1285,3 +1678,8 @@ const presetPrice = (p: Preset) => p.units.reduce((s, id) => s + (catalog.get(id
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+
+// Esc schließt das Detailfenster
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && detailVehicle !== null) openDetail(null);
+});

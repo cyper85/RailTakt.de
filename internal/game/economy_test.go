@@ -56,3 +56,27 @@ func TestTrackFee(t *testing.T) {
 		t.Errorf("Schienenbus auf 10 km Nebenbahn kostet %d Cent", branch.Total)
 	}
 }
+
+func TestUnlocks(t *testing.T) {
+	p := Progress{Passengers: 999, Bought: map[string]bool{}}
+	if p.Has(UnlockSchedule) {
+		t.Error("Takt schon vor 1000 Fahrgästen frei")
+	}
+	p.Passengers = 1000
+	if !p.Has(UnlockSchedule) {
+		t.Error("Takt nach 1000 Fahrgästen nicht frei")
+	}
+	if ok, _ := p.CanBuy(UnlockSchedule); ok {
+		t.Error("Takt darf nicht käuflich sein")
+	}
+	if ok, _ := p.CanBuy(UnlockExpress); ok {
+		t.Error("Schnellzüge ohne Elektrozüge kaufbar")
+	}
+	if miss := p.MissingUnlock([]string{"schienenbus", "et_regio"}); miss != UnlockElectric {
+		t.Errorf("fehlende Freischaltung %q", miss)
+	}
+	p.Bought[UnlockElectric] = true
+	if ok, why := p.CanBuy(UnlockExpress); !ok {
+		t.Errorf("Schnellzüge nicht kaufbar: %s", why)
+	}
+}
