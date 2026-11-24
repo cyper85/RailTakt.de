@@ -66,6 +66,9 @@ type Schedule struct {
 	IntervalMin int                `json:"interval_min"`
 	OffsetMin   int                `json:"offset_min"`
 	Active      bool               `json:"active"`
+	HourFrom    int                `json:"hour_from"` // Betriebszeit ab (Stunde, Spielzeit)
+	HourTo      int                `json:"hour_to"`   // bis (ausschließlich); über Mitternacht, wenn kleiner als HourFrom
+	Days        int                `json:"days"`      // Wochentage, Bit 0 = Montag
 	LastSlot    *int64             `json:"-"`
 	Vehicles    []ScheduleVehicle  `json:"vehicles"`
 	Log         []ScheduleLogEntry `json:"log"`
@@ -85,9 +88,9 @@ type ScheduleLogEntry struct {
 func InsertSchedule(ctx context.Context, db Querier, s *Schedule) error {
 	routes, _ := json.Marshal(s.Routes)
 	if err := db.QueryRow(ctx, `
-		INSERT INTO game.schedule (player_id, name, routes, interval_min, offset_min, active, last_slot)
-		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.Active, s.LastSlot).Scan(&s.ID); err != nil {
+		INSERT INTO game.schedule (player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+		s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.Active, s.LastSlot, s.HourFrom, s.HourTo, s.Days).Scan(&s.ID); err != nil {
 		return err
 	}
 	for _, v := range s.Vehicles {
@@ -103,7 +106,7 @@ func InsertSchedule(ctx context.Context, db Querier, s *Schedule) error {
 // den letzten Protokolleinträgen.
 func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot
+		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days
 		FROM game.schedule WHERE ($1 = 0 AND active) OR player_id = $1 ORDER BY id`, playerID)
 	if err != nil {
 		return nil, err
@@ -113,7 +116,7 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	for rows.Next() {
 		s := &Schedule{Vehicles: []ScheduleVehicle{}, Log: []ScheduleLogEntry{}}
 		var routes []byte
-		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot); err != nil {
+		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -214,9 +217,10 @@ func LogSchedule(ctx context.Context, db Querier, scheduleID int, text string, o
 func UpdateSchedule(ctx context.Context, db Querier, s *Schedule) (bool, error) {
 	routes, _ := json.Marshal(s.Routes)
 	tag, err := db.Exec(ctx, `
-		UPDATE game.schedule SET name = $3, routes = $4, interval_min = $5, offset_min = $6, last_slot = $7
+		UPDATE game.schedule SET name = $3, routes = $4, interval_min = $5, offset_min = $6, last_slot = $7,
+		       hour_from = $8, hour_to = $9, days = $10
 		WHERE id = $1 AND player_id = $2`,
-		s.ID, s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.LastSlot)
+		s.ID, s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.LastSlot, s.HourFrom, s.HourTo, s.Days)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}

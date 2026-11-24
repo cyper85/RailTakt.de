@@ -16,6 +16,8 @@ type Options struct {
 	// MinTransitionAngle: Mindestwinkel zwischen zwei Gleisstücken, damit ein Zug von
 	// einem ins andere fahren darf. 180° = geradeaus, ~0° = Spitzkehre.
 	MinTransitionAngle float64
+	// FreightSites: mögliche Güterkunden; ihre Anschlussgleis-Enden werden Ladestellen.
+	FreightSites []FreightSite
 }
 
 func DefaultOptions() Options {
@@ -49,6 +51,7 @@ type builder struct {
 	trackType     map[int64]string // Gleisart (railway=…) am Node
 	adj           map[int64][]halfEdge
 	stopNodes     map[int64]bool
+	freightNodes  map[int64]bool      // Ladestellen der Güterkunden (zählen nicht als Bahnsteig)
 	ends          map[int64][]PathEnd // Pfad-Enden je Knoten
 	nextGenID     int64
 	issueCount    map[string]int
@@ -65,15 +68,16 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 			Nodes: make(map[int64]*Node),
 			Stats: make(map[string]int),
 		},
-		onTrack:     make(map[int64]bool),
-		onTram:      make(map[int64]bool),
-		trackDegree: make(map[int64]int),
-		trackType:   make(map[int64]string),
-		adj:         make(map[int64][]halfEdge),
-		stopNodes:   make(map[int64]bool),
-		ends:        make(map[int64][]PathEnd),
-		nextGenID:   -1,
-		issueCount:  make(map[string]int),
+		onTrack:      make(map[int64]bool),
+		onTram:       make(map[int64]bool),
+		trackDegree:  make(map[int64]int),
+		trackType:    make(map[int64]string),
+		adj:          make(map[int64][]halfEdge),
+		stopNodes:    make(map[int64]bool),
+		freightNodes: make(map[int64]bool),
+		ends:         make(map[int64][]PathEnd),
+		nextGenID:    -1,
+		issueCount:   make(map[string]int),
 	}
 
 	b.selectTracks()
@@ -81,6 +85,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 		return nil, fmt.Errorf("keine Gleise in den Daten gefunden")
 	}
 	b.resolveStations()
+	b.resolveFreight()
 	b.buildAdjacency()
 	b.classifyNodes()
 	b.buildPaths()

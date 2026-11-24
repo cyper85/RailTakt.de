@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"trainsimulator/internal/freight"
 	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
@@ -24,8 +25,9 @@ type economy struct {
 	pool    *pgxpool.Pool
 	cache   *graphCache
 	engine  *traffic.Engine
-	mu      sync.Mutex // ein Durchlauf zur Zeit
-	version string     // Importstand, dessen Stationen das Modell kennt
+	cargo   *freight.Engine // Gütermodell
+	mu      sync.Mutex      // ein Durchlauf zur Zeit
+	version string          // Importstand, dessen Stationen das Modell kennt
 }
 
 const (
@@ -34,12 +36,17 @@ const (
 )
 
 func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*economy, error) {
-	e := &economy{pool: pool, cache: cache, engine: traffic.NewEngine()}
+	e := &economy{pool: pool, cache: cache, engine: traffic.NewEngine(), cargo: freight.NewEngine()}
 	snap, err := store.LoadTrafficState(ctx, pool)
 	if err != nil {
 		return nil, err
 	}
 	e.engine.Restore(snap)
+	fsnap, err := store.LoadFreightState(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	e.cargo.Restore(fsnap)
 	if err := e.refresh(ctx, true); err != nil {
 		return nil, err
 	}
@@ -88,6 +95,9 @@ func (e *economy) save(ctx context.Context) {
 	if err := store.SaveTrafficState(ctx, e.pool, e.engine.Snapshot(gameNow())); err != nil {
 		log.Printf("Fahrgastmodell sichern: %v", err)
 	}
+	if err := store.SaveFreightState(ctx, e.pool, e.cargo.Snapshot()); err != nil {
+		log.Printf("Gütermodell sichern: %v", err)
+	}
 }
 
 func gameNow() float64 { return game.GameTime(time.Now()) }
@@ -103,6 +113,7 @@ func (e *economy) refresh(ctx context.Context, force bool) error {
 	defer e.mu.Unlock()
 	if force || g.Version != e.version {
 		e.engine.SetStations(trafficStations(g))
+		e.cargo.SetCustomers(gameNow(), freightCustomers(g))
 		e.version = g.Version
 	}
 	return e.loadRoutes(ctx, g)
@@ -158,8 +169,22 @@ func haltKeys(g *network.Graph, r network.Route) []string {
 func trafficStations(g *network.Graph) []traffic.Station {
 	out := make([]traffic.Station, 0, len(g.Stations))
 	for _, s := range g.Stations {
+		if s.Freight() {
+			continue // Güterkunden haben keine Fahrgäste
+		}
 		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
 			Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure})
+	}
+	return out
+}
+
+func freightCustomers(g *network.Graph) []freight.Customer {
+	var out []freight.Customer
+	for _, s := range g.Stations {
+		if s.Freight() {
+			out = append(out, freight.Customer{Key: s.Key, Name: s.Name, Category: s.FreightCat,
+				Lon: s.Lon, Lat: s.Lat, AreaHa: s.FreightAreaHa})
+		}
 	}
 	return out
 }
@@ -200,8 +225,20 @@ func (e *economy) process(ctx context.Context) error {
 		})
 		r.Load = res.Load
 		revenue := game.Euro(res.Revenue)
+		var cargo freight.HaltResult
+		if len(r.CargoCap) > 0 || len(r.Cargo) > 0 {
+			cargo = e.cargo.Halt(freight.HaltInput{
+				Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Cargo, Capacity: r.CargoCap,
+			})
+			r.Cargo = cargo.Load
+		}
+		freightRevenue := game.Euro(cargo.Revenue)
 		err := inTx(ctx, e.pool, func(tx pgx.Tx) error {
-			if err := store.SaveRunProgress(ctx, tx, r.ID, ev.index+1, res.Load, revenue, res.Boarded); err != nil {
+			if err := store.SaveRunProgress(ctx, tx, r.ID, ev.index+1, res.Load, revenue+freightRevenue, res.Boarded,
+				r.Cargo, cargo.Loaded); err != nil {
+				return err
+			}
+			if err := store.BookFreight(ctx, tx, r.PlayerID, r.ID, freightRevenue, "Fracht: "+r.RouteName); err != nil {
 				return err
 			}
 			return store.BookFares(ctx, tx, r.PlayerID, r.ID, revenue, "Fahrgeld: "+r.RouteName)

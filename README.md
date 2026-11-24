@@ -20,6 +20,9 @@ docker compose run --rm osmium sh scripts/prepare-data.sh
 # 2b. Umgebungsdaten für die Bahnhofsgröße (Gebäude, Flächennutzung, Orte, Freizeitziele)
 docker compose run --rm osmium sh scripts/prepare-context.sh
 
+# 2c. Flächen möglicher Güterkunden (Industrie, Werke, Steinbrüche, Silos …)
+docker compose run --rm osmium sh scripts/prepare-freight.sh
+
 # 3. Datenbank starten und Netz importieren
 docker compose up -d db
 docker compose run --rm go go run ./cmd/importer
@@ -45,6 +48,7 @@ Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typech
 | `internal/osmdata`   | PBF-Datei in den Speicher laden |
 | `internal/topology`  | Import: Knoten, Pfade, Übergänge, Stationen/Haltepositionen, Signale |
 | `internal/network`   | Netz zur Laufzeit: Fortsetzungen, Zuglauf prüfen, stabil verankern und nachbauen |
+| `internal/freight`   | Güterverkehr: Kundenerkennung (Flächen an Anschlussgleisen), Waren, Gütermodell |
 | `internal/store`     | Datenbankschemata (`net`, `custom`, `game`) und Zugriff |
 | `frontend/`          | Zugplaner (TypeScript + Vite + MapLibre), Build nach `web/play/` |
 | `web/`               | Startseite; `web/inspector/` = Netz-Inspektor zum Prüfen der Importdaten |

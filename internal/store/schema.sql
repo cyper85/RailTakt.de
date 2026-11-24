@@ -54,6 +54,9 @@ CREATE TABLE net.station (
     top_leisure text,
     size_score  double precision,
     size_class  int,                         -- 1 sehr groß … 7 sehr klein
+    kind        text NOT NULL DEFAULT 'passenger', -- passenger | freight (Güterkunde)
+    freight_cat text,                        -- Kundenart (siehe internal/freight)
+    freight_area_ha double precision,        -- Fläche des Kunden
     geom     geometry(Point, 4326) NOT NULL
 );
 
@@ -123,4 +126,17 @@ CREATE TABLE IF NOT EXISTS custom.stop_position_override (
     geom        geometry(Point, 4326) NOT NULL,   -- gewünschte Position (wird aufs Gleis gelegt)
     note        text,
     created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Korrekturen der Güterkunden: Kundenart oder Name festlegen bzw. Fläche ausschließen.
+-- Verankert über das OSM-Objekt der Fläche (siehe scripts/prepare-freight.sh).
+CREATE TABLE IF NOT EXISTS custom.freight_override (
+    osm_type   text NOT NULL,
+    osm_id     bigint NOT NULL,
+    category   text,                 -- leer = automatisch erkannt
+    name       text,                 -- leer = aus OSM
+    exclude    boolean NOT NULL DEFAULT false,
+    note       text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (osm_type, osm_id)
 );

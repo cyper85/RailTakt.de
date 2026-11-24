@@ -32,6 +32,7 @@ export class TrainOverlay {
   private readonly ctx: CanvasRenderingContext2D;
   private hits: Hit[] = [];
   waiting: WaitingLabel[] = [];
+  freight: WaitingLabel[] = []; // wartende Wagenladungen an Ladestellen
 
   constructor(
     private readonly map: maplibregl.Map,
@@ -85,6 +86,11 @@ export class TrainOverlay {
         if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
         this.badge(s.x + 8, s.y - 16, `👤 ${wl.n}`, '#fff7ed', '#c2410c');
       }
+      for (const fl of map.getZoom() >= 12 ? this.freight : []) {
+        const s = px(fl.coord);
+        if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
+        this.badge(s.x + 8, s.y - 16, `▣ ${fl.n} Wg`, '#fef3c7', '#92400e');
+      }
     }
     // Besetzung der Züge (über den Zügen, nach dem Zeichnen)
     const occupancy = () => {
@@ -95,7 +101,13 @@ export class TrainOverlay {
           this.badge(s.x + 10, s.y + 10, '⚠ Störung', '#b91c1c', '#ffffff');
           continue;
         }
-        if (!labels || !p.run.capacity) continue;
+        if (!labels) continue;
+        const wagons = Object.values(p.run.cargo_capacity ?? {}).reduce((a, n) => a + n, 0);
+        if (!p.run.capacity && wagons) {
+          this.badge(s.x + 10, s.y + 10, `${p.run.wagons}/${wagons} Wg`, '#fef3c7', '#92400e');
+          continue;
+        }
+        if (!p.run.capacity) continue;
         const full = p.run.on_board >= p.run.capacity - 0.5;
         this.badge(s.x + 10, s.y + 10, `${Math.round(p.run.on_board)}/${p.run.capacity}`, full ? '#fee2e2' : '#eff6ff', full ? '#b91c1c' : '#1d4ed8');
       }

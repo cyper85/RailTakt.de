@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"trainsimulator/internal/freight"
 	"trainsimulator/internal/traffic"
 )
 
@@ -98,6 +99,8 @@ type PendingRun struct {
 	HaltsDone  int
 	Load       []traffic.Group
 	Capacity   int
+	Cargo      []freight.Lot
+	CargoCap   map[string]int
 }
 
 // ListPendingRuns liefert alle Fahrten, deren Halte noch nicht alle abgerechnet sind.
@@ -105,7 +108,7 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 	rows, err := db.Query(ctx, `
 		SELECT id, player_id, route_name, departed_at, halt_keys,
 		       (SELECT coalesce(json_agg((h->>'arr')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(profile->'halts') WITH ORDINALITY AS t(h, i)),
-		       halts_done, load, capacity
+		       halts_done, load, capacity, cargo, cargo_capacity
 		FROM game.run
 		WHERE halt_keys IS NOT NULL AND halts_done < jsonb_array_length(halt_keys)`)
 	if err != nil {
@@ -115,11 +118,11 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 	var out []*PendingRun
 	for rows.Next() {
 		r := &PendingRun{}
-		var keys, arr, load []byte
-		if err := rows.Scan(&r.ID, &r.PlayerID, &r.RouteName, &r.DepartedAt, &keys, &arr, &r.HaltsDone, &load, &r.Capacity); err != nil {
+		var keys, arr, load, cargo, cargoCap []byte
+		if err := rows.Scan(&r.ID, &r.PlayerID, &r.RouteName, &r.DepartedAt, &keys, &arr, &r.HaltsDone, &load, &r.Capacity, &cargo, &cargoCap); err != nil {
 			return nil, err
 		}
-		if err := unmarshalAll(keys, &r.HaltKeys, arr, &r.HaltArr, load, &r.Load); err != nil {
+		if err := unmarshalAll(keys, &r.HaltKeys, arr, &r.HaltArr, load, &r.Load, cargo, &r.Cargo, cargoCap, &r.CargoCap); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -128,11 +131,14 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 }
 
 // SaveRunProgress speichert den Stand einer Fahrt nach einem Halt.
-func SaveRunProgress(ctx context.Context, db Querier, runID, haltsDone int, load []traffic.Group, revenue int64, boarded float64) error {
+func SaveRunProgress(ctx context.Context, db Querier, runID, haltsDone int, load []traffic.Group, revenue int64, boarded float64,
+	cargo []freight.Lot, loaded int) error {
 	raw, _ := json.Marshal(nonNil(load))
+	craw, _ := json.Marshal(nonNil(cargo))
 	_, err := db.Exec(ctx, `
-		UPDATE game.run SET halts_done = $2, load = $3, revenue = revenue + $4, passengers = passengers + $5 WHERE id = $1`,
-		runID, haltsDone, raw, revenue, boarded)
+		UPDATE game.run SET halts_done = $2, load = $3, revenue = revenue + $4, passengers = passengers + $5,
+		       cargo = $6, wagons_loaded = wagons_loaded + $7 WHERE id = $1`,
+		runID, haltsDone, raw, revenue, boarded, craw, loaded)
 	return err
 }
 
@@ -177,4 +183,62 @@ func RunLoad(ctx context.Context, db Querier, runID int) ([]traffic.Group, int, 
 	var load []traffic.Group
 	err = json.Unmarshal(raw, &load)
 	return load, capacity, err
+}
+
+// ── Zustand des Gütermodells ─────────────────────────────────────────────────
+
+func SaveFreightState(ctx context.Context, db Querier, s freight.Snapshot) error {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		INSERT INTO game.traffic_state (id, data, saved_at) VALUES (2, $1, now())
+		ON CONFLICT (id) DO UPDATE SET data = excluded.data, saved_at = now()`, raw)
+	return err
+}
+
+func LoadFreightState(ctx context.Context, db Querier) (freight.Snapshot, error) {
+	var s freight.Snapshot
+	var raw []byte
+	err := db.QueryRow(ctx, `SELECT data FROM game.traffic_state WHERE id = 2`).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	err = json.Unmarshal(raw, &s)
+	return s, err
+}
+
+// RunCargo liefert die Wagenladungen und Güterwagen einer Fahrt.
+func RunCargo(ctx context.Context, db Querier, runID int) ([]freight.Lot, map[string]int, error) {
+	var raw, capRaw []byte
+	err := db.QueryRow(ctx, `SELECT cargo, cargo_capacity FROM game.run WHERE id = $1`, runID).Scan(&raw, &capRaw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var lots []freight.Lot
+	var capacity map[string]int
+	err = unmarshalAll(raw, &lots, capRaw, &capacity)
+	return lots, capacity, err
+}
+
+// BookFreight schreibt Fracht gut – wie BookFares eine wachsende Buchung je Fahrt.
+func BookFreight(ctx context.Context, db Querier, playerID, runID int, amount int64, text string) error {
+	if amount == 0 {
+		return nil
+	}
+	if _, err := db.Exec(ctx, `UPDATE game.player SET money = money + $2 WHERE id = $1`, playerID, amount); err != nil {
+		return err
+	}
+	_, err := db.Exec(ctx, `
+		INSERT INTO game.ledger (player_id, amount, kind, text, run_id) VALUES ($1,$2,'freight',$3,$4)
+		ON CONFLICT (run_id) WHERE kind = 'freight' DO UPDATE SET amount = game.ledger.amount + excluded.amount, at = now()`,
+		playerID, amount, text, runID)
+	return err
 }

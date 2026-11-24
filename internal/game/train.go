@@ -48,6 +48,9 @@ func NewTrain(ids []string, gauge string) (Train, error) {
 	if !slices.ContainsFunc(t.Units, UnitType.Powered) {
 		return Train{}, errors.New("der Zug braucht eine Lok oder einen Triebwagen")
 	}
+	if err := checkCoupling(t.Units); err != nil {
+		return Train{}, err
+	}
 	if l, limit := t.Length(), maxTrainLength[t.Mode()]; l > limit {
 		return Train{}, fmt.Errorf("Zug ist mit %.0f m zu lang (höchstens %.0f m)", l, limit)
 	}
@@ -129,7 +132,7 @@ func (t Train) Dwell() float64 {
 }
 
 // CabBothEnds: Führerstand vorne und hinten → wenden ohne Umsetzen (Wendezug, Triebwagen).
-func (t Train) CabBothEnds() bool { return t.Units[0].Cab() && t.Units[len(t.Units)-1].Cab() }
+func (t Train) CabBothEnds() bool { return t.Units[0].FrontCab() && t.Units[len(t.Units)-1].RearCab() }
 
 // NeedsCatenary: Alle Antriebe sind elektrisch → nur unter Fahrdraht.
 func (t Train) NeedsCatenary() bool {
@@ -156,6 +159,21 @@ func (t Train) Capacity() int {
 		n += u.Seats + u.Standing
 	}
 	return n
+}
+
+// CargoCapacity: Güterwagen je Ladegattung (nil, wenn der Zug keine hat).
+func (t Train) CargoCapacity() map[string]int {
+	var out map[string]int
+	for _, u := range t.Units {
+		if u.Cargo == "" {
+			continue
+		}
+		if out == nil {
+			out = map[string]int{}
+		}
+		out[u.Cargo]++
+	}
+	return out
 }
 
 // Price: Neupreis aller Fahrzeuge in Euro.
@@ -219,9 +237,18 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 			continue
 		}
 		rev := Reversal{Pos: i, RunAround: !t.CabBothEnds()}
+		if rev.RunAround && t.Mode() == ModeTram {
+			name := "freier Strecke"
+			if s := g.StopAt(g.Exit(cur)); s != nil {
+				name = s.Name
+			}
+			return nil, fmt.Errorf("Wenden in %s nicht möglich: Die Straßenbahn hat hinten keinen Führerstand (Beiwagen oder "+
+				"Einrichtungswagen) – sie wendet nur in einer Wendeschleife; oder hänge hinten einen Zweirichtungs-Triebwagen an", name)
+		}
 		if rev.RunAround {
 			node := g.Exit(cur)
-			if g.ZoneOf(node) == nil {
+			// An einer Ladestelle wird ohnehin rangiert – dort darf die Lok umsetzen.
+			if g.ZoneOf(node) == nil && !g.StationAt(node).Freight() {
 				name := "freier Strecke"
 				if s := g.StopAt(node); s != nil {
 					name = s.Name
@@ -233,4 +260,57 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 		revs = append(revs, rev)
 	}
 	return revs, nil
+}
+
+// couplingRules: Grenzen je Kupplungsfamilie. Exact: nur genau diese Reihenfolge (fest gekuppelt).
+var couplingRules = map[string]struct {
+	MaxPowered, MaxCars int
+	Exact               []string
+}{
+	"gotha57": {MaxPowered: 2, MaxCars: 2},
+	"gotha62": {MaxPowered: 2, MaxCars: 2},
+	"g4_65":   {Exact: []string{"g4_65_a", "g4_65_b"}},
+}
+
+// checkCoupling: Fahrzeuge einer Kupplungsfamilie passen nur untereinander zusammen.
+func checkCoupling(units []UnitType) error {
+	family := ""
+	for _, u := range units {
+		if u.Coupling != "" {
+			family = u.Coupling
+			break
+		}
+	}
+	if family == "" {
+		return nil
+	}
+	powered, cars := 0, 0
+	for _, u := range units {
+		if u.Coupling != family {
+			return fmt.Errorf("%s und %s lassen sich nicht kuppeln", units[0].Name, u.Name)
+		}
+		if u.Powered() {
+			powered++
+		} else {
+			cars++
+		}
+	}
+	rule := couplingRules[family]
+	if rule.Exact != nil {
+		ids := make([]string, len(units))
+		for i, u := range units {
+			ids[i] = u.ID
+		}
+		if !slices.Equal(ids, rule.Exact) {
+			return fmt.Errorf("%s gibt es nur als Ganzes (beide Hälften, vordere zuerst) und ohne weitere Fahrzeuge", strings.TrimSuffix(units[0].Name, " (vordere Hälfte)"))
+		}
+		return nil
+	}
+	if rule.MaxPowered > 0 && powered > rule.MaxPowered {
+		return fmt.Errorf("höchstens %d Triebwagen in einem Zug", rule.MaxPowered)
+	}
+	if cars > rule.MaxCars {
+		return fmt.Errorf("höchstens %d Beiwagen in einem Zug", rule.MaxCars)
+	}
+	return nil
 }

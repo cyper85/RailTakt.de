@@ -61,13 +61,13 @@ func (b *builder) buildSignals() {
 		}
 
 		// Ausfahrsignale hinter Haltepositionen, in beide Richtungen.
-		if b.stopNodes[p.From] {
+		if b.passengerStop(p.From) {
 			off := min(virtualStopOffset, p.Length/2)
 			if !b.hasBlockSignal(p, +1, 0, realStopSearch) {
 				b.addVirtual(p, off, +1)
 			}
 		}
-		if b.stopNodes[p.To] {
+		if b.passengerStop(p.To) {
 			off := max(p.Length-virtualStopOffset, p.Length/2)
 			if !b.hasBlockSignal(p, -1, p.Length-realStopSearch, p.Length) {
 				b.addVirtual(p, off, -1)

@@ -31,10 +31,28 @@ func main() {
 	dryRun := flag.Bool("dry-run", false, "nur berechnen, nicht in die Datenbank schreiben")
 	buildings := flag.String("buildings", "data/buildings-thueringen.osm.pbf", "Gebäude (scripts/prepare-context.sh)")
 	contextData := flag.String("context", "data/context-thueringen.geojsonseq", "Flächennutzung, Orte, Freizeitziele")
+	freightData := flag.String("freight", "data/freight-thueringen.geojsonseq", "Flächen möglicher Güterkunden (scripts/prepare-freight.sh)")
 	flag.Parse()
 
 	if err := parseBBox(*bbox, &opts.BBox); err != nil {
 		log.Fatalf("-bbox: %v", err)
+	}
+
+	ctx := context.Background()
+	var pool *pgxpool.Pool
+	if url := os.Getenv("DATABASE_URL"); url != "" {
+		p, err := pgxpool.New(ctx, url)
+		if err != nil {
+			log.Fatalf("Datenbank: %v", err)
+		}
+		defer p.Close()
+		pool = p
+	}
+	if sites, err := loadFreightSites(ctx, pool, *freightData, *contextData, opts); err != nil {
+		log.Printf("Güterkunden übersprungen: %v", err)
+	} else {
+		opts.FreightSites = sites
+		log.Printf("Güterkunden: %d mögliche Flächen", len(sites))
 	}
 
 	start := time.Now()
@@ -63,12 +81,9 @@ func main() {
 	if *dryRun {
 		return
 	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
-	if err != nil {
-		log.Fatalf("Datenbank: %v", err)
+	if pool == nil {
+		log.Fatal("DATABASE_URL fehlt")
 	}
-	defer pool.Close()
 
 	t = time.Now()
 	if err := store.WriteNetwork(ctx, pool, net); err != nil {
@@ -93,6 +108,9 @@ func computeSizes(net *topology.Network, opts topology.Options, buildingsPath, c
 	}
 	var stations []demand.Station
 	for _, st := range net.Stations {
+		if st.Kind == "freight" {
+			continue // Güterkunden haben keine Fahrgäste
+		}
 		pts := points[st.ID]
 		if len(pts) == 0 {
 			pts = []geo.Point{st.Point}
@@ -108,6 +126,9 @@ func computeSizes(net *topology.Network, opts topology.Options, buildingsPath, c
 		net.Stats["size."+k] = v
 	}
 	for _, st := range net.Stations {
+		if st.Kind == "freight" {
+			continue
+		}
 		r := results[st.ID]
 		st.Residents, st.Jobs, st.Leisure, st.SizeScore = r.Residents, r.Jobs, r.Leisure, r.Score
 		st.TopLeisure, st.SizeClass = r.TopLeisure, r.Class

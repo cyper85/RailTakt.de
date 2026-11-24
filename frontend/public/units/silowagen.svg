@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 30" width="140" height="30">
+  <title>Silowagen – Draufsicht (1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="138" height="28" fill="#d6d3d1" rx="3" stroke="#57534e" stroke-width="1.5"/>
+  <rect x="8" y="4" width="124" height="22" fill="#e7e5e4" rx="10"/>
+  <circle cx="35" cy="15" r="4" fill="#a8a29e" stroke="#57534e"/>
+  <circle cx="70" cy="15" r="4" fill="#a8a29e" stroke="#57534e"/>
+  <circle cx="105" cy="15" r="4" fill="#a8a29e" stroke="#57534e"/>
+  <rect x="10" y="14" width="120" height="2" fill="#78716c"/>
+</svg>

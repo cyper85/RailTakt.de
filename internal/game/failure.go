@@ -21,7 +21,7 @@ const (
 )
 
 // Verschleiß je Kilometer: alte Einsteigerfahrzeuge viermal so schnell.
-var wearPerKm = map[string]float64{"schienenbus": 0.002, "tram_alt": 0.002}
+var wearPerKm = map[string]float64{"schienenbus": 0.002, "t57": 0.002, "b57": 0.002}
 
 const defaultWearPerKm = 0.0005
 

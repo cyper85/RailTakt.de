@@ -216,13 +216,15 @@ type Run struct {
 	EndStop        network.HaltRef `json:"-"`
 	EndName        string          `json:"end_name"`
 	// Wirtschaft
-	Fee        int64    `json:"fee"`        // Trassengebühr (Cent)
-	Revenue    int64    `json:"revenue"`    // bisherige Einnahmen (Cent)
-	Capacity   int      `json:"capacity"`   // Plätze
-	HaltKeys   []string `json:"-"`          // Stationsschlüssel je Halt (Fahrgastmodell)
-	HaltsDone  int      `json:"halts_done"` // abgerechnete Halte
-	OnBoard    float64  `json:"on_board"`   // Fahrgäste im Zug
-	Passengers float64  `json:"passengers"` // eingestiegen insgesamt
+	Fee        int64          `json:"fee"`                      // Trassengebühr (Cent)
+	Revenue    int64          `json:"revenue"`                  // bisherige Einnahmen (Cent)
+	Capacity   int            `json:"capacity"`                 // Plätze
+	CargoCap   map[string]int `json:"cargo_capacity,omitempty"` // Güterwagen je Ladegattung
+	Wagons     int            `json:"wagons"`                   // beladene Güterwagen im Zug
+	HaltKeys   []string       `json:"-"`                        // Stationsschlüssel je Halt (Fahrgastmodell)
+	HaltsDone  int            `json:"halts_done"`               // abgerechnete Halte
+	OnBoard    float64        `json:"on_board"`                 // Fahrgäste im Zug
+	Passengers float64        `json:"passengers"`               // eingestiegen insgesamt
 	// Betrieb
 	Waits       []game.Wait `json:"-"`                      // Wartehalte der Trassenbuchung
 	BreakdownD  *float64    `json:"-"`                      // verdeckt: hier bleibt der Zug liegen
@@ -240,10 +242,10 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 	waits, _ := json.Marshal(nonNil(r.Waits))
 	return db.QueryRow(ctx, `
 		INSERT INTO game.run (vehicle_id, player_id, route_id, route_name, steps, halts, halt_names, profile,
-		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys, waits, breakdown_d)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys, waits, breakdown_d, cargo_capacity)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
 		r.VehicleID, r.PlayerID, r.RouteID, r.RouteName, steps, halts, names, []byte(r.Profile),
-		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys, waits, r.BreakdownD).Scan(&r.ID)
+		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys, waits, r.BreakdownD, cargoCap(r.CargoCap)).Scan(&r.ID)
 }
 
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.
@@ -253,7 +255,8 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 		       r.steps, r.halts, r.halt_names, r.profile, r.network_version, r.departed_at, r.arrives_at, r.end_name,
 		       r.fee, r.revenue, r.capacity, r.halts_done, r.passengers,
 		       r.waits, r.breakdown_d, r.broken_since, r.broken_at_d,
-		       coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0)
+		       coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0),
+		       r.cargo_capacity, coalesce((SELECT sum((g->>'n')::int) FROM jsonb_array_elements(r.cargo) g), 0)
 		FROM game.run r JOIN game.player p ON p.id = r.player_id JOIN game.vehicle v ON v.id = r.vehicle_id
 		WHERE r.status = 'running' ORDER BY r.id`)
 	if err != nil {
@@ -263,14 +266,14 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 	out := []*Run{}
 	for rows.Next() {
 		r := &Run{}
-		var steps, halts, names, comp, waits []byte
+		var steps, halts, names, comp, waits, cargo []byte
 		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp,
 			&r.RouteID, &r.RouteName, &steps, &halts, &names, &r.Profile, &r.NetworkVersion,
 			&r.DepartedAt, &r.ArrivesAt, &r.EndName,
-			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard); err != nil {
+			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard, &cargo, &r.Wagons); err != nil {
 			return nil, err
 		}
-		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames, waits, &r.Waits); err != nil {
+		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames, waits, &r.Waits, cargo, &r.CargoCap); err != nil {
 			return nil, err
 		}
 		if comp != nil {
@@ -292,4 +295,12 @@ func SettleRuns(ctx context.Context, db Querier) error {
 		UPDATE game.vehicle v SET location = done.end_stop, location_name = done.end_name
 		FROM done WHERE v.id = done.vehicle_id`)
 	return err
+}
+
+func cargoCap(m map[string]int) []byte {
+	if m == nil {
+		return []byte("{}")
+	}
+	raw, _ := json.Marshal(m)
+	return raw
 }

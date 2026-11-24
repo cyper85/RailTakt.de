@@ -1,5 +1,7 @@
 package game
 
+import "math"
+
 // Freischaltungen: Teile werden durch Spielfortschritt (beförderte Fahrgäste) freigespielt,
 // andere mit Geld gekauft. Fahrzeuge, die ein Spieler schon besitzt, bleiben nutzbar – gesperrt
 // ist nur das Kaufen bzw. Anhängen neuer Fahrzeuge.
@@ -14,12 +16,14 @@ type Unlock struct {
 }
 
 const (
-	UnlockSchedule   = "schedule"
-	UnlockElectric   = "electric"
-	UnlockExpress    = "express"
-	UnlockHistoric   = "historic"
-	UnlockFreight    = "freight"
-	UnlockAutoRepair = "auto_repair"
+	UnlockSchedule      = "schedule"
+	UnlockElectric      = "electric"
+	UnlockExpress       = "express"
+	UnlockHistoric      = "historic"
+	UnlockFreight       = "freight"
+	UnlockAutoRepair    = "auto_repair"
+	UnlockScheduleHours = "schedule_hours"
+	UnlockScheduleDays  = "schedule_days"
 )
 
 var Unlocks = []Unlock{
@@ -32,9 +36,13 @@ var Unlocks = []Unlock{
 	{ID: UnlockHistoric, Name: "Historische Züge", Price: 40000 * 100,
 		Description: "Dampfloks für Sonderzüge – auch auf der Schmalspur."},
 	{ID: UnlockFreight, Name: "Güterverkehr", Price: 60000 * 100,
-		Description: "Güterloks und Güterwagen (Güterkunden folgen)."},
+		Description: "Güterlok und Güterwagen: Wagenladungen zwischen Werken, Steinbrüchen, Silos und Terminals an Anschlussgleisen."},
 	{ID: UnlockAutoRepair, Name: "Automatische Wartung", Price: 25000 * 100,
 		Description: "Züge, die an einer eigenen Basis stehen, werden ab 80 % Zustand abwärts von selbst gewartet (Kosten wie von Hand)."},
+	{ID: UnlockScheduleHours, Name: "Betriebszeiten", Price: 15000 * 100, Requires: []string{UnlockSchedule},
+		Description: "Umläufe nur zu bestimmten Uhrzeiten fahren lassen – z. B. Nachtlinien oder Verstärker im Berufsverkehr."},
+	{ID: UnlockScheduleDays, Name: "Betriebstage", Price: 10000 * 100, Requires: []string{UnlockSchedule},
+		Description: "Umläufe nur an bestimmten Wochentagen fahren lassen – z. B. nur werktags oder nur am Wochenende."},
 }
 
 // unitUnlock: Welche Freischaltung braucht ein Fahrzeug? (nicht aufgeführt = frei)
@@ -43,6 +51,7 @@ var unitUnlock = map[string]string{
 	"e_lok_fern": UnlockExpress, "reisezugwagen": UnlockExpress,
 	"dampflok": UnlockHistoric, "schmalspur_dampf": UnlockHistoric,
 	"e_lok_gueter": UnlockFreight, "containerwagen": UnlockFreight, "kesselwagen": UnlockFreight, "schuettgutwagen": UnlockFreight,
+	"silowagen": UnlockFreight, "rungenwagen": UnlockFreight, "schiebewandwagen": UnlockFreight, "autowagen": UnlockFreight,
 }
 
 // UnitUnlock liefert die nötige Freischaltung eines Fahrzeugs ("" = keine).
@@ -106,4 +115,47 @@ func init() {
 	for i := range UnitTypes {
 		UnitTypes[i].Unlock = unitUnlock[UnitTypes[i].ID]
 	}
+}
+
+// ScheduleLimit: Wie viele Umläufe darf ein Spieler mit so vielen beförderten Fahrgästen haben?
+// Der erste kommt mit 1.000 Fahrgästen, jeder weitere mit 10.000 mehr (10.000, 20.000, 30.000 …).
+func ScheduleLimit(passengers float64) int {
+	if passengers < 1000 {
+		return 0
+	}
+	return 1 + int(passengers/10000)
+}
+
+// ScheduleThreshold: ab so vielen Fahrgästen ist der n-te Umlauf (n ≥ 1) erlaubt.
+func ScheduleThreshold(n int) float64 {
+	if n <= 1 {
+		return 1000
+	}
+	return float64(n-1) * 10000
+}
+
+// Betriebszeit eines Umlaufs: Stunden [HourFrom, HourTo) – über Mitternacht, wenn HourFrom > HourTo
+// (Nachtlinie 22–5) – und Wochentage als Bitmaske (Bit 0 = Montag … Bit 6 = Sonntag).
+const AllDays = 0x7f
+
+// Operates: Fährt der Umlauf zur Spielzeit t (Sekunden, Tag 0 = Montag)? Eine Abfahrt nach
+// Mitternacht in einem Fenster über Mitternacht gehört zum Betriebstag davor (die Nacht von
+// Freitag auf Samstag zählt zum Freitag).
+func Operates(hourFrom, hourTo, days int, t float64) bool {
+	day := int(math.Floor(t / 86400))
+	hour := int((t - float64(day)*86400) / 3600)
+	in := true
+	switch {
+	case hourFrom == hourTo || (hourFrom == 0 && hourTo == 24):
+		// ganztags
+	case hourFrom < hourTo:
+		in = hour >= hourFrom && hour < hourTo
+	default: // über Mitternacht
+		in = hour >= hourFrom || hour < hourTo
+		if hour < hourTo {
+			day-- // gehört zum Vortag
+		}
+	}
+	wd := ((day % 7) + 7) % 7
+	return in && days&(1<<wd) != 0
 }

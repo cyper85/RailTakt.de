@@ -153,7 +153,7 @@ func (b *builder) buildZones() {
 		}
 		for n := range nodes {
 			z.Nodes = append(z.Nodes, n)
-			if b.stopNodes[n] {
+			if b.passengerStop(n) {
 				z.Stops++
 			}
 		}
@@ -197,7 +197,7 @@ func (b *builder) walkChain(s int64, pe PathEnd) chain {
 		other := p.nodeAt(1 - cur.End)
 		c.to, c.toNode = PathEnd{p.ID, 1 - cur.End}, other
 		node := b.net.Nodes[other]
-		if b.stopNodes[other] {
+		if b.passengerStop(other) {
 			c.hasStop = true
 		}
 		if isSwitchLike(node.Kind) || node.Kind == KindEnd || node.Kind == KindBorder || other == s {

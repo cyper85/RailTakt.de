@@ -99,14 +99,23 @@ var weekendFactor = [numPurposes]float64{0.25, 0.25, 2, 2}
 
 var hourShare [numPurposes][24]float64
 
+// NightShare: Grundverkehr – jede Stunde bekommt mindestens diesen Anteil des Tagesaufkommens
+// (sonst ist es nachts völlig tot, und das wirkt wie ein Fehler).
+const NightShare = 0.015
+
 func init() {
 	for p := range numPurposes {
 		sum := 0.0
 		for _, v := range weekdayProfile[p] {
 			sum += v
 		}
+		total := 0.0
 		for h, v := range weekdayProfile[p] {
-			hourShare[p][h] = v / sum
+			hourShare[p][h] = math.Max(v/sum, NightShare)
+			total += hourShare[p][h]
+		}
+		for h := range hourShare[p] {
+			hourShare[p][h] /= total
 		}
 	}
 }

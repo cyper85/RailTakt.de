@@ -217,3 +217,34 @@ func TestNoBoardingAgainstDirection(t *testing.T) {
 		t.Error("Dorf 1 → Stadt fehlt")
 	}
 }
+
+// Linie mit Wendeschleife neben der Endhaltestelle (wie Zwätzen Schleife – Zwätzen, < 300 m):
+// Schleife → Zwätzen → Dorf 1 → Stadt → Dorf 1 → Zwätzen → Schleife. Dass „Zwätzen“ im selben
+// Umsteigeknoten wie die Schleife liegt, darf die Fahrgäste ab der Schleife nicht abschneiden.
+func TestLoopNextToTerminus(t *testing.T) {
+	st := branchLine()
+	st = append(st,
+		Station{Key: "schleife", Name: "Schleife", Mode: "rail", Lon: 11.4, Lat: 50.9, Residents: 2000, Jobs: 500},
+		Station{Key: "end", Name: "Endhalt", Mode: "rail", Lon: 11.4025, Lat: 50.9, Residents: 2000, Jobs: 500}, // ≈ 175 m
+	)
+	e := NewEngine()
+	e.SetStations(st)
+	halts := keys("schleife", "end", "dorf5", "stadt", "dorf5", "end", "schleife")
+	e.SetRoutes(0, [][]string{halts})
+	for _, from := range []string{"schleife", "end"} {
+		if e.reach[from]["stadt"] == nil || e.reach[from]["dorf5"] == nil {
+			t.Errorf("%s: Ziele abgeschnitten: %v", from, e.reach[from])
+		}
+		if e.reach[from]["schleife"] != nil || e.reach[from]["end"] != nil {
+			t.Errorf("%s: Ziel im eigenen Umsteigeknoten", from)
+		}
+	}
+	// Stadt fährt zurück bis zur Schleife
+	if e.reach["stadt"]["end"] == nil || e.reach["stadt"]["schleife"] == nil {
+		t.Errorf("Stadt: Rückweg fehlt: %v", e.reach["stadt"])
+	}
+	r := e.Halt(HaltInput{Now: 8 * 3600, Halts: halts, Index: 0, Capacity: 1000})
+	if len(r.Load) == 0 {
+		t.Error("an der Schleife steigt niemand ein")
+	}
+}

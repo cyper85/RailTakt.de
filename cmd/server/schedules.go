@@ -106,7 +106,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		res := []out{}
 		now := gameNow()
 		for _, s := range list {
-			res = append(res, out{s, float64((currentSlot(s, now)+1)*int64(s.IntervalMin)+int64(s.OffsetMin)) * 60})
+			res = append(res, out{s, nextDeparture(s, now)})
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
@@ -124,6 +124,9 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			IntervalMin int    `json:"interval_min"`
 			OffsetMin   int    `json:"offset_min"`
 			Vehicles    []int  `json:"vehicles"`
+			HourFrom    *int   `json:"hour_from"`
+			HourTo      *int   `json:"hour_to"`
+			Days        *int   `json:"days"`
 		}
 		if !decode(w, r, &req) {
 			return
@@ -134,7 +137,13 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			return
 		}
 		s := &store.Schedule{ID: id, PlayerID: p.ID, Name: strings.TrimSpace(req.Name), Routes: req.Routes,
-			IntervalMin: req.IntervalMin, OffsetMin: req.OffsetMin, Active: true}
+			IntervalMin: req.IntervalMin, OffsetMin: req.OffsetMin, Active: true, HourFrom: 0, HourTo: 24, Days: game.AllDays}
+		if req.HourFrom != nil && req.HourTo != nil {
+			s.HourFrom, s.HourTo = *req.HourFrom, *req.HourTo
+		}
+		if req.Days != nil {
+			s.Days = *req.Days & game.AllDays
+		}
 		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			prog, err := store.LoadProgress(r.Context(), tx, p.ID)
 			if err != nil {
@@ -143,6 +152,31 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			if !prog.Has(game.UnlockSchedule) {
 				u, _ := game.UnlockByID(game.UnlockSchedule)
 				return userErr("Den Takt schaltest du mit %.0f beförderten Fahrgästen frei (bisher %.0f)", u.Passengers, prog.Passengers)
+			}
+			if id == 0 {
+				existing, err := store.ListSchedules(r.Context(), tx, p.ID)
+				if err != nil {
+					return err
+				}
+				if limit := game.ScheduleLimit(prog.Passengers); len(existing) >= limit {
+					return userErr("Einen %d. Umlauf gibt es ab %.0f beförderten Fahrgästen (bisher %.0f)",
+						len(existing)+1, game.ScheduleThreshold(len(existing)+1), prog.Passengers)
+				}
+			}
+			if s.HourFrom < 0 || s.HourFrom > 23 || s.HourTo < 1 || s.HourTo > 24 {
+				return userErr("Betriebszeit: Stunden 0–24")
+			}
+			if !(s.HourFrom == 0 && s.HourTo == 24) && s.HourFrom != s.HourTo && !prog.Has(game.UnlockScheduleHours) {
+				return userErr("Eingeschränkte Betriebszeiten brauchen die Freischaltung „Betriebszeiten“")
+			}
+			if s.HourFrom == s.HourTo {
+				s.HourFrom, s.HourTo = 0, 24
+			}
+			if s.Days == 0 {
+				return userErr("Mindestens ein Wochentag")
+			}
+			if s.Days != game.AllDays && !prog.Has(game.UnlockScheduleDays) {
+				return userErr("Einzelne Wochentage brauchen die Freischaltung „Betriebstage“")
 			}
 			if s.Name == "" {
 				return userErr("Name fehlt")
@@ -476,6 +510,9 @@ func (e *economy) runSchedules(ctx context.Context) error {
 			return err
 		}
 		label := gameClock(float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin)) * 60)
+		if !game.Operates(s.HourFrom, s.HourTo, s.Days, float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin))*60) {
+			continue // Betriebsruhe: diese Taktabfahrt entfällt planmäßig
+		}
 		first := byID[s.Routes[0]]
 		if first == nil || len(first.Route.Steps) == 0 {
 			_ = store.LogSchedule(ctx, e.pool, s.ID, label+": ausgefallen – erster Zuglauf fehlt oder muss geprüft werden", false)
@@ -578,4 +615,18 @@ func neededVehicles(cycleMin float64, intervalMin int) int {
 		return 1
 	}
 	return max(1, int(math.Ceil(cycleMin/float64(intervalMin))))
+}
+
+// nextDeparture: nächste planmäßige Taktabfahrt (Spielsekunden) – Abfahrten außerhalb der
+// Betriebszeit überspringen (höchstens eine Woche voraus; -1, wenn keine).
+func nextDeparture(s *store.Schedule, now float64) float64 {
+	slot := currentSlot(s, now) + 1
+	for range 7 * 1440 / s.IntervalMin {
+		t := float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin)) * 60
+		if game.Operates(s.HourFrom, s.HourTo, s.Days, t) {
+			return t
+		}
+		slot++
+	}
+	return -1
 }

@@ -3,7 +3,7 @@
 // Fahrgäste er im eingeschwungenen Zustand mitnimmt und was er verdient.
 // Analysewerkzeug zum Abstimmen des Fahrgastmodells – nicht Teil des Spiels.
 //
-//	docker compose run --rm go go run ./cmd/econsim -route 2 -back 0 -train tram_alt -every 20
+//	docker compose run --rm go go run ./cmd/econsim -route 2 -back 0 -train t57 -every 20
 package main
 
 import (

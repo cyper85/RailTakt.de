@@ -141,6 +141,9 @@ export interface UnitType {
   railways: string[];
   image: string;
   unlock?: string; // nötige Freischaltung
+  cargo?: string; // Güterwagen: Ladegattung
+  cab_ends?: string; // Führerstände: leer = beide Enden, front = Einrichtungsfahrzeug, none = keiner
+  coupling?: string; // Kupplungsfamilie
 }
 
 export interface Preset {
@@ -237,13 +240,15 @@ export interface Run {
   on_board: number;
   passengers: number;
   broken_since?: string; // liegengeblieben seit
+  wagons: number; // beladene Güterwagen
+  cargo_capacity?: Record<string, number>; // Güterwagen je Ladegattung
   fix_price?: number; // Cent
 }
 
 export const login = (name: string) => post<Player>('/api/login', { name });
 export const loadMe = () => request<Me>('/api/me');
 export const loadUnits = () =>
-  request<{ units: UnitType[]; presets: Preset[]; game_speed: number; resale_share: number }>('/api/units');
+  request<{ units: UnitType[]; presets: Preset[]; game_speed: number; resale_share: number; goods: Good[] }>('/api/units');
 export const createBase = (stopNode: number) => post<Base>('/api/bases', { stop_node: stopNode });
 export const buyTrain = (baseId: number, what: { preset: string } | { units: string[] }) =>
   post<Vehicle>(`/api/bases/${baseId}/vehicles`, what);
@@ -282,6 +287,7 @@ export const loadLedger = () => request<LedgerEntry[]>('/api/ledger');
 
 export interface StationInfo {
   name: string;
+  freight?: FreightInfo; // nur bei Ladestellen (dann fehlt der Rest)
   mode: string;
   size_class: number;
   residents: number;
@@ -313,7 +319,13 @@ export interface WaitingAt {
 }
 export const loadWaiting = () => request<WaitingAt[]>('/api/waiting');
 export const loadRunLoad = (runId: number) =>
-  request<{ on_board: number; capacity: number; by_destination: DestCount[] }>(`/api/runs/${runId}/load`);
+  request<{
+    on_board: number;
+    capacity: number;
+    by_destination: DestCount[];
+    cargo: CargoLine[];
+    cargo_capacity: Record<string, number> | null;
+  }>(`/api/runs/${runId}/load`);
 
 export const fixRun = (runId: number) => post<void>(`/api/runs/${runId}/fix`, {});
 export const repairVehicle = (id: number) => post<{ repair_until: string }>(`/api/vehicles/${id}/repair`, {});
@@ -342,12 +354,25 @@ export interface Schedule {
   interval_min: number;
   offset_min: number;
   active: boolean;
+  hour_from: number;
+  hour_to: number;
+  days: number;
   vehicles: { vehicle_id: number; next_index: number }[];
   log: { at: string; text: string; ok: boolean }[];
-  next: number; // nächste Taktabfahrt (Spielsekunden)
+  next: number; // nächste Taktabfahrt (Spielsekunden), -1 = keine
 }
 export const loadSchedules = () => request<Schedule[]>('/api/schedules');
-export const createSchedule = (s: { name: string; routes: number[]; interval_min: number; offset_min: number; vehicles: number[] }) =>
+export interface ScheduleRequest {
+  name: string;
+  routes: number[];
+  interval_min: number;
+  offset_min: number;
+  vehicles: number[];
+  hour_from: number;
+  hour_to: number;
+  days: number;
+}
+export const createSchedule = (s: ScheduleRequest) =>
   post<Schedule>('/api/schedules', s);
 export const setScheduleActive = (id: number, active: boolean) =>
   request<void>(`/api/schedules/${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
@@ -356,6 +381,7 @@ export const deleteSchedule = (id: number) => request<void>(`/api/schedules/${id
 export interface RunStatus {
   id: number;
   on_board: number;
+  wagons: number;
   revenue: number;
   broken_since?: string;
   fix_price?: number;
@@ -364,7 +390,7 @@ export interface RunStatus {
 export const loadRunStatus = () => request<RunStatus[]>('/api/runs/status');
 export const updateSchedule = (
   id: number,
-  s: { name: string; routes: number[]; interval_min: number; offset_min: number; vehicles: number[] },
+  s: ScheduleRequest,
 ) => request<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(s) });
 export const checkSchedule = (routes: number[], vehicles: number[]) =>
   post<{ cycle_min?: number; error?: string }>('/api/schedules/check', { routes, vehicles });
@@ -378,3 +404,69 @@ export interface AccountInfo {
 export const loadAccount = () => request<AccountInfo>('/api/account');
 export const deleteAccount = (confirm: string) =>
   request<void>('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm }) });
+
+// ── Güterverkehr ─────────────────────────────────────────────────────────────
+
+export interface Good {
+  id: string;
+  name: string;
+  cargo: string; // Ladegattung
+  tons: number;
+  per_km: number;
+}
+
+export interface FreightOffer {
+  to: string;
+  to_name: string;
+  good: string;
+  good_name: string;
+  cargo: string;
+  km: number;
+  wagons: number; // wartende Wagenladungen
+  per_day: number;
+  max: number;
+  pay: number; // Euro je Wagen
+}
+
+export interface FreightInfo {
+  key: string;
+  name: string;
+  category: string;
+  label: string;
+  produces: string[];
+  consumes: string[];
+  offers: FreightOffer[];
+  waiting: number;
+}
+
+export interface FreightCustomer {
+  key: string;
+  name: string;
+  label: string;
+  produces: string[];
+  consumes: string[];
+  waiting: number;
+  lon: number;
+  lat: number;
+  stops: number[];
+}
+export const loadFreightCustomers = () => request<FreightCustomer[]>('/api/freight/customers');
+
+export interface CargoLine {
+  to: string;
+  to_name: string;
+  good: string;
+  good_name: string;
+  n: number;
+}
+
+/** Ladegattungen der Güterwagen (siehe internal/freight). */
+export const CARGO_LABEL: Record<string, string> = {
+  schuett: 'Schüttgutwagen',
+  silo: 'Silowagen',
+  kessel: 'Kesselwagen',
+  flach: 'Rungenwagen',
+  stueck: 'Schiebewandwagen',
+  container: 'Containerwagen',
+  auto: 'Autotransportwagen',
+};

@@ -73,16 +73,8 @@ func (e *Engine) SetRoutes(now float64, routes [][]string) {
 			if a == nil {
 				continue
 			}
-			for _, dk := range halts[i+1:] {
+			for _, dk := range e.destinations(halts, i) {
 				d := e.nodes[dk]
-				if d == nil {
-					continue
-				}
-				if d.cluster == a.cluster {
-					// Der Zug kommt hier noch einmal vorbei (z. B. Rundfahrt): Wer weiter will, steigt
-					// erst dann ein – nicht jetzt in die Gegenrichtung.
-					break
-				}
 				if reach[ak] == nil {
 					reach[ak] = map[string]*pair{}
 				}
@@ -235,10 +227,7 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 		// Wer weiter will, fährt nicht erst in die Gegenrichtung, sondern steigt beim nächsten
 		// Durchgang ein.
 		later := map[string]bool{}
-		for _, h := range in.Halts[in.Index+1:] {
-			if n := e.nodes[h]; h == key || (n != nil && n.cluster == here.cluster) {
-				break
-			}
+		for _, h := range e.destinations(in.Halts, in.Index) {
 			later[h] = true
 		}
 		type cand struct {
@@ -487,5 +476,37 @@ func (e *Engine) LoadByDestination(load []Group) []WaitingDest {
 		out = append(out, WaitingDest{k, name, n})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].N > out[j].N })
+	return out
+}
+
+// destinations: Ziele, zu denen man am Halt i einsteigt – alle späteren Halte bis zur Wiederkehr
+// dieser Station bzw. ihres Umsteigeknotens (z. B. Rundfahrt: wer weiter will, fährt nicht erst in
+// die Gegenrichtung, sondern steigt beim nächsten Durchgang ein). Halte im selben Umsteigeknoten
+// direkt danach (Wendeschleife neben der Endhaltestelle) zählen noch nicht als Wiederkehr – erst,
+// wenn der Zug den Knoten zwischendurch verlassen hat. Ziele im eigenen Knoten gibt es nicht.
+func (e *Engine) destinations(halts []string, i int) []string {
+	if i >= len(halts) {
+		return nil
+	}
+	key := halts[i]
+	a := e.nodes[key]
+	if a == nil {
+		return nil
+	}
+	var out []string
+	left := false
+	for _, h := range halts[i+1:] {
+		n := e.nodes[h]
+		if h == key || (n != nil && n.cluster == a.cluster) {
+			if left || h == key {
+				break
+			}
+			continue
+		}
+		left = true
+		if n != nil {
+			out = append(out, h)
+		}
+	}
 	return out
 }

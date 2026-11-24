@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 30" width="270" height="30">
+  <title>Autotransportwagen – Draufsicht (1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="268" height="28" fill="#9ca3af" rx="2" stroke="#374151" stroke-width="1.5"/>
+  <g fill="#e5e7eb" stroke="#4b5563" stroke-width="0.8">
+    <rect x="8" y="6" width="44" height="18" rx="6"/><rect x="60" y="6" width="44" height="18" rx="6"/>
+    <rect x="112" y="6" width="44" height="18" rx="6"/><rect x="164" y="6" width="44" height="18" rx="6"/><rect x="216" y="6" width="44" height="18" rx="6"/>
+  </g>
+  <g fill="#93c5fd"><rect x="18" y="9" width="12" height="12" rx="2"/><rect x="70" y="9" width="12" height="12" rx="2"/><rect x="122" y="9" width="12" height="12" rx="2"/><rect x="174" y="9" width="12" height="12" rx="2"/><rect x="226" y="9" width="12" height="12" rx="2"/></g>
+</svg>

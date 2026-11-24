@@ -94,6 +94,7 @@ export class LiveTrains {
         continue;
       }
       p.run.on_board = s.on_board;
+      p.run.wagons = s.wagons;
       p.run.revenue = s.revenue;
       p.run.broken_since = s.broken_since;
       p.run.fix_price = s.fix_price;

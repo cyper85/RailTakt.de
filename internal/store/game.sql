@@ -175,3 +175,21 @@ CREATE TABLE IF NOT EXISTS game.schedule_log (
     ok          boolean NOT NULL DEFAULT true
 );
 CREATE INDEX IF NOT EXISTS schedule_log_recent ON game.schedule_log (schedule_id, id DESC);
+
+-- ── Güterverkehr ─────────────────────────────────────────────────────────────
+-- Güterwagen je Ladegattung und geladene Wagenladungen (siehe internal/freight)
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS cargo_capacity jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS cargo jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS wagons_loaded int NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_run_freight ON game.ledger (run_id) WHERE kind = 'freight';
+
+-- Betriebszeit eines Umlaufs (Freischaltungen „Betriebszeiten“/„Betriebstage“):
+-- Stunden [hour_from, hour_to), über Mitternacht wenn hour_from > hour_to; Wochentage als Bitmaske (Bit 0 = Mo)
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS hour_from int NOT NULL DEFAULT 0;
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS hour_to int NOT NULL DEFAULT 24;
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS days int NOT NULL DEFAULT 127;
+
+-- Einsteiger-Straßenbahn ist jetzt der Gotha T57: alte Zweiachser (und ihre Beiwagen) umstellen
+UPDATE game.vehicle SET composition = replace(replace(composition::text, '"tram_beiwagen"', '"b57"'), '"tram_alt"', '"t57"')::jsonb
+  WHERE composition::text LIKE '%"tram_alt"%';
+UPDATE game.vehicle SET name = replace(name, 'Alte Straßenbahn', 'Gotha T57') WHERE name LIKE 'Alte Straßenbahn%';

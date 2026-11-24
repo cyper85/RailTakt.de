@@ -136,3 +136,11 @@ table.stats td:last-child { text-align: right; font-variant-numeric: tabular-num
 button.danger { background: var(--error); color: #fff; border-color: var(--error); }
 button.danger:disabled { opacity: .45; }
 #dialog label.check input { display: block; width: 100%; margin-top: 4px; }
+
+/* Güterkunde: Angebot je Ziel */
+table.offers { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 12px; }
+table.offers th { text-align: left; font-weight: 600; color: #6b7280; border-bottom: 1px solid #e5e7eb; padding: 2px 4px; }
+table.offers td { padding: 3px 4px; border-bottom: 1px solid #f3f4f6; vertical-align: top; }
+table.offers td:not(:first-child), table.offers th:not(:first-child) { text-align: right; white-space: nowrap; }
+label.check.inline { display: inline-block; margin-right: 8px; }
+label.check.inline input { display: inline; width: auto; margin: 0 2px 0 0; vertical-align: middle; }

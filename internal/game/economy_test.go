@@ -80,3 +80,56 @@ func TestUnlocks(t *testing.T) {
 		t.Errorf("Schnellzüge nicht kaufbar: %s", why)
 	}
 }
+
+func TestScheduleLimitAndOperates(t *testing.T) {
+	for _, c := range []struct {
+		p    float64
+		want int
+	}{{999, 0}, {1000, 1}, {9999, 1}, {10000, 2}, {20000, 3}, {35000, 4}} {
+		if got := ScheduleLimit(c.p); got != c.want {
+			t.Errorf("ScheduleLimit(%v) = %d, want %d", c.p, got, c.want)
+		}
+	}
+	at := func(day, hour int) float64 { return float64(day*86400 + hour*3600 + 60) }
+	// ganztags, alle Tage
+	if !Operates(0, 24, AllDays, at(6, 3)) {
+		t.Error("ganztags")
+	}
+	// 6–20 Uhr
+	if Operates(6, 20, AllDays, at(0, 5)) || !Operates(6, 20, AllDays, at(0, 6)) || Operates(6, 20, AllDays, at(0, 20)) {
+		t.Error("6–20 Uhr")
+	}
+	// Nachtlinie 22–5 nur freitags (Bit 4): Fr 23 Uhr und Sa 2 Uhr ja, Sa 23 Uhr und Fr 2 Uhr nein
+	fri := 1 << 4
+	if !Operates(22, 5, fri, at(4, 23)) || !Operates(22, 5, fri, at(5, 2)) {
+		t.Error("Nacht von Freitag auf Samstag")
+	}
+	if Operates(22, 5, fri, at(5, 23)) || Operates(22, 5, fri, at(4, 2)) {
+		t.Error("andere Nächte")
+	}
+	// nur werktags
+	if Operates(0, 24, 0x1f, at(5, 10)) || !Operates(0, 24, 0x1f, at(4, 10)) {
+		t.Error("werktags")
+	}
+}
+
+func TestGothaCoupling(t *testing.T) {
+	ok := [][]string{{"t57"}, {"t57", "b57"}, {"t57", "b57", "b57"}, {"t57", "b57", "b57", "t57"}, {"t57", "t57"},
+		{"t4_62", "b4_62"}, {"g4_65_a", "g4_65_b"}}
+	for _, ids := range ok {
+		if _, err := NewTrain(ids, "1000"); err != nil {
+			t.Errorf("%v: %v", ids, err)
+		}
+	}
+	bad := [][]string{{"t57", "b57", "b57", "b57"}, {"t57", "t57", "t57"}, {"t57", "b4_62"}, {"t57", "tram_beiwagen"},
+		{"g4_65_a"}, {"g4_65_b", "g4_65_a"}, {"g4_65_a", "g4_65_b", "b57"}, {"g4_65_a", "g4_65_b", "g4_65_a", "g4_65_b"}}
+	for _, ids := range bad {
+		if _, err := NewTrain(ids, "1000"); err == nil {
+			t.Errorf("%v: hätte abgelehnt werden müssen", ids)
+		}
+	}
+	wend := func(ids ...string) bool { tr, _ := NewTrain(ids, "1000"); return tr.CabBothEnds() }
+	if !wend("t57") || wend("t57", "b57") || !wend("t57", "b57", "t57") || wend("t4_62") || wend("g4_65_a", "g4_65_b") {
+		t.Error("Wendbarkeit falsch")
+	}
+}

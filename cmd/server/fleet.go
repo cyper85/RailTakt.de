@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"trainsimulator/internal/freight"
 	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
@@ -124,7 +125,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 	// Fahrzeugkatalog und Vorlagen für die Zugbildung.
 	mux.HandleFunc("GET /api/units", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"units": game.UnitTypes, "presets": game.Presets, "game_speed": game.GameSpeed,
+			"units": game.UnitTypes, "presets": game.Presets, "game_speed": game.GameSpeed, "goods": freight.Goods,
 			"resale_share": game.ResaleShare,
 		})
 	})
@@ -259,6 +260,11 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			http.NotFound(w, r)
 			return
 		}
+		if st.Freight() {
+			info, _ := econ.cargo.InfoAt(st.Key, gameNow())
+			writeJSON(w, http.StatusOK, map[string]any{"name": st.Name, "freight": info})
+			return
+		}
 		railway, _ := g.RailwayAt(node)
 		mode := game.ModeOfRailway(railway)
 		out := map[string]any{
@@ -331,8 +337,14 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		for _, g := range load {
 			total += g.N
 		}
+		cargo, cargoCap, err := store.RunCargo(r.Context(), pool, id)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"on_board": round1(total), "capacity": capacity, "by_destination": econ.engine.LoadByDestination(load),
+			"cargo": cargoView(econ.cargo, cargo), "cargo_capacity": cargoCap,
 		})
 	})
 
@@ -357,6 +369,10 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		stop := g.StopAt(req.StopNode)
 		if stop == nil {
 			clientError(w, "keine Halteposition")
+			return
+		}
+		if g.StationAt(req.StopNode).Freight() {
+			clientError(w, "An einer Ladestelle kann man keine Basis gründen – nur an Bahnhöfen und Haltestellen")
 			return
 		}
 		class := 7
@@ -1059,7 +1075,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
 			EndStop: endRef, EndName: g.StopAt(endNode).Name,
 			Fee: fee.Total, Capacity: train.Capacity(), HaltKeys: haltKeys(g, route.Route),
-			Waits: booking.Waits,
+			Waits: booking.Waits, CargoCap: train.CargoCapacity(),
 		}
 		// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt.
 		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))

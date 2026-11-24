@@ -125,6 +125,11 @@ type Station struct {
 	Residents, Jobs, Leisure, SizeScore float64
 	TopLeisure                          string
 	SizeClass                           int
+
+	// Güterkunde (Kind = "freight"): Kundenart und Fläche. Sonst leer.
+	Kind          string
+	FreightCat    string
+	FreightAreaHa float64
 }
 
 // Quellen einer Halteposition – entspricht der Fallback-Kette.
@@ -132,6 +137,7 @@ const (
 	SourceOSM       = "osm"       // public_transport=stop_position o. ä. direkt am Gleis
 	SourcePlatform  = "platform"  // aus einem Bahnsteig auf das Gleis projiziert
 	SourceGenerated = "generated" // aus dem Bahnhofspunkt erzeugt
+	SourceFreight   = "freight"   // Ladestelle am Ende eines Anschlussgleises (Güterkunde)
 )
 
 type StopPosition struct {

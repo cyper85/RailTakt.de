@@ -60,6 +60,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Bahnhofsbereich mit nur einer Ausfahrt und ohne Halt –, fährt der Planer selbst weiter bis zur
   nächsten echten Entscheidung. „Rückgängig“ nimmt das zusammen mit dem eigenen Klick zurück.
 - ✅ Wenden an Haltepositionen und Gleisenden.
+- ✅ **Darstellung:** Der schon gewählte Weg ist dunkel und schmal und liegt unter den farbigen
+  Optionen – so bleiben die Vorschläge auch bei Rundläufen (Weg und Option auf demselben Gleis) gut
+  erkennbar; die hervorgehobene Option liegt ganz oben.
 - ✅ **Stabile Speicherung:** gespeichert werden nur die Absichten (Weiche X Richtung Y, Zone: Halt +
   Ausfahrt), verankert an OSM-Nodes. Nach einem Neuimport wird der Zuglauf nachgebaut; klappt das
   nicht, wird er mit Begründung als „prüfen“ markiert.
@@ -69,7 +72,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 ## 4. Züge
 
 - ✅ Züge werden aus **Einheiten** zusammengestellt: Loks, Triebzüge, Wagen, Steuerwagen
-  (aktuell 18 Typen und 11 Vorlagen).
+  (aktuell 29 Typen und 17 Vorlagen; die Güterwagen siehe Abschnitt 9).
 - ✅ **Umbauen** (an-/abhängen, umsortieren), **Verkaufen** und **neue Züge** nur an einer Basis.
 - ✅ **Einfache Physik:** Anfahren mit min(Haftreibung, Leistung / (Masse · v)), konstante Bremsung,
   Höchstgeschwindigkeit = langsamstes Fahrzeug bzw. Strecke (OSM-`maxspeed`). Steigungen bewusst
@@ -77,6 +80,19 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Regeln:** mindestens ein Antrieb; elektrische Züge nur unter Fahrdraht (`electrified=no`
   sperrt, fehlende Angabe nicht); Wenden direkt mit Führerstand an beiden Enden, sonst Lok
   umsetzen – nur in Bahnhofsbereichen.
+- ✅ **Straßenbahnen wenden nie durch Umsetzen:** Ohne Führerstand am Zugende (Beiwagen hinten oder
+  Einrichtungswagen) fahren sie nur durch Wendeschleifen – oder man hängt hinten einen
+  Zweirichtungs-Triebwagen an.
+- ✅ **Gothawagen** (VEB Waggonbau Gotha, in Thüringen u. a. Erfurt, Gera, Gotha, Jena, Nordhausen;
+  Werte nach Wikipedia, fehlende geschätzt). Kupplungsfamilien: Fahrzeuge passen nur untereinander.
+  - **T57** (Zweirichtungs-Zweiachser, 22 Sitz- + 65 Stehplätze, 50 km/h, 6.000 €) ist die
+    **Einsteiger-Straßenbahn**; Beiwagen **B57** (2.500 €). Höchstens 2 Triebwagen + 2 Beiwagen;
+    T57 + B57 + B57 + T57 ist wendefähig.
+  - **T4-62** (Großraumwagen, Einrichtung, 11.000 €) mit Beiwagen **B4-62** (5.000 €), ebenfalls
+    höchstens 2 + 2.
+  - **G4-65** (Gelenkwagen, Einrichtung): zwei fest gekuppelte Hälften (je 7.000 €, vorn mit
+    Führerstand) – nur genau diese beiden, nichts anhängen.
+  - Die frühere „alte Straßenbahn“ wurde beim Serverstart zum T57 umgestellt (ihre Beiwagen zu B57).
 - ✅ **Draufsichten** als SVG je Fahrzeugtyp (echter Maßstab), ab Zoomstufe 15 auf der Karte.
 - ❓ Ausrichtung eines Zuges zwischen zwei Fahrten (steht die Lok vorne?) wird noch nicht gespeichert.
 - ❓ Prüfung der Bahnsteiglänge (passt der Zug an den Bahnsteig?).
@@ -92,8 +108,8 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Spielzeit läuft 4× so schnell** wie echte Zeit, für alle gleich.
 - ✅ Live-Karte mit den Zügen aller Spieler, **Verfolgen-Kamera**, eigene Basen orange markiert.
 - ✅ **Einstieg:** Die erste Basis ist kostenlos, aber nur an einer kleinen Station (Klasse 6–7, Bahn
-  oder Straßenbahn) und kommt **mit einem Einsteigerzug** ihrer Verkehrsart (Schienenbus, alte
-  Straßenbahn bzw. Schmalspur-Triebwagen); das Startkapital von 20.000 € bleibt für weitere Züge,
+  oder Straßenbahn) und kommt **mit einem Einsteigerzug** ihrer Verkehrsart (Schienenbus, Gotha
+  T57 bzw. Schmalspur-Triebwagen); das Startkapital von 20.000 € bleibt für weitere Züge,
   Basen und Gebühren → Zuglauf planen → losschicken (Trassengebühr vorher) → Rückfahrt planen.
   Kurze Hinweise im Reiter „Basen“.
 - ✅ **Takt** wird freigespielt (1.000 beförderte Fahrgäste): **Umläufe** = Folge von Zugläufen, die
@@ -110,6 +126,13 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     werden neu gezählt (nächste Taktabfahrt, nichts wird nachgeholt). Steht ein Zug nicht am Start
     seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt), nimmt er den Zuglauf des Umlaufs, der
     an seinem Standort beginnt; beim ersten wartet er auf den Takt.
+  - ✅ **Anzahl:** Der erste Umlauf kommt mit 1.000 beförderten Fahrgästen, jeder weitere mit 10.000
+    mehr (2. ab 10.000, 3. ab 20.000, 4. ab 30.000 …). Bestehende Umläufe bleiben immer erhalten.
+  - ✅ **Betriebszeiten** (Freischaltung 15.000 €): Umlauf nur von–bis Uhr (Spielzeit); Bis kleiner als
+    Von = über Mitternacht (Nachtlinie 22–5 Uhr, Abfahrten nach Mitternacht zählen zum Vortag).
+  - ✅ **Betriebstage** (Freischaltung 10.000 €): Umlauf nur an gewählten Wochentagen.
+    Taktabfahrten außerhalb entfallen planmäßig (ohne Eintrag im Protokoll); Züge mitten im Umlauf
+    fahren ihn zu Ende. „Nächste Abfahrt“ überspringt die Ruhezeit.
 
 ## 6. Wirtschaft ✅
 
@@ -139,11 +162,13 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 
   | Freischaltung | Weg | Inhalt |
   |---|---|---|
-  | Takt | 1.000 beförderte Fahrgäste | Umläufe mit festen Abfahrten |
+  | Takt | 1.000 beförderte Fahrgäste | Umläufe mit festen Abfahrten (weitere je 10.000 Fahrgäste) |
+  | Betriebszeiten | 15.000 € (nach Takt) | Umläufe nur zu bestimmten Uhrzeiten, auch Nachtlinien |
+  | Betriebstage | 10.000 € (nach Takt) | Umläufe nur an bestimmten Wochentagen |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |
   | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur) |
-  | Güterverkehr | 60.000 € | Güterlok und Güterwagen (Kunden folgen) |
+  | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
   | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis ab 80 % Zustand abwärts gehen von selbst in die Werkstatt |
 
   Frei ohne Freischaltung: Einsteigerfahrzeuge, Diesellok, Dieseltriebwagen, Doppelstockwagen,
@@ -158,7 +183,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 
 **Abstimmung** (mit `cmd/econsim`, echte Stationsdaten, eingeschwungener Zustand). Ziel: Ein
 Einsteigerzug im regelmäßigen Betrieb fährt seinen Preis in **etwa 1–1,5 echten Stunden** ein.
-- Alte Straßenbahn auf Jenaer Linie 1 (Zwätzen–Lobeda und zurück, durchgehend): ≈ 525 € Gewinn je
+- Alte Straßenbahn (jetzt Gotha T57) auf Jenaer Linie 1 (Zwätzen–Lobeda und zurück, durchgehend): ≈ 525 € Gewinn je
   Fahrt, ≈ 25.000 € je Spieltag = **≈ 4.200 € je echter Stunde** → zweite Bahn (6.000 €) nach ~1,4 h.
 - Niederflur-Straßenbahn auf derselben Linie ≈ 6.100 € je echter Stunde.
 - Schienenbus auf einer 16-km-Nebenbahn mit Kleinstadt am Ende ≈ 580 € Fahrgeld je Fahrt.
@@ -205,7 +230,7 @@ auf eine Halteposition Größe, Versorgung und Wartende nach Ziel.
   Ziel D bekommt davon den Anteil, den seine Anziehung × Entfernungsfaktor an der Anziehung aller
   Stationen derselben Verkehrsart hat. Neue Verbindungen zu großen Zielen bringen also viel.
 - ✅ **Fahrtzwecke mit Tagesgang:** Wohnen → Arbeit (morgens), Arbeit → Wohnen (nachmittags),
-  Wohnen → Freizeit/Einkauf und zurück (tagsüber, am Wochenende doppelt), nachts fast nichts.
+  Wohnen → Freizeit/Einkauf und zurück (tagsüber, am Wochenende doppelt), nachts nur Grundverkehr: jede Stunde mindestens 1,5 % des Tagesaufkommens (sonst wirkt die Nacht wie ein Fehler). Die Spieluhr zeigt nachts 🌙, das Stationsfenster einen Hinweis.
   Die Spielzeit (4×) hat Wochentage: Tag 0 ist ein Montag; ein Spieltag dauert 6 echte Stunden.
 - ✅ **Entfernung:** sehr kurze Wege fährt kaum jemand mit der Bahn, lange werden seltener
   (Straßenbahn auf kürzere Wege abgestimmt).
@@ -256,7 +281,7 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 - ❓ Wird ein Zug abgeschleppt, behalten die anderen ihre zusätzlichen Wartezeiten (sicher, aber
   nicht optimal).
 
-## 9. Güterverkehr ❓
+## 9. Güterverkehr 🟡
 
 - Industrieanlagen und Güterbahnhöfe sind oft nicht gemappt – aber **Anschlussgleise
   (`service=spur`)** sind es meist, und sie führen zu echten Kunden. Das Gelände an ihrem Ende
@@ -284,6 +309,89 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 - Jena hat kaum gemappte Anschlussgleise (realistisch: wenig Güterverkehr); Schwerpunkte liegen
   um Saalfeld/Unterwellenborn, Erfurt, Eisenach, Nordhausen, Werra-Kalirevier und Leipzig/Halle.
 - 52 Gleisharfen (`railway=yard`) als mögliche Güterbahnhöfe / öffentliche Ladestellen.
+
+**Richtung (besprochen, Nov. 2026):**
+
+- **Verarbeitungsketten später** – nach dem Muster der Umstiege: Gelieferte Ware erzeugt beim
+  Verarbeiter neue Ware, die weiter will.
+- **Übergabepunkte** als Quellen und Senken für alles, was über das Spielgebiet hinausgeht:
+  - Gleise in Nachbarregionen (am Gebietsrand; auch bei einem späteren Deutschland- oder
+    Europa-Server bleibt ein Rand), an der Küste zusätzlich Fährhäfen,
+  - andere Verkehrsträger: Straße am GVZ (z. B. Erfurt-Vieselbach), Seehafen (z. B. Hamburg),
+  - später auch für den internationalen Personenverkehr.
+- **Aufträge als Chargen statt Ausschreibungen:** Ein Standort bietet laufend kleinere Chargen zu
+  festen Zielen an; sie verfallen (deutlich langsamer als Fahrgäste). Wird eine Verbindung bedient,
+  wächst die regelmäßig angebotene Menge → der Spieler baut Güterlinien auf und muss Leerfahrten
+  durch passende Rückladung vermeiden.
+- **Umschlagplätze** (z. B. Rangierbahnhof Arnstadt): Der Spieler stellt keine Züge um; an einem
+  Umschlagplatz abgelieferte Chargen werden 1:1 zu neuen Chargen zum eigentlichen Ziel.
+- Städtische Versorgung: **Mittelweg** – Städte erzeugen Nachfrage nach Konsumgütern, beliefert
+  wird ein GVZ bzw. Güterbahnhof in der Nähe (letzte Meile per Lkw). Post vorerst nicht (evtl. später
+  als Bonus der Freischaltung „Historische Züge“).
+- Reihenfolge: erst Kunden und Wagen (✅ 9a), dann Übergabepunkte am Rand und Umschlagplätze.
+
+### 9a. Kunden, Wagen und Gütermodell ✅
+
+**Kunden (Import):** `scripts/prepare-freight.sh` schneidet Industrie-, Werks-, Steinbruch-,
+Kraftwerks-, Silo- und Tankflächen aus (mit OSM-Typ/-ID). Der Importer macht **Gleisenden** auf
+Anschluss-, Abstell- und Rangiergleisen (`service=spur|siding|yard`, `usage=industrial`), die in einer
+solchen Fläche liegen (≤ 60 m), zu **Ladestellen**: je Fläche eine Station `kind = freight` mit bis zu
+4 Haltepositionen (möglichst weit auseinander). Liegen mehrere Flächen am Gleisende, gewinnt die mit
+erkennbarer Ware vor Silo/Tank vor benanntem vor unbenanntem Gewerbe, dann die nähere/kleinere.
+Ladestellen zählen für Bahnhofsbereiche und Signale nicht mit – das übrige Netz bleibt unverändert.
+Ergebnis im Importgebiet: **471 Kunden** mit 1.176 Ladestellen (177 mit erkennbarer Ware).
+
+**Kundenart** per Stichwort aus Name, Betreiber und Tags (`internal/freight/classify.go`, erste
+passende Regel gewinnt); Solar-, Wind- und Wasserkraft fallen heraus. Unbenannte Kunden heißen nach
+Art und nächstem Ort („Steinbruch Kahla“). Korrekturen von Hand: `custom.freight_override`
+(Kundenart, Name oder ausschließen; überlebt Neuimporte).
+
+| Kundenart | versendet | empfängt |
+|---|---|---|
+| Raffinerie | Mineralöl, Chemie | – |
+| Tagebau | Kohle | – |
+| Zementwerk | Zement/Kalk | Kohle |
+| Steinbruch | Kies/Schotter | – |
+| Betonwerk | – | Zement, Kies |
+| Stahlwerk | Stahl | Schrott |
+| Recyclinghof | Schrott | – |
+| Metallwerk | Stückgut | Stahl |
+| Papierfabrik | Papier | Holz, Chemie |
+| Sägewerk | Holz | – |
+| Kaliwerk | Kali/Salz | – |
+| Chemiewerk | Chemie | Mineralöl |
+| Kraftwerk | – | Kohle |
+| Tanklager | – | Mineralöl |
+| Mühle/Zucker/Brauerei | Stückgut | Getreide |
+| Agrarsilo | Getreide | Kali (Dünger) |
+| Autowerk | Autos | Stahl, Container |
+| Terminal/GVZ | Container | Container, Autos, Papier |
+| Glaswerk | Stückgut | Kies |
+| Gleisanschluss (sonst) | Stückgut | Stückgut |
+
+**Waren und Wagen:** 14 Warengruppen, jede braucht eine Wagengattung: Schüttgutwagen (Kohle, Kies,
+Schrott), Silowagen (Zement, Getreide, Kali), Kesselwagen (Mineralöl, Chemie), Rungenwagen (Stahl,
+Holz), Schiebewandwagen (Papier, Stückgut), Containerwagen, Autotransportwagen. Alle gehören zur
+Freischaltung „Güterverkehr“. Fracht je Wagen: 15 € + 3,0–5,0 € je km Luftlinie (Massengut billig,
+Chemie, Container und Autos teurer).
+
+**Gütermodell** (`internal/freight/engine.go`) – wie die Fahrgäste, aber in Wagenladungen:
+- Jeder Versender bietet je Ware Chargen zu bis zu **4 Zielen** (Empfänger dieser Ware, 5–250 km,
+  gewichtet nach Größe und Entfernung) – **unabhängig von Zugläufen**, damit man sieht, was es gibt.
+- Je Relation wartet ein Bestand W; er wächst mit der Rate r und verfällt mit τ = 1 Spieltag.
+- **Wachstum durch Bedienung:** r = min(Obergrenze, Grundangebot + 1,3 · abgeholt/Tag) über ein
+  Gedächtnis von 3 Spieltagen. Grundangebot 15 % der Obergrenze, mind. 1 Wagen/Tag; Obergrenze je
+  Kunde und Ware 2 + 0,4 · Fläche (ha), höchstens 50 Wagen/Tag (Gewerbe höchstens 8).
+- **Beladen:** nur ganze Wagen, nur in passende Wagen, nur zu Zielen, die der Zug später noch anfährt
+  (bis zur Wiederkehr der Ladestelle). Bei knappem Platz Wagen für Wagen an die Relation mit den
+  meisten Wartenden. **Entladen** am Ziel, dann wird abgerechnet (Buchung „Fracht“).
+- An Ladestellen darf die Lok umsetzen (dort wird ohnehin rangiert) – Güterzüge können also in ein
+  Anschlussgleis fahren und wenden. Basen an Ladestellen gibt es nicht.
+- Anzeige (erst nach der Freischaltung „Güterverkehr“): Ladestellen als gelb-braune Punkte, Badge „▣ n Wg“ für wartende Wagenladungen (ab
+  Zoom 12); Klick zeigt Versand/Empfang und die Angebote (wartet, je Tag, Obergrenze, €/Wagen).
+  Am Zug „beladen/gesamt Wg“ und die Ladung nach Ware und Ziel.
+- ❓ Offen: Ladezeit je Wagen (derzeit nur die normale Haltezeit), Abstimmung der Frachtpreise
+  mit `cmd/econsim`, Übergabepunkte und Umschlagplätze (9b).
 
 ## 10. Betrieb: Trassen und Konflikte ✅ (7a)
 
@@ -338,5 +446,5 @@ Zugläufe, Umläufe), Platz für die spätere Anmeldung.
 | 5 | Bahnhofsgröße (Einwohner, Flächennutzung, Freizeit, Preisklasse) | ✅ |
 | 6 | Geld, Trassengebühr, Fahrgastmodell, Einsteiger-Ablauf | ✅ |
 | 7 | Trassen und Konflikte, Störungen und Verschleiß | ✅ |
-| 8 | Freischaltungen und Takt (✅), Güterverkehr (🟡 als Nächstes: erst Daten auswerten) | 🟡 |
+| 8 | Freischaltungen und Takt (✅), Güterverkehr: Kunden, Wagen, Gütermodell (✅), Übergabepunkte und Umschlagplätze (🟡) | 🟡 |
 | – | Anmeldung über OAuth | 🟡 sobald Name/Domain feststehen |
