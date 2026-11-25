@@ -2,6 +2,7 @@ package game
 
 import (
 	"testing"
+	"time"
 
 	"trainsimulator/internal/network"
 )
@@ -131,5 +132,52 @@ func TestGothaCoupling(t *testing.T) {
 	wend := func(ids ...string) bool { tr, _ := NewTrain(ids, "1000"); return tr.CabBothEnds() }
 	if !wend("t57") || wend("t57", "b57") || !wend("t57", "b57", "t57") || wend("t4_62") || wend("g4_65_a", "g4_65_b") {
 		t.Error("Wendbarkeit falsch")
+	}
+}
+
+func TestTatraAndModernCoupling(t *testing.T) {
+	for _, ids := range [][]string{{"t4d", "t4d", "b4d"}, {"kt4d", "kt4d", "kt4d"}, {"t6a2", "b6a2"}, {"kt8d5", "kt8d5"},
+		{"variobahn"}, {"tina"}, {"tango", "tango"}, {"citadis"}, {"flexity"}} {
+		if _, err := NewTrain(ids, "1000"); err != nil {
+			t.Errorf("%v: %v", ids, err)
+		}
+	}
+	for _, ids := range [][]string{{"t4d", "b4d", "b4d"}, {"kt4d", "kt4d", "kt4d", "kt4d"}, {"t4d", "b6a2"}, {"variobahn", "variobahn"},
+		{"kt4d", "b4d"}, {"tina", "citadis"}} {
+		if _, err := NewTrain(ids, "1000"); err == nil {
+			t.Errorf("%v: hätte abgelehnt werden müssen", ids)
+		}
+	}
+}
+
+func TestRepairDurationScalesWithSize(t *testing.T) {
+	tram, _ := NewTrain([]string{"t57"}, "1000")
+	ic, _ := NewTrain(append([]string{"e_lok_fern"}, repeat("reisezugwagen", 8)...), "1435")
+	if d := RepairDuration(tram, 0, true); d != 6*time.Minute {
+		t.Errorf("T57 nach Ausfall: %v, erwartet 6 min", d)
+	}
+	if d := RepairDuration(ic, 0, true); d != RepairTime {
+		t.Errorf("Intercity nach Ausfall: %v, erwartet %v", d, RepairTime)
+	}
+	if d := RepairDuration(tram, 0.95, false); d != 2*time.Minute {
+		t.Errorf("T57 Wartung bei 95 %%: %v, erwartet 2 min", d)
+	}
+}
+
+func TestTrainNames(t *testing.T) {
+	cases := []struct {
+		old  string
+		ids  []string
+		want string
+	}{
+		{"Gotha G4-65 7", []string{"t57", "b57", "b57", "t57"}, "Gotha T57 + 2 B57 + T57 7"},
+		{"Gotha T57 1", []string{"t57", "b57"}, "Gotha T57 mit Beiwagen 1"},
+		{"Gotha T57 2", []string{"t57", "b57", "b57"}, "Gotha T57 + 2× Gotha B57 2"},
+		{"Mein Zug", []string{"kt4d"}, "Tatra KT4D"},
+	}
+	for _, c := range cases {
+		if got := Renamed(c.old, c.ids); got != c.want {
+			t.Errorf("Renamed(%q, %v) = %q, want %q", c.old, c.ids, got, c.want)
+		}
 	}
 }

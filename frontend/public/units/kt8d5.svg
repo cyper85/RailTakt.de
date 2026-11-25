@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 303 25" width="303" height="25">
+  <title>Tatra KT8D5 – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="99" height="23" rx="5" fill="#c1121f" stroke="#334155" stroke-width="1"/>
+  <rect x="4" y="10" width="93" height="4" fill="#f1e6c8"/>
+  <rect x="101" y="1" width="99" height="23" rx="1" fill="#c1121f" stroke="#334155" stroke-width="1"/>
+  <rect x="104" y="10" width="93" height="4" fill="#f1e6c8"/>
+  <rect x="201" y="1" width="99" height="23" rx="5" fill="#c1121f" stroke="#334155" stroke-width="1"/>
+  <rect x="204" y="10" width="93" height="4" fill="#f1e6c8"/>
+  <rect x="99" y="4" width="3" height="17" fill="#1f2937"/>
+  <rect x="199" y="4" width="3" height="17" fill="#1f2937"/>
+  <rect x="2" y="4" width="4" height="17" rx="1.5" fill="#0f172a"/>
+  <rect x="297" y="4" width="4" height="17" rx="1.5" fill="#0f172a"/>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M91 6 L101 12 L91 18"/><line x1="91" y1="5" x2="91" y2="19"/></g>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M192 6 L202 12 L192 18"/><line x1="192" y1="5" x2="192" y2="19"/></g>
+</svg>

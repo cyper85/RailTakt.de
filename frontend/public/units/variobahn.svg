@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 322 25" width="322" height="25">
+  <title>Stadler Variobahn – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="63" height="23" rx="5" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="4" y="10" width="57" height="4" fill="#2563eb"/>
+  <rect x="65" y="1" width="63" height="23" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="68" y="10" width="57" height="4" fill="#2563eb"/>
+  <rect x="129" y="1" width="63" height="23" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="132" y="10" width="57" height="4" fill="#2563eb"/>
+  <rect x="193" y="1" width="63" height="23" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="196" y="10" width="57" height="4" fill="#2563eb"/>
+  <rect x="257" y="1" width="63" height="23" rx="5" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="260" y="10" width="57" height="4" fill="#2563eb"/>
+  <rect x="63" y="4" width="3" height="17" fill="#1f2937"/>
+  <rect x="127" y="4" width="3" height="17" fill="#1f2937"/>
+  <rect x="191" y="4" width="3" height="17" fill="#1f2937"/>
+  <rect x="255" y="4" width="3" height="17" fill="#1f2937"/>
+  <rect x="2" y="4" width="4" height="17" rx="1.5" fill="#0f172a"/>
+  <rect x="316" y="4" width="4" height="17" rx="1.5" fill="#0f172a"/>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M97 6 L107 12 L97 18"/><line x1="97" y1="5" x2="97" y2="19"/></g>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M204 6 L214 12 L204 18"/><line x1="204" y1="5" x2="204" y2="19"/></g>
+</svg>

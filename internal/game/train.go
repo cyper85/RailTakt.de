@@ -267,9 +267,18 @@ var couplingRules = map[string]struct {
 	MaxPowered, MaxCars int
 	Exact               []string
 }{
-	"gotha57": {MaxPowered: 2, MaxCars: 2},
-	"gotha62": {MaxPowered: 2, MaxCars: 2},
-	"g4_65":   {Exact: []string{"g4_65_a", "g4_65_b"}},
+	"gotha57":   {MaxPowered: 2, MaxCars: 2},
+	"gotha62":   {MaxPowered: 2, MaxCars: 2},
+	"g4_65":     {Exact: []string{"g4_65_a", "g4_65_b"}},
+	"tatra4":    {MaxPowered: 2, MaxCars: 1}, // Großzug: 2 Triebwagen + 1 Beiwagen
+	"tatra6":    {MaxPowered: 2, MaxCars: 1},
+	"kt4d":      {MaxPowered: 3}, // bis Dreifachtraktion (Erfurt)
+	"kt8d5":     {MaxPowered: 2},
+	"tango":     {MaxPowered: 2},
+	"variobahn": {MaxPowered: 1},
+	"tina":      {MaxPowered: 1},
+	"citadis":   {MaxPowered: 1},
+	"flexity":   {MaxPowered: 1},
 }
 
 // checkCoupling: Fahrzeuge einer Kupplungsfamilie passen nur untereinander zusammen.

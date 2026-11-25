@@ -292,3 +292,34 @@ func TestTramStopsBehindBrokenLeader(t *testing.T) {
 		t.Errorf("Folgezug verlässt den Block (%.0f) vor dem liegengebliebenen Zug (%.0f)", y.To, x.To)
 	}
 }
+
+// Auf Sicht: Hält die vordere Bahn an einer Haltestelle, rückt die hintere nur bis kurz dahinter
+// auf – die beiden Züge überlappen sich zu keinem Zeitpunkt.
+func TestFollowingTramsDoNotOverlap(t *testing.T) {
+	nodes := []*network.Node{{ID: 1, Kind: "stop"}, {ID: 2, Kind: "stop"}, {ID: 3, Kind: "stop"}}
+	paths := []*network.Path{
+		{ID: 1, From: 1, To: 2, Length: 800, Railway: "tram"},
+		{ID: 2, From: 2, To: 3, Length: 800, Railway: "tram"},
+	}
+	g := network.New("t", nodes, paths, nil, nil, nil)
+	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}, Halts: []int{0, 1, 2}}
+	for _, ids := range [][]string{{"tram"}, {"t57", "b57", "b57", "t57"}} {
+		tr, err := NewTrain(ids, "1000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := mustBook(t, g, r, tr, 0, nil)
+		b := mustBook(t, g, r, tr, 0, a.Occupied) // will gleichzeitig los
+		ta, tb := timeline{a.Profile.Points}, timeline{b.Profile.Points}
+		for now := 0.0; now < a.Profile.Duration+b.Delay; now += 1 {
+			da, _ := ta.at(now - 0)
+			db, _ := tb.at(now - b.Delay)
+			if now-b.Delay < 0 || da >= 1600-1 { // hinten noch nicht los bzw. vorn am Ziel
+				continue
+			}
+			if gap := da - db; gap < tr.Length() {
+				t.Fatalf("%v: bei %.0f s überlappen sich die Züge (Abstand der Mitten %.1f m, Zuglänge %.1f m)", ids, now, gap, tr.Length())
+			}
+		}
+	}
+}

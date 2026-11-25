@@ -1,5 +1,12 @@
 package game
 
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
 // Fahrzeugkatalog: Loks, Triebwagen, Wagen und Steuerwagen. Ein Zug ist eine
 // Reihenfolge solcher Einheiten (siehe train.go). Die Werte sind an reale Fahrzeuge
 // angelehnt, aber bewusst gerundet und vereinfacht.
@@ -124,6 +131,35 @@ var UnitTypes = []UnitType{
 	{ID: "g4_65_b", Name: "Gotha G4-65 (hintere Hälfte)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "g4_65", CabEnds: CabNone,
 		PowerKW: 60, MassT: 11, LengthM: 10.85, WidthM: 2.2, VmaxKmh: 50, Seats: 18, Standing: 73, Price: 7000, Railways: tramways, Image: "g4_65_b"},
 
+	// Tatra (ČKD Praha) – Hochflur-Standardwagen der DDR-Betriebe, in Thüringen u. a. KT4D in Erfurt,
+	// Gera, Gotha (Thüringerwaldbahn). Werte nach Wikipedia; Leermasse T4D/B4D und Stehplätze geschätzt.
+	// Die Spurweite ist (wie bei allen Straßenbahnen hier) frei – real gab es T6A2 und KT8D5 nicht in Meterspur.
+	{ID: "t4d", Name: "Tatra T4D", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "tatra4", CabEnds: CabFront,
+		PowerKW: 176, MassT: 17, LengthM: 14.0, WidthM: 2.2, VmaxKmh: 65, Seats: 26, Standing: 89, Price: 9000, Railways: tramways, Image: "t4d"},
+	{ID: "b4d", Name: "Tatra B4D (Beiwagen)", Kind: KindCar, Mode: ModeTram, Coupling: "tatra4",
+		MassT: 11, LengthM: 14.0, WidthM: 2.2, VmaxKmh: 65, Seats: 28, Standing: 72, Price: 4000, Railways: tramways, Image: "b4d"},
+	{ID: "kt4d", Name: "Tatra KT4D (Kurzgelenkwagen)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "kt4d", CabEnds: CabFront,
+		PowerKW: 160, MassT: 20.3, LengthM: 19.0, WidthM: 2.2, VmaxKmh: 65, Seats: 34, Standing: 92, Price: 12000, Railways: tramways, Image: "kt4d"},
+	{ID: "t6a2", Name: "Tatra T6A2", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "tatra6", CabEnds: CabFront,
+		PowerKW: 180, MassT: 18.3, LengthM: 15.3, WidthM: 2.2, VmaxKmh: 55, Seats: 24, Standing: 74, Price: 10000, Railways: tramways, Image: "t6a2"},
+	{ID: "b6a2", Name: "Tatra B6A2 (Beiwagen)", Kind: KindCar, Mode: ModeTram, Coupling: "tatra6",
+		MassT: 14.3, LengthM: 15.3, WidthM: 2.2, VmaxKmh: 55, Seats: 25, Standing: 92, Price: 4500, Railways: tramways, Image: "b6a2"},
+	{ID: "kt8d5", Name: "Tatra KT8D5 (Zweirichtungs-Gelenkwagen)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "kt8d5",
+		PowerKW: 360, MassT: 38, LengthM: 30.3, WidthM: 2.48, VmaxKmh: 65, Seats: 47, Standing: 150, Price: 18000, Railways: tramways, Image: "kt8d5"},
+
+	// Moderne Niederflurbahnen (Freischaltung Elektrozüge). Stadler Tina fährt seit 2026 in Gera.
+	// Citadis und Flexity: Leistung, Masse und Plätze teils geschätzt (in den Quellen nicht angegeben).
+	{ID: "variobahn", Name: "Stadler Variobahn", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "variobahn",
+		PowerKW: 380, MassT: 38, LengthM: 32.2, WidthM: 2.5, VmaxKmh: 80, Seats: 90, Standing: 100, Price: 45000, Railways: tramways, Image: "variobahn"},
+	{ID: "tina", Name: "Stadler Tina", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "tina", CabEnds: CabFront,
+		PowerKW: 480, MassT: 61, LengthM: 43.0, WidthM: 2.4, VmaxKmh: 70, Seats: 104, Standing: 171, Price: 60000, Railways: tramways, Image: "tina"},
+	{ID: "tango", Name: "Stadler Tango (Stadtbahn)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "tango",
+		PowerKW: 500, MassT: 36, LengthM: 28.2, WidthM: 2.65, VmaxKmh: 80, Seats: 70, Standing: 110, Price: 40000, Railways: tramways, Image: "tango"},
+	{ID: "citadis", Name: "Alstom Citadis", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "citadis",
+		PowerKW: 480, MassT: 41, LengthM: 32.0, WidthM: 2.4, VmaxKmh: 70, Seats: 60, Standing: 160, Price: 48000, Railways: tramways, Image: "citadis"},
+	{ID: "flexity", Name: "Alstom Flexity Classic (XXL)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "flexity", CabEnds: CabFront,
+		PowerKW: 540, MassT: 57, LengthM: 45.1, WidthM: 2.3, VmaxKmh: 70, Seats: 153, Standing: 107, Price: 62000, Railways: tramways, Image: "flexity"},
+
 	// Schmalspur
 	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampflok", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
 		PowerKW: 700, MassT: 60, LengthM: 13, WidthM: 2.6, VmaxKmh: 40, Railways: narrowways, Price: 15000, Image: "schmalspur_dampf"},
@@ -174,6 +210,16 @@ var Presets = []Preset{
 	{ID: "t57_zug", Name: "Gotha T57 + 2 B57 + T57 (wendefähig)", Mode: ModeTram, Units: []string{"t57", "b57", "b57", "t57"}},
 	{ID: "t4_62", Name: "Gotha T4-62 mit Beiwagen", Mode: ModeTram, Units: []string{"t4_62", "b4_62"}},
 	{ID: "g4_65", Name: "Gotha G4-65 (Gelenkwagen)", Mode: ModeTram, Units: []string{"g4_65_a", "g4_65_b"}},
+	{ID: "t4d_zug", Name: "Tatra T4D + T4D + B4D (Großzug)", Mode: ModeTram, Units: []string{"t4d", "t4d", "b4d"}},
+	{ID: "kt4d", Name: "Tatra KT4D", Mode: ModeTram, Units: []string{"kt4d"}},
+	{ID: "kt4d_doppel", Name: "Tatra KT4D in Doppeltraktion", Mode: ModeTram, Units: []string{"kt4d", "kt4d"}},
+	{ID: "t6a2_zug", Name: "Tatra T6A2 + T6A2 + B6A2", Mode: ModeTram, Units: []string{"t6a2", "t6a2", "b6a2"}},
+	{ID: "kt8d5", Name: "Tatra KT8D5", Mode: ModeTram, Units: []string{"kt8d5"}},
+	{ID: "variobahn", Name: "Stadler Variobahn", Mode: ModeTram, Units: []string{"variobahn"}},
+	{ID: "tina", Name: "Stadler Tina", Mode: ModeTram, Units: []string{"tina"}},
+	{ID: "tango", Name: "Stadler Tango", Mode: ModeTram, Units: []string{"tango"}},
+	{ID: "citadis", Name: "Alstom Citadis", Mode: ModeTram, Units: []string{"citadis"}},
+	{ID: "flexity", Name: "Alstom Flexity Classic", Mode: ModeTram, Units: []string{"flexity"}},
 	{ID: "tram", Name: "Straßenbahn", Mode: ModeTram, Units: []string{"tram"}},
 	{ID: "tram_beiwagen", Name: "Straßenbahn mit Beiwagen", Mode: ModeTram, Units: []string{"tram", "tram_beiwagen"}},
 	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampfzug", Mode: ModeNarrowGauge,
@@ -208,4 +254,52 @@ func LegacyComposition(typeID string) []string {
 		return p.Units
 	}
 	return nil
+}
+
+// TrainName: Typname einer Zusammenstellung – der Name der passenden Vorlage (ohne Zusatz in
+// Klammern), sonst die Fahrzeuge kurz aufgezählt, z. B. „Gotha T57 + 2× Gotha B57“.
+func TrainName(ids []string) string {
+	strip := func(s string) string {
+		if i := strings.Index(s, " ("); i > 0 {
+			return s[:i]
+		}
+		return s
+	}
+	for _, p := range Presets {
+		if slices.Equal(p.Units, ids) {
+			return strip(p.Name)
+		}
+	}
+	var parts []string
+	for i := 0; i < len(ids); {
+		j := i
+		for j < len(ids) && ids[j] == ids[i] {
+			j++
+		}
+		name := ids[i]
+		if u, ok := UnitByID(ids[i]); ok {
+			name = strip(u.Name)
+		}
+		if j-i > 1 {
+			name = fmt.Sprintf("%d× %s", j-i, name)
+		}
+		parts = append(parts, name)
+		i = j
+	}
+	if len(parts) == 0 {
+		return "Zug"
+	}
+	return strings.Join(parts, " + ")
+}
+
+// Renamed: neuer Name nach einem Umbau – Typname plus die bisherige Nummer am Ende
+// („Gotha G4-65 7“ → „Gotha T57 + 2 B57 + T57 7“).
+func Renamed(oldName string, ids []string) string {
+	num := ""
+	if i := strings.LastIndexByte(oldName, ' '); i > 0 {
+		if _, err := strconv.Atoi(oldName[i+1:]); err == nil {
+			num = oldName[i:]
+		}
+	}
+	return TrainName(ids) + num
 }

@@ -190,7 +190,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 				pv.Spec = specOf(train)
 				pv.Value = game.ResaleValue(train.IDs())
 				pv.RepairPrice = game.RepairPrice(train.IDs(), v.Condition, v.Broken)
-				pv.RepairMinutes = game.RepairDuration(v.Condition, v.Broken).Minutes()
+				pv.RepairMinutes = game.RepairDuration(train, v.Condition, v.Broken).Minutes()
 			}
 			if v.Location != nil {
 				pv.Place = placeOf(g, *v.Location)
@@ -473,7 +473,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			return
 		}
 		baseID, _ := strconv.Atoi(r.PathValue("id"))
-		name := "Zug"
+		name := ""
 		if req.Preset != "" {
 			preset, ok := game.PresetByID(req.Preset)
 			if !ok {
@@ -501,6 +501,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			}
 			if err := requireUnlocked(r.Context(), tx, p.ID, train.IDs()); err != nil {
 				return err
+			}
+			if name == "" {
+				name = game.TrainName(train.IDs())
 			}
 			vehicles, err := store.ListVehicles(r.Context(), tx, p.ID)
 			if err != nil {
@@ -556,14 +559,15 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 					return err
 				}
 			}
-			if err := store.UpdateComposition(r.Context(), tx, v.ID, train.IDs(), train.Gauge); err != nil {
+			newName := game.Renamed(v.Name, train.IDs()) // Name passt sich der neuen Zusammenstellung an
+			if err := store.UpdateComposition(r.Context(), tx, v.ID, train.IDs(), train.Gauge, newName); err != nil {
 				return err
 			}
 			cost := game.RebuildCost(old.IDs(), train.IDs())
 			if cost < 0 {
-				return store.Book(r.Context(), tx, p.ID, -cost, "rebuild", "Umbau "+v.Name+" (Fahrzeuge verkauft)", nil)
+				return store.Book(r.Context(), tx, p.ID, -cost, "rebuild", "Umbau "+v.Name+" → "+newName+" (Fahrzeuge verkauft)", nil)
 			}
-			return charge(r.Context(), tx, p.ID, cost, "rebuild", "Umbau "+v.Name, nil)
+			return charge(r.Context(), tx, p.ID, cost, "rebuild", "Umbau "+v.Name+" → "+newName, nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -806,7 +810,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			if err != nil {
 				return err
 			}
-			until = time.Now().Add(game.RepairDuration(v.Condition, v.Broken))
+			until = time.Now().Add(game.RepairDuration(train, v.Condition, v.Broken))
 			if err := store.Repair(r.Context(), tx, v.ID, until); err != nil {
 				return err
 			}
@@ -821,6 +825,20 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"repair_until": until})
+	})
+
+	// Entwicklerfunktion: Wartezeiten aller laufenden Fahrten zurücknehmen und neu planen
+	// (falls nach einer Störung etwas hängen geblieben ist).
+	mux.HandleFunc("POST /api/dev/replan", func(w http.ResponseWriter, r *http.Request) {
+		if !devMode {
+			http.NotFound(w, r)
+			return
+		}
+		if err := econ.relaxAndReplan(r.Context()); err != nil {
+			serverError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 
 	// Entwicklerfunktion: Geld aufs Konto.

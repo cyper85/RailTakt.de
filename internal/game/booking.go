@@ -24,6 +24,7 @@ const (
 	railBuffer   = 30.0      // s Spielzeit zwischen zwei Zügen im selben Block
 	tramBuffer   = 10.0      // s Spielzeit bei Gegenrichtung bzw. an Weichen (Straßenbahn)
 	tramHeadway  = 20.0      // s Spielzeit Mindestabstand hintereinander fahrender Straßenbahnen
+	tramSight    = 100.0     // m: Straßenbahn-Blöcke sind für Folgezüge in Sichtabschnitte dieser Länge geteilt
 	maxDelay     = 2 * 3600. // s Spielzeit: länger warten wir nicht – dann ist die Strecke dicht
 	waitMargin   = 10.0      // m Abstand der Zugspitze vor dem belegten Abschnitt
 	maxBookSteps = 2000
@@ -106,9 +107,9 @@ func Occupy(g *network.Graph, r network.Route, prof Profile, length, start float
 		}
 		ref := g.BlockOf(s.Path)
 		dir := s.Dir * ref.Sign
-		sub := 0.0
-		if !tram {
-			sub = subBlockLength(g, ref.Block)
+		sub := subBlockLength(g, ref.Block)
+		if tram {
+			sub = tramSightLength(g, ref.Block)
 		}
 		o := Occupation{Res: Resource{Block: ref.Block}, Dir: dir, From: start + tl.enter(d-half),
 			To: start + tl.leave(d+p.Length+half), Tram: tram, RunID: runID, D: d, Split: sub > 0}
@@ -179,8 +180,8 @@ func shift(o, b Occupation) float64 {
 	if o.Res != b.Res {
 		return 0
 	}
-	if o.Res.Node == 0 && o.Res.Sub == 0 && o.Split && b.Split && !o.Tram && !b.Tram && o.Dir == b.Dir {
-		return 0 // geteilter Block, gleiche Richtung: die Unterblöcke sichern den Abstand
+	if o.Res.Node == 0 && o.Res.Sub == 0 && o.Split && b.Split && o.Tram == b.Tram && o.Dir == b.Dir {
+		return 0 // geteilter Block, gleiche Richtung: die Unter- bzw. Sichtabschnitte sichern den Abstand
 	}
 	if o.Res.Node == 0 && o.Res.Sub == 0 && o.Tram && b.Tram && o.Dir == b.Dir {
 		// Straßenbahn in gleicher Richtung: auf Sicht hintereinander, Reihenfolge bleibt.
@@ -429,4 +430,15 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		}
 	}
 	return Booking{}, ErrTrackBlocked
+}
+
+// tramSightLength: Straßenbahnen fahren auf Sicht – mehrere in derselben Richtung dürfen sich einen
+// Block teilen, aber nicht ineinander fahren. Dafür ist jeder Block in Sichtabschnitte von etwa
+// tramSight Metern geteilt: In einen Abschnitt fährt eine Bahn erst ein, wenn das Ende der vorderen
+// ihn geräumt hat (hält die vordere an einer Haltestelle, wartet die hintere davor).
+// Gegenverkehr sperrt weiterhin den ganzen Block.
+func tramSightLength(g *network.Graph, block int) float64 {
+	l := g.Block(block).Length
+	n := math.Max(1, math.Round(l/tramSight))
+	return l / n
 }

@@ -15,8 +15,8 @@ import (
 const (
 	FixShare          = 0.05             // Entstören kostet diesen Anteil des Neupreises
 	RepairShare       = 0.20             // Reparatur nach einem Ausfall
-	RepairTime        = 30 * time.Minute // echte Zeit für eine Reparatur nach Ausfall
-	minRepairTime     = 5 * time.Minute
+	RepairTime        = 30 * time.Minute // echte Zeit für eine Reparatur nach Ausfall (großer Zug)
+	minRepairTime     = 2 * time.Minute
 	BreakdownDuration = 10 * time.Minute // echte Zeit, bis ein liegengebliebener Zug abgeschleppt wird
 )
 
@@ -70,9 +70,14 @@ func RepairPrice(ids []string, condition float64, broken bool) Cents {
 	return Cents(float64(UnitsPrice(ids)) * share)
 }
 
-func RepairDuration(condition float64, broken bool) time.Duration {
+// Die Dauer richtet sich nach der Größe des Zuges (Masse): Ein Zweiachser ist schneller
+// repariert als ein Intercity – Faktor √(Masse / 400 t), zwischen 0,2 und 1. Nach einem Ausfall
+// z. B. Straßenbahn T57 6 min, Triebwagen (120 t) etwa 16 min, langer Zug 30 min.
+func RepairDuration(t Train, condition float64, broken bool) time.Duration {
+	size := math.Max(0.2, math.Min(1, math.Sqrt(t.MassT()/400)))
+	full := time.Duration(float64(RepairTime) * size)
 	if broken {
-		return RepairTime
+		return full
 	}
-	return max(minRepairTime, time.Duration(float64(RepairTime)*(1-condition)))
+	return max(minRepairTime, time.Duration(float64(full)*(1-condition)))
 }

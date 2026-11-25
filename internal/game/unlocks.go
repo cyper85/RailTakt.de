@@ -48,6 +48,7 @@ var Unlocks = []Unlock{
 // unitUnlock: Welche Freischaltung braucht ein Fahrzeug? (nicht aufgeführt = frei)
 var unitUnlock = map[string]string{
 	"e_lok_regio": UnlockElectric, "et_regio": UnlockElectric, "tram": UnlockElectric,
+	"variobahn": UnlockElectric, "tina": UnlockElectric, "tango": UnlockElectric, "citadis": UnlockElectric, "flexity": UnlockElectric,
 	"e_lok_fern": UnlockExpress, "reisezugwagen": UnlockExpress,
 	"dampflok": UnlockHistoric, "schmalspur_dampf": UnlockHistoric,
 	"e_lok_gueter": UnlockFreight, "containerwagen": UnlockFreight, "kesselwagen": UnlockFreight, "schuettgutwagen": UnlockFreight,

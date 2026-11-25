@@ -135,3 +135,18 @@ func TestCheckRules(t *testing.T) {
 		t.Errorf("Richtungswechsel bei %v m, erwartet bei 10000 m", prof.Reversals)
 	}
 }
+
+// Ein Wartehalt eine Zelle vor einem Halt (wie nach dem Entstören kurz vor der nächsten Haltestelle)
+// darf die Fahrzeit nicht explodieren lassen – früher wurde für die Zelle durch fast null geteilt.
+func TestWaitOneCellBeforeHalt(t *testing.T) {
+	g := lineGraph("contact_line", false)
+	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}, Halts: []int{0, 1, 2}}
+	tr := train(t, "rb_vt")
+	base := Compute(g, r, tr, nil)
+	for _, d := range []float64{10000 - cellLength, 10000 - 1.5*cellLength, cellLength, 20000 - cellLength} {
+		p := ComputeWithWaits(g, r, tr, nil, []Wait{{D: d, Seconds: 60}})
+		if extra := p.Duration - base.Duration; extra < 60 || extra > 60+60 {
+			t.Errorf("Wartehalt bei %.0f m: Fahrzeit %.0f s statt etwa %.0f s", d, p.Duration, base.Duration+60)
+		}
+	}
+}

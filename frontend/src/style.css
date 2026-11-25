@@ -135,7 +135,7 @@ table.stats td { padding: 3px 2px; border-bottom: 1px solid var(--border); }
 table.stats td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 button.danger { background: var(--error); color: #fff; border-color: var(--error); }
 button.danger:disabled { opacity: .45; }
-#dialog label.check input { display: block; width: 100%; margin-top: 4px; }
+#dialog label.check input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; }
 
 /* Güterkunde: Angebot je Ziel */
 table.offers { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 12px; }
@@ -144,3 +144,7 @@ table.offers td { padding: 3px 4px; border-bottom: 1px solid #f3f4f6; vertical-a
 table.offers td:not(:first-child), table.offers th:not(:first-child) { text-align: right; white-space: nowrap; }
 label.check.inline { display: inline-block; margin-right: 8px; }
 label.check.inline input { display: inline; width: auto; margin: 0 2px 0 0; vertical-align: middle; }
+/* Takt: Züge im Formular untereinander, Häkchen vor dem Namen */
+label.check.inline-row input[type=checkbox] { display: inline; width: auto; margin: 0 4px 0 0; vertical-align: middle; }
+ul.sched-trains { list-style: none; padding: 0; margin: 4px 0; }
+ul.sched-trains li { padding: 4px 0; border-bottom: 1px solid var(--border); }

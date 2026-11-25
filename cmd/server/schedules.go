@@ -569,7 +569,7 @@ func (e *economy) autoRepair(ctx context.Context) error {
 				continue
 			}
 			err = inTx(ctx, e.pool, func(tx pgx.Tx) error {
-				if err := store.Repair(ctx, tx, v.ID, time.Now().Add(game.RepairDuration(v.Condition, v.Broken))); err != nil {
+				if err := store.Repair(ctx, tx, v.ID, time.Now().Add(game.RepairDuration(train, v.Condition, v.Broken))); err != nil {
 					return err
 				}
 				return charge(ctx, tx, pid, game.RepairPrice(train.IDs(), v.Condition, v.Broken), "repair", "Automatische Wartung "+v.Name, nil)

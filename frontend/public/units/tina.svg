@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 24" width="430" height="24">
+  <title>Stadler Tina – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="84" height="22" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="4" y="10" width="78" height="4" fill="#16a34a"/>
+  <rect x="86" y="1" width="84" height="22" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="89" y="10" width="78" height="4" fill="#16a34a"/>
+  <rect x="171" y="1" width="84" height="22" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="174" y="10" width="78" height="4" fill="#16a34a"/>
+  <rect x="256" y="1" width="84" height="22" rx="1" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="259" y="10" width="78" height="4" fill="#16a34a"/>
+  <rect x="341" y="1" width="84" height="22" rx="5" fill="#f8fafc" stroke="#334155" stroke-width="1"/>
+  <rect x="344" y="10" width="78" height="4" fill="#16a34a"/>
+  <rect x="84" y="4" width="3" height="16" fill="#1f2937"/>
+  <rect x="169" y="4" width="3" height="16" fill="#1f2937"/>
+  <rect x="254" y="4" width="3" height="16" fill="#1f2937"/>
+  <rect x="339" y="4" width="3" height="16" fill="#1f2937"/>
+  <rect x="424" y="4" width="4" height="16" rx="1.5" fill="#0f172a"/>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M133 6 L143 12 L133 18"/><line x1="133" y1="5" x2="133" y2="19"/></g>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M276 6 L286 12 L276 18"/><line x1="276" y1="5" x2="276" y2="19"/></g>
+</svg>

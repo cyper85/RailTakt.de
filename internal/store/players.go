@@ -174,9 +174,9 @@ func ListVehicles(ctx context.Context, db Querier, playerID int) ([]*Vehicle, er
 }
 
 // UpdateComposition baut einen Zug um.
-func UpdateComposition(ctx context.Context, db Querier, id int, composition []string, gauge string) error {
+func UpdateComposition(ctx context.Context, db Querier, id int, composition []string, gauge, name string) error {
 	comp, _ := json.Marshal(composition)
-	_, err := db.Exec(ctx, `UPDATE game.vehicle SET composition = $2, gauge = $3 WHERE id = $1`, id, comp, gauge)
+	_, err := db.Exec(ctx, `UPDATE game.vehicle SET composition = $2, gauge = $3, name = $4 WHERE id = $1`, id, comp, gauge, name)
 	return err
 }
 

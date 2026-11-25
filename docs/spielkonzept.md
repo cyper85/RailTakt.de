@@ -72,8 +72,11 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 ## 4. Züge
 
 - ✅ Züge werden aus **Einheiten** zusammengestellt: Loks, Triebzüge, Wagen, Steuerwagen
-  (aktuell 29 Typen und 17 Vorlagen; die Güterwagen siehe Abschnitt 9).
+  (aktuell 40 Typen und 27 Vorlagen; die Güterwagen siehe Abschnitt 9).
 - ✅ **Umbauen** (an-/abhängen, umsortieren), **Verkaufen** und **neue Züge** nur an einer Basis.
+- ✅ **Zugnamen** folgen der Zusammenstellung: Name der passenden Vorlage, sonst die Fahrzeuge kurz
+  aufgezählt („Gotha T57 + 2× Gotha B57“), plus laufende Nummer. Nach einem Umbau passt sich der Name
+  an, die Nummer bleibt („Gotha G4-65 7“ → „Gotha T57 + 2 B57 + T57 7“).
 - ✅ **Einfache Physik:** Anfahren mit min(Haftreibung, Leistung / (Masse · v)), konstante Bremsung,
   Höchstgeschwindigkeit = langsamstes Fahrzeug bzw. Strecke (OSM-`maxspeed`). Steigungen bewusst
   nicht (selten getaggt).
@@ -93,6 +96,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - **G4-65** (Gelenkwagen, Einrichtung): zwei fest gekuppelte Hälften (je 7.000 €, vorn mit
     Führerstand) – nur genau diese beiden, nichts anhängen.
   - Die frühere „alte Straßenbahn“ wurde beim Serverstart zum T57 umgestellt (ihre Beiwagen zu B57).
+- ✅ **Tatra** (frei): T4D mit Beiwagen B4D (Großzug 2 Tw + 1 Bw), KT4D (Kurzgelenkwagen, bis
+  Dreifachtraktion wie in Erfurt), T6A2 mit B6A2 (2 Tw + 1 Bw), KT8D5 (Zweirichtungs-Gelenkwagen,
+  Doppeltraktion). Alle außer KT8D5 sind Einrichtungswagen → nur Wendeschleifen. Spurweite frei wie
+  bei allen Straßenbahnen (real gab es T6A2 und KT8D5 nicht in Meterspur).
+- ✅ **Moderne Niederflurbahnen** (Freischaltung Elektrozüge, je nur einzeln): Stadler Variobahn
+  (Zweirichtung), Stadler Tina (Einrichtung, seit 2026 in Gera), Stadler Tango (Stadtbahn,
+  Zweirichtung, Doppeltraktion), Alstom Citadis (Zweirichtung), Alstom Flexity Classic XXL
+  (Einrichtung). Werte nach Wikipedia; was dort fehlt (Citadis, Flexity, Tango-Plätze), geschätzt.
 - ✅ **Draufsichten** als SVG je Fahrzeugtyp (echter Maßstab), ab Zoomstufe 15 auf der Karte.
 - ❓ Ausrichtung eines Zuges zwischen zwei Fahrten (steht die Lok vorne?) wird noch nicht gespeichert.
 - ❓ Prüfung der Bahnsteiglänge (passt der Zug an den Bahnsteig?).
@@ -122,6 +133,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - ✅ **Genug Züge:** Umlaufzeit = Summe der Fahrzeiten aller Zugläufe (langsamster Zug, mit Halte-
     und Wendezeiten). Der Takt braucht mindestens ⌈Umlaufzeit / Takt⌉ Züge (54 min Umlauf bei
     30-min-Takt → 2 Züge). Das Formular zeigt es live an, mit zu wenigen Zügen lässt sich nicht speichern.
+  - ✅ **Übersicht:** Der Reiter Takt zeigt eine kompakte Liste (Name, Takt, nächste Abfahrt, Zahl der
+    Züge, ⚠ bei Problemen); ein Klick öffnet das Seitenfenster mit Zugläufen, Zügen, Protokoll und
+    Anhalten/Löschen. Dort ist auch der Editor („Bearbeiten“), ebenso für „+ Neuer Umlauf“.
   - ✅ **Bearbeiten:** Name, Zugläufe, Takt, Startminute und Züge lassen sich ändern. Die Abfahrten
     werden neu gezählt (nächste Taktabfahrt, nichts wird nachgeholt). Steht ein Zug nicht am Start
     seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt), nimmt er den Zuglauf des Umlaufs, der
@@ -270,16 +284,23 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 - ✅ **Störung:** Der Zug bremst und steht. Der Spieler kann ihn für **5 % des Neupreises
   entstören** – dann fährt er sofort weiter. Tut er es nicht, wird er nach **10 Minuten echter Zeit
   abgeschleppt**: Die Fahrt endet (Fahrgäste verloren), der Zug steht **defekt** an seiner Basis.
-- ✅ **Werkstatt an der Basis:** Reparatur nach Ausfall 20 % des Neupreises und 30 Minuten; Wartung
-  eines verschlissenen Zuges anteilig (20 % × Verschleiß, mindestens 5 Minuten). Danach 100 %.
+- ✅ **Werkstatt an der Basis:** Reparatur nach Ausfall 20 % des Neupreises; Wartung eines
+  verschlissenen Zuges anteilig (20 % × Verschleiß). Danach 100 %. **Dauer nach Zuggröße:**
+  30 min × √(Masse / 400 t), zwischen 20 % und 100 % – nach Ausfall z. B. T57 6 min, Triebwagen
+  (120 t) etwa 16 min, langer Zug 30 min; Wartung anteilig, mindestens 2 min.
 - ✅ **Folgen für andere:** Ein liegengebliebener Zug belegt seinen Abschnitt weiter. Alle Fahrten
   werden ab ihrer aktuellen Position neu geplant: Wartehalte kommen nur dort hinzu, wo ein Zug noch
   rechtzeitig halten kann – was schon gefahren ist, ändert sich nicht (kein Springen auf der Karte).
   Steckt ein Zug schon im Konflikt, muss der andere warten. Nach dem Entstören wird ebenso nachgeplant.
 - ❓ **Entstören bei Deadlocks** (zurücksetzen, Abstellgleis, umbuchen) ist durch die Buchung
   bisher nicht nötig – offen, falls es doch auftritt.
-- ❓ Wird ein Zug abgeschleppt, behalten die anderen ihre zusätzlichen Wartezeiten (sicher, aber
-  nicht optimal).
+- ✅ **Fehler behoben (Nov. 2026):** Lag ein Wartehalt (z. B. nach dem Entstören) genau eine 10-m-Zelle
+  vor dem nächsten Halt, teilte die Fahrzeitrechnung durch fast null – die Fahrt bekam eine Ankunft in
+  Monaten und blockierte als „Strecke belegt“ alle anderen. Jetzt: Anfahren und Bremsen innerhalb der
+  Zelle (`cellTime`), mit Test.
+- ✅ **Nach Abschleppen oder Entstören** nehmen die anderen Fahrten ihre Wartehalte zurück, die noch vor
+  ihnen liegen oder gerade laufen (gefahrene bleiben); die Neuplanung setzt nur dort wieder welche, wo
+  noch ein Konflikt besteht. Entwicklerfunktion `POST /api/dev/replan` (DEV_MODE) macht dasselbe von Hand.
 
 ## 9. Güterverkehr 🟡
 
@@ -404,7 +425,10 @@ Chemie, Container und Autos teurer).
 - Belegt ist eine Ressource vom Erreichen durch die Zugspitze bis zur Räumung durch das Zugende.
 - **Eisenbahn:** höchstens ein Zug je Block (30 s Puffer).
 - **Straßenbahn fährt auf Sicht:** mehrere Bahnen in derselben Richtung dürfen sich einen Block
-  teilen (in Reihenfolge, mindestens 20 s Abstand), entgegenkommende nicht.
+  teilen, entgegenkommende nicht. Damit sie nicht ineinander fahren (vorher genügte ein Zeitabstand
+  von 20 s – hielt die vordere an einer Haltestelle, rückte die hintere in sie hinein), ist jeder
+  Straßenbahn-Block in **Sichtabschnitte von etwa 100 m** geteilt: In einen Abschnitt fährt eine Bahn
+  erst ein, wenn das Ende der vorderen ihn geräumt hat; sie wartet an der Abschnittsgrenze davor.
 - **Konflikt:** Der neue Zug wartet am letzten Wartepunkt vor dem belegten Abschnitt (vor einer
   Weiche oder an einem Halt) oder fährt später ab. Wartet er dabei selbst jemandem im Weg, weicht er
   weiter zurück. Wer zuerst bucht, hat Vorrang; gebuchte Fahrten ändern sich nicht → keine Deadlocks.

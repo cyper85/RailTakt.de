@@ -76,7 +76,7 @@ func (e *economy) operations(ctx context.Context) error {
 		return err
 	}
 	now := time.Now()
-	replan := false
+	replan, towed := false, false
 	var kept []*store.Run
 	for _, r := range runs {
 		// Abschleppen: zu lange liegengeblieben
@@ -85,6 +85,7 @@ func (e *economy) operations(ctx context.Context) error {
 				return err
 			}
 			log.Printf("Fahrt %d (%s): abgeschleppt", r.ID, r.VehicleName)
+			towed = true
 			continue
 		}
 		kept = append(kept, r)
@@ -109,6 +110,12 @@ func (e *economy) operations(ctx context.Context) error {
 			return err
 		}
 		log.Printf("Fahrt %d (%s): Störung bei %.0f m", r.ID, r.VehicleName, stop)
+		replan = true
+	}
+	if towed {
+		// Die Strecke ist frei: Wartezeiten der anderen, die nur wegen des liegengebliebenen Zuges
+		// nötig waren, zurücknehmen (die Neuplanung setzt sie wieder, wo noch etwas im Weg ist).
+		relaxWaits(g, active, now)
 		replan = true
 	}
 	if replan {
@@ -193,6 +200,68 @@ func (e *economy) fixRun(ctx context.Context, runID int) error {
 			return err
 		}
 	}
+	relaxWaits(g, active, now)
+	e.replanAll(g, active, now)
+	return e.saveDirty(ctx, active)
+}
+
+// relaxWaits nimmt Wartehalte zurück, die noch vor dem Zug liegen oder gerade laufen – nach dem
+// Abschleppen oder Entstören eines Zuges ist ihr Grund oft weg. Was schon gefahren ist, bleibt;
+// eine laufende Wartezeit endet jetzt. Liegengebliebene Züge bleiben unberührt. Danach muss
+// replanAll laufen: Sie setzt Wartehalte wieder, wo noch ein Konflikt besteht.
+func relaxWaits(g *network.Graph, active []*activeRun, now time.Time) {
+	nowGame := game.GameTime(now)
+	for _, a := range active {
+		r := a.run
+		if r.BrokenSince != nil || len(r.Waits) == 0 {
+			continue
+		}
+		t := nowGame - a.start
+		var keep []game.Wait
+		changed := false
+		for _, w := range r.Waits {
+			// Ankunft am Wartehalt aus dem Profil (dort auf die Zellgrenze gerundet)
+			arr, found := 0.0, false
+			for _, pw := range a.prof.Waits {
+				if math.Abs(pw.D-w.D) <= 15 {
+					arr, found = pw.Arr, true
+					break
+				}
+			}
+			switch {
+			case !found || arr+w.Seconds <= t: // schon vorbei
+				keep = append(keep, w)
+			case arr > t: // noch nicht erreicht: weglassen
+				changed = true
+			default: // läuft gerade: endet jetzt
+				keep = append(keep, game.Wait{D: w.D, Seconds: math.Max(1, t-arr)})
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		r.Waits = keep
+		a.prof = game.ComputeWithWaits(g, r.Route, a.train, a.revs, r.Waits)
+		a.dirty = true
+	}
+}
+
+// relaxAndReplan: alle laufenden Fahrten neu planen (Wartezeiten zurücknehmen, Konflikte neu lösen).
+func (e *economy) relaxAndReplan(ctx context.Context) error {
+	bookMu.Lock()
+	defer bookMu.Unlock()
+	g, err := e.cache.get(ctx)
+	if err != nil {
+		return err
+	}
+	runs, err := store.ListActiveRuns(ctx, e.pool)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	active := loadActive(g, runs)
+	relaxWaits(g, active, now)
 	e.replanAll(g, active, now)
 	return e.saveDirty(ctx, active)
 }

@@ -51,6 +51,8 @@ let unlocks: { passengers: number; unlocks: api.UnlockInfo[] } | null = null;
 let schedules: api.Schedule[] | null = null;
 const ALL_DAYS = 0x7f; // Wochentage als Bitmaske, Bit 0 = Montag
 let draftRoutes: number[] = []; // Umlauf in Arbeit
+let schedView: number | 'new' | null = null; // Umlauf im Seitenfenster (oder Neuanlage)
+let schedEditing = false; // Seitenfenster zeigt das Formular statt der Details
 // übrige Eingaben des Umlauf-Formulars (bleiben beim Neuzeichnen erhalten); id = bearbeiteter Umlauf
 let draft = {
   id: null as number | null,
@@ -65,7 +67,7 @@ let draft = {
 
 /** Eingaben des Umlauf-Formulars in den Entwurf übernehmen (vor dem Neuzeichnen). */
 function readDraftForm() {
-  const form = content.querySelector<HTMLFormElement>('#schedule');
+  const form = qa<HTMLFormElement>('#schedule')[0];
   if (!form) return;
   const f = new FormData(form);
   draft.name = String(f.get('name') ?? '');
@@ -84,7 +86,7 @@ let cycleCache: { key: string; cycle?: number; error?: string } | null = null;
 
 /** Hinweis im Umlauf-Formular: Umlaufzeit und wie viele Züge der Takt braucht. */
 async function updateCycleHint() {
-  const el = content.querySelector<HTMLElement>('[data-cycle-hint]');
+  const el = qa('[data-cycle-hint]')[0];
   if (!el) return;
   readDraftForm();
   const vehicles = draft.vehicles;
@@ -117,6 +119,7 @@ async function updateCycleHint() {
 }
 
 function resetDraft() {
+  qa('#schedule')[0]?.remove(); // altes Formular nicht beim nächsten Zeichnen wieder einlesen
   draft = { id: null, name: '', interval: 60, offset: 0, vehicles: [], hourFrom: 0, hourTo: 24, days: ALL_DAYS };
   draftRoutes = [];
 }
@@ -139,6 +142,11 @@ function renderDialog() {
   if (accountOpen && me) {
     dialog.hidden = false;
     dialog.innerHTML = accountPageHTML();
+    return;
+  }
+  if (tab === 'takt' && me && schedView !== null && schedules) {
+    dialog.hidden = false;
+    dialog.innerHTML = scheduleDialogHTML();
     return;
   }
   const v = tab === 'fleet' && me ? me.vehicles.find((x) => x.id === detailVehicle) : undefined;
@@ -740,6 +748,10 @@ async function act(fn: () => Promise<unknown>, success?: string) {
   try {
     await fn();
     message = success ? { text: success } : null;
+    // Umbau, Werkstatt, neuer Zuglauf … ändern, was ein Zug fahren darf und was es kostet:
+    // zwischengespeicherte Kostenvoranschläge verwerfen (sonst sieht ein umgebauter Zug noch die
+    // Antworten für seine alte Zusammenstellung).
+    quotes.clear();
   } catch (err) {
     message = { text: (err as Error).message, error: true };
   }
@@ -814,6 +826,7 @@ async function onDeleteRoute(id: number) {
 // ── Darstellung: Karte ───────────────────────────────────────────────────────
 
 function render() {
+  readDraftForm(); // Eingaben im Umlauf-Formular nicht verlieren, wenn neu gezeichnet wird
   view = planner.started ? planner.view() : null;
   renderMap();
   syncFreightVisibility();
@@ -1066,45 +1079,88 @@ function taktHTML(): string {
     });
     return '<p class="muted">Lade Umläufe …</p>';
   }
-  const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? `Zuglauf ${id}`;
-  const vehicleName = (id: number) => m.vehicles.find((v) => v.id === id)?.name ?? `Zug ${id}`;
-  const list = schedules
-    .map(
-      (s) => `<li class="vehicle">
-        <div><b>${esc(s.name)}</b> <span class="muted">alle ${s.interval_min} min${operatingText(s.hour_from, s.hour_to, s.days)}${s.active ? ` · nächste Abfahrt ${s.next >= 0 ? clockAt(s.next) : '–'}` : ' · angehalten'}</span></div>
-        <div class="muted">${s.routes.map((id) => esc(routeName(id))).join(' → ')} → wieder von vorn</div>
-        <div>Züge: ${s.vehicles.map((v) => esc(vehicleName(v.vehicle_id))).join(', ')}</div>
-        ${s.log.length ? `<div class="schedule-log">${s.log.map((l) => `<div class="${l.ok ? '' : 'warn'}">${esc(l.text)}</div>`).join('')}</div>` : ''}
-        <div class="row">
-          <button data-sched-edit="${s.id}">Bearbeiten</button>
-          <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? 'Anhalten' : 'Fortsetzen'}</button>
-          <button data-sched-delete="${s.id}">Löschen</button>
-        </div>
-      </li>`,
-    )
-    .join('');
-  // Neuer Umlauf
-  const usable = saved.filter((r) => r.status === 'ok');
-  // wählbar: freie Züge und – beim Bearbeiten – die des Umlaufs selbst
-  const own = new Set(schedules.find((s) => s.id === draft.id)?.vehicles.map((v) => v.vehicle_id) ?? []);
-  const free = m.vehicles.filter((v) => !v.schedule || own.has(v.id));
-  const isEdit = draft.id !== null;
   // Weitere Umläufe: der erste ab 1.000 Fahrgästen, jeder weitere 10.000 mehr
   const limit = scheduleLimit(m.progress.passengers);
   const atLimit = schedules.length >= limit;
-  const limitHint = `<p class="${atLimit && !isEdit ? 'warn' : 'muted'}">Umläufe: ${schedules.length} von ${limit}.
-    ${atLimit ? `Ein ${schedules.length + 1}. Umlauf ab ${num(scheduleThreshold(schedules.length + 1))} beförderten Fahrgästen (bisher ${num(m.progress.passengers)}).` : ''}</p>`;
+  const rows = schedules
+    .map((s) => {
+      const last = s.log[0];
+      const badge = !s.active
+        ? '<span class="badge">angehalten</span>'
+        : last && !last.ok
+          ? '<span class="badge warn" title="letzte Meldung im Protokoll">⚠</span>'
+          : '';
+      const status = s.active
+        ? `alle ${s.interval_min} min${operatingText(s.hour_from, s.hour_to, s.days)} · nächste ${s.next >= 0 ? clockAt(s.next) : '–'}`
+        : `alle ${s.interval_min} min`;
+      return `<li class="vehicle-row ${schedView === s.id ? 'active' : ''}" data-sched-open="${s.id}">
+          <div class="vr-main"><b>${esc(s.name)}</b><span class="vr-status muted">${status}</span></div>
+          <div class="vr-badges"><span class="badge">${s.vehicles.length} ${s.vehicles.length === 1 ? 'Zug' : 'Züge'}</span>${badge}</div>
+        </li>`;
+    })
+    .join('');
+  return `
+    <p class="muted">Ein <b>Umlauf</b> ist eine Folge von Zugläufen, die zum Start zurückführt. Der erste Zuglauf fährt im
+      festen Takt (Spielzeit), danach fährt der Zug die übrigen gleich weiter. Umlauf anklicken für Details.</p>
+    ${schedules.length ? `<ul class="vehicle-list">${rows}</ul>` : '<p class="muted">Noch kein Umlauf.</p>'}
+    <div class="row"><button data-sched-new ${atLimit ? 'disabled' : ''}>+ Neuer Umlauf</button></div>
+    <p class="${atLimit ? 'warn' : 'muted'}">Umläufe: ${schedules.length} von ${limit}.
+      ${atLimit ? `Ein ${schedules.length + 1}. Umlauf ab ${num(scheduleThreshold(schedules.length + 1))} beförderten Fahrgästen (bisher ${num(m.progress.passengers)}).` : ''}</p>`;
+}
+
+/** Seitenfenster im Reiter Takt: Details eines Umlaufs oder das Formular (neu bzw. bearbeiten). */
+function scheduleDialogHTML(): string {
+  const m = me!;
+  const s = typeof schedView === 'number' ? schedules?.find((x) => x.id === schedView) : undefined;
+  const close = '<button class="icon" data-dialog-close title="Schließen">✕</button>';
+  if (schedView === 'new' || (s && schedEditing)) {
+    return `<div class="dialog-head"><div><b>${s ? `„${esc(s.name)}“ bearbeiten` : 'Neuer Umlauf'}</b></div>${close}</div>
+      ${scheduleFormHTML(s)}`;
+  }
+  if (!s) return `<div class="dialog-head"><div><b>Umlauf</b></div>${close}</div><p class="muted">Nicht gefunden.</p>`;
+  const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? `Zuglauf ${id}`;
+  const trains = s.vehicles
+    .map((sv) => {
+      const v = m.vehicles.find((x) => x.id === sv.vehicle_id);
+      if (!v) return `<li>Zug ${sv.vehicle_id}</li>`;
+      const run = live.runs.find((r) => r.vehicle_id === v.id);
+      const where = run ? `unterwegs nach ${esc(run.end_name)}` : `steht in ${esc(v.location_name ?? '?')}`;
+      const next = routeName(s.routes[sv.next_index] ?? s.routes[0]);
+      return `<li><b>${esc(v.name)}</b><br><span class="muted">${where} · als Nächstes „${esc(next)}“</span></li>`;
+    })
+    .join('');
+  return `<div class="dialog-head"><div><b>${esc(s.name)}</b><br>
+      <span class="muted">alle ${s.interval_min} min ab Minute ${s.offset_min}${operatingText(s.hour_from, s.hour_to, s.days)}</span></div>${close}</div>
+    <div>${s.active ? `nächste Abfahrt <b>${s.next >= 0 ? clockAt(s.next) : '–'}</b>` : '<span class="warn">angehalten</span>'}</div>
+    <div class="row">
+      <button data-sched-edit="${s.id}">Bearbeiten</button>
+      <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? 'Anhalten' : 'Fortsetzen'}</button>
+      <button class="danger" data-sched-delete="${s.id}">Löschen</button>
+    </div>
+    <h2>Zugläufe</h2>
+    <ol class="draft">${s.routes.map((id) => `<li>${esc(routeName(id))}</li>`).join('')}</ol>
+    <p class="muted">… und dann wieder von vorn.</p>
+    <h2>Züge</h2>
+    <ul class="sched-trains">${trains}</ul>
+    <h2>Protokoll</h2>
+    ${s.log.length ? `<div class="schedule-log">${s.log.map((l) => `<div class="${l.ok ? '' : 'warn'}">${esc(l.text)}</div>`).join('')}</div>` : '<p class="muted">Noch keine Abfahrten.</p>'}`;
+}
+
+/** Formular für einen neuen bzw. zu ändernden Umlauf (Entwurf in draft/draftRoutes). */
+function scheduleFormHTML(s?: api.Schedule): string {
+  const m = me!;
+  const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? `Zuglauf ${id}`;
+  const usable = saved.filter((r) => r.status === 'ok');
+  // wählbar: freie Züge und – beim Bearbeiten – die des Umlaufs selbst
+  const own = new Set(s?.vehicles.map((v) => v.vehicle_id) ?? []);
+  const free = m.vehicles.filter((v) => !v.schedule || own.has(v.id));
+  const isEdit = !!s;
+  const atLimit = (schedules?.length ?? 0) >= scheduleLimit(m.progress.passengers);
   const draftList = draftRoutes.length
     ? `<ol class="draft">${draftRoutes.map((id, i) => `<li>${esc(routeName(id))} <button class="icon" data-draft-remove="${i}" title="entfernen">✕</button></li>`).join('')}</ol>`
     : '<p class="muted">Noch kein Zuglauf gewählt.</p>';
   return `
-    <p class="muted">Ein <b>Umlauf</b> ist eine Folge von Zugläufen, die zum Start zurückführt (z. B. Hin- und Rückfahrt).
-      Der erste Zuglauf fährt im festen Takt (Spielzeit); danach fährt der Zug die übrigen Zugläufe gleich weiter und
-      wartet am Start auf die nächste Taktabfahrt. Mehrere Züge im Umlauf fahren reihum. Gebühren werden bei jeder Abfahrt bezahlt.</p>
-    ${schedules.length ? `<ul class="vehicles">${list}</ul>` : ''}
-    <h2>${isEdit ? `Umlauf „${esc(draft.name)}“ bearbeiten` : 'Neuer Umlauf'}</h2>
-    ${limitHint}
-    ${isEdit ? '<p class="muted">Änderungen gelten ab der nächsten Taktabfahrt. Züge mitten im Umlauf fahren mit dem Zuglauf weiter, der an ihrem Standort beginnt.</p>' : ''}
+    <p class="muted">${isEdit ? 'Änderungen gelten ab der nächsten Taktabfahrt. Züge mitten im Umlauf fahren mit dem Zuglauf weiter, der an ihrem Standort beginnt.' : 'Zugläufe in Fahrtreihenfolge anhängen, bis der Umlauf wieder am Start ankommt (z. B. Hin- und Rückfahrt). Mehrere Züge fahren reihum; Gebühren werden bei jeder Abfahrt bezahlt.'}</p>
     <form id="schedule">
       <input name="name" placeholder="Name, z. B. Linie 1" required value="${esc(draft.name)}">
       <div class="row">
@@ -1119,10 +1175,10 @@ function taktHTML(): string {
       <p class="muted">Eisenbahn 60–1440 min, Straßenbahn 10–480 min (Spielzeit).</p>
       ${operatingFormHTML()}
       <div data-cycle-hint></div>
-      <div>${free.length ? free.map((v) => `<label class="check"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span></label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
+      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span></label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
       <div class="row">
         <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? 'Änderungen speichern' : 'Umlauf anlegen'}</button>
-        ${isEdit ? '<button type="button" data-sched-cancel>Abbrechen</button>' : ''}
+        <button type="button" data-sched-cancel>Abbrechen</button>
       </div>
     </form>`;
 }
@@ -1600,6 +1656,7 @@ function bindPanel() {
   });
   on('[data-dialog-close]', () => {
     accountOpen = false;
+    closeSchedule();
     openDetail(null);
   });
   on('[data-tab]', (el) => {
@@ -1690,7 +1747,7 @@ function bindPanel() {
   });
   on('[data-draft-add]', () => {
     readDraftForm();
-    const id = Number(content.querySelector<HTMLSelectElement>('[data-draft-route]')?.value);
+    const id = Number(qa<HTMLSelectElement>('[data-draft-route]')[0]?.value);
     if (id) draftRoutes.push(id);
     render();
   });
@@ -1713,11 +1770,34 @@ function bindPanel() {
       days: s.days,
     };
     draftRoutes = [...s.routes];
+    schedView = s.id;
+    schedEditing = true;
+    cycleCache = null;
     render();
-    content.querySelector('#schedule')?.scrollIntoView({ behavior: 'smooth' });
   });
   on('[data-sched-cancel]', () => {
     resetDraft();
+    if (schedView === 'new') schedView = null;
+    schedEditing = false;
+    render();
+  });
+  on('[data-sched-open]', (el) => {
+    const id = Number(el.dataset.schedOpen);
+    if (schedView === id && !schedEditing) {
+      closeSchedule(); // zweiter Klick schließt
+    } else {
+      resetDraft();
+      schedView = id;
+      schedEditing = false;
+    }
+    render();
+  });
+  on('[data-sched-new]', () => {
+    resetDraft();
+    detailVehicle = null;
+    accountOpen = false;
+    schedView = 'new';
+    schedEditing = false;
     render();
   });
   on('[data-sched-toggle]', (el) => {
@@ -1732,17 +1812,18 @@ function bindPanel() {
     if (!s || !confirm(`Umlauf „${s.name}“ löschen? Die Züge bleiben, wo sie sind.`)) return;
     void act(async () => {
       await api.deleteSchedule(s.id);
-      if (draft.id === s.id) resetDraft();
+      resetDraft();
+      closeSchedule();
       schedules = null;
     }, 'Umlauf gelöscht.');
   });
   // Hinweis zur Zahl der Züge aktuell halten
-  const schedForm = content.querySelector<HTMLFormElement>('#schedule');
+  const schedForm = qa<HTMLFormElement>('#schedule')[0];
   if (schedForm) {
     schedForm.addEventListener('input', () => void updateCycleHint());
     void updateCycleHint();
   }
-  content.querySelector<HTMLFormElement>('#schedule')?.addEventListener('submit', (e) => {
+  schedForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     readDraftForm();
     const req = {
@@ -1758,9 +1839,10 @@ function bindPanel() {
     const id = draft.id;
     void act(
       async () => {
-        if (id === null) await api.createSchedule(req);
-        else await api.updateSchedule(id, req);
+        const saved = id === null ? await api.createSchedule(req) : await api.updateSchedule(id, req);
         resetDraft();
+        schedView = saved.id; // danach die Details des Umlaufs zeigen
+        schedEditing = false;
         schedules = null;
       },
       id === null
@@ -1885,8 +1967,9 @@ const esc = (s: string) =>
 
 // Esc schließt das Detailfenster
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || (detailVehicle === null && !accountOpen)) return;
+  if (e.key !== 'Escape' || (detailVehicle === null && !accountOpen && schedView === null)) return;
   accountOpen = false;
+  closeSchedule();
   openDetail(null);
 });
 
@@ -1945,4 +2028,12 @@ function operatingFormHTML(): string {
   return `<div class="row">${hoursHTML}</div>
     ${hours ? '<p class="muted">Bis-Zeit kleiner als Von-Zeit = über Mitternacht (Nachtlinie, z. B. 22–5 Uhr; zählt zum Tag des Beginns). Gleiche Zeiten = ganztags.</p>' : ''}
     <div class="row">${daysHTML}</div>`;
+}
+
+/** Seitenfenster des Takt-Reiters schließen (Entwurf verwerfen). */
+function closeSchedule() {
+  if (schedView === null) return;
+  schedView = null;
+  schedEditing = false;
+  resetDraft();
 }

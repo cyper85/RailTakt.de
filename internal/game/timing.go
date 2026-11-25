@@ -198,7 +198,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 		from, to := idx[k], idx[k+1]
 		v := speedProfile(cells[from:to], t)
 		for i, c := range cells[from:to] {
-			time += 2 * c.dx / math.Max(v[i]+v[i+1], 1e-6)
+			time += cellTime(c.dx, v[i], v[i+1], t)
 			dist += c.dx
 			// Stützpunkte etwa alle 50 m und am Ende jedes Schritts
 			if (from+i+1)%5 == 0 || isStepEnd[from+i+1] || from+i+1 == to {
@@ -235,3 +235,17 @@ func speedProfile(cells []cell, t Train) []float64 {
 }
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }
+
+// cellTime: Fahrzeit über eine Zelle der Länge dx mit den Geschwindigkeiten v0 und v1 an ihren
+// Grenzen (mittlere Geschwindigkeit). Stehen beide Grenzen auf null – zwei Stopps nur eine Zelle
+// auseinander, z. B. ein Wartehalt direkt vor einem Halt –, fährt der Zug an und bremst gleich
+// wieder: Spitze bei v = √(2·a·b·dx / (a+b)), Zeit v/a + v/b. (Früher ergab das eine Division
+// durch fast null und Fahrzeiten von Millionen Sekunden.)
+func cellTime(dx, v0, v1 float64, t Train) float64 {
+	if v0+v1 > 0.5 {
+		return 2 * dx / (v0 + v1)
+	}
+	a, b := math.Max(t.Accel(0), 0.05), t.Decel()
+	vp := math.Sqrt(2 * a * b * dx / (a + b))
+	return vp/a + vp/b
+}
