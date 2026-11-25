@@ -4,7 +4,7 @@ import './style.css';
 
 import * as api from './api';
 import type { LedgerEntry, Me, Preset, Quote, SavedRoute, StationInfo, UnitType, Vehicle } from './api';
-import { Graph, type LngLat } from './graph';
+import { Graph, type LngLat, type Step, type StopInfo } from './graph';
 import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
@@ -26,11 +26,19 @@ let planner: Planner;
 let live: LiveTrains;
 let view: View | null = null; // Entscheidung an der Spitze des Zuglaufs in Planung
 let me: Me | null = null;
+/** Basen-Reiter: zuletzt gewählter Zugtyp je Basis (bleibt nach dem Kauf stehen) und auf-/zugeklappte Basen. */
+const buyChoice = new Map<number, string>();
+const baseOpen = new Map<number, boolean>();
+/** Zuglauf im Bearbeitenfenster: Name und Halt-Positionen (Entwurf bis zum Speichern). */
+let routeEdit: { id: number; name: string; halts: Set<number> } | null = null;
 let units: UnitType[] = [];
 let presets: Preset[] = [];
 const catalog = new Map<string, UnitType>();
 const goods = new Map<string, api.Good>();
-let editing: { vehicleId: number; units: string[] } | null = null; // Zug im Umbau
+// Zug im Umbau (vehicleId) bzw. neuer Zug im Editor an einer Basis (baseId, vehicleId = 0)
+let editing: { vehicleId: number; units: string[]; baseId?: number } | null = null;
+let myPresets: api.PlayerPreset[] | null = null; // eigene Schnellauswahl (null = neu laden)
+const trainChecks = new Map<string, string | null | 'loading'>(); // Prüfergebnis je Zusammenstellung
 let addUnitChoice = ''; // zuletzt gewähltes Fahrzeug im Umbau-Dropdown (bleibt nach dem Anhängen stehen)
 
 // Draufsichten: SVGs werden einmal mit PPM Pixeln je Meter gerastert und dann von der
@@ -147,6 +155,16 @@ function renderDialog() {
   if (tab === 'takt' && me && schedView !== null && schedules) {
     dialog.hidden = false;
     dialog.innerHTML = scheduleDialogHTML();
+    return;
+  }
+  if (tab === 'bases' && me && editing?.baseId) {
+    dialog.hidden = false;
+    dialog.innerHTML = composeHTML();
+    return;
+  }
+  if (tab === 'routes' && me && routeEdit) {
+    dialog.hidden = false;
+    dialog.innerHTML = routeEditHTML();
     return;
   }
   const v = tab === 'fleet' && me ? me.vehicles.find((x) => x.id === detailVehicle) : undefined;
@@ -804,6 +822,8 @@ function onLogout() {
   api.setPlayer(null);
   me = null;
   saved = [];
+  myPresets = null;
+  editing = null;
   planner.reset();
   pickingBase = false;
   dispatchFor = null;
@@ -1057,7 +1077,7 @@ function accountHTML(): string {
 
 /** Ist die Freischaltung vorhanden? (leer = braucht keine) */
 const unlocked = (id?: string) => !id || !!me?.progress.unlocked.includes(id);
-const presetUnlocked = (p: Preset) => p.units.every((id) => unlocked(catalog.get(id)?.unlock));
+const presetUnlocked = (p: { units: string[] }) => p.units.every((id) => unlocked(catalog.get(id)?.unlock));
 
 function unlocksHTML(): string {
   if (!unlocks) {
@@ -1178,6 +1198,18 @@ function scheduleFormHTML(s?: api.Schedule): string {
   const m = me!;
   const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? `Zuglauf ${id}`;
   const usable = saved.filter((r) => r.status === 'ok');
+  // Ab dem zweiten Zuglauf nur die, die dort beginnen, wo der vorige endet. Wer zum Start des
+  // Umlaufs zurückführt, steht vorn und ist markiert.
+  const first = saved.find((r) => r.id === draftRoutes[0]);
+  const prev = saved.find((r) => r.id === draftRoutes[draftRoutes.length - 1]);
+  const closes = (r: api.SavedRoute) => !!first && r.end_place === first.start_place;
+  const choices = prev
+    ? usable.filter((r) => r.start_place === prev.end_place).sort((a, b) => Number(closes(b)) - Number(closes(a)))
+    : usable;
+  const routeSelect = choices.length
+    ? `<select data-draft-route>${choices.map((r) => `<option value="${r.id}">${closes(r) ? '↩ ' : ''}${esc(r.name)}</option>`).join('')}</select>
+        <button type="button" data-draft-add>Zuglauf anhängen</button>`
+    : `<span class="muted">Kein gespeicherter Zuglauf beginnt in ${esc(prev?.halts.at(-1)?.name ?? '?')} – plane im Reiter Zugläufe einen von dort.</span>`;
   // wählbar: freie Züge und – beim Bearbeiten – die des Umlaufs selbst
   const own = new Set(s?.vehicles.map((v) => v.vehicle_id) ?? []);
   const free = m.vehicles.filter((v) => !v.schedule || own.has(v.id));
@@ -1191,10 +1223,10 @@ function scheduleFormHTML(s?: api.Schedule): string {
     <form id="schedule">
       <input name="name" placeholder="Name, z. B. Linie 1" required value="${esc(draft.name)}">
       <div class="row">
-        <select data-draft-route>${usable.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select>
-        <button type="button" data-draft-add>Zuglauf anhängen</button>
+        ${routeSelect}
       </div>
       ${draftList}
+      ${prev ? '<p class="muted">Zur Auswahl stehen nur Zugläufe, die dort beginnen, wo der letzte endet; ↩ führt zurück zum Start des Umlaufs.</p>' : ''}
       <div class="row">
         <label>Takt <input name="interval" type="number" min="10" max="1440" value="${draft.interval}" style="width:5em"> min</label>
         <label>erste Abfahrt Minute <input name="offset" type="number" min="0" value="${draft.offset}" style="width:4em"></label>
@@ -1360,13 +1392,54 @@ function vehicleDetailHTML(v: Vehicle): string {
 function editorHTML(v: Vehicle): string {
   const ids = editing!.units;
   const mode = v.spec?.mode ?? catalog.get(ids[0])?.mode;
-  const options = units.filter((u) => u.mode === mode);
+  const check = trainCheck(ids);
   return `
     <p class="muted">Zug umbauen – vorne ist links. Fahrzeuge mit ◀ ▶ verschieben, mit ✕ abhängen.</p>
     ${stripHTML(ids, true)}
     ${specHTML(ids)}
+    ${check === 'loading' ? '' : check ? `<p class="error">${esc(check)}</p>` : ''}
     ${rebuildCostHTML(v.composition, ids)}
+    ${addUnitRowHTML(mode)}
     <div class="row">
+      <button data-edit-save="${v.id}">Speichern</button>
+      <button data-edit-cancel>Abbrechen</button>
+    </div>
+    <h2>Schnellauswahl</h2>
+    ${savePresetHTML(check === null)}`;
+}
+
+/** Eigene Schnellauswahl laden (einmal, danach aus dem Zwischenspeicher). */
+function ensureMyPresets(): api.PlayerPreset[] {
+  if (myPresets === null && me) {
+    myPresets = [];
+    void api
+      .loadMyPresets()
+      .then((list) => (myPresets = list))
+      .catch(() => (myPresets = []))
+      .then(() => render());
+  }
+  return myPresets ?? [];
+}
+
+/** Prüft eine Zusammenstellung beim Server (Kupplung, Länge, Antrieb). null = in Ordnung. */
+function trainCheck(ids: string[]): string | null | 'loading' {
+  if (!ids.length) return 'Noch kein Fahrzeug gewählt.';
+  const key = ids.join(',');
+  const cached = trainChecks.get(key);
+  if (cached !== undefined) return cached;
+  trainChecks.set(key, 'loading');
+  void api
+    .checkTrain(ids)
+    .then((r) => trainChecks.set(key, r.error ?? null))
+    .catch(() => trainChecks.set(key, null)) // im Zweifel entscheidet der Server beim Kauf
+    .then(() => render());
+  return 'loading';
+}
+
+/** Auswahl zum Anhängen und die Knöpfe vorne/hinten – gemeinsam für Umbau und Kauf. */
+function addUnitRowHTML(mode: string | undefined): string {
+  const options = units.filter((u) => u.mode === mode);
+  return `<div class="row">
       <select data-add-unit>${options
         .map(
           (u) =>
@@ -1374,11 +1447,61 @@ function editorHTML(v: Vehicle): string {
         )
         .join('')}</select>
       <button data-add="front">vorne</button><button data-add="back">hinten anhängen</button>
-    </div>
-    <div class="row">
-      <button data-edit-save="${v.id}">Speichern</button>
-      <button data-edit-cancel>Abbrechen</button>
     </div>`;
+}
+
+/** „Als Schnellauswahl speichern“ für die Zusammenstellung im Editor. */
+function savePresetHTML(ok: boolean): string {
+  return `<div class="row">
+      <input data-preset-name placeholder="Name für die Schnellauswahl" maxlength="60">
+      <button data-preset-save ${ok ? '' : 'disabled'}>Als Schnellauswahl speichern</button>
+    </div>
+    <p class="muted">Die Schnellauswahl siehst nur du; du kaufst daraus direkt in der Basen-Übersicht.</p>`;
+}
+
+/** Zug-Editor an einer Basis: neuen Zug zusammenstellen, kaufen oder als Schnellauswahl speichern. */
+function composeHTML(): string {
+  const e = editing!;
+  const b = me!.bases.find((x) => x.id === e.baseId);
+  const head = `<div class="dialog-head"><div><b>Zug zusammenstellen</b>${b ? `<br><span class="muted">Basis ${esc(b.station_name)} · ${esc(MODE_LABEL[b.mode] ?? b.mode)}</span>` : ''}</div>
+      <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
+  if (!b) return `${head}<p class="muted">Basis nicht gefunden.</p>`;
+  const ids = e.units;
+  const check = trainCheck(ids);
+  const ok = check === null;
+  const price = ids.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100;
+  const locked = ids.some((id) => !unlocked(catalog.get(id)?.unlock));
+  const full = b.used >= b.slots;
+  const reason = full
+    ? 'Alle Stellplätze belegt'
+    : locked
+      ? 'Enthält noch nicht freigeschaltete Fahrzeuge'
+      : price > me!.player.money
+        ? 'Nicht genug Geld'
+        : '';
+  const mine = ensureMyPresets().filter((p) => p.mode === b.mode);
+  const mineList = mine.length
+    ? `<ul class="preset-list">${mine
+        .map(
+          (p) => `<li><span><b>${esc(p.name)}</b><br><span class="muted">${p.units.length} Fahrzeuge · ${eur(presetPrice(p))}</span></span>
+            <span class="route-actions"><button class="link" data-preset-load="${p.id}">in den Editor</button>
+            <button class="icon" data-preset-delete="${p.id}" title="Löschen">✕</button></span></li>`,
+        )
+        .join('')}</ul>`
+    : '<p class="muted">Noch keine eigenen Züge gespeichert.</p>';
+  return `${head}
+    <p class="muted">Vorne ist links. Fahrzeuge mit ◀ ▶ verschieben, mit ✕ abhängen.</p>
+    ${ids.length ? stripHTML(ids, true) : ''}
+    ${specHTML(ids)}
+    ${check === 'loading' ? '<p class="muted">Prüfe …</p>' : check ? `<p class="${ids.length ? 'error' : 'muted'}">${esc(check)}</p>` : ''}
+    ${addUnitRowHTML(b.mode)}
+    <div class="row">
+      <button data-compose-buy ${ok && !reason ? '' : 'disabled'}>Kaufen${ids.length ? ` für ${eur(price)}` : ''}</button>
+      ${reason && ids.length ? `<span class="warn">${reason}</span>` : ''}
+    </div>
+    <h2>Schnellauswahl</h2>
+    ${savePresetHTML(ok)}
+    ${mineList}`;
 }
 
 /** Hinweis, wenn die Trasse belegt ist (Zeiten in Echtzeit). */
@@ -1472,22 +1595,33 @@ function basesHTML(): string {
   const m = me!;
   const rows = m.bases
     .map((b) => {
-      const options = presets.filter((p) => p.mode === b.mode);
+      const chosen = buyChoice.get(b.id);
+      // fertige Züge (wenige je Verkehrsart) und die eigene Schnellauswahl
+      const options = presets.filter((p) => p.mode === b.mode && p.shop);
+      const mine = ensureMyPresets().filter((p) => p.mode === b.mode);
+      const option = (value: string, p: { name: string; units: string[] }) => {
+        const ok = presetUnlocked(p);
+        return `<option value="${value}" ${ok ? '' : 'disabled'} ${value === chosen ? 'selected' : ''}>${ok ? '' : '🔒 '}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
+      };
       const full = b.used >= b.slots;
-      return `<li class="vehicle">
-          <div><b>${esc(b.station_name)}</b> <span class="muted">${esc(MODE_LABEL[b.mode] ?? b.mode)} · Klasse ${b.size_class}</span></div>
-          <div>Stellplätze: <b>${b.used}/${b.slots}</b> belegt
-            <button class="link" data-slot="${b.id}" ${b.slot_price > m.player.money ? 'disabled' : ''}>+1 Stellplatz für ${eur(b.slot_price)}</button></div>
-          <div class="row">
-            <select data-buy-preset="${b.id}">${options
-              .map((p) => {
-                const ok = presetUnlocked(p);
-                return `<option value="${p.id}" ${ok ? '' : 'disabled'}>${ok ? '' : '🔒 '}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
-              })
-              .join('')}</select>
-            <button data-buy="${b.id}" ${full ? 'disabled title="Alle Stellplätze belegt"' : ''}>Zug kaufen</button>
-          </div>
-          <p class="muted">Danach lässt sich der Zug unter <b>Züge → Umbauen</b> beliebig zusammenstellen.</p>
+      const open =baseOpen.get(b.id) ?? m.bases.length === 1;
+      return `<li class="vehicle base-item">
+          <details data-base-details="${b.id}" ${open ? 'open' : ''}>
+            <summary><b>${esc(b.station_name)}</b> <span class="muted">${esc(MODE_LABEL[b.mode] ?? b.mode)} · Klasse ${b.size_class}
+              · Stellplätze ${b.used}/${b.slots}</span></summary>
+            <div>Stellplätze: <b>${b.used}/${b.slots}</b> belegt
+              <button class="link" data-slot="${b.id}" ${b.slot_price > m.player.money ? 'disabled' : ''}>+1 Stellplatz für ${eur(b.slot_price)}</button></div>
+            <div class="row">
+              <select data-buy-preset="${b.id}">
+                <optgroup label="Fertige Züge">${options.map((p) => option(p.id, p)).join('')}</optgroup>
+                ${mine.length ? `<optgroup label="Meine Züge">${mine.map((p) => option(`mine:${p.id}`, p)).join('')}</optgroup>` : ''}
+              </select>
+              <button data-buy="${b.id}" ${full ? 'disabled title="Alle Stellplätze belegt"' : ''}>Zug kaufen</button>
+            </div>
+            <div class="row"><button data-compose="${b.id}">Zug zusammenstellen …</button></div>
+            <p class="muted">Im Editor stellst du einen Zug aus einzelnen Fahrzeugen zusammen und speicherst ihn als
+              <b>Meine Züge</b> für den schnellen Kauf hier.</p>
+          </details>
         </li>`;
     })
     .join('');
@@ -1524,7 +1658,7 @@ function routesHTML(): string {
           return `<li class="${r.id === shownRoute ? 'active' : ''}" data-show="${r.id}">
               <div><b>${esc(r.name)}</b><br>
               <span class="muted">${esc(halts[0]?.name ?? '?')} → ${esc(halts.at(-1)?.name ?? '?')} · ${halts.length} Halte · ${km(r.length_m)}</span>${review}</div>
-              <button class="icon" data-delete="${r.id}" title="Löschen">✕</button>
+              <span class="route-actions"><button class="icon" data-route-edit="${r.id}" title="Bearbeiten">✎</button><button class="icon" data-delete="${r.id}" title="Löschen">✕</button></span>
             </li>`;
         })
         .join('')
@@ -1533,6 +1667,90 @@ function routesHTML(): string {
     <p><b>Neuer Zuglauf:</b> Klicke auf der Karte auf eine Halteposition (weißer Punkt, ab Zoomstufe 10 sichtbar).</p>
     <p class="muted">In Bahnhofsbereichen wählst du nur Gleis und Ausfahrt – den Weg durch die Weichen bestimmt später der Betrieb.</p>
     <ul class="routes">${list}</ul>`;
+}
+
+/** Haltestellen auf dem Fahrweg eines Zuglaufs: Position, Haltestelle, Kilometer ab Start, Bereich. */
+function stopsOnRoute(steps: Step[]): { pos: number; stop: StopInfo; km: number; zone?: string }[] {
+  const out: { pos: number; stop: StopInfo; km: number; zone?: string }[] = [];
+  let dist = 0;
+  for (let pos = 0; pos <= steps.length; pos++) {
+    const node = pos === 0 ? graph.entry(steps[0]) : graph.exit(steps[pos - 1]);
+    if (pos > 0) dist += graph.path(steps[pos - 1].path).length;
+    const stop = graph.stopAt(node);
+    if (stop) out.push({ pos, stop, km: dist / 1000, zone: graph.zoneOf(node)?.name });
+  }
+  return out;
+}
+
+/** Seitenfenster „Zuglauf bearbeiten“: Name und Halte auf dem bestehenden Fahrweg. */
+function routeEditHTML(): string {
+  const e = routeEdit!;
+  const r = saved.find((s) => s.id === e.id);
+  const head = `<div class="dialog-head"><div><b>Zuglauf bearbeiten</b></div>
+      <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
+  if (!r) return `${head}<p class="muted">Nicht gefunden.</p>`;
+  const ok = r.status === 'ok' && r.route.steps.length > 0;
+  const stops = ok ? stopsOnRoute(r.route.steps) : [];
+  const last = r.route.steps.length;
+  const rows = stops
+    .map(({ pos, stop, km: d, zone }) => {
+      const fixed = pos === 0 || pos === last;
+      const track = stop.trackRef ? ` <span class="muted">Gl. ${esc(stop.trackRef)}</span>` : '';
+      const where = zone && zone !== stop.station ? ` <span class="muted">· ${esc(zone)}</span>` : '';
+      return `<label class="check inline-row ${fixed ? 'muted' : ''}">
+          <input type="checkbox" data-redit-halt="${pos}" ${e.halts.has(pos) ? 'checked' : ''} ${fixed ? 'disabled' : ''}>
+          <span class="redit-km">${d.toFixed(1).replace('.', ',')}</span> ${esc(stop.station)}${track}${where}${fixed ? ' <span class="muted">(Start/Ziel)</span>' : ''}
+        </label>`;
+    })
+    .join('');
+  return `${head}
+    <label class="check">Name <input data-redit-name value="${esc(e.name)}"></label>
+    <h2>Halte</h2>
+    ${
+      ok
+        ? `<p class="muted">Alle Haltestellen auf dem Fahrweg (km ab Start). Der Weg bleibt gleich; in Bahnhofsbereichen ist je Durchfahrt
+            ein Halt möglich. Änderungen gelten ab der nächsten Abfahrt.</p>
+           <p class="muted"><span data-redit-count>${e.halts.size}</span> von ${stops.length} Haltestellen gewählt.</p>
+           <div class="redit-stops">${rows}</div>`
+        : '<p class="warn">Der Zuglauf passt nicht mehr zum Gleisnetz – Halte lassen sich erst nach einer Neuplanung ändern.</p>'
+    }
+    <div class="row">
+      <button data-redit-save>Speichern</button>
+      <button data-dialog-close>Abbrechen</button>
+    </div>`;
+}
+
+function openRouteEdit(id: number | null) {
+  const r = id === null ? undefined : saved.find((s) => s.id === id);
+  routeEdit = r ? { id: r.id, name: r.name, halts: new Set(r.route.halts) } : null;
+  if (r) {
+    shownRoute = r.id;
+    if (r.route.steps.length) fitTo(graph.line(r.route.steps));
+  }
+  render();
+}
+
+async function onSaveRouteEdit() {
+  const e = routeEdit;
+  if (!e) return;
+  const r = saved.find((s) => s.id === e.id);
+  const name = dialog.querySelector<HTMLInputElement>('[data-redit-name]')?.value.trim() ?? e.name;
+  const change: { name?: string; halts?: number[] } = {};
+  if (r && name !== r.name) change.name = name;
+  const halts = [...e.halts].sort((a, b) => a - b);
+  if (r && r.status === 'ok' && halts.join() !== r.route.halts.join()) change.halts = halts;
+  if (!change.name && !change.halts) {
+    openRouteEdit(null);
+    return;
+  }
+  let failed = false;
+  await act(
+    () => api.updateRoute(e.id, change).catch((err) => ((failed = true), Promise.reject(err))),
+    `Zuglauf „${name}“ gespeichert.`,
+  );
+  if (failed) return; // Fenster offen lassen, Meldung steht im Panel
+  saved = await api.listRoutes();
+  openRouteEdit(null);
 }
 
 /** Beschreibung einer farbigen Option: Name, Halte unterwegs, wohin sie führt. */
@@ -1683,11 +1901,14 @@ function bindPanel() {
   });
   on('[data-dialog-close]', () => {
     accountOpen = false;
+    routeEdit = null;
     closeSchedule();
     openDetail(null);
   });
   on('[data-tab]', (el) => {
     tab = el.dataset.tab as Tab;
+    if (tab !== 'routes') routeEdit = null;
+    editing = null; // Umbau bzw. Zug-Editor gehört zum verlassenen Reiter
     if (tab !== 'fleet') detailVehicle = null;
     if (tab === 'account') {
       ledger = null; // frisch laden
@@ -1899,9 +2120,55 @@ function bindPanel() {
   });
 
   // Basen
+  qa<HTMLSelectElement>('[data-buy-preset]').forEach((el) =>
+    el.addEventListener('change', () => buyChoice.set(Number(el.dataset.buyPreset), el.value)),
+  );
+  qa<HTMLDetailsElement>('[data-base-details]').forEach((el) =>
+    el.addEventListener('toggle', () => baseOpen.set(Number(el.dataset.baseDetails), el.open)),
+  );
   on('[data-buy]', (el) => {
     const id = el.dataset.buy!;
-    void act(() => api.buyTrain(Number(id), { preset: selected('data-buy-preset', id) }), 'Neuer Zug steht bereit.');
+    const value = selected('data-buy-preset', id);
+    buyChoice.set(Number(id), value);
+    const mine = value.startsWith('mine:') ? myPresets?.find((p) => `mine:${p.id}` === value) : undefined;
+    const what = mine ? { units: mine.units } : { preset: value };
+    void act(() => api.buyTrain(Number(id), what), 'Neuer Zug steht bereit.');
+  });
+  // Zug-Editor an der Basis und Schnellauswahl
+  on('[data-compose]', (el) => {
+    editing = { vehicleId: 0, units: [], baseId: Number(el.dataset.compose) };
+    detailVehicle = null;
+    render();
+  });
+  on('[data-compose-buy]', () => {
+    const e = editing;
+    if (!e?.baseId) return;
+    void act(() => api.buyTrain(e.baseId!, { units: [...e.units] }), 'Neuer Zug steht bereit.'); // Editor bleibt offen
+  });
+  on('[data-preset-save]', () => {
+    const e = editing;
+    if (!e) return;
+    const input = dialog.querySelector<HTMLInputElement>('[data-preset-name]');
+    const name = input?.value.trim() || prompt('Name für die Schnellauswahl:')?.trim();
+    if (!name) return;
+    const ids = [...e.units];
+    void act(async () => {
+      await api.saveMyPreset(name, ids);
+      myPresets = null; // neu laden
+    }, `„${name}“ steht jetzt unter „Meine Züge“ in der Basen-Übersicht.`);
+  });
+  on('[data-preset-load]', (el) => {
+    const p = myPresets?.find((x) => x.id === Number(el.dataset.presetLoad));
+    if (p && editing) editing.units = [...p.units];
+    render();
+  });
+  on('[data-preset-delete]', (el) => {
+    const p = myPresets?.find((x) => x.id === Number(el.dataset.presetDelete));
+    if (!p || !confirm(`„${p.name}“ aus der Schnellauswahl löschen?`)) return;
+    void act(async () => {
+      await api.deleteMyPreset(p.id);
+      myPresets = null;
+    });
   });
   on('[data-pick-base]', () => {
     pickingBase = true;
@@ -1939,6 +2206,23 @@ function bindPanel() {
     render();
   });
   on('[data-delete]', (el) => void onDeleteRoute(Number(el.dataset.delete)));
+  on('[data-route-edit]', (el) => openRouteEdit(Number(el.dataset.routeEdit)));
+  on('[data-redit-save]', () => void onSaveRouteEdit());
+  qa<HTMLInputElement>('[data-redit-halt]').forEach((el) =>
+    el.addEventListener('change', () => {
+      if (!routeEdit) return;
+      const pos = Number(el.dataset.reditHalt);
+      if (el.checked) routeEdit.halts.add(pos);
+      else routeEdit.halts.delete(pos);
+      const n = dialog.querySelector('[data-redit-count]');
+      if (n) n.textContent = String(routeEdit.halts.size);
+    }),
+  );
+  qa<HTMLInputElement>('[data-redit-name]').forEach((el) =>
+    el.addEventListener('input', () => {
+      if (routeEdit) routeEdit.name = el.value;
+    }),
+  );
   content.querySelectorAll<HTMLInputElement>('[data-halt]').forEach((el) =>
     el.addEventListener('change', () => {
       planner.toggleHalt(Number(el.dataset.halt));
@@ -1946,7 +2230,7 @@ function bindPanel() {
     }),
   );
   // Klick auf "Löschen" soll nicht zusätzlich die Anzeige umschalten.
-  content.querySelectorAll('[data-delete]').forEach((el) => el.addEventListener('click', (e) => e.stopPropagation()));
+  content.querySelectorAll('[data-delete], [data-route-edit]').forEach((el) => el.addEventListener('click', (e) => e.stopPropagation()));
 
   // Option in der Liste auf der Karte hervorheben, solange die Maus darüber ist.
   const hover = (sel: string, source: string, attr: string) =>
@@ -1987,15 +2271,16 @@ const duration = (s: number) => (s < 60 ? `${Math.ceil(s)} s` : `${Math.floor(s 
 const unique = <T,>(a: T[]) => [...new Set(a)];
 const eur = (cents: number) => (cents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const num = (n: number) => Math.round(n).toLocaleString('de-DE');
-const presetPrice = (p: Preset) => p.units.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100;
+const presetPrice = (p: { units: string[] }) => p.units.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100;
 const esc = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 
 // Esc schließt das Detailfenster
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || (detailVehicle === null && !accountOpen && schedView === null)) return;
+  if (e.key !== 'Escape' || (detailVehicle === null && !accountOpen && schedView === null && !routeEdit)) return;
   accountOpen = false;
+  routeEdit = null;
   closeSchedule();
   openDetail(null);
 });

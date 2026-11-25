@@ -162,3 +162,17 @@ details.demand > div {
   border-top: 1px solid var(--border);
   font-size: 11.5px;
 }
+
+/* Zuglauf bearbeiten */
+.route-actions { display: flex; flex: none; }
+.redit-stops { max-height: 55vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.redit-km { display: inline-block; min-width: 3.2em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Basen einklappbar */
+li.base-item summary { cursor: pointer; }
+li.base-item details[open] summary { margin-bottom: 6px; }
+
+/* Zug-Editor: eigene Schnellauswahl */
+ul.preset-list { list-style: none; margin: 6px 0; padding: 0; }
+ul.preset-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+#dialog input[data-preset-name] { flex: 1; min-width: 0; }

@@ -301,3 +301,43 @@ func TestLegacyPlanMigration(t *testing.T) {
 		t.Errorf("umgestellter Plan %+v", newPlan)
 	}
 }
+
+// Bearbeiten: Halt in Mitte (Bahnhofsbereich) hinzufügen und wieder entfernen.
+func TestWithHalts(t *testing.T) {
+	g := stationGraph(0)
+	pass := Route{Steps: []Step{{1, 1}, {2, 1}, {3, 1}, {6, 1}}, Halts: []int{0, 4}} // Durchfahrt Gleis 1
+	plan, got, err := g.WithHalts(pass, []int{2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Halts, []int{0, 2, 4}) || !slices.Equal(got.Steps, pass.Steps) {
+		t.Errorf("mit Halt: %+v", got)
+	}
+	if h := plan.Items[1].Halt; h == nil || h.Name != "Mitte" || h.TrackRef != "1" {
+		t.Errorf("Zonenhalt %+v", h)
+	}
+	_, back, err := g.WithHalts(got, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(back.Halts, []int{0, 4}) {
+		t.Errorf("ohne Halt: %+v", back)
+	}
+	// keine Halteposition an der Weiche
+	if _, _, err := g.WithHalts(pass, []int{1}); err == nil {
+		t.Error("Halt an einer Weiche angenommen")
+	}
+}
+
+// Auf freier Strecke darf eine zweimal passierte Halteposition auch zweimal Halt sein
+// (Testnetz 1: Bstadt vor und nach dem Wenden am Prellbock).
+func TestWithHaltsTwiceOnOpenLine(t *testing.T) {
+	g := testGraph(0, true)
+	_, got, err := g.WithHalts(testRoute(), []int{2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Halts, []int{0, 2, 4}) {
+		t.Errorf("Halte %v, erwartet [0 2 4]", got.Halts)
+	}
+}

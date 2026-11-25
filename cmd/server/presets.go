@@ -1,0 +1,108 @@
+package main
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/game"
+	"trainsimulator/internal/store"
+)
+
+// Zug-Editor an der Basis: Zusammenstellung prüfen und als persönliche Schnellauswahl speichern.
+func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
+	// Prüft eine Zusammenstellung (Kupplung, Länge, Antrieb) – für den Editor, ohne zu kaufen.
+	mux.HandleFunc("POST /api/trains/check", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Units []string `json:"units"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		t, err := game.NewTrain(req.Units, "")
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"mode": t.Mode(), "name": game.TrainName(t.IDs())})
+	})
+
+	mux.HandleFunc("GET /api/presets/mine", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		list, err := store.ListPlayerPresets(r.Context(), pool, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	})
+
+	mux.HandleFunc("POST /api/presets/mine", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		var req struct {
+			Name  string   `json:"name"`
+			Units []string `json:"units"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		name := strings.TrimSpace(req.Name)
+		switch {
+		case name == "":
+			clientError(w, "Name fehlt")
+			return
+		case len([]rune(name)) > 60:
+			clientError(w, "Name ist zu lang (höchstens 60 Zeichen)")
+			return
+		}
+		t, err := game.NewTrain(req.Units, "")
+		if err != nil {
+			clientError(w, err.Error())
+			return
+		}
+		n, err := store.CountPlayerPresets(r.Context(), pool, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		if n >= store.MaxPlayerPresets {
+			clientError(w, "Die Schnellauswahl ist voll – lösche erst einen Eintrag")
+			return
+		}
+		preset := &store.PlayerPreset{Name: name, Mode: t.Mode(), Units: t.IDs()}
+		if err := store.InsertPlayerPreset(r.Context(), pool, p.ID, preset); err != nil {
+			serverError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, preset)
+	})
+
+	mux.HandleFunc("DELETE /api/presets/mine/{id}", func(w http.ResponseWriter, r *http.Request) {
+		p, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			clientError(w, "ungültige ID")
+			return
+		}
+		found, err := store.DeletePlayerPreset(r.Context(), pool, p.ID, id)
+		switch {
+		case err != nil:
+			serverError(w, err)
+		case !found:
+			http.NotFound(w, r)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+}

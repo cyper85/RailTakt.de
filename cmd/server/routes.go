@@ -112,8 +112,74 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			return
 		}
 		go econ.routesChanged(context.Background()) // neue Verbindungen für das Fahrgastmodell
-		rec.StartPlace = g.PlaceOf(g.NodeAt(rec.Route, 0))
+		setPlaces(g, rec)
 		writeJSON(w, http.StatusCreated, rec)
+	})
+
+	// Bearbeiten: Name ändern und/oder Halte auf dem bestehenden Fahrweg ein- und ausschalten.
+	mux.HandleFunc("PATCH /api/routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		player, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			clientError(w, "ungültige ID")
+			return
+		}
+		var req struct {
+			Name  *string `json:"name"`
+			Halts []int   `json:"halts"` // Positionen im Zuglauf; nil = Halte unverändert
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			clientError(w, "ungültiges JSON: "+err.Error())
+			return
+		}
+		g, routes, err := loadRoutes(r.Context(), pool, cache, player.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		var rec *store.RouteRecord
+		for _, x := range routes {
+			if x.ID == id && x.PlayerID != nil && *x.PlayerID == player.ID {
+				rec = x
+			}
+		}
+		if rec == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if req.Name != nil {
+			name := strings.TrimSpace(*req.Name)
+			if name == "" {
+				clientError(w, "Name fehlt")
+				return
+			}
+			rec.Name = name
+		}
+		if req.Halts != nil {
+			if rec.Status != "ok" || len(rec.Route.Steps) == 0 {
+				clientError(w, "Der Zuglauf passt nicht mehr zum Gleisnetz – Halte lassen sich erst nach einer Neuplanung ändern")
+				return
+			}
+			plan, route, err := g.WithHalts(rec.Route, req.Halts)
+			if err != nil {
+				clientError(w, err.Error())
+				return
+			}
+			rec.Plan, rec.Halts, rec.Route, rec.Length = plan, plan.Halts(), route, plan.Length
+			rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", ""
+		}
+		if err := store.UpdateResolved(r.Context(), pool, rec); err != nil {
+			serverError(w, err)
+			return
+		}
+		if req.Halts != nil {
+			go econ.routesChanged(context.Background()) // andere Verbindungen für das Fahrgastmodell
+		}
+		setPlaces(g, rec)
+		writeJSON(w, http.StatusOK, rec)
 	})
 
 	mux.HandleFunc("DELETE /api/routes/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +203,14 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
+}
+
+// setPlaces: Bahnhof bzw. Bereich von Start und Ziel (zum Verketten im Umlauf).
+func setPlaces(g *network.Graph, rec *store.RouteRecord) {
+	if len(rec.Route.Steps) > 0 {
+		rec.StartPlace = g.PlaceOf(g.NodeAt(rec.Route, 0))
+		rec.EndPlace = endPlace(g, rec)
+	}
 }
 
 // resolve baut einen Zuglauf auf dem aktuellen Netz nach und setzt den Status.
@@ -221,9 +295,7 @@ func loadRoutes(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, play
 		}
 	}
 	for _, rec := range routes {
-		if len(rec.Route.Steps) > 0 {
-			rec.StartPlace = g.PlaceOf(g.NodeAt(rec.Route, 0))
-		}
+		setPlaces(g, rec)
 	}
 	return g, routes, nil
 }

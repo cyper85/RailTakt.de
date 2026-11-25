@@ -311,10 +311,11 @@ func TestFollowingTramsDoNotOverlap(t *testing.T) {
 		a := mustBook(t, g, r, tr, 0, nil)
 		b := mustBook(t, g, r, tr, 0, a.Occupied) // will gleichzeitig los
 		ta, tb := timeline{a.Profile.Points}, timeline{b.Profile.Points}
+		end := a.Profile.Halts[len(a.Profile.Halts)-1].D // Zugmitte am Ziel (Straßenbahn: hinter der Halteposition)
 		for now := 0.0; now < a.Profile.Duration+b.Delay; now += 1 {
 			da, _ := ta.at(now - 0)
 			db, _ := tb.at(now - b.Delay)
-			if now-b.Delay < 0 || da >= 1600-1 { // hinten noch nicht los bzw. vorn am Ziel
+			if now-b.Delay < 0 || da >= end-1 { // hinten noch nicht los bzw. vorn am Ziel
 				continue
 			}
 			if gap := da - db; gap < tr.Length() {

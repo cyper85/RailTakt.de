@@ -201,3 +201,14 @@ CREATE TABLE IF NOT EXISTS net.station_bus (
     lines      int NOT NULL,
     source     text NOT NULL
 );
+
+-- Schnellauswahl: eigene Zugzusammenstellungen eines Spielers (nur für ihn sichtbar)
+CREATE TABLE IF NOT EXISTS game.player_preset (
+    id         serial PRIMARY KEY,
+    player_id  int NOT NULL REFERENCES game.player ON DELETE CASCADE,
+    name       text NOT NULL,
+    mode       text NOT NULL,
+    units      jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS player_preset_player ON game.player_preset (player_id);

@@ -131,6 +131,15 @@ func (t Train) Dwell() float64 {
 	}
 }
 
+// LeadOffset: Straßenbahnen halten mit der Mitte des ersten Fahrzeugs über der Halteposition –
+// so weit (m) steht die Zugmitte dahinter. Eisenbahn: 0 (Zugmitte am Halt).
+func (t Train) LeadOffset() float64 {
+	if t.Mode() != ModeTram || len(t.Units) < 2 {
+		return 0
+	}
+	return (t.Length() - t.Units[0].LengthM) / 2
+}
+
 // CabBothEnds: Führerstand vorne und hinten → wenden ohne Umsetzen (Wendezug, Triebwagen).
 func (t Train) CabBothEnds() bool { return t.Units[0].FrontCab() && t.Units[len(t.Units)-1].RearCab() }
 

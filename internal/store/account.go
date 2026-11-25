@@ -30,7 +30,7 @@ func LoadAccountStats(ctx context.Context, db Querier, playerID int) (AccountSta
 }
 
 // DeletePlayer löscht einen Spieler mit allem, was ihm gehört: Umläufe, Freischaltungen,
-// Buchungen, Fahrten (auch laufende), Fahrzeuge, Basen und Zugläufe.
+// Buchungen, Fahrten (auch laufende), Fahrzeuge, Basen, Zugläufe und Schnellauswahl.
 func DeletePlayer(ctx context.Context, db Querier, playerID int) error {
 	for _, q := range []string{
 		`DELETE FROM game.schedule WHERE player_id = $1`, // mit Fahrzeugzuordnung und Protokoll
@@ -40,6 +40,7 @@ func DeletePlayer(ctx context.Context, db Querier, playerID int) error {
 		`DELETE FROM game.vehicle WHERE player_id = $1`,
 		`DELETE FROM game.base WHERE player_id = $1`,
 		`DELETE FROM game.route WHERE player_id = $1`,
+		`DELETE FROM game.player_preset WHERE player_id = $1`,
 		`DELETE FROM game.player WHERE id = $1`,
 	} {
 		if _, err := db.Exec(ctx, q, playerID); err != nil {

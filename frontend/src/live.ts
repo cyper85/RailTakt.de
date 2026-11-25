@@ -5,9 +5,9 @@ import type { Graph, LngLat, Step } from './graph';
 // (Stützpunkte: nach d Metern bei t Spielsekunden); der Browser rechnet daraus
 // die aktuelle Position und bewegt den Punkt auf der Strecke.
 //
-// Bezugspunkt ist die ZUGMITTE: Sie fährt von Halteposition zu Halteposition, damit der
-// Zug an jedem Halt mittig am Bahnsteig steht (Haltepositionen liegen in der Regel in
-// Bahnsteigmitte). Vorder- und Hinterteil ragen dabei über die Halteposition hinaus.
+// Der Fahrtverlauf beschreibt die ZUGMITTE. Eisenbahnen halten mittig über der Halteposition
+// (meist Bahnsteigmitte), Straßenbahnen mit dem ersten Fahrzeug über ihr (Haltestellenschild) –
+// dann steht die Mitte profile.offset Meter dahinter, beim Start auch hinter dem ersten Gleis.
 
 interface Prepared {
   run: Run;

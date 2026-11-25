@@ -105,6 +105,7 @@ export interface SavedRoute {
   route: RouteData;
   halts: HaltRef[];
   start_place?: string;
+  end_place?: string;
   length_m: number;
   status: 'ok' | 'review';
   problem?: string;
@@ -114,6 +115,8 @@ export interface SavedRoute {
 export const listRoutes = () => request<SavedRoute[]>('/api/routes');
 export const saveRoute = (name: string, route: RouteData) => post<SavedRoute>('/api/routes', { name, route });
 export const deleteRoute = (id: number) => request<void>(`/api/routes/${id}`, { method: 'DELETE' });
+export const updateRoute = (id: number, change: { name?: string; halts?: number[] }) =>
+  request<SavedRoute>(`/api/routes/${id}`, { method: 'PATCH', body: JSON.stringify(change) });
 
 // ── Spieler, Basen, Fahrzeuge, Fahrten ───────────────────────────────────────
 
@@ -151,7 +154,20 @@ export interface Preset {
   name: string;
   mode: string;
   units: string[];
+  shop?: boolean; // direkt in der Kaufauswahl der Basen
 }
+
+/** Eigene Zugzusammenstellung (Schnellauswahl) – nur für den Spieler selbst sichtbar. */
+export interface PlayerPreset {
+  id: number;
+  name: string;
+  mode: string;
+  units: string[];
+}
+export const loadMyPresets = () => request<PlayerPreset[]>('/api/presets/mine');
+export const saveMyPreset = (name: string, units: string[]) => post<PlayerPreset>('/api/presets/mine', { name, units });
+export const deleteMyPreset = (id: number) => request<void>(`/api/presets/mine/${id}`, { method: 'DELETE' });
+export const checkTrain = (units: string[]) => post<{ error?: string; mode?: string; name?: string }>('/api/trains/check', { units });
 
 export interface TrainSpec {
   summary: string;
@@ -215,6 +231,7 @@ export interface Profile {
   length: number;
   duration: number;
   reversals?: number[];
+  offset?: number; // Straßenbahn: Zugmitte so weit hinter der Halteposition
   waits?: { d: number; arr: number; dur: number }[];
 }
 

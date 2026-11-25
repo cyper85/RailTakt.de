@@ -66,6 +66,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Stabile Speicherung:** gespeichert werden nur die Absichten (Weiche X Richtung Y, Zone: Halt +
   Ausfahrt), verankert an OSM-Nodes. Nach einem Neuimport wird der Zuglauf nachgebaut; klappt das
   nicht, wird er mit Begründung als „prüfen“ markiert.
+- ✅ **Bearbeiten** (✎ in der Zugläufe-Liste, Seitenfenster): Name ändern und Halte auf dem
+  bestehenden Fahrweg ein- und ausschalten – das Fenster listet alle Haltestellen auf dem Weg mit
+  km ab Start, Start und Ziel bleiben fest. Der Server baut Plan und Zuglauf neu
+  (`Graph.WithHalts`, `PATCH /api/routes/{id}`): Durch Bahnhofsbereiche führt der Weg mit Halt zum
+  gewählten Gleis, ohne Halt den kürzesten Weg zur selben Ausfahrt. Je Durchfahrt durch einen
+  Bereich ist nur ein Halt möglich – das wird am Ergebnis geprüft und sonst abgelehnt. Gilt ab
+  der nächsten Abfahrt. Anlass: ein im Planer versehentlich durchfahrener Halt (Erfurt Klinikum).
+- 🟡 Später beim Bearbeiten: **ab einer Stelle neu planen** (Planer mit dem bestehenden Zuglauf öffnen).
 - 🟡 Die **Rückfahrt ist ein eigener Zuglauf** (bewusst so, siehe Abschnitt 5).
 - ❓ Manuelles Festlegen des Weges durch einen Bahnhofsbereich – vielleicht später.
 
@@ -74,6 +82,15 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ Züge werden aus **Einheiten** zusammengestellt: Loks, Triebzüge, Wagen, Steuerwagen
   (aktuell 40 Typen und 27 Vorlagen; die Güterwagen siehe Abschnitt 9).
 - ✅ **Umbauen** (an-/abhängen, umsortieren), **Verkaufen** und **neue Züge** nur an einer Basis.
+- ✅ **Kaufen an der Basis:** Direkt in der Auswahl stehen nur wenige **fertige Züge** je Verkehrsart
+  (Einsteiger und typische Züge, Feld `Shop` der Vorlage) und die eigene **Schnellauswahl** („Meine
+  Züge“). Alles andere stellt man im **Zug-Editor** („Zug zusammenstellen …“) aus einzelnen Fahrzeugen
+  zusammen – mit Live-Prüfung (Kupplung, Länge, Antrieb über `POST /api/trains/check`), Kennzahlen und
+  Preis. Aus dem Editor kauft man direkt (er bleibt für weitere Käufe offen) oder speichert die
+  Zusammenstellung als Schnellauswahl (`game.player_preset`, höchstens 40, nur für den Spieler selbst
+  sichtbar; auch aus dem Umbau-Editor). Die übrigen Vorlagen bleiben für die Zugnamen.
+- ✅ **Basen-Übersicht:** Jede Basis ist einklappbar (bei einer Basis offen); die Kaufauswahl merkt
+  sich je Basis den zuletzt gewählten Zug.
 - ✅ **Zugnamen** folgen der Zusammenstellung: Name der passenden Vorlage, sonst die Fahrzeuge kurz
   aufgezählt („Gotha T57 + 2× Gotha B57“), plus laufende Nummer. Nach einem Umbau passt sich der Name
   an, die Nummer bleibt („Gotha G4-65 7“ → „Gotha T57 + 2 B57 + T57 7“).
@@ -115,7 +132,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ Züge stehen im **Inventar** des Bahnhofs, an dem sie angekommen sind – nie im Gleisfeld.
   Losfahren geht von jedem Gleis desselben Bahnhofs bzw. Bahnhofsbereichs.
 - ✅ **Losschicken von Hand:** Zug + gespeicherter Zuglauf, der am Standort beginnt → Abfahrt sofort.
-- ✅ Die **Zugmitte** hält an der Halteposition – Züge stehen mittig am Bahnsteig.
+- ✅ **Halteposition:** Eisenbahnen halten mit der **Zugmitte** dort (OSM-Haltepositionen liegen meist
+  in Bahnsteigmitte). **Straßenbahnen** halten mit der **Mitte des ersten Fahrzeugs** dort (Haltestellen-
+  schild), der Rest steht dahinter; die Zugmitte steht also (Zuglänge − erstes Fahrzeug) / 2 zurück,
+  am Start auch hinter dem ersten Gleis. Technisch rechnet die Fahrzeitrechnung mit diesem Bezugs-
+  punkt (Geschwindigkeitsgrenzen gelten ab dort) und verschiebt den Fahrtverlauf danach auf die
+  Zugmitte (`Profile.Offset`), sodass Buchung, Wartehalte und Darstellung unverändert bleiben.
+  Ausnahme: Straßenbahn-Zugläufe mit Richtungswechsel (Zweirichter am Stumpfgleis) halten weiter
+  mittig – dort wechselt das erste Fahrzeug.
 - ✅ **Spielzeit läuft 4× so schnell** wie echte Zeit, für alle gleich.
 - ✅ Live-Karte mit den Zügen aller Spieler, **Verfolgen-Kamera**, eigene Basen orange markiert.
 - ✅ **Einstieg:** Die erste Basis ist kostenlos, aber nur an einer kleinen Station (Klasse 6–7, Bahn
@@ -140,6 +164,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     werden neu gezählt (nächste Taktabfahrt, nichts wird nachgeholt). Steht ein Zug nicht am Start
     seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt), nimmt er den Zuglauf des Umlaufs, der
     an seinem Standort beginnt; beim ersten wartet er auf den Takt.
+  - ✅ **Nur anschließende Zugläufe:** Ab dem zweiten Zuglauf bietet das Formular nur Zugläufe an, die
+    dort beginnen, wo der vorige endet (gleicher Bahnhof bzw. Bahnhofsbereich, wie bei der Prüfung
+    des Umlaufs); solche, die zum Start zurückführen, stehen vorn und sind mit ↩ markiert.
   - ✅ **Anzahl:** Der erste Umlauf kommt mit 1.000 beförderten Fahrgästen, jeder weitere mit 10.000
     mehr (2. ab 10.000, 3. ab 20.000, 4. ab 30.000 …). Bestehende Umläufe bleiben immer erhalten.
   - ✅ **Betriebszeiten** (Freischaltung 15.000 €): Umlauf nur von–bis Uhr (Spielzeit); Bis kleiner als

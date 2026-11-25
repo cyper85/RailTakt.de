@@ -287,6 +287,7 @@ type bookParams struct {
 func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []Occupation, p bookParams) (Booking, error) {
 	tram := t.Mode() == ModeTram
 	half := t.Length() / 2
+	off := haltOffset(t, revs) // am Halt steht die Zugmitte so weit hinter der Halteposition
 
 	// Mögliche Wartepunkte: vor Konfliktpunkten (Zugspitze kurz davor) und an Halten.
 	type point struct{ center, head float64 }
@@ -299,7 +300,7 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 	for i, s := range r.Steps {
 		if i > 0 {
 			if haltAt[i] {
-				points = append(points, point{d, d + half})
+				points = append(points, point{d - off, d - off + half})
 			} else if g.IsConflictNode(g.Entry(s)) && d-waitMargin-half > 1 {
 				points = append(points, point{d - waitMargin - half, d - waitMargin})
 			}

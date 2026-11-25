@@ -18,9 +18,14 @@ import (
 //  1. vorwärts:  so schnell wie erlaubt beschleunigen  v² ≤ v₀² + 2·a(v₀)·Δs
 //  2. rückwärts: rechtzeitig bremsen                   v² ≤ v₁² + 2·b·Δs
 // Das Minimum beider Durchläufe ist das Geschwindigkeitsprofil, daraus folgt die Zeit.
-// Bezugspunkt ist die Zugmitte: Sie fährt von Halteposition zu Halteposition, damit der Zug
-// an jedem Halt mittig am Bahnsteig steht. Vereinfachung: Geschwindigkeitsgrenzen gelten an der
-// Position der Zugmitte (nicht ab Zugspitze bis Zugende).
+// Bezugspunkt der Rechnung ist die Stelle, die über der Halteposition halten soll:
+//   - Eisenbahn: die Zugmitte – Haltepositionen liegen meist in Bahnsteigmitte.
+//   - Straßenbahn: die Mitte des ersten Fahrzeugs – Haltepositionen liegen am Haltestellenschild,
+//     der Rest des Zuges steht dahinter. Ausnahme: Zugläufe mit Richtungswechsel (dort wechselt
+//     das erste Fahrzeug), die halten weiter mit der Zugmitte.
+// Der fertige Fahrtverlauf (Points, Halts, Waits) beschreibt immer die ZUGMITTE: Er wird dazu um
+// Profile.Offset nach hinten verschoben (vor dem Start steht der Zug teils hinter dem Startgleis).
+// Vereinfachung: Geschwindigkeitsgrenzen gelten am Bezugspunkt (nicht ab Zugspitze bis Zugende).
 
 const cellLength = 10.0 // m
 
@@ -65,6 +70,9 @@ type Profile struct {
 	Reversals []float64 `json:"reversals,omitempty"`
 	// Wartehalte unterwegs (Trassenkonflikt)
 	Waits []WaitTime `json:"waits,omitempty"`
+	// Offset: so weit (m) steht die Zugmitte hinter dem Bezugspunkt der Halte (Straßenbahn: Mitte des
+	// ersten Fahrzeugs über der Halteposition). Points, Halts und Waits sind schon verschoben.
+	Offset float64 `json:"offset,omitempty"`
 }
 
 type cell struct {
@@ -103,6 +111,7 @@ type stopInfo struct {
 // ComputeWithWaits rechnet den Fahrtverlauf mit zusätzlichen Wartehalten.
 func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversal, waits []Wait) Profile {
 	vmax := t.VmaxKmh() / 3.6
+	off := haltOffset(t, revs)
 
 	// Zellen je Schritt; stepStart[i] = Index der ersten Zelle von Schritt i.
 	var cells []cell
@@ -146,8 +155,9 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 		at(stepStart[revs[i].Pos]).rev = &revs[i]
 	}
 	for _, w := range waits {
-		ci := sort.SearchFloat64s(bound, w.D)
-		if ci > 0 && ci < len(bound) && w.D-bound[ci-1] < bound[ci]-w.D {
+		wd := w.D + off // Wartehalte kommen in Zugmitte-Koordinaten
+		ci := sort.SearchFloat64s(bound, wd)
+		if ci > 0 && ci < len(bound) && wd-bound[ci-1] < bound[ci]-wd {
 			ci--
 		}
 		ci = max(1, min(len(cells)-1, ci)) // nicht am Start oder Ziel
@@ -211,6 +221,18 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	}
 	prof.Length = round1(dist)
 	prof.Duration = round1(time)
+	if off > 0 {
+		prof.Offset = round1(off)
+		for i := range prof.Points {
+			prof.Points[i].D = round1(prof.Points[i].D - off)
+		}
+		for i := range prof.Halts {
+			prof.Halts[i].D = round1(prof.Halts[i].D - off)
+		}
+		for i := range prof.Waits {
+			prof.Waits[i].D = round1(prof.Waits[i].D - off)
+		}
+	}
 	return prof
 }
 
@@ -235,6 +257,15 @@ func speedProfile(cells []cell, t Train) []float64 {
 }
 
 func round1(x float64) float64 { return math.Round(x*10) / 10 }
+
+// haltOffset: So weit (m) steht die Zugmitte am Halt hinter der Halteposition – Straßenbahnen
+// halten mit dem ersten Fahrzeug dort, außer der Zuglauf wendet (dann wechselt das erste Fahrzeug).
+func haltOffset(t Train, revs []Reversal) float64 {
+	if len(revs) > 0 {
+		return 0
+	}
+	return t.LeadOffset()
+}
 
 // cellTime: Fahrzeit über eine Zelle der Länge dx mit den Geschwindigkeiten v0 und v1 an ihren
 // Grenzen (mittlere Geschwindigkeit). Stehen beide Grenzen auf null – zwei Stopps nur eine Zelle

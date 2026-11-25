@@ -150,3 +150,32 @@ func TestWaitOneCellBeforeHalt(t *testing.T) {
 		}
 	}
 }
+
+// Straßenbahn: Am Halt steht die Mitte des ersten Fahrzeugs über der Halteposition, der Rest
+// dahinter – der Fahrtverlauf (Zugmitte) ist um Offset nach hinten verschoben. Eisenbahn: mittig.
+func TestTramHaltsWithLeadVehicle(t *testing.T) {
+	g := lineGraph("contact_line", false)
+	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}, Halts: []int{0, 1, 2}}
+	tram := train(t, "t57_b57")
+	off := (tram.Length() - tram.Units[0].LengthM) / 2
+	if off <= 0 || math.Abs(tram.LeadOffset()-off) > 1e-9 {
+		t.Fatalf("LeadOffset %.1f, erwartet %.1f", tram.LeadOffset(), off)
+	}
+	p := Compute(g, r, tram, nil)
+	if math.Abs(p.Offset-round1(off)) > 0.05 || math.Abs(p.Points[0].D+off) > 0.1 {
+		t.Errorf("Start: Offset %.1f, Zugmitte bei %.1f m, erwartet −%.1f", p.Offset, p.Points[0].D, off)
+	}
+	if math.Abs(p.Halts[1].D-(10000-off)) > 0.1 || math.Abs(p.Halts[2].D-(20000-off)) > 0.1 {
+		t.Errorf("Halte (Zugmitte) bei %.1f / %.1f, erwartet %.1f / %.1f", p.Halts[1].D, p.Halts[2].D, 10000-off, 20000-off)
+	}
+	if p.Length != 20000 {
+		t.Errorf("Länge %.1f", p.Length)
+	}
+	// Wendet der Zuglauf, bleibt es bei der Zugmitte (das erste Fahrzeug wechselt).
+	if p := Compute(g, r, tram, []Reversal{{Pos: 1}}); p.Offset != 0 {
+		t.Errorf("mit Richtungswechsel Offset %.1f, erwartet 0", p.Offset)
+	}
+	if p := Compute(g, r, train(t, "rb_et"), nil); p.Offset != 0 || p.Points[0].D != 0 {
+		t.Errorf("Eisenbahn verschoben: Offset %.1f", p.Offset)
+	}
+}

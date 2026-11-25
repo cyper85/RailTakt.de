@@ -29,6 +29,7 @@ type RouteRecord struct {
 	Plan           network.Plan      `json:"plan"`
 	Halts          []network.HaltRef `json:"halts"`                 // Halte in Fahrtreihenfolge (aus dem Plan, für Anzeige)
 	StartPlace     string            `json:"start_place,omitempty"` // Bahnhof/Bereich des Starts (nur Laufzeit, nicht gespeichert)
+	EndPlace       string            `json:"end_place,omitempty"`   // … und des Ziels (für die Auswahl im Umlauf)
 	Route          network.Route     `json:"route"`
 	Length         float64           `json:"length_m"`
 	NetworkVersion string            `json:"-"`
@@ -50,18 +51,18 @@ func InsertRoute(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) error 
 	).Scan(&r.ID, &r.CreatedAt)
 }
 
-// UpdateResolved speichert eine neu aufgelöste Form (nach einem Neuimport) samt
-// Plan (der bei der Umstellung alter Pläne ersetzt wird).
+// UpdateResolved speichert Name, Plan und aufgelöste Form eines Zuglaufs (nach einem Neuimport,
+// beim Umstellen alter Pläne und beim Bearbeiten).
 func UpdateResolved(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) error {
 	plan, steps, halts, anyTrack, err := marshalRoute(r)
 	if err != nil {
 		return err
 	}
 	_, err = pool.Exec(ctx, `
-		UPDATE game.route SET plan = $9, steps = $2, halts = $3, any_track = $8, length_m = $4, network_version = $5,
+		UPDATE game.route SET name = $10, plan = $9, steps = $2, halts = $3, any_track = $8, length_m = $4, network_version = $5,
 		       status = $6, problem = nullif($7, ''), updated_at = now()
 		WHERE id = $1`,
-		r.ID, steps, halts, r.Length, r.NetworkVersion, r.Status, r.Problem, anyTrack, plan)
+		r.ID, steps, halts, r.Length, r.NetworkVersion, r.Status, r.Problem, anyTrack, plan, r.Name)
 	return err
 }
 

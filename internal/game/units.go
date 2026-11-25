@@ -184,6 +184,9 @@ type Preset struct {
 	Name  string   `json:"name"`
 	Mode  string   `json:"mode"`
 	Units []string `json:"units"`
+	// Shop: direkt in der Kaufauswahl der Basen (wenige je Verkehrsart). Alles andere stellt der
+	// Spieler im Editor zusammen; die übrigen Vorlagen liefern weiter die Zugnamen.
+	Shop bool `json:"shop,omitempty"`
 }
 
 func repeat(id string, n int) []string {
@@ -195,23 +198,23 @@ func repeat(id string, n int) []string {
 }
 
 var Presets = []Preset{
-	{ID: "schienenbus", Name: "Schienenbus (Einsteiger)", Mode: ModeRail, Units: []string{"schienenbus"}},
-	{ID: "rb_et", Name: "Regionalbahn (Elektrotriebzug)", Mode: ModeRail, Units: []string{"et_regio"}},
-	{ID: "rb_vt", Name: "Regionalbahn (Dieseltriebwagen)", Mode: ModeRail, Units: []string{"vt_regio"}},
+	{ID: "schienenbus", Name: "Schienenbus (Einsteiger)", Mode: ModeRail, Shop: true, Units: []string{"schienenbus"}},
+	{ID: "rb_et", Name: "Regionalbahn (Elektrotriebzug)", Mode: ModeRail, Shop: true, Units: []string{"et_regio"}},
+	{ID: "rb_vt", Name: "Regionalbahn (Dieseltriebwagen)", Mode: ModeRail, Shop: true, Units: []string{"vt_regio"}},
 	{ID: "re_dosto", Name: "Regionalexpress (Wendezug)", Mode: ModeRail,
 		Units: append(append([]string{"e_lok_regio"}, repeat("dosto", 4)...), "dosto_steuer")},
 	{ID: "ic", Name: "Intercity", Mode: ModeRail, Units: append([]string{"e_lok_fern"}, repeat("reisezugwagen", 8)...)},
 	{ID: "gueter_container", Name: "Containerzug", Mode: ModeRail, Units: append([]string{"e_lok_gueter"}, repeat("containerwagen", 20)...)},
-	{ID: "gueter_diesel", Name: "Güterzug (Diesel)", Mode: ModeRail,
+	{ID: "gueter_diesel", Name: "Güterzug (Diesel)", Mode: ModeRail, Shop: true,
 		Units: append(append([]string{"diesellok"}, repeat("kesselwagen", 6)...), repeat("schuettgutwagen", 6)...)},
 	{ID: "dampf_sonderzug", Name: "Dampf-Sonderzug", Mode: ModeRail, Units: append([]string{"dampflok"}, repeat("reisezugwagen", 5)...)},
-	{ID: "t57", Name: "Gotha T57 (Einsteiger)", Mode: ModeTram, Units: []string{"t57"}},
+	{ID: "t57", Name: "Gotha T57 (Einsteiger)", Mode: ModeTram, Shop: true, Units: []string{"t57"}},
 	{ID: "t57_b57", Name: "Gotha T57 mit Beiwagen", Mode: ModeTram, Units: []string{"t57", "b57"}},
-	{ID: "t57_zug", Name: "Gotha T57 + 2 B57 + T57 (wendefähig)", Mode: ModeTram, Units: []string{"t57", "b57", "b57", "t57"}},
+	{ID: "t57_zug", Name: "Gotha T57 + 2 B57 + T57 (wendefähig)", Mode: ModeTram, Shop: true, Units: []string{"t57", "b57", "b57", "t57"}},
 	{ID: "t4_62", Name: "Gotha T4-62 mit Beiwagen", Mode: ModeTram, Units: []string{"t4_62", "b4_62"}},
 	{ID: "g4_65", Name: "Gotha G4-65 (Gelenkwagen)", Mode: ModeTram, Units: []string{"g4_65_a", "g4_65_b"}},
 	{ID: "t4d_zug", Name: "Tatra T4D + T4D + B4D (Großzug)", Mode: ModeTram, Units: []string{"t4d", "t4d", "b4d"}},
-	{ID: "kt4d", Name: "Tatra KT4D", Mode: ModeTram, Units: []string{"kt4d"}},
+	{ID: "kt4d", Name: "Tatra KT4D", Mode: ModeTram, Shop: true, Units: []string{"kt4d"}},
 	{ID: "kt4d_doppel", Name: "Tatra KT4D in Doppeltraktion", Mode: ModeTram, Units: []string{"kt4d", "kt4d"}},
 	{ID: "t6a2_zug", Name: "Tatra T6A2 + T6A2 + B6A2", Mode: ModeTram, Units: []string{"t6a2", "t6a2", "b6a2"}},
 	{ID: "kt8d5", Name: "Tatra KT8D5", Mode: ModeTram, Units: []string{"kt8d5"}},
@@ -222,9 +225,9 @@ var Presets = []Preset{
 	{ID: "flexity", Name: "Alstom Flexity Classic", Mode: ModeTram, Units: []string{"flexity"}},
 	{ID: "tram", Name: "Straßenbahn", Mode: ModeTram, Units: []string{"tram"}},
 	{ID: "tram_beiwagen", Name: "Straßenbahn mit Beiwagen", Mode: ModeTram, Units: []string{"tram", "tram_beiwagen"}},
-	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampfzug", Mode: ModeNarrowGauge,
+	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampfzug", Mode: ModeNarrowGauge, Shop: true,
 		Units: append([]string{"schmalspur_dampf"}, repeat("schmalspur_wagen", 4)...)},
-	{ID: "schmalspur_vt", Name: "Schmalspur-Triebwagen", Mode: ModeNarrowGauge, Units: []string{"schmalspur_vt"}},
+	{ID: "schmalspur_vt", Name: "Schmalspur-Triebwagen", Mode: ModeNarrowGauge, Shop: true, Units: []string{"schmalspur_vt"}},
 }
 
 func PresetByID(id string) (Preset, bool) {
