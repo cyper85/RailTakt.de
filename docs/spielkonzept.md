@@ -33,6 +33,11 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Gleise projiziert → Bahnhofspunkt auf nahe Streckengleise (gleiche Gleisart).
   Sonderfälle: Bus-`stop_area`s, falsch getaggte Bussteige, Duplikate gleichen Namens, benachbarte
   Stationen werden erkannt.
+- ✅ **Gleichnamige Stationen** derselben Verkehrs- und Gleisart bis 300 m Abstand werden eine
+  Station (wie der Umsteigeradius) – typisch je Fahrtrichtung ein eigener Haltestellenbereich
+  (Erfurt Universität 106 m, Baumerstraße 138 m; im Netz 39 solche Paare). Sonst bekäme jede
+  Richtungshälfte nur ihr halbes Einzugsgebiet und damit je Richtung nur die halbe Nachfrage.
+  Verschieden benannte Stationen werden weiterhin nur sehr nah (Straßenbahn 100 m) zusammengefasst.
 - ✅ **Signale:** OSM-Haupt-/Kombinationssignale plus virtuelle Blocksignale vor Weichen und hinter
   Haltepositionen (nicht bei Straßenbahnen – Fahren auf Sicht).
 - ✅ **Bahnhofsbereiche (Vorfeld-Zonen)** aus der Weichendichte: Weichen < 300 m auseinander,
@@ -244,10 +249,42 @@ wie Bebra). Entschieden: **nur OSM**, damit es auch außerhalb Deutschlands funk
   Grenze: Wo Geschossangaben fehlen (z. B. Jena Ost: 3 %), wird geschätzt.
 - **Arbeitsplätze:** Geschossfläche von Gewerbe-, Büro-, Handels- und Industriegebäuden, dazu
   Krankenhäuser und Hochschulen.
-- **Freizeit:** `tourism=zoo/theme_park/attraction/museum`, `leisure=stadium`, Gipfel nur direkt am
-  Halt (Brocken); Objekte mit Wikidata-Eintrag zählen voll, andere gering.
+- **Freizeit** (Besucher pro Tag, grob; `internal/demand/leisure.go`):
+
+  | OSM | bekannt (Wikidata) | sonst |
+  |---|---|---|
+  | `tourism=theme_park` | 3.000 | 300 |
+  | `tourism=zoo` | 2.000 | 100 |
+  | `natural=peak` (nur direkt am Halt, Brocken) | 1.500 | – |
+  | `leisure=water_park` | 800 | 200 |
+  | `amenity=exhibition_centre` (Messe) | 500 + Veranstaltungen | – |
+  | `leisure=stadium` | 400 + Veranstaltungen | 100 |
+  | `tourism=attraction` | 400 | 20 |
+  | `amenity=events_venue`, `concert_hall` | 300 + Veranstaltungen | – |
+  | `amenity=theatre`, `tourism=museum` | 300 | – bzw. 30 |
+  | `leisure=park` | 60 je Hektar, höchstens 3.000 (egapark) | – |
+
+  Messen, Hallen, Bühnen und Parks zählen **nur mit Wikidata-Eintrag** – sehr viele kleine Objekte
+  sind genauso getaggt. Hat ein Objekt mehrere passende Tags, zählt der höchste Wert. Gemessen wird
+  vom **Rand der Fläche** (nicht vom Schwerpunkt): Beim egapark lag der Schwerpunkt 435 m von der
+  Haltestelle am Eingang, beim Zoopark 378 m – außerhalb der 300 m. **Eigene Korrekturen** je
+  OSM-Objekt in `custom.leisure_override` (Freizeitwert, Art und Größe der Veranstaltungen, Name).
 - Jedes Gebäude/Ziel gehört zur **nächstgelegenen Station derselben Verkehrsart** im Umkreis
   (Bahn 1,5 km, Straßenbahn 500 m; Freizeit 800 m bzw. 300 m) – niemand wird doppelt gezählt.
+- ✅ **Veranstaltungen** (`internal/traffic/events.go`): Messe, Veranstaltungshallen und Stadien
+  (mit Wikidata-Eintrag; Kapazität aus OSM `capacity`, sonst Messe 8.000, Halle 3.000 bzw. 1.500,
+  Stadion 15.000) haben einen **vorhersagbaren Kalender** – aus einer Prüfsumme von Ort und Spieltag,
+  für alle gleich, im Stationsfenster für die nächsten 7 Tage angezeigt:
+
+  | Art | wann | Anreise | Abreise |
+  |---|---|---|---|
+  | Messe | ~2 von 3 Wochen ein Block von 2–4 Tagen, 9–18 Uhr | 8–13 Uhr | 13–18 Uhr |
+  | Halle (Konzert …) | ~1,6 Abende/Woche, meist Do–Sa, 19–23 Uhr | 17–19 Uhr | 21–23 Uhr |
+  | Stadion | jedes 2. Wochenende, Sa oder So 15 Uhr | 12–14 Uhr | 17–18 Uhr |
+
+  Ein Viertel der Besucher kommt mit Bahn/Straßenbahn; verteilt auf die Herkunftsstationen wie im
+  Gravitationsmodell (Einwohner × Entfernungsfaktor). Fahrgäste entstehen nur auf verbundenen
+  Relationen – wer zur Messe fährt, braucht einen passenden Takt (Betriebszeiten/-tage).
 - **DB-Preisklasse** (`railway:station_category`) nur zum Kalibrieren, nicht in der Formel – sie
   enthält Umsteiger, die bei uns die Fahrgastlogik erzeugt.
 - ❓ Später für Deutschland: **Zensus 2022** (Einwohner je 100-m-Rasterzelle) als genauere Quelle.

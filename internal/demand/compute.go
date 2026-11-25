@@ -2,6 +2,7 @@ package demand
 
 import (
 	"math"
+	"slices"
 
 	"trainsimulator/internal/geo"
 )
@@ -10,7 +11,9 @@ import (
 //
 //	buildingsPath: Gebäude als PBF mit Koordinaten in den Ways (scripts/prepare-context.sh)
 //	contextPath:   Flächennutzung, Orte, Freizeitziele als GeoJSON-Zeilen
-func Compute(stations []Station, buildingsPath, contextPath string, proj geo.Projection) (map[int]*Result, map[string]int, error) {
+//
+// overrides: eigene Korrekturen von Freizeitzielen (custom.leisure_override), Schlüssel "way/123".
+func Compute(stations []Station, buildingsPath, contextPath string, proj geo.Projection, overrides map[string]*Override) (map[int]*Result, map[string]int, error) {
 	stats := make(map[string]int)
 	ctx, err := loadContext(contextPath, proj)
 	if err != nil {
@@ -75,28 +78,35 @@ func Compute(stations []Station, buildingsPath, contextPath string, proj geo.Pro
 		}
 	}
 
-	// 3. Freizeitziele
+	// 3. Freizeitziele und Veranstaltungsorte – je Verkehrsart an die nächste Station (vom Rand
+	//    der Fläche gemessen), siehe leisure.go
 	top := make(map[int]float64)
-	for _, p := range ctx.pois {
-		w := leisureWeights[p.key]
-		weight := w.other
-		if p.known {
-			weight = w.known
-		}
-		if weight == 0 {
+	for i := range ctx.pois {
+		p := &ctx.pois[i]
+		weight, venue := leisureOf(p, overrides[OverrideKey(p.osmType, p.osmID)])
+		if weight == 0 && venue == nil {
 			continue
+		}
+		stats["context.leisure_counted"]++
+		if venue != nil {
+			stats["context.venues"]++
 		}
 		for mode, idx := range indexes {
 			r := leisureCatchment[mode]
-			if p.key == "natural=peak" {
+			if slices.Contains(p.keys, "natural=peak") {
 				r = peakCatchment
 			}
-			if id, ok := idx.nearest(p.x, p.y, r); ok {
-				res := results[id]
-				res.Leisure += weight
-				if weight > top[id] && p.name != "" {
-					top[id], res.TopLeisure = weight, p.name
-				}
+			id, ok := idx.nearestToShape(p, r)
+			if !ok {
+				continue
+			}
+			res := results[id]
+			res.Leisure += weight
+			if weight > top[id] && p.name != "" {
+				top[id], res.TopLeisure = weight, p.name
+			}
+			if venue != nil {
+				res.Venues = append(res.Venues, *venue)
 			}
 		}
 	}

@@ -32,6 +32,7 @@ type Result struct {
 	Jobs       float64 // Arbeitsplätze und Ausbildungsplätze
 	Leisure    float64 // Freizeitwert (in „Besuchern pro Tag“, grob)
 	TopLeisure string  // wichtigstes Freizeitziel
+	Venues     []Venue // Veranstaltungsorte (Messe, Halle, Stadion) für den Veranstaltungskalender
 	Score      float64
 	Class      int // 1 (sehr groß) … 7 (sehr klein), angelehnt an die DB-Preisklassen
 }
@@ -76,13 +77,6 @@ var jobBuildings = map[string]struct{ levels, m2PerJob float64 }{
 
 // Unbestimmte Gebäude (building=yes) bekommen ihre Art von der Fläche, in der sie stehen.
 var landuseAsBuilding = map[string]string{"residential": "residential", "commercial": "commercial", "retail": "retail", "industrial": "industrial"}
-
-// Freizeitziele: Gewicht mit bzw. ohne Wikidata-Eintrag (bekannte Ziele haben meist einen).
-var leisureWeights = map[string]struct{ known, other float64 }{
-	"tourism=theme_park": {3000, 300}, "tourism=zoo": {2000, 100}, "leisure=stadium": {1500, 200},
-	"leisure=water_park": {800, 200}, "tourism=museum": {300, 30}, "tourism=attraction": {400, 20},
-	"natural=peak": {1500, 0},
-}
 
 // Feste Zuschläge auf Arbeits-/Ausbildungsplätze für Einrichtungen, deren Gebäude oft
 // nicht entsprechend getaggt sind.

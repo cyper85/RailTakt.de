@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/paulmach/orb"
+	orbgeo "github.com/paulmach/orb/geo"
 	"github.com/paulmach/orb/geojson"
 	"github.com/paulmach/orb/planar"
 	"github.com/paulmach/osm"
@@ -35,12 +36,21 @@ type place struct {
 }
 
 type poi struct {
-	key   string // z. B. "tourism=zoo"
+	key   string   // Einrichtungen mit Arbeitsplätzen: z. B. "hospital"
+	keys  []string // Freizeitziele: alle passenden Tags, z. B. ["leisure=park", "tourism=attraction"]
 	name  string
 	known bool // hat Wikidata-Eintrag
 	x, y  float64
 	pt    geo.Point
+	// Freizeitziele als Fläche: Eckpunkte des Randes (lokale Meter, ausgedünnt) und Größe
+	edge     [][2]float64
+	areaHa   float64
+	osmType  string
+	osmID    int64
+	capacity string
 }
+
+const maxEdgePoints = 400 // Randpunkte je Fläche (für die Entfernung zur Station)
 
 type context_ struct {
 	landuse []landusePoly
@@ -99,16 +109,68 @@ func loadContext(path string, proj geo.Projection) (*context_, error) {
 			c.amenity = append(c.amenity, poi{key: a, name: str("name"), x: x, y: y, pt: pt})
 			continue
 		}
-		for _, k := range []string{"tourism", "leisure", "natural"} {
+		var keys []string
+		for _, k := range []string{"tourism", "leisure", "natural", "amenity"} {
 			if v := str(k); v != "" {
-				key := k + "=" + v
-				if _, ok := leisureWeights[key]; ok {
-					c.pois = append(c.pois, poi{key: key, name: str("name"), known: str("wikidata") != "", x: x, y: y, pt: pt})
+				if key := k + "=" + v; hasLeisureWeight(key) {
+					keys = append(keys, key)
 				}
 			}
 		}
+		if len(keys) == 0 {
+			continue
+		}
+		p := poi{keys: keys, name: str("name"), known: str("wikidata") != "", x: x, y: y, pt: pt,
+			osmType: str("@type"), osmID: parseOSMID(tags["@id"]), capacity: str("capacity")}
+		if rings := outerRings(feat.Geometry); len(rings) > 0 {
+			p.edge = edgePoints(proj, rings)
+			p.areaHa = orbgeo.Area(feat.Geometry) / 10000
+		}
+		c.pois = append(c.pois, p)
 	}
 	return c, sc.Err()
+}
+
+func hasLeisureWeight(key string) bool { _, ok := leisureWeights[key]; return ok }
+
+// outerRings: äußere Ringe eines Polygons bzw. Multipolygons (sonst nil).
+func outerRings(g orb.Geometry) []orb.Ring {
+	switch x := g.(type) {
+	case orb.Polygon:
+		if len(x) > 0 {
+			return []orb.Ring{x[0]}
+		}
+	case orb.MultiPolygon:
+		var out []orb.Ring
+		for _, p := range x {
+			if len(p) > 0 {
+				out = append(out, p[0])
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// edgePoints: Randpunkte in lokalen Metern, auf höchstens maxEdgePoints ausgedünnt.
+func edgePoints(proj geo.Projection, rings []orb.Ring) [][2]float64 {
+	n := 0
+	for _, r := range rings {
+		n += len(r)
+	}
+	step := max(1, (n+maxEdgePoints-1)/maxEdgePoints)
+	var out [][2]float64
+	i := 0
+	for _, r := range rings {
+		for _, pt := range r {
+			if i%step == 0 {
+				x, y := proj.ToXY(geo.Point{Lon: pt[0], Lat: pt[1]})
+				out = append(out, [2]float64{x, y})
+			}
+			i++
+		}
+	}
+	return out
 }
 
 func (c *context_) addLanduse(kind string, g orb.Geometry) {

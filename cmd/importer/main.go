@@ -86,7 +86,7 @@ func main() {
 		len(net.Nodes), len(net.Paths), len(net.Transitions), len(net.Stations), len(net.Stops), len(net.Signals),
 		time.Since(t).Round(time.Millisecond))
 
-	if err := computeSizes(net, opts, *buildings, *contextData); err != nil {
+	if err := computeSizes(ctx, pool, net, opts, *buildings, *contextData); err != nil {
 		log.Printf("Bahnhofsgröße übersprungen: %v", err)
 	}
 
@@ -112,7 +112,7 @@ func main() {
 
 // computeSizes schätzt die Größe aller Stationen (Einwohner, Arbeitsplätze, Freizeit) und
 // vergleicht sie zur Kalibrierung mit der DB-Preisklasse, wo diese bekannt ist.
-func computeSizes(net *topology.Network, opts topology.Options, buildingsPath, contextPath string) error {
+func computeSizes(ctx context.Context, pool *pgxpool.Pool, net *topology.Network, opts topology.Options, buildingsPath, contextPath string) error {
 	for _, p := range []string{buildingsPath, contextPath} {
 		if _, err := os.Stat(p); err != nil {
 			return fmt.Errorf("%s fehlt (scripts/prepare-context.sh ausführen)", p)
@@ -135,7 +135,11 @@ func computeSizes(net *topology.Network, opts topology.Options, buildingsPath, c
 		stations = append(stations, demand.Station{ID: st.ID, Mode: st.Mode, Points: pts})
 	}
 	proj := geo.NewProjection((opts.BBox[0]+opts.BBox[2])/2, (opts.BBox[1]+opts.BBox[3])/2)
-	results, stats, err := demand.Compute(stations, buildingsPath, contextPath, proj)
+	overrides, err := loadLeisureOverrides(ctx, pool)
+	if err != nil {
+		log.Printf("Freizeitziele: keine Korrekturen (%v)", err) // beim allerersten Import gibt es die Tabelle noch nicht
+	}
+	results, stats, err := demand.Compute(stations, buildingsPath, contextPath, proj, overrides)
 	if err != nil {
 		return err
 	}
@@ -149,6 +153,7 @@ func computeSizes(net *topology.Network, opts topology.Options, buildingsPath, c
 		r := results[st.ID]
 		st.Residents, st.Jobs, st.Leisure, st.SizeScore = r.Residents, r.Jobs, r.Leisure, r.Score
 		st.TopLeisure, st.SizeClass = r.TopLeisure, r.Class
+		st.Venues = r.Venues
 		net.Stats[fmt.Sprintf("size.class_%d", r.Class)]++
 		// Kalibrierung: Abweichung von der DB-Preisklasse
 		if st.Category > 0 {

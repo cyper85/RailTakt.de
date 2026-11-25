@@ -172,8 +172,12 @@ func trafficStations(g *network.Graph) []traffic.Station {
 		if s.Freight() {
 			continue // Güterkunden haben keine Fahrgäste
 		}
+		var venues []traffic.Venue
+		for _, v := range s.Venues {
+			venues = append(venues, traffic.Venue{Key: v.Key, Name: v.Name, Kind: v.Kind, Visitors: v.Visitors})
+		}
 		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
-			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure})
+			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure, Venues: venues})
 	}
 	return out
 }

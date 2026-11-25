@@ -20,11 +20,14 @@ type radii struct {
 	stationTrack   float64 // Bahnhofspunkt → Gleise (Fallback 3)
 	dedupe         float64 // Haltepositionen dichter beieinander werden zusammengefasst
 	mergeNearby    float64 // Station ohne eigene Haltepositionen → benachbarte Station mit Haltepositionen
+	// sameName: gleichnamige Stationen (z. B. je Fahrtrichtung ein Haltestellenbereich) bis zu diesem
+	// Abstand werden eine Station – so groß wie der Umsteigeradius im Fahrgastmodell.
+	sameName float64
 }
 
 var radiiByMode = map[string]radii{
-	"rail": {attachStop: 500, attachPlatform: 400, platformTrack: 8, stationTrack: 150, dedupe: 15, mergeNearby: 200},
-	"tram": {attachStop: 100, attachPlatform: 80, platformTrack: 6, stationTrack: 30, dedupe: 8, mergeNearby: 40},
+	"rail": {attachStop: 500, attachPlatform: 400, platformTrack: 8, stationTrack: 150, dedupe: 15, mergeNearby: 200, sameName: 300},
+	"tram": {attachStop: 100, attachPlatform: 80, platformTrack: 6, stationTrack: 30, dedupe: 8, mergeNearby: 40, sameName: 300},
 }
 
 // element ist ein OSM-Objekt (Node oder Way) mit seiner Geometrie.
@@ -250,6 +253,10 @@ func (b *builder) resolveStations() {
 	//    Haltepositionen, ist es fast immer dieselbe Station unter anderem Namen
 	//    (z. B. "Zella-Mehlis, Bahnhof" als Bus-stop_area vor dem Bahnhof "Zella-Mehlis").
 	groups = b.mergeIntoNearbyStations(groups, index)
+
+	// 5b. Gleichnamige Stationen derselben Verkehrs- und Gleisart dicht beieinander zusammenführen
+	//     (Erfurt „Universität“: je Richtung ein Haltestellenbereich, gut 100 m auseinander).
+	groups = b.mergeSameName(groups)
 
 	// 6. Haltepositionen nach der Fallback-Kette erzeugen.
 	var inserts []pendingInsert
@@ -619,4 +626,47 @@ func sortedStringKeys[V any](m map[string]V) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// mergeSameName führt gleichnamige Gruppen (normalisierter Name) derselben Verkehrsart und
+// Gleisart zusammen, wenn sie höchstens radii.sameName auseinanderliegen – typisch: je
+// Fahrtrichtung ein eigener Haltestellenbereich. Die zuerst gebildete Gruppe bleibt (stabiler
+// Stationsschlüssel), die anderen geben ihre Haltepositionen und Bahnsteige ab.
+func (b *builder) mergeSameName(groups []*stationGroup) []*stationGroup {
+	trackOf := func(g *stationGroup) string {
+		if len(g.stops) > 0 {
+			return b.trackType[g.stops[0]]
+		}
+		return ""
+	}
+	merged := make([]bool, len(groups))
+	for i, g := range groups {
+		if merged[i] || g.name == "" {
+			continue
+		}
+		key, radius := normalizeName(g.name), radiiByMode[g.mode].sameName
+		for j := i + 1; j < len(groups); j++ {
+			o := groups[j]
+			if merged[j] || o.mode != g.mode || normalizeName(o.name) != key || geo.Distance(g.center, o.center) > radius {
+				continue
+			}
+			if tg, to := trackOf(g), trackOf(o); tg != "" && to != "" && tg != to {
+				continue // z. B. Schmalspur neben Normalspur
+			}
+			g.stops = append(g.stops, o.stops...)
+			g.platforms = append(g.platforms, o.platforms...)
+			if g.station == nil && o.station != nil {
+				g.station = o.station
+			}
+			merged[j] = true
+			b.issueCount["station_same_name_merged"]++
+		}
+	}
+	out := groups[:0:0]
+	for i, g := range groups {
+		if !merged[i] {
+			out = append(out, g)
+		}
+	}
+	return out
 }

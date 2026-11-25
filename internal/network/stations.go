@@ -25,10 +25,21 @@ type Station struct {
 	BusLines   int
 	BusSource  string
 
+	// Veranstaltungsorte (Messe, Halle, Stadion) für den Veranstaltungskalender, siehe internal/traffic.
+	Venues []Venue
+
 	// Güterkunde (Kind == "freight"): Kundenart und Fläche, siehe internal/freight.
 	Kind          string
 	FreightCat    string
 	FreightAreaHa float64
+}
+
+// Venue ist ein Veranstaltungsort an einer Station.
+type Venue struct {
+	Key      string // stabil über Importe: OSM-Objekt
+	Name     string
+	Kind     string  // messe | halle | stadion
+	Visitors float64 // Besucher je Veranstaltung (alle Verkehrsmittel)
 }
 
 // StationKey bildet den stabilen Schlüssel einer Station.
@@ -64,7 +75,39 @@ func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, er
 		s.Key = StationKey(osmType, osmID, s.Mode, s.Name, s.Lon, s.Lat)
 		out[s.ID] = s
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, loadVenues(ctx, pool, out)
+}
+
+// loadVenues hängt die Veranstaltungsorte an ihre Stationen (Tabelle gibt es erst ab dem Import
+// mit Veranstaltungskalender – fehlt sie, gibt es eben keine).
+func loadVenues(ctx context.Context, pool *pgxpool.Pool, stations map[int]*Station) error {
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('net.station_venue') IS NOT NULL`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	rows, err := pool.Query(ctx, `SELECT station_id, coalesce(osm_type, ''), coalesce(osm_id, 0), coalesce(name, ''), kind, visitors
+		FROM net.station_venue ORDER BY station_id, visitors DESC`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		var osmType string
+		var osmID int64
+		var v Venue
+		if err := rows.Scan(&id, &osmType, &osmID, &v.Name, &v.Kind, &v.Visitors); err != nil {
+			return err
+		}
+		v.Key = fmt.Sprintf("%s/%d", osmType, osmID)
+		if s := stations[id]; s != nil {
+			s.Venues = append(s.Venues, v)
+		}
+	}
+	return rows.Err()
 }
 
 // StationAt liefert die Station der Halteposition an einem Knoten (oder nil).

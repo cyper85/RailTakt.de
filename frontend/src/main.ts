@@ -646,6 +646,24 @@ function demandHTML(w: StationInfo['waiting'], bus: StationInfo['bus']): string 
       ${busLine}</div></details>`;
 }
 
+/** Veranstaltungen der nächsten Tage (Messe, Konzert, Spiel): Tag, Uhrzeit, Bahnbesucher. */
+function eventsHTML(events: api.EventInfo[]): string {
+  if (!events.length) return '';
+  const t = clock.game + ((Date.now() - clock.real) / 1000) * clock.speed;
+  const today = Math.floor(t / 86400);
+  const dayName = (d: number) => (d === today ? 'heute' : d === today + 1 ? 'morgen' : WEEKDAYS[((d % 7) + 7) % 7]);
+  const icon: Record<string, string> = { messe: '🏛', halle: '🎤', stadion: '⚽' };
+  const rows = events
+    .slice(0, 6)
+    .map(
+      (e) =>
+        `<div class="${e.day === today ? '' : 'muted'}">${icon[e.kind] ?? '★'} <b>${dayName(e.day)}</b> ${e.from}–${e.to} Uhr: ${esc(e.label)} ${esc(e.name)}
+          <span class="muted">· bis ${num(e.visitors)} Fahrgäste</span></div>`,
+    )
+    .join('');
+  return `<div class="events">${rows}<div class="muted">Anreise vorher, Abreise danach – planbar im Takt (Betriebszeiten/-tage).</div></div>`;
+}
+
 /** Bahnhofsinfo: Größe, Wartende nach Ziel, Versorgung – und beim Gründen der Preis. */
 async function showStationPopup(node: number, at: maplibregl.LngLat) {
   let info: StationInfo;
@@ -680,6 +698,7 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
        ${num(info.residents)} Einwohner · ${num(info.jobs)} Arbeitsplätze${info.leisure ? ` · Freizeit ${num(info.leisure)}` : ''}<br>
        <span class="muted">etwa ${num(w.per_day)} Fahrgäste am Tag</span>
        ${demandHTML(w, info.bus)}
+       ${eventsHTML(w.events ?? [])}
        ${isNight() ? `<div class="muted">🌙 ${NIGHT_HINT}</div>` : ''}
        ${dests.length
          ? destListHTML(dests, w.total, 'warten')

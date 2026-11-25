@@ -322,8 +322,21 @@ export interface StationInfo {
     total: number;
     per_day: number;
     by_destination: { key: string; name: string; n: number }[] | null;
+    events?: EventInfo[];
   };
 }
+
+/** Veranstaltung an einer Station (Messe, Konzert, Spiel) – Kalender ist vorhersagbar. */
+export interface EventInfo {
+  name: string;
+  kind: string;
+  label: string;
+  day: number; // Spieltag
+  from: number;
+  to: number;
+  visitors: number; // Besucher, die mit Bahn/Straßenbahn kommen (wenn verbunden)
+}
+
 export interface Connectivity {
   value: number;
   dests: number;

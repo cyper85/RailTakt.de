@@ -6,6 +6,7 @@ package topology
 import (
 	"strings"
 
+	"trainsimulator/internal/demand"
 	"trainsimulator/internal/geo"
 	"trainsimulator/internal/osmdata"
 )
@@ -125,6 +126,8 @@ type Station struct {
 	Residents, Jobs, Leisure, SizeScore float64
 	TopLeisure                          string
 	SizeClass                           int
+	// Veranstaltungsorte im Umkreis (Messe, Halle, Stadion) – für den Veranstaltungskalender
+	Venues []demand.Venue
 
 	// Güterkunde (Kind = "freight"): Kundenart und Fläche. Sonst leer.
 	Kind          string

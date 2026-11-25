@@ -36,11 +36,11 @@ osmium tags-filter "$AREA" \
   wr/landuse=residential,commercial,retail,industrial \
   nwr/tourism=zoo,theme_park,attraction,museum \
   n/natural=peak \
-  nwr/leisure=stadium,water_park \
-  nwr/amenity=university,college,hospital \
+  nwr/leisure=stadium,water_park,park \
+  nwr/amenity=university,college,hospital,exhibition_centre,events_venue,concert_hall,theatre \
   --overwrite -o data/context-raw.osm.pbf
 osmium export data/context-raw.osm.pbf -f geojsonseq --format-option print_record_separator=false \
-  --geometry-types=point,polygon --overwrite -o data/context-thueringen.geojsonseq
+  --geometry-types=point,polygon --attributes=type,id --overwrite -o data/context-thueringen.geojsonseq
 rm data/context-raw.osm.pbf
 
 ls -la data/buildings-thueringen.osm.pbf data/context-thueringen.geojsonseq

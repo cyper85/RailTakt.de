@@ -29,6 +29,7 @@ type Station struct {
 	Lon, Lat   float64
 	Class      int     // Größenklasse 1 (sehr groß) … 7 (sehr klein)
 	BusFeeders float64 // Zubringer-Busse je Tag (internal/busfeed) – Bonus über BusBonus
+	Venues     []Venue // Veranstaltungsorte (Messe, Halle, Stadion), siehe events.go
 	Residents  float64
 	Jobs       float64
 	Leisure    float64
@@ -136,16 +137,19 @@ func hourOf(t float64) (hour int, weekend bool) {
 // node ist eine Station im Modell.
 type node struct {
 	*Station
-	cluster int
-	norm    [numPurposes]float64 // Σ Anziehung · Entfernungsfaktor über alle Stationen derselben Art
-	mass    float64              // für die Verteilung der Umsteiger
-	bus     float64              // 1 + BusBonus: Fahrgäste kommen mit dem Bus und fahren mit ihm weiter
+	cluster   int
+	norm      [numPurposes]float64 // Σ Anziehung · Entfernungsfaktor über alle Stationen derselben Art
+	mass      float64              // für die Verteilung der Umsteiger
+	bus       float64              // 1 + BusBonus: Fahrgäste kommen mit dem Bus und fahren mit ihm weiter
+	eventNorm float64              // Veranstaltungsort: Summe Einwohner × Entfernungsfaktor im Umkreis
 }
 
 // pair ist eine verbundene Relation A → D mit ihrer Nachfrage.
 type pair struct {
 	from, to *node
 	daily    [numPurposes]float64 // Fahrten je Tag bei voller Versorgung
+	// Veranstaltungen: Anreise zu Orten am Ziel bzw. Abreise von Orten am Start (siehe events.go)
+	eventTo, eventBack []eventPart
 }
 
 func (p *pair) ratePerSecond(t float64) float64 {
@@ -158,6 +162,7 @@ func (p *pair) ratePerSecond(t float64) float64 {
 		}
 		r += f
 	}
+	r += eventRate(p.eventTo, t, false) + eventRate(p.eventBack, t, true)
 	return r / 3600
 }
 
@@ -238,11 +243,17 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 			}
 		}
 	}
+	for _, n := range list {
+		if len(n.Venues) > 0 {
+			n.eventNorm = eventNorm(n, list)
+		}
+	}
 	return nodes, clusters
 }
 
 func newPair(a, d *node) *pair {
 	pr := &pair{from: a, to: d}
+	pr.eventTo, pr.eventBack = eventParts(a, d), eventParts(d, a)
 	km := Kilometers(a.Station, d.Station)
 	f := distanceFactor(a.Mode, km)
 	for p := range numPurposes {

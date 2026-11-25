@@ -69,6 +69,16 @@ CREATE TABLE net.station_bus (
     source     text NOT NULL                -- gtfs | osm
 );
 
+-- Veranstaltungsorte je Station (internal/demand, Veranstaltungskalender in internal/traffic)
+CREATE TABLE net.station_venue (
+    station_id int NOT NULL REFERENCES net.station ON DELETE CASCADE,
+    osm_type   text,
+    osm_id     bigint,
+    name       text,
+    kind       text NOT NULL,             -- messe | halle | stadion
+    visitors   double precision NOT NULL  -- Besucher je Veranstaltung
+);
+
 CREATE TABLE net.stop_position (
     id        int PRIMARY KEY,
     station_id int NOT NULL REFERENCES net.station,
@@ -147,5 +157,19 @@ CREATE TABLE IF NOT EXISTS custom.freight_override (
     exclude    boolean NOT NULL DEFAULT false,
     note       text,
     created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (osm_type, osm_id)
+);
+
+-- Korrekturen der Freizeitziele (Freizeitwert, Veranstaltungsort). Verankert über das OSM-Objekt
+-- (siehe scripts/prepare-context.sh, Export mit @type/@id). Leere Felder = automatisch.
+CREATE TABLE IF NOT EXISTS custom.leisure_override (
+    osm_type       text NOT NULL,
+    osm_id         bigint NOT NULL,
+    visitors       double precision,  -- Freizeitwert (Besucher pro Tag im Alltag)
+    event_kind     text,              -- messe | halle | stadion; '' = kein Veranstaltungsort
+    event_visitors double precision,  -- Besucher je Veranstaltung
+    name           text,
+    note           text,
+    created_at     timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (osm_type, osm_id)
 );

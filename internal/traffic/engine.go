@@ -342,9 +342,10 @@ type Waiting struct {
 	Service float64       `json:"service"` // Versorgung 0,1 … 1
 	Total   float64       `json:"total"`
 	ByDest  []WaitingDest `json:"by_destination"`
-	PerDay  float64       `json:"per_day"` // erwartete neue Fahrgäste je Tag bei heutiger Versorgung
-	Connect Connectivity  `json:"connect"` // Anbindung und Kapazität
-	Factor  float64       `json:"factor"`  // Nachfragefaktor gesamt (Versorgung × Bonus × Abzug)
+	PerDay  float64       `json:"per_day"`          // erwartete neue Fahrgäste je Tag bei heutiger Versorgung
+	Connect Connectivity  `json:"connect"`          // Anbindung und Kapazität
+	Factor  float64       `json:"factor"`           // Nachfragefaktor gesamt (Versorgung × Bonus × Abzug)
+	Events  []EventInfo   `json:"events,omitempty"` // Veranstaltungen der nächsten 7 Tage
 }
 
 type WaitingDest struct {
@@ -358,6 +359,9 @@ func (e *Engine) WaitingAt(key string, now float64) Waiting {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	w := Waiting{Service: e.serviceLevel(key, now), Connect: e.connectivity(key, now), Factor: e.demandFactor(key, now)}
+	if n := e.nodes[key]; n != nil {
+		w.Events = UpcomingEvents(n.Venues, now, 7)
+	}
 	by := map[string]float64{}
 	for k, p := range e.pools[key] {
 		e.advance(k, p, now)
