@@ -20,6 +20,11 @@ type Station struct {
 	Leisure   float64
 	Class     int // 1 (sehr groß) … 7 (sehr klein); 7, wenn unbekannt
 
+	// Bus-Zubringer (internal/busfeed): Zubringer-Busse je Tag, Buslinien in der Nähe, Quelle.
+	BusFeeders float64
+	BusLines   int
+	BusSource  string
+
 	// Güterkunde (Kind == "freight"): Kundenart und Fläche, siehe internal/freight.
 	Kind          string
 	FreightCat    string
@@ -39,8 +44,9 @@ func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, er
 	rows, err := pool.Query(ctx, `
 		SELECT id, coalesce(osm_type, ''), coalesce(osm_id, 0), coalesce(name, ''), mode, ST_X(geom), ST_Y(geom),
 		       coalesce(residents, 0), coalesce(jobs, 0), coalesce(leisure, 0), coalesce(size_class, 7),
-		       kind, coalesce(freight_cat, ''), coalesce(freight_area_ha, 0)
-		FROM net.station`)
+		       kind, coalesce(freight_cat, ''), coalesce(freight_area_ha, 0),
+		       coalesce(b.feeders, 0), coalesce(b.lines, 0), coalesce(b.source, '')
+		FROM net.station s LEFT JOIN net.station_bus b ON b.station_id = s.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +57,8 @@ func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, er
 		var osmType string
 		var osmID int64
 		if err := rows.Scan(&s.ID, &osmType, &osmID, &s.Name, &s.Mode, &s.Lon, &s.Lat,
-			&s.Residents, &s.Jobs, &s.Leisure, &s.Class, &s.Kind, &s.FreightCat, &s.FreightAreaHa); err != nil {
+			&s.Residents, &s.Jobs, &s.Leisure, &s.Class, &s.Kind, &s.FreightCat, &s.FreightAreaHa,
+			&s.BusFeeders, &s.BusLines, &s.BusSource); err != nil {
 			return nil, err
 		}
 		s.Key = StationKey(osmType, osmID, s.Mode, s.Name, s.Lon, s.Lat)

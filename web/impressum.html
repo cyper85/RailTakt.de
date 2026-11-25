@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Impressum und Lizenzen – Trainsimulator</title>
+  <link rel="stylesheet" href="/legal.css">
+</head>
+<body>
+<main>
+  <p class="nav"><a href="/play/">← zum Spiel</a> · <b>Impressum und Lizenzen</b> · <a href="/datenschutz.html">Datenschutz</a></p>
+
+  <h1>Impressum</h1>
+  <!-- TODO vor Veröffentlichung: Platzhalter in [eckigen Klammern] ausfüllen. -->
+  <h2>Angaben gemäß § 5 DDG</h2>
+  <p>[Vorname Nachname]<br>
+    [Straße Hausnummer]<br>
+    [PLZ Ort]<br>
+    Deutschland</p>
+
+  <h2>Kontakt</h2>
+  <p>E-Mail: [E-Mail-Adresse]<br>
+    [Telefon, optional – oder ein zweiter schneller Kontaktweg, z. B. Kontaktformular]</p>
+
+  <h2>Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</h2>
+  <p>[Vorname Nachname, Anschrift wie oben]</p>
+
+  <h2>Verbraucherstreitbeilegung</h2>
+  <p>Wir sind nicht bereit und nicht verpflichtet, an Streitbeilegungsverfahren vor einer
+    Verbraucherschlichtungsstelle teilzunehmen.</p>
+
+  <h2>Haftung für Inhalte und Links</h2>
+  <p>Trainsimulator ist ein Spiel. Gleisnetz, Fahrpläne, Fahrgast- und Güterzahlen sind vereinfachte
+    Modelle auf Grundlage offener Daten – sie sind nicht zur Reiseplanung geeignet und können Fehler
+    enthalten. Für Inhalte verlinkter Seiten sind ausschließlich deren Betreiber verantwortlich.</p>
+
+  <h1 id="lizenzen">Quellen und Lizenzen</h1>
+
+  <h2>Kartendaten und Gleisnetz</h2>
+  <p>Gleisnetz, Bahnhöfe, Gebäude, Flächennutzung, Orte, Güterkunden und Buslinien stammen aus
+    <a href="https://www.openstreetmap.org/">OpenStreetMap</a>.<br>
+    © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>, verfügbar unter der
+    <a href="https://opendatacommons.org/licenses/odbl/">Open Database License (ODbL) 1.0</a>.
+    Das Spiel verarbeitet diese Daten (Gleisnetz, Bahnhofsgröße, Kunden); die abgeleitete Datenbank
+    steht ebenfalls unter der ODbL.</p>
+  <p>Kartenkacheln: eigener Kachelserver (tile.stadtplan-ilmenau.de), gerendert aus
+    OpenStreetMap-Daten, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL).
+    [Kartenstil und dessen Lizenz eintragen, z. B. OpenStreetMap Carto, CC0.]</p>
+
+  <h2>Busfahrpläne</h2>
+  <p>Für den Bus-Zubringer-Bonus an Bahnhöfen werten wir den Soll-Fahrplan (GTFS) der
+    Verkehrsgemeinschaft Mittelthüringen aus: Datenquelle <b>VMT GmbH</b>,
+    <a href="https://www.vmt-thueringen.de/service/open-data/">vmt-thueringen.de/service/open-data</a>.
+    Lizenz: <a href="https://creativecommons.org/licenses/by/4.0/deed.de">Creative Commons Namensnennung (CC BY)</a>;
+    die Verwendung in dieser Form hat die VMT GmbH schriftlich bestätigt. Aus dem Fahrplan
+    wird nur eine Kennzahl je Bahnhof abgeleitet (Zubringer-Busse je Tag); die Fahrplandaten selbst
+    werden nicht angezeigt oder weitergegeben.</p>
+
+  <h2>Software</h2>
+  <p>Das Spiel nutzt folgende Open-Source-Bibliotheken. Ihre Lizenztexte liegen den jeweiligen
+    Paketen bei; die Copyright-Hinweise geben wir hier wieder.</p>
+  <table>
+    <thead><tr><th>Bibliothek</th><th>Verwendung</th><th>Lizenz</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://maplibre.org/">MapLibre GL JS</a> 4.7<br><span class="muted">© MapLibre contributors, © Mapbox</span></td><td>Kartendarstellung im Browser</td><td>BSD-3-Clause (mit enthaltenen Bibliotheken, siehe deren Lizenzdatei)</td></tr>
+      <tr><td><a href="https://go.dev/">Go</a> und Standardbibliothek<br><span class="muted">© The Go Authors</span></td><td>Spielserver</td><td>BSD-3-Clause</td></tr>
+      <tr><td><a href="https://github.com/jackc/pgx">pgx</a>, puddle, pgpassfile, pgservicefile<br><span class="muted">© Jack Christensen</span></td><td>Datenbankzugriff</td><td>MIT</td></tr>
+      <tr><td><a href="https://github.com/paulmach/osm">paulmach/osm</a>, <a href="https://github.com/paulmach/orb">orb</a>, protoscan<br><span class="muted">© Paul Mach</span></td><td>Einlesen der OSM-Daten</td><td>MIT</td></tr>
+      <tr><td><a href="https://github.com/DataDog/czlib">czlib</a><br><span class="muted">© Google Inc., © Datadog</span></td><td>Entpacken der OSM-Daten</td><td>BSD-2-Clause</td></tr>
+      <tr><td>golang.org/x/sync, golang.org/x/text, google.golang.org/protobuf<br><span class="muted">© The Go Authors</span></td><td>Hilfsbibliotheken</td><td>BSD-3-Clause</td></tr>
+      <tr><td><a href="https://github.com/mongodb/mongo-go-driver">mongo-go-driver</a> (nur BSON-Teil, indirekt)<br><span class="muted">© MongoDB, Inc.</span></td><td>über paulmach/osm</td><td>Apache-2.0</td></tr>
+      <tr><td><a href="https://postgis.net/">PostgreSQL</a> mit <a href="https://postgis.net/">PostGIS</a></td><td>Datenbank (Server)</td><td>PostgreSQL License, GPL-2.0 (PostGIS, als eigenständiger Dienst)</td></tr>
+      <tr><td><a href="https://osmcode.org/osmium-tool/">osmium-tool</a></td><td>Aufbereitung der OSM-Daten (nur beim Datenaufbau)</td><td>GPL-3.0</td></tr>
+      <tr><td><a href="https://www.typescriptlang.org/">TypeScript</a>, <a href="https://vite.dev/">Vite</a></td><td>Bauwerkzeuge (nicht Teil der ausgelieferten Seite)</td><td>Apache-2.0, MIT</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Fahrzeuggrafiken</h2>
+  <p>Die Draufsichten der Fahrzeuge sind eigene, vereinfachte Zeichnungen. Fahrzeugdaten (Länge,
+    Masse, Leistung, Plätze) sind an öffentlich zugängliche Angaben zu realen Baureihen angelehnt;
+    Baureihen- und Herstellernamen dienen nur der Beschreibung.</p>
+</main>
+</body>
+</html>

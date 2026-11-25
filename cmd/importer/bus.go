@@ -1,0 +1,85 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/busfeed"
+)
+
+// updateBus berechnet die Bus-Zubringer aller Stationen neu (net.station_bus): GTFS, wo der
+// Fahrplan die Station abdeckt, sonst OSM-Buslinien. Fehlt eine Quelle, wird sie übersprungen.
+func updateBus(ctx context.Context, pool *pgxpool.Pool, osmPath, gtfsDir, day string) error {
+	rows, err := pool.Query(ctx, `SELECT id, ST_X(geom), ST_Y(geom) FROM net.station WHERE kind <> 'freight'`)
+	if err != nil {
+		return err
+	}
+	points, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (busfeed.Station, error) {
+		var s busfeed.Station
+		err := r.Scan(&s.ID, &s.Lon, &s.Lat)
+		return s, err
+	})
+	if err != nil {
+		return err
+	}
+
+	var osm, gtfs map[int]busfeed.Result
+	if _, err := os.Stat(osmPath); err == nil {
+		if osm, err = busfeed.FromOSM(osmPath, points); err != nil {
+			return fmt.Errorf("OSM-Buslinien: %w", err)
+		}
+	} else {
+		log.Printf("Bus: keine OSM-Buslinien (%s, siehe scripts/prepare-bus.sh)", osmPath)
+	}
+	if _, err := os.Stat(gtfsDir); err == nil {
+		var used string
+		if gtfs, used, err = busfeed.FromGTFS(gtfsDir, day, points); err != nil {
+			return fmt.Errorf("GTFS: %w", err)
+		}
+		perLine, n := busfeed.Calibrate(osm, gtfs)
+		log.Printf("Bus: GTFS %s, Stichtag %s; Abgleich an %d Stationen: %.1f Busse je OSM-Zubringer-Linie (eingestellt %.0f)",
+			gtfsDir, used, n, perLine, busfeed.OSMBusesPerLine)
+	} else {
+		log.Printf("Bus: kein GTFS-Fahrplan (%s)", gtfsDir)
+	}
+	if osm == nil && gtfs == nil {
+		return errors.New("keine Busdaten")
+	}
+	if osm == nil {
+		osm = map[int]busfeed.Result{}
+	}
+	comb := busfeed.Combine(osm, gtfs)
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM net.station_bus`); err != nil {
+		return err
+	}
+	src := map[string]int{}
+	var data [][]any
+	for id, c := range comb {
+		if c.Lines == 0 && c.Feeders == 0 {
+			continue
+		}
+		data = append(data, []any{id, c.Feeders, c.Lines, c.Source})
+		src[c.Source]++
+	}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"net", "station_bus"}, []string{"station_id", "feeders", "lines", "source"},
+		pgx.CopyFromRows(data)); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	log.Printf("Bus: %d Stationen mit Busanbindung (%d aus GTFS, %d aus OSM)", len(data), src["gtfs"], src["osm"])
+	return nil
+}

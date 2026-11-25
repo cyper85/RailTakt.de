@@ -21,6 +21,7 @@ import (
 	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
+	"trainsimulator/internal/traffic"
 )
 
 // Spieler werden vorerst nur über einen Namen angemeldet. Der Browser schickt die
@@ -271,6 +272,8 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			"name": st.Name, "mode": mode, "size_class": st.Class,
 			"residents": math.Round(st.Residents), "jobs": math.Round(st.Jobs), "leisure": math.Round(st.Leisure),
 			"base_price": game.BasePrice(st.Class, mode), "waiting": econ.engine.WaitingAt(st.Key, gameNow()),
+			"bus": map[string]any{"feeders": math.Round(st.BusFeeders), "lines": st.BusLines, "source": st.BusSource,
+				"bonus": traffic.BusBonus(st.Class, st.BusFeeders)},
 		}
 		if p, err := currentPlayer(r, pool); err == nil {
 			bases, err := store.ListBases(r.Context(), pool, p.ID)

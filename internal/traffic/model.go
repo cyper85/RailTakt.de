@@ -23,13 +23,15 @@ import (
 
 // Station ist eine Station aus Sicht des Fahrgastmodells.
 type Station struct {
-	Key       string
-	Name      string
-	Mode      string // rail | tram
-	Lon, Lat  float64
-	Residents float64
-	Jobs      float64
-	Leisure   float64
+	Key        string
+	Name       string
+	Mode       string // rail | tram
+	Lon, Lat   float64
+	Class      int     // Größenklasse 1 (sehr groß) … 7 (sehr klein)
+	BusFeeders float64 // Zubringer-Busse je Tag (internal/busfeed) – Bonus über BusBonus
+	Residents  float64
+	Jobs       float64
+	Leisure    float64
 }
 
 // Parameter – an einer Stelle, damit man sie beim Abstimmen findet.
@@ -137,6 +139,7 @@ type node struct {
 	cluster int
 	norm    [numPurposes]float64 // Σ Anziehung · Entfernungsfaktor über alle Stationen derselben Art
 	mass    float64              // für die Verteilung der Umsteiger
+	bus     float64              // 1 + BusBonus: Fahrgäste kommen mit dem Bus und fahren mit ihm weiter
 }
 
 // pair ist eine verbundene Relation A → D mit ihrer Nachfrage.
@@ -176,7 +179,7 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 		if _, dup := nodes[s.Key]; dup {
 			continue
 		}
-		n := &node{Station: s, mass: s.Residents + s.Jobs + s.Leisure}
+		n := &node{Station: s, mass: s.Residents + s.Jobs + s.Leisure, bus: 1 + BusBonus(s.Class, s.BusFeeders)}
 		nodes[s.Key] = n
 		list = append(list, n)
 	}
@@ -231,7 +234,7 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 			}
 			f := distanceFactor(a.Mode, km)
 			for p := range numPurposes {
-				a.norm[p] += attraction(p, d.Station) * f
+				a.norm[p] += attraction(p, d.Station) * f * d.bus
 			}
 		}
 	}
@@ -244,7 +247,7 @@ func newPair(a, d *node) *pair {
 	f := distanceFactor(a.Mode, km)
 	for p := range numPurposes {
 		if a.norm[p] > 0 {
-			pr.daily[p] = alpha[p] * origin(p, a.Station) * attraction(p, d.Station) * f / a.norm[p]
+			pr.daily[p] = alpha[p] * origin(p, a.Station) * a.bus * attraction(p, d.Station) * d.bus * f / a.norm[p]
 		}
 	}
 	return pr

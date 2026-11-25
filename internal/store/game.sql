@@ -193,3 +193,11 @@ ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS days int NOT NULL DEFAULT 127
 UPDATE game.vehicle SET composition = replace(replace(composition::text, '"tram_beiwagen"', '"b57"'), '"tram_alt"', '"t57"')::jsonb
   WHERE composition::text LIKE '%"tram_alt"%';
 UPDATE game.vehicle SET name = replace(name, 'Alte Straßenbahn', 'Gotha T57') WHERE name LIKE 'Alte Straßenbahn%';
+
+-- Bus-Zubringer (Netzdaten, sonst in schema.sql): für Datenbanken von vor der Einführung
+CREATE TABLE IF NOT EXISTS net.station_bus (
+    station_id int PRIMARY KEY REFERENCES net.station ON DELETE CASCADE,
+    feeders    double precision NOT NULL,
+    lines      int NOT NULL,
+    source     text NOT NULL
+);

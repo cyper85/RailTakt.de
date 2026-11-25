@@ -173,7 +173,7 @@ func trafficStations(g *network.Graph) []traffic.Station {
 			continue // Güterkunden haben keine Fahrgäste
 		}
 		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
-			Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure})
+			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure})
 	}
 	return out
 }

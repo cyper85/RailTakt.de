@@ -23,6 +23,11 @@ docker compose run --rm osmium sh scripts/prepare-context.sh
 # 2c. Flächen möglicher Güterkunden (Industrie, Werke, Steinbrüche, Silos …)
 docker compose run --rm osmium sh scripts/prepare-freight.sh
 
+# 2d. Bus-Zubringer: OSM-Buslinien und GTFS-Fahrplan des VMT (Thüringen)
+#     – später aktualisieren ohne Netzimport: go run ./cmd/importer -bus-only, Server neu starten
+docker compose run --rm osmium sh scripts/prepare-bus.sh osm
+docker compose run --rm --no-deps go sh scripts/prepare-bus.sh gtfs
+
 # 3. Datenbank starten und Netz importieren
 docker compose up -d db
 docker compose run --rm go go run ./cmd/importer
@@ -49,6 +54,7 @@ Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typech
 | `internal/topology`  | Import: Knoten, Pfade, Übergänge, Stationen/Haltepositionen, Signale |
 | `internal/network`   | Netz zur Laufzeit: Fortsetzungen, Zuglauf prüfen, stabil verankern und nachbauen |
 | `internal/freight`   | Güterverkehr: Kundenerkennung (Flächen an Anschlussgleisen), Waren, Gütermodell |
+| `internal/busfeed`   | Bus-Zubringer je Station aus GTFS-Fahrplan bzw. OSM-Buslinien (Nachfragebonus) |
 | `internal/store`     | Datenbankschemata (`net`, `custom`, `game`) und Zugriff |
 | `frontend/`          | Zugplaner (TypeScript + Vite + MapLibre), Build nach `web/play/` |
 | `web/`               | Startseite; `web/inspector/` = Netz-Inspektor zum Prüfen der Importdaten |
@@ -134,3 +140,4 @@ Laden automatisch umgestellt.
 Spielkonzept, Entscheidungen und offene Ideen: [docs/spielkonzept.md](docs/spielkonzept.md).
 
 Kartendaten © OpenStreetMap-Mitwirkende, ODbL.
+Bus-Fahrplandaten (Bus-Zubringer): VMT GmbH, Open Data, CC BY – Verwendung vom VMT bestätigt (siehe docs/spielkonzept.md).

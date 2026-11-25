@@ -31,6 +31,7 @@ export class TrainOverlay {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private hits: Hit[] = [];
+  private readonly outlines = new Map<string, HTMLCanvasElement>(); // blaue Silhouetten je Bild
   waiting: WaitingLabel[] = [];
   freight: WaitingLabel[] = []; // wartende Wagenladungen an Ladestellen
 
@@ -147,22 +148,41 @@ export class TrainOverlay {
       ctx.save();
       ctx.translate(mx, my);
       ctx.rotate(Math.atan2(dy, dx));
+      if (u.own && img) {
+        // eigene Züge blau umrandet: Silhouette des Bildes etwas größer darunter – folgt der Form
+        // (runde Ecken), statt eines Kastens
+        const o = this.outline(u.image, img);
+        const pad = 1.5;
+        ctx.drawImage(o, -len / 2 - pad, -height / 2 - pad, len + 2 * pad, height + 2 * pad);
+      }
       if (img) {
         ctx.drawImage(img, -len / 2, -height / 2, len, height);
       } else {
         ctx.fillStyle = '#6b7280';
         ctx.fillRect(-len / 2, -height / 2, len, height);
       }
-      if (u.own) {
-        // eigene Züge dezent blau umrandet
-        ctx.strokeStyle = 'rgba(29, 78, 216, 0.8)';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(-len / 2, -height / 2, len, height);
-      }
       ctx.restore();
       this.hits.push({ runId: u.runId, x1: a.x, y1: a.y, x2: b.x, y2: b.y, r: height / 2 + 3 });
     }
     occupancy();
+  }
+
+  /** Blaue Silhouette eines Fahrzeugbildes (zwischengespeichert). */
+  private outline(key: string, img: CanvasImageSource): HTMLCanvasElement {
+    let c = this.outlines.get(key);
+    if (c) return c;
+    const src = img as HTMLCanvasElement; // in main.ts schon gerastert
+    const k = Math.max(1, Math.ceil(240 / (src.width || 60))); // fein genug für einen 1,5-px-Rand
+    c = document.createElement('canvas');
+    c.width = (src.width || 60) * k;
+    c.height = (src.height || 12) * k;
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = 'rgba(37, 99, 235, 0.95)';
+    g.fillRect(0, 0, c.width, c.height);
+    this.outlines.set(key, c);
+    return c;
   }
 
   /** Kleines Schild mit Text (linke obere Ecke bei x, y). */

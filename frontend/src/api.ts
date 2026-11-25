@@ -294,15 +294,26 @@ export interface StationInfo {
   jobs: number;
   leisure: number;
   base_price: number; // Cent
+  bus: { feeders: number; lines: number; source: string; bonus: number };
   has_base?: boolean;
   free_start?: boolean;
   first_base?: boolean;
   waiting: {
     service: number;
+    factor: number;
+    connect: Connectivity;
     total: number;
     per_day: number;
     by_destination: { key: string; name: string; n: number }[] | null;
   };
+}
+export interface Connectivity {
+  value: number;
+  dests: number;
+  need: number;
+  hubs: { max_class: number; count: number; have: number; names?: string[] }[] | null;
+  capacity: number;
+  left_pct: number;
 }
 export const loadStation = (node: number) => request<StationInfo>(`/api/stations/at/${node}`);
 

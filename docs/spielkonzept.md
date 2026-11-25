@@ -233,7 +233,7 @@ wie Bebra). Entschieden: **nur OSM**, damit es auch außerhalb Deutschlands funk
   Bahn-Schwellen wären fast alle Haltestellen Klasse 6–7 gewesen.
 
 Werte werden beim Import berechnet und im Netz-Inspektor prüfbar gemacht; im Spiel zeigt ein Klick
-auf eine Halteposition Größe, Versorgung und Wartende nach Ziel.
+auf eine Halteposition Größe, Versorgung, Anbindung, Kapazität und Wartende nach Ziel.
 
 **Erzeugung** ✅ (Gravitationsmodell, `internal/traffic`):
 
@@ -250,6 +250,56 @@ auf eine Halteposition Größe, Versorgung und Wartende nach Ziel.
   (Straßenbahn auf kürzere Wege abgestimmt).
 - ✅ **Versorgung:** anfangs 10 % des Möglichen; jede Abfahrt an der Station hebt sie, volle
   Versorgung ab etwa 8 Abfahrten je Spieltag. Ohne Bedienung sinkt sie über einen Spieltag wieder.
+- ✅ **Anbindung (Bonus bis +50 %):** Je mehr Ziele ein Halt direkt erreicht, desto mehr Fahrgäste
+  entstehen dort insgesamt – was „genug“ ist, hängt von der eigenen Größenklasse ab. Halb zählt der
+  **Anschluss** an größere Bahnhöfe, halb die **Breite** (Zahl der Ziele):
+
+  | eigene Klasse | Anschluss | Ziele |
+  |---|---|---|
+  | 7, 6 | 1× Klasse 3 oder größer | 10 bzw. 15 |
+  | 5, 4 | 1× Klasse 2 oder größer | 20 bzw. 25 |
+  | 3 | 2× Klasse 2 oder größer | 30 |
+  | 2 | 1× Klasse 1 und 3× Klasse 2 oder größer | 40 |
+  | 1 | 2× Klasse 1 | 50 |
+
+  Ziel = Umsteigeknoten (Bahnsteige am selben Platz zählen einmal, Klasse = größte Station im
+  Knoten), nur wenn ihn im letzten Spieltag ein Zug von hier **direkt** angefahren hat.
+  Nachfrage × (1 + 0,5 · Anbindung). Später denkbar: Ziele mit einmal Umsteigen zählen halb.
+- ✅ **Kapazität (Abzug bis −60 %):** Bleiben Fahrgäste stehen, weil der Zug voll ist, sinkt die
+  Nachfrage: × (1 − 0,6 · Anteil der Stehengelassenen), gleitend über etwa einen Spieltag – kommen
+  wieder alle mit, erholt sie sich. Gemessen wird beim Einsteigen (wer zu diesem Zug wollte und
+  nicht hineinpasste), nicht das bloße Verfallen: Das träfe auch seltene Takte, und die bestraft
+  schon die Versorgung. Das Stationsfenster zeigt alle Faktoren (Nachfrage ×…, aufklappbar).
+  Beispiel (econsim, Jena Linie 1, 20-min-Takt): T57 +16 %, voll besetzt; 2× T4D + B4D +38 %.
+- ✅ **Bus-Zubringer (Bonus bis +40 %, fest je Station):** Wo Busse Gebiet abseits der Schiene
+  erschließen, kommen mehr Fahrgäste zum Halt und fahren von dort mit dem Bus weiter – der Bonus
+  wirkt deshalb auf Quelle **und** Ziel. Gezählt werden **Zubringer-Busse je Tag**: Busfahrten mit
+  Halt im Umkreis von 300 m, die mindestens zwei Haltestellen anfahren, die weiter als 1,5 km von
+  jeder Schienenstation liegen (bis 15 km). Stadt- und Parallelbusse fallen so heraus
+  (Jena West: 516 Busse, aber nur 58 Zubringer; Eisenach Hbf 629, Kahla 76, Dorfhalte 0–30).
+
+  | Klasse | höchster Bonus | voll ab Zubringer-Bussen/Tag |
+  |---|---|---|
+  | 1–2 | +40 % | 300 |
+  | 3–4 | +25 % | 200 |
+  | 5 | +15 % | 100 |
+  | 6 | +15 % | 50 |
+  | 7 | +5 % | 25 |
+
+  **Daten** (`internal/busfeed`, nur beim Import bzw. `importer -bus-only`, Tabelle `net.station_bus`):
+  - **GTFS-Fahrplan des VMT** (ganz Thüringen ohne DB): echte Fahrten an einem Stichtag – der
+    Dienstag mit den meisten Busfahrten in den ersten acht Wochen der Gültigkeit (manche Unternehmen
+    liefern nur wenige Monate; Ferien fallen so heraus). Gilt, wo bediente Haltestellen des Feeds
+    im Umkreis von 1,5 km liegen.
+  - **OSM-Buslinien** überall sonst (Nachbarländer). OSM ist lückenhaft gepflegt (Gotha 6 statt
+    24 Linien, Sonneberg keine) und kennt keine Fahrtenzahl: Zubringer-Linien × 22 Busse/Tag,
+    abgeglichen an 327 Stationen, für die beide Quellen Werte haben.
+  - Lizenz der VMT-Daten: CC BY, Namensnennung „VMT GmbH“ (Verkehrsgemeinschaft Mittelthüringen).
+    Der Lizenzlink auf deren Seite zeigt auf CC BY-ND 2.0; auf Nachfrage hat der VMT am 25.11.2026
+    per E-Mail bestätigt, dass wir daraus Kennzahlen je Bahnhof ableiten dürfen (nur beim Datenaufbau,
+    keine Weitergabe der Fahrplandaten). Die Quellenangabe steht im Impressum.
+  - Später denkbar: DELFI-Feed (bundesweit) für die Nachbarländer.
+  - Analyse und Abgleich: `cmd/busstats`.
 - ✅ **Wartende verfallen** mit einer Zeitkonstante von 3 Spielstunden.
 - ✅ **Einsteigen:** Ein Zug nimmt Wartende zu allen seinen späteren Halten mit, bis er voll ist
   (Sitz- + Stehplätze); reicht der Platz nicht, anteilig je Ziel.

@@ -220,7 +220,8 @@ const map = new maplibregl.Map({
     sources: {
       osm: {
         type: 'raster',
-        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+        // eigener Kachelserver (Zugriff nur für freigegebene Seiten: Referer + CORS in dessen nginx)
+        tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tile.stadtplan-ilmenau.de/tile/{z}/{x}/{y}.png`),
         tileSize: 256,
         maxzoom: 19,
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende (ODbL)',
@@ -602,6 +603,31 @@ function freightPopupHTML(f: api.FreightInfo): string {
     ${offers}</div>`;
 }
 
+/** Nachfragefaktoren einer Station: Takt-Versorgung, Anbindung und Bus-Zubringer (Bonus), Kapazität (Abzug). */
+function demandHTML(w: StationInfo['waiting'], bus: StationInfo['bus']): string {
+  const c = w.connect;
+  const pct = (x: number) => `${Math.round(x * 100)} %`;
+  const hubs = (c.hubs ?? [])
+    .map((h) => {
+      const ok = h.have >= h.count;
+      const what = `${h.count}× Klasse ${h.max_class}${h.max_class > 1 ? ' oder größer' : ''}`;
+      const names = h.names?.length ? ` (${h.names.map(esc).join(', ')}${h.have > h.names.length ? ' …' : ''})` : '';
+      return `<span class="${ok ? '' : 'warn'}">${ok ? '✓' : '✗'} Anschluss ${what}: ${h.have}${names}</span>`;
+    })
+    .join('<br>');
+  const cap =
+    c.capacity < 0.995
+      ? `<br><span class="warn">Kapazität −${pct(1 - c.capacity)}: ${pct(c.left_pct)} der Fahrgäste blieben zuletzt stehen (Zug voll)</span>`
+      : '';
+  const busLine = bus.lines
+    ? `🚌 Bus-Zubringer ${bus.bonus > 0 ? `+${pct(bus.bonus)}` : '–'}: ${bus.lines} Buslinie${bus.lines === 1 ? '' : 'n'} in der Nähe, etwa ${num(bus.feeders)} Zubringer-Busse am Tag${bus.source === 'osm' ? ' (geschätzt aus OpenStreetMap)' : ''}`
+    : '🚌 kein Bus in der Nähe';
+  return `<details class="demand"><summary class="muted">Nachfrage ×${(w.factor * (1 + bus.bonus)).toFixed(2)} · Takt ${pct(w.service)} · Anbindung ${pct(c.value)}${bus.bonus >= 0.005 ? ` · Bus +${pct(bus.bonus)}` : ''}${c.capacity < 0.995 ? ` · Kapazität −${pct(1 - c.capacity)}` : ''}</summary>
+    <div class="muted">Takt: Abfahrten im letzten Spieltag (8 = voll).<br>
+      Anbindung (bis +50 %): direkt erreichte Ziele ${c.dests} von ${c.need}<br>${hubs}${cap}<br>
+      ${busLine}</div></details>`;
+}
+
 /** Bahnhofsinfo: Größe, Wartende nach Ziel, Versorgung – und beim Gründen der Preis. */
 async function showStationPopup(node: number, at: maplibregl.LngLat) {
   let info: StationInfo;
@@ -634,7 +660,8 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
       `<div class="popup"><b>${esc(info.name)}</b> <span class="muted">${esc(MODE_LABEL[info.mode] ?? info.mode)}</span><br>
        Klasse ${info.size_class} (${SIZE_LABEL[info.size_class] ?? ''}) ·
        ${num(info.residents)} Einwohner · ${num(info.jobs)} Arbeitsplätze${info.leisure ? ` · Freizeit ${num(info.leisure)}` : ''}<br>
-       <span class="muted">Versorgung ${Math.round(w.service * 100)} % · etwa ${num(w.per_day)} Fahrgäste am Tag</span>
+       <span class="muted">etwa ${num(w.per_day)} Fahrgäste am Tag</span>
+       ${demandHTML(w, info.bus)}
        ${isNight() ? `<div class="muted">🌙 ${NIGHT_HINT}</div>` : ''}
        ${dests.length
          ? destListHTML(dests, w.total, 'warten')

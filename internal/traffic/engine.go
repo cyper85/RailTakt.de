@@ -42,12 +42,13 @@ type Engine struct {
 	reach    map[string]map[string]*pair // A → D → Nachfrage
 	pools    map[string]map[poolKey]*pool
 	service  map[string]*service
+	quality  map[string]*quality
 }
 
 func NewEngine() *Engine {
 	return &Engine{
 		nodes: map[string]*node{}, clusters: map[int][]*node{}, reach: map[string]map[string]*pair{},
-		pools: map[string]map[poolKey]*pool{}, service: map[string]*service{},
+		pools: map[string]map[poolKey]*pool{}, service: map[string]*service{}, quality: map[string]*quality{},
 	}
 }
 
@@ -148,7 +149,7 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 	if t-p.T > 16*Tau { // lange nichts passiert: was vorher war, ist längst verfallen
 		p.W, p.T = 0, t-16*Tau
 	}
-	svc := e.serviceLevel(k.From, t)
+	svc := e.demandFactor(k.From, t)
 	for p.T < t {
 		end := math.Min(t, (math.Floor(p.T/3600)+1)*3600)
 		dt := end - p.T
@@ -226,8 +227,9 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 		// Nur Ziele bis zur nächsten Wiederkehr dieser Station (bzw. ihres Umsteigeknotens):
 		// Wer weiter will, fährt nicht erst in die Gegenrichtung, sondern steigt beim nächsten
 		// Durchgang ein.
+		dests := e.destinations(in.Halts, in.Index)
 		later := map[string]bool{}
-		for _, h := range e.destinations(in.Halts, in.Index) {
+		for _, h := range dests {
 			later[h] = true
 		}
 		type cand struct {
@@ -261,6 +263,9 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 			res.Boarded += n
 			load = addGroup(load, Group{From: c.k.From, To: c.k.To, Level: c.k.Level, N: n})
 		}
+		boarded := res.Boarded
+		e.noteBoarding(key, boarded, math.Max(0, waiting-boarded), in.Now)
+		e.noteServed(key, dests, in.Now)
 		e.addDeparture(key, in.Now)
 	}
 	res.Load = load
@@ -338,6 +343,8 @@ type Waiting struct {
 	Total   float64       `json:"total"`
 	ByDest  []WaitingDest `json:"by_destination"`
 	PerDay  float64       `json:"per_day"` // erwartete neue Fahrgäste je Tag bei heutiger Versorgung
+	Connect Connectivity  `json:"connect"` // Anbindung und Kapazität
+	Factor  float64       `json:"factor"`  // Nachfragefaktor gesamt (Versorgung × Bonus × Abzug)
 }
 
 type WaitingDest struct {
@@ -350,7 +357,7 @@ type WaitingDest struct {
 func (e *Engine) WaitingAt(key string, now float64) Waiting {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	w := Waiting{Service: e.serviceLevel(key, now)}
+	w := Waiting{Service: e.serviceLevel(key, now), Connect: e.connectivity(key, now), Factor: e.demandFactor(key, now)}
 	by := map[string]float64{}
 	for k, p := range e.pools[key] {
 		e.advance(k, p, now)
@@ -369,7 +376,7 @@ func (e *Engine) WaitingAt(key string, now float64) Waiting {
 	sort.Slice(w.ByDest, func(i, j int) bool { return w.ByDest[i].N > w.ByDest[j].N })
 	for _, pr := range e.reach[key] {
 		for p := range numPurposes {
-			w.PerDay += pr.daily[p] * w.Service
+			w.PerDay += pr.daily[p] * w.Factor
 		}
 	}
 	return w
@@ -380,6 +387,7 @@ func (e *Engine) WaitingAt(key string, now float64) Waiting {
 type Snapshot struct {
 	Pools   []SnapPool    `json:"pools"`
 	Service []SnapService `json:"service"`
+	Quality []SnapQuality `json:"quality,omitempty"`
 }
 
 type SnapPool struct {
@@ -423,6 +431,20 @@ func (e *Engine) Snapshot(now float64) Snapshot {
 		}
 		s.Service = append(s.Service, SnapService{k, v.D, v.T})
 	}
+	for k, q := range e.quality {
+		q.decay(now)
+		served := map[string]float64{}
+		for d, ts := range q.served {
+			if now-ts <= ConnectMemory {
+				served[d] = ts
+			}
+		}
+		if len(served) == 0 && q.boarded+q.left < 0.5 {
+			delete(e.quality, k)
+			continue
+		}
+		s.Quality = append(s.Quality, SnapQuality{k, served, q.boarded, q.left, q.t})
+	}
 	return s
 }
 
@@ -435,6 +457,13 @@ func (e *Engine) Restore(s Snapshot) {
 	}
 	for _, v := range s.Service {
 		e.service[v.Key] = &service{D: v.D, T: v.T}
+	}
+	for _, v := range s.Quality {
+		served := v.Served
+		if served == nil {
+			served = map[string]float64{}
+		}
+		e.quality[v.Key] = &quality{served: served, boarded: v.Boarded, left: v.Left, t: v.T}
 	}
 }
 

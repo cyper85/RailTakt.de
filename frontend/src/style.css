@@ -148,3 +148,17 @@ label.check.inline input { display: inline; width: auto; margin: 0 2px 0 0; vert
 label.check.inline-row input[type=checkbox] { display: inline; width: auto; margin: 0 4px 0 0; vertical-align: middle; }
 ul.sched-trains { list-style: none; padding: 0; margin: 4px 0; }
 ul.sched-trains li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+
+details.demand summary {
+  cursor: pointer;
+}
+details.demand > div {
+  margin: 2px 0 4px 12px;
+}
+
+#panel footer.legal {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+}

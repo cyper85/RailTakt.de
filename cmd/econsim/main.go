@@ -73,7 +73,7 @@ func main() {
 	var stations []traffic.Station
 	for _, s := range g.Stations {
 		stations = append(stations, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
-			Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure})
+			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure})
 	}
 	e := traffic.NewEngine()
 	e.SetStations(stations)

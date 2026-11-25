@@ -32,6 +32,10 @@ func main() {
 	buildings := flag.String("buildings", "data/buildings-thueringen.osm.pbf", "Gebäude (scripts/prepare-context.sh)")
 	contextData := flag.String("context", "data/context-thueringen.geojsonseq", "Flächennutzung, Orte, Freizeitziele")
 	freightData := flag.String("freight", "data/freight-thueringen.geojsonseq", "Flächen möglicher Güterkunden (scripts/prepare-freight.sh)")
+	busOSM := flag.String("bus", "data/bus-thueringen.osm.pbf", "OSM-Buslinien (scripts/prepare-bus.sh)")
+	busGTFS := flag.String("gtfs", "data/gtfs-thueringen.zip", "GTFS-Fahrplan (ZIP oder Verzeichnis) für die Bus-Zubringer (optional, scripts/prepare-bus.sh)")
+	gtfsDay := flag.String("gtfs-day", "", "Stichtag JJJJMMTT (leer: Dienstag mit den meisten Busfahrten)")
+	busOnly := flag.Bool("bus-only", false, "nur die Bus-Zubringer neu berechnen (Netz bleibt)")
 	flag.Parse()
 
 	if err := parseBBox(*bbox, &opts.BBox); err != nil {
@@ -47,6 +51,16 @@ func main() {
 		}
 		defer p.Close()
 		pool = p
+	}
+	if *busOnly {
+		if pool == nil {
+			log.Fatal("DATABASE_URL fehlt")
+		}
+		if err := updateBus(ctx, pool, *busOSM, *busGTFS, *gtfsDay); err != nil {
+			log.Fatalf("Bus: %v", err)
+		}
+		log.Print("Server neu starten, damit er die Werte übernimmt.")
+		return
 	}
 	if sites, err := loadFreightSites(ctx, pool, *freightData, *contextData, opts); err != nil {
 		log.Printf("Güterkunden übersprungen: %v", err)
@@ -88,6 +102,9 @@ func main() {
 	t = time.Now()
 	if err := store.WriteNetwork(ctx, pool, net); err != nil {
 		log.Fatalf("Schreiben: %v", err)
+	}
+	if err := updateBus(ctx, pool, *busOSM, *busGTFS, *gtfsDay); err != nil {
+		log.Printf("Bus-Zubringer übersprungen: %v", err)
 	}
 	log.Printf("in Datenbank geschrieben (%s), gesamt %s",
 		time.Since(t).Round(time.Millisecond), time.Since(start).Round(time.Millisecond))

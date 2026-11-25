@@ -60,6 +60,15 @@ CREATE TABLE net.station (
     geom     geometry(Point, 4326) NOT NULL
 );
 
+-- Bus-Zubringer je Station (internal/busfeed): aus GTFS, sonst OSM-Buslinien. Wird beim Import
+-- und mit importer -bus-only neu berechnet.
+CREATE TABLE net.station_bus (
+    station_id int PRIMARY KEY REFERENCES net.station ON DELETE CASCADE,
+    feeders    double precision NOT NULL,   -- Zubringer-Busse je Tag
+    lines      int NOT NULL,                -- Buslinien in der Nähe
+    source     text NOT NULL                -- gtfs | osm
+);
+
 CREATE TABLE net.stop_position (
     id        int PRIMARY KEY,
     station_id int NOT NULL REFERENCES net.station,

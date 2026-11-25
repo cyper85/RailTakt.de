@@ -248,3 +248,83 @@ func TestLoopNextToTerminus(t *testing.T) {
 		t.Error("an der Schleife steigt niemand ein")
 	}
 }
+
+func TestConnectivityBonus(t *testing.T) {
+	st := branchLine()
+	st[0].Class = 3 // die Stadt erfüllt den Anschluss für die Dörfer
+	e := NewEngine()
+	e.SetStations(st)
+	halts := keys("dorf5", "dorf4", "dorf3", "dorf2", "dorf1", "stadt")
+	e.SetRoutes(0, [][]string{halts})
+	now := 8 * 3600.0
+	if c := e.WaitingAt("dorf5", now).Connect; c.Value != 0 {
+		t.Fatalf("ohne Fahrt schon Anbindung %v", c.Value)
+	}
+	var load []Group
+	for i := range halts {
+		r := e.Halt(HaltInput{Now: now + float64(i)*300, Halts: halts, Index: i, Load: load, Capacity: 1000})
+		load = r.Load
+	}
+	w := e.WaitingAt("dorf5", now+3600)
+	// Anschluss an Klasse 3 erfüllt (50 %), 5 von 10 Zielen (25 %)
+	if math.Abs(w.Connect.Value-0.75) > 1e-9 || w.Connect.Dests != 5 || w.Connect.Hubs[0].Have != 1 {
+		t.Errorf("Anbindung Dorf 5: %+v", w.Connect)
+	}
+	// Dorf 1 erreicht nur die Stadt: 50 % + 1/10 · 50 %
+	if c := e.WaitingAt("dorf1", now+3600).Connect; math.Abs(c.Value-0.55) > 1e-9 {
+		t.Errorf("Anbindung Dorf 1: %+v", c)
+	}
+	// nach einem Spieltag ohne Fahrt ist die Anbindung weg
+	if c := e.WaitingAt("dorf5", now+2*86400).Connect; c.Value != 0 {
+		t.Errorf("Anbindung bleibt ohne Fahrten: %v", c.Value)
+	}
+}
+
+func TestCapacityPenalty(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	halts := keys("dorf1", "stadt")
+	e.SetRoutes(0, [][]string{halts})
+	now := 9 * 3600.0
+	before := e.WaitingAt("dorf1", now)
+	r := e.Halt(HaltInput{Now: now, Halts: halts, Index: 0, Capacity: 1})
+	if r.Boarded > 1.001 || before.Total < 3 {
+		t.Fatalf("Testannahme: %.1f Wartende, %.1f eingestiegen", before.Total, r.Boarded)
+	}
+	c := e.WaitingAt("dorf1", now+60).Connect
+	if c.Capacity >= 0.9 || c.LeftPct <= 0.5 {
+		t.Errorf("voller Zug ohne Abzug: %+v", c)
+	}
+	// ein Zug mit Platz für alle: der Anteil Stehengelassener sinkt wieder
+	e.Halt(HaltInput{Now: now + 3*86400, Halts: halts, Index: 0, Capacity: 1000})
+	if c2 := e.WaitingAt("dorf1", now+3*86400+60).Connect; c2.Capacity <= c.Capacity {
+		t.Errorf("Abzug erholt sich nicht: %v → %v", c.Capacity, c2.Capacity)
+	}
+}
+
+func TestBusBonus(t *testing.T) {
+	for _, c := range []struct {
+		class   int
+		feeders float64
+		want    float64
+	}{
+		{7, 0, 0}, {7, 25, 0.05}, {7, 500, 0.05}, // Dorfhalt: höchstens +5 %
+		{6, 25, 0.075}, {3, 100, 0.125}, {1, 600, 0.40},
+	} {
+		if got := BusBonus(c.class, c.feeders); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("BusBonus(%d, %.0f) = %.3f, erwartet %.3f", c.class, c.feeders, got, c.want)
+		}
+	}
+	// wirkt auf die Nachfrage: gleiche Relation, Dorf mit Zubringern erzeugt mehr Fahrgäste
+	demand := func(feeders float64) float64 {
+		st := branchLine()
+		st[1].Class, st[1].BusFeeders = 7, feeders
+		e := NewEngine()
+		e.SetStations(st)
+		e.SetRoutes(0, [][]string{keys("dorf1", "stadt")})
+		return e.WaitingAt("dorf1", 9*3600).PerDay
+	}
+	if a, b := demand(0), demand(25); b < a*1.049 {
+		t.Errorf("Bus-Zubringer ohne Wirkung: %.1f → %.1f", a, b)
+	}
+}
