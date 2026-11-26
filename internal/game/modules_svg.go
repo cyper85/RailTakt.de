@@ -1,0 +1,111 @@
+package game
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Draufsichten der Gelenkfahrzeug-Teile (frontend/public/units/<Image>_<teil>.svg), erzeugt aus
+// den Familiendaten: go run ./cmd/unitsvg. Front rechts, 1 Einheit = 10 cm – wie die übrigen
+// Grafiken. Mittel- und Endteile tragen rechts den Faltenbalg zum Teil davor.
+
+type svgStyle struct {
+	Body, Stripe, Stroke string
+	Rail                 bool // Eisenbahn-Triebzug: helle Wagenkästen, farbige Kopfenden
+}
+
+var familyStyles = map[string]svgStyle{
+	"tram":      {Body: "#fef3c7", Stripe: "#dc2626", Stroke: "#b45309"},
+	"kt4d":      {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
+	"kt8d5":     {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
+	"variobahn": {Body: "#f8fafc", Stripe: "#2563eb", Stroke: "#334155"},
+	"tina":      {Body: "#f8fafc", Stripe: "#16a34a", Stroke: "#334155"},
+	"tango":     {Body: "#f8fafc", Stripe: "#ea580c", Stroke: "#334155"},
+	"citadis":   {Body: "#e2e8f0", Stripe: "#475569", Stroke: "#334155"},
+	"flexity":   {Body: "#facc15", Stripe: "#1f2937", Stroke: "#334155"},
+	"vt_regio":  {Body: "#f3f4f6", Stripe: "#1e40af", Stroke: "#9ca3af", Rail: true},
+	"et_regio":  {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+}
+
+// ModuleSVGs liefert Dateiname → Inhalt für alle Teile mit eigener Grafik.
+func ModuleSVGs() map[string]string {
+	out := map[string]string{}
+	for _, f := range artFamilies {
+		st, ok := familyStyles[f.ID]
+		if !ok {
+			continue // z. B. G4-65: vorhandene Grafiken
+		}
+		for _, u := range familyUnits() {
+			if u.Coupling == f.ID {
+				out[u.Image+".svg"] = moduleSVG(f, st, u)
+			}
+		}
+	}
+	return out
+}
+
+func moduleSVG(f artFamily, st svgStyle, u UnitType) string {
+	w, h := u.LengthM*10, u.WidthM*10
+	cabFront := u.Part == PartHead
+	cabRear := u.Part == PartTail && u.CabEnds == ""
+	jointFront := u.Part != PartHead // Faltenbalg rechts zum Teil davor
+	var b strings.Builder
+	part := map[string]string{PartHead: "Kopfteil", PartMid: "Mittelteil", PartTail: "Endteil"}[u.Part]
+	if cabRear {
+		part += " mit Führerstand"
+	}
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" width="%.0f" height="%.0f">`+"\n", w, h, w, h)
+	fmt.Fprintf(&b, "  <title>%s – %s, Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>\n", f.Name, part)
+	x0, x1 := 1.0, w-1
+	if jointFront {
+		x1 = w - 2 // Platz für den Balg
+	}
+	rx := 1.0
+	if cabFront || cabRear {
+		rx = 5
+	}
+	if st.Rail {
+		rx = 3
+		if cabFront || cabRear {
+			rx = 8
+		}
+	}
+	fmt.Fprintf(&b, `  <rect x="%.1f" y="1" width="%.1f" height="%.1f" rx="%.0f" fill="%s" stroke="%s" stroke-width="1.2"/>`+"\n",
+		x0, x1-x0, h-2, rx, st.Body, st.Stroke)
+	if st.Rail {
+		// farbige Kopfenden, Fensterband
+		if cabFront {
+			fmt.Fprintf(&b, `  <rect x="%.1f" y="1" width="28" height="%.1f" rx="8" fill="%s"/>`+"\n", x1-28, h-2, st.Stripe)
+		}
+		if cabRear {
+			fmt.Fprintf(&b, `  <rect x="%.1f" y="1" width="28" height="%.1f" rx="8" fill="%s"/>`+"\n", x0, h-2, st.Stripe)
+		}
+		l, r := x0+6, x1-6
+		if cabFront {
+			r = x1 - 32
+		}
+		if cabRear {
+			l = x0 + 32
+		}
+		fmt.Fprintf(&b, `  <rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="2" fill="#d1d5db"/>`+"\n", l, h/2-6, r-l, 12.0)
+	} else {
+		fmt.Fprintf(&b, `  <rect x="%.1f" y="%.1f" width="%.1f" height="4" fill="%s"/>`+"\n", x0+3, h/2-2, x1-x0-6, st.Stripe)
+		// Frontscheiben
+		if cabFront {
+			fmt.Fprintf(&b, `  <rect x="%.1f" y="4" width="4" height="%.1f" rx="1.5" fill="#0f172a"/>`+"\n", x1-5, h-8)
+		}
+		if cabRear {
+			fmt.Fprintf(&b, `  <rect x="%.1f" y="4" width="4" height="%.1f" rx="1.5" fill="#0f172a"/>`+"\n", x0+1, h-8)
+		}
+	}
+	if jointFront {
+		fmt.Fprintf(&b, `  <rect x="%.1f" y="4" width="3" height="%.1f" fill="#1f2937"/>`+"\n", w-3, h-8)
+	}
+	if cabFront { // Fahrtrichtung
+		c := w / 2
+		fmt.Fprintf(&b, `  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M%.0f %.0f L%.0f %.0f L%.0f %.0f"/></g>`+"\n",
+			c-5, h/2-6, c+5, h/2, c-5, h/2+6)
+	}
+	b.WriteString("</svg>\n")
+	return b.String()
+}

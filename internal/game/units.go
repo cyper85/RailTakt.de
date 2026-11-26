@@ -1,7 +1,6 @@
 package game
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +40,7 @@ type UnitType struct {
 	CabEnds  string   `json:"cab_ends,omitempty"` // Führerstände: leer = an beiden Enden (bzw. keiner bei Wagen), front, none
 	Coupling string   `json:"coupling,omitempty"` // Kupplungsfamilie: nur Fahrzeuge derselben Familie passen zusammen
 	Cargo    string   `json:"cargo,omitempty"`    // Güterwagen: Ladegattung (siehe internal/freight)
+	Part     string   `json:"part,omitempty"`     // Teil eines Gelenkfahrzeugs: kopf, mitte, ende (siehe modules.go)
 }
 
 const (
@@ -63,7 +63,10 @@ var (
 	narrowways = []string{"narrow_gauge"}
 )
 
-var UnitTypes = []UnitType{
+// UnitTypes: Einzelfahrzeuge und die Teile der Gelenkfahrzeuge (modules.go).
+var UnitTypes = append(baseUnits, familyUnits()...)
+
+var baseUnits = []UnitType{
 	// Eisenbahn – Loks
 	{ID: "e_lok_regio", Name: "E-Lok (Regionalverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 5600, MassT: 84, LengthM: 19, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Price: 45000, Image: "e_lok_regio"},
@@ -75,11 +78,7 @@ var UnitTypes = []UnitType{
 		PowerKW: 1850, MassT: 79, LengthM: 16.5, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Price: 25000, Image: "diesellok"},
 	{ID: "dampflok", Name: "Dampflok mit Tender", Kind: KindLoco, Mode: ModeRail, Traction: "steam",
 		PowerKW: 1500, MassT: 110, LengthM: 23, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Price: 30000, Image: "dampflok"},
-	// Eisenbahn – Triebzüge
-	{ID: "et_regio", Name: "Elektrotriebzug", Kind: KindMU, Mode: ModeRail, Traction: "electric",
-		PowerKW: 2000, MassT: 120, LengthM: 70, WidthM: 2.9, VmaxKmh: 160, Seats: 200, Railways: railways, Gauge: "1435", Standing: 150, Price: 70000, Image: "et_regio"},
-	{ID: "vt_regio", Name: "Dieseltriebwagen", Kind: KindMU, Mode: ModeRail, Traction: "diesel",
-		PowerKW: 800, MassT: 70, LengthM: 42, WidthM: 2.9, VmaxKmh: 120, Seats: 120, Railways: railways, Gauge: "1435", Standing: 80, Price: 35000, Image: "vt_regio"},
+	// Eisenbahn – Triebzüge (Diesel- und Elektrotriebzug: modules.go)
 	// Einsteigerfahrzeug: alt, langsam, leicht – kostet wenig Trassengebühr
 	{ID: "schienenbus", Name: "Schienenbus", Kind: KindMU, Mode: ModeRail, Traction: "diesel",
 		PowerKW: 300, MassT: 27, LengthM: 13.3, WidthM: 2.9, VmaxKmh: 90, Seats: 56, Standing: 40, Price: 8000, Railways: railways, Gauge: "1435", Image: "schienenbus"},
@@ -107,9 +106,7 @@ var UnitTypes = []UnitType{
 		MassT: 45, LengthM: 27, WidthM: 3.0, VmaxKmh: 120, Railways: railways, Gauge: "1435", Price: 8000, Image: "autowagen", Cargo: "auto"},
 
 	// Straßenbahn
-	{ID: "tram", Name: "Niederflur-Straßenbahn", Kind: KindMU, Mode: ModeTram, Traction: "electric",
-		PowerKW: 400, MassT: 40, LengthM: 30, WidthM: 2.3, VmaxKmh: 70, Seats: 60, Railways: tramways, Standing: 120, Price: 30000, Image: "tram"},
-	{ID: "tram_beiwagen", Name: "Straßenbahn-Beiwagen", Kind: KindCar, Mode: ModeTram,
+	{ID: "tram_beiwagen", Name: "Straßenbahn-Beiwagen", Kind: KindCar, Mode: ModeTram, Coupling: "tram",
 		MassT: 15, LengthM: 15, WidthM: 2.3, VmaxKmh: 70, Seats: 40, Railways: tramways, Standing: 60, Price: 8000, Image: "tram_beiwagen"},
 
 	// Gothawagen (VEB Waggonbau Gotha, in Thüringen u. a. in Erfurt, Gera, Gotha, Jena, Nordhausen).
@@ -125,11 +122,7 @@ var UnitTypes = []UnitType{
 		PowerKW: 160, MassT: 18, LengthM: 14.9, WidthM: 2.2, VmaxKmh: 60, Seats: 25, Standing: 75, Price: 11000, Railways: tramways, Image: "t4_62"},
 	{ID: "b4_62", Name: "Gotha B4-62 (Großraum-Beiwagen)", Kind: KindCar, Mode: ModeTram, Coupling: "gotha62",
 		MassT: 12, LengthM: 14.9, WidthM: 2.2, VmaxKmh: 60, Seats: 28, Standing: 80, Price: 5000, Railways: tramways, Image: "b4_62"},
-	// Gelenktriebwagen G4-65: zwei fest gekuppelte Hälften (vorn mit Führerstand), Einrichtungsfahrzeug
-	{ID: "g4_65_a", Name: "Gotha G4-65 (vordere Hälfte)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "g4_65", CabEnds: CabFront,
-		PowerKW: 60, MassT: 11, LengthM: 10.85, WidthM: 2.2, VmaxKmh: 50, Seats: 18, Standing: 72, Price: 7000, Railways: tramways, Image: "g4_65_a"},
-	{ID: "g4_65_b", Name: "Gotha G4-65 (hintere Hälfte)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "g4_65", CabEnds: CabNone,
-		PowerKW: 60, MassT: 11, LengthM: 10.85, WidthM: 2.2, VmaxKmh: 50, Seats: 18, Standing: 73, Price: 7000, Railways: tramways, Image: "g4_65_b"},
+	// Gelenkfahrzeuge (G4-65, KT4D, KT8D5, Niederflurbahnen, Regio-Triebzüge): siehe modules.go
 
 	// Tatra (ČKD Praha) – Hochflur-Standardwagen der DDR-Betriebe, in Thüringen u. a. KT4D in Erfurt,
 	// Gera, Gotha (Thüringerwaldbahn). Werte nach Wikipedia; Leermasse T4D/B4D und Stehplätze geschätzt.
@@ -138,27 +131,10 @@ var UnitTypes = []UnitType{
 		PowerKW: 176, MassT: 17, LengthM: 14.0, WidthM: 2.2, VmaxKmh: 65, Seats: 26, Standing: 89, Price: 9000, Railways: tramways, Image: "t4d"},
 	{ID: "b4d", Name: "Tatra B4D (Beiwagen)", Kind: KindCar, Mode: ModeTram, Coupling: "tatra4",
 		MassT: 11, LengthM: 14.0, WidthM: 2.2, VmaxKmh: 65, Seats: 28, Standing: 72, Price: 4000, Railways: tramways, Image: "b4d"},
-	{ID: "kt4d", Name: "Tatra KT4D (Kurzgelenkwagen)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "kt4d", CabEnds: CabFront,
-		PowerKW: 160, MassT: 20.3, LengthM: 19.0, WidthM: 2.2, VmaxKmh: 65, Seats: 34, Standing: 92, Price: 12000, Railways: tramways, Image: "kt4d"},
 	{ID: "t6a2", Name: "Tatra T6A2", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "tatra6", CabEnds: CabFront,
 		PowerKW: 180, MassT: 18.3, LengthM: 15.3, WidthM: 2.2, VmaxKmh: 55, Seats: 24, Standing: 74, Price: 10000, Railways: tramways, Image: "t6a2"},
 	{ID: "b6a2", Name: "Tatra B6A2 (Beiwagen)", Kind: KindCar, Mode: ModeTram, Coupling: "tatra6",
 		MassT: 14.3, LengthM: 15.3, WidthM: 2.2, VmaxKmh: 55, Seats: 25, Standing: 92, Price: 4500, Railways: tramways, Image: "b6a2"},
-	{ID: "kt8d5", Name: "Tatra KT8D5 (Zweirichtungs-Gelenkwagen)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "kt8d5",
-		PowerKW: 360, MassT: 38, LengthM: 30.3, WidthM: 2.48, VmaxKmh: 65, Seats: 47, Standing: 150, Price: 18000, Railways: tramways, Image: "kt8d5"},
-
-	// Moderne Niederflurbahnen (Freischaltung Elektrozüge). Stadler Tina fährt seit 2026 in Gera.
-	// Citadis und Flexity: Leistung, Masse und Plätze teils geschätzt (in den Quellen nicht angegeben).
-	{ID: "variobahn", Name: "Stadler Variobahn", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "variobahn",
-		PowerKW: 380, MassT: 38, LengthM: 32.2, WidthM: 2.5, VmaxKmh: 80, Seats: 90, Standing: 100, Price: 45000, Railways: tramways, Image: "variobahn"},
-	{ID: "tina", Name: "Stadler Tina", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "tina", CabEnds: CabFront,
-		PowerKW: 480, MassT: 61, LengthM: 43.0, WidthM: 2.4, VmaxKmh: 70, Seats: 104, Standing: 171, Price: 60000, Railways: tramways, Image: "tina"},
-	{ID: "tango", Name: "Stadler Tango (Stadtbahn)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "tango",
-		PowerKW: 500, MassT: 36, LengthM: 28.2, WidthM: 2.65, VmaxKmh: 80, Seats: 70, Standing: 110, Price: 40000, Railways: tramways, Image: "tango"},
-	{ID: "citadis", Name: "Alstom Citadis", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "citadis",
-		PowerKW: 480, MassT: 41, LengthM: 32.0, WidthM: 2.4, VmaxKmh: 70, Seats: 60, Standing: 160, Price: 48000, Railways: tramways, Image: "citadis"},
-	{ID: "flexity", Name: "Alstom Flexity Classic (XXL)", Kind: KindMU, Mode: ModeTram, Traction: "electric", Coupling: "flexity", CabEnds: CabFront,
-		PowerKW: 540, MassT: 57, LengthM: 45.1, WidthM: 2.3, VmaxKmh: 70, Seats: 153, Standing: 107, Price: 62000, Railways: tramways, Image: "flexity"},
 
 	// Schmalspur
 	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampflok", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
@@ -197,10 +173,12 @@ func repeat(id string, n int) []string {
 	return out
 }
 
-var Presets = []Preset{
+// Presets: feste Vorlagen, je Gelenkfahrzeug-Familie alle realen Ausführungen (modules.go) und
+// einige Mehrfachtraktionen.
+var Presets = slices.Concat(basePresets, familyPresets(), extraPresets())
+
+var basePresets = []Preset{
 	{ID: "schienenbus", Name: "Schienenbus (Einsteiger)", Mode: ModeRail, Shop: true, Units: []string{"schienenbus"}},
-	{ID: "rb_et", Name: "Regionalbahn (Elektrotriebzug)", Mode: ModeRail, Shop: true, Units: []string{"et_regio"}},
-	{ID: "rb_vt", Name: "Regionalbahn (Dieseltriebwagen)", Mode: ModeRail, Shop: true, Units: []string{"vt_regio"}},
 	{ID: "re_dosto", Name: "Regionalexpress (Wendezug)", Mode: ModeRail,
 		Units: append(append([]string{"e_lok_regio"}, repeat("dosto", 4)...), "dosto_steuer")},
 	{ID: "ic", Name: "Intercity", Mode: ModeRail, Units: append([]string{"e_lok_fern"}, repeat("reisezugwagen", 8)...)},
@@ -212,19 +190,8 @@ var Presets = []Preset{
 	{ID: "t57_b57", Name: "Gotha T57 mit Beiwagen", Mode: ModeTram, Units: []string{"t57", "b57"}},
 	{ID: "t57_zug", Name: "Gotha T57 + 2 B57 + T57 (wendefähig)", Mode: ModeTram, Shop: true, Units: []string{"t57", "b57", "b57", "t57"}},
 	{ID: "t4_62", Name: "Gotha T4-62 mit Beiwagen", Mode: ModeTram, Units: []string{"t4_62", "b4_62"}},
-	{ID: "g4_65", Name: "Gotha G4-65 (Gelenkwagen)", Mode: ModeTram, Units: []string{"g4_65_a", "g4_65_b"}},
 	{ID: "t4d_zug", Name: "Tatra T4D + T4D + B4D (Großzug)", Mode: ModeTram, Units: []string{"t4d", "t4d", "b4d"}},
-	{ID: "kt4d", Name: "Tatra KT4D", Mode: ModeTram, Shop: true, Units: []string{"kt4d"}},
-	{ID: "kt4d_doppel", Name: "Tatra KT4D in Doppeltraktion", Mode: ModeTram, Units: []string{"kt4d", "kt4d"}},
 	{ID: "t6a2_zug", Name: "Tatra T6A2 + T6A2 + B6A2", Mode: ModeTram, Units: []string{"t6a2", "t6a2", "b6a2"}},
-	{ID: "kt8d5", Name: "Tatra KT8D5", Mode: ModeTram, Units: []string{"kt8d5"}},
-	{ID: "variobahn", Name: "Stadler Variobahn", Mode: ModeTram, Units: []string{"variobahn"}},
-	{ID: "tina", Name: "Stadler Tina", Mode: ModeTram, Units: []string{"tina"}},
-	{ID: "tango", Name: "Stadler Tango", Mode: ModeTram, Units: []string{"tango"}},
-	{ID: "citadis", Name: "Alstom Citadis", Mode: ModeTram, Units: []string{"citadis"}},
-	{ID: "flexity", Name: "Alstom Flexity Classic", Mode: ModeTram, Units: []string{"flexity"}},
-	{ID: "tram", Name: "Straßenbahn", Mode: ModeTram, Units: []string{"tram"}},
-	{ID: "tram_beiwagen", Name: "Straßenbahn mit Beiwagen", Mode: ModeTram, Units: []string{"tram", "tram_beiwagen"}},
 	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampfzug", Mode: ModeNarrowGauge, Shop: true,
 		Units: append([]string{"schmalspur_dampf"}, repeat("schmalspur_wagen", 4)...)},
 	{ID: "schmalspur_vt", Name: "Schmalspur-Triebwagen", Mode: ModeNarrowGauge, Shop: true, Units: []string{"schmalspur_vt"}},
@@ -240,7 +207,9 @@ func PresetByID(id string) (Preset, bool) {
 }
 
 // LegacyComposition übersetzt die früheren festen Zugtypen in Zusammenstellungen.
-func LegacyComposition(typeID string) []string {
+func LegacyComposition(typeID string) []string { return ExpandLegacy(legacyComposition(typeID)) }
+
+func legacyComposition(typeID string) []string {
 	switch typeID {
 	case "regio":
 		return []string{"et_regio"}
@@ -262,37 +231,22 @@ func LegacyComposition(typeID string) []string {
 // TrainName: Typname einer Zusammenstellung – der Name der passenden Vorlage (ohne Zusatz in
 // Klammern), sonst die Fahrzeuge kurz aufgezählt, z. B. „Gotha T57 + 2× Gotha B57“.
 func TrainName(ids []string) string {
-	strip := func(s string) string {
-		if i := strings.Index(s, " ("); i > 0 {
-			return s[:i]
-		}
-		return s
-	}
+	ids = ExpandLegacy(ids)
 	for _, p := range Presets {
 		if slices.Equal(p.Units, ids) {
-			return strip(p.Name)
+			return stripParens(p.Name)
 		}
 	}
-	var parts []string
-	for i := 0; i < len(ids); {
-		j := i
-		for j < len(ids) && ids[j] == ids[i] {
-			j++
+	var units []UnitType
+	for _, id := range ids {
+		if u, ok := UnitByID(id); ok {
+			units = append(units, u)
 		}
-		name := ids[i]
-		if u, ok := UnitByID(ids[i]); ok {
-			name = strip(u.Name)
-		}
-		if j-i > 1 {
-			name = fmt.Sprintf("%d× %s", j-i, name)
-		}
-		parts = append(parts, name)
-		i = j
 	}
-	if len(parts) == 0 {
+	if len(units) == 0 {
 		return "Zug"
 	}
-	return strings.Join(parts, " + ")
+	return vehicleList(units, true)
 }
 
 // Renamed: neuer Name nach einem Umbau – Typname plus die bisherige Nummer am Ende

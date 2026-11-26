@@ -47,16 +47,21 @@ var Unlocks = []Unlock{
 
 // unitUnlock: Welche Freischaltung braucht ein Fahrzeug? (nicht aufgeführt = frei)
 var unitUnlock = map[string]string{
-	"e_lok_regio": UnlockElectric, "et_regio": UnlockElectric, "tram": UnlockElectric,
-	"variobahn": UnlockElectric, "tina": UnlockElectric, "tango": UnlockElectric, "citadis": UnlockElectric, "flexity": UnlockElectric,
-	"e_lok_fern": UnlockExpress, "reisezugwagen": UnlockExpress,
+	"e_lok_regio": UnlockElectric, // Gelenkfahrzeuge: Feld Unlock der Familie (modules.go)
+	"e_lok_fern":  UnlockExpress, "reisezugwagen": UnlockExpress,
 	"dampflok": UnlockHistoric, "schmalspur_dampf": UnlockHistoric,
 	"e_lok_gueter": UnlockFreight, "containerwagen": UnlockFreight, "kesselwagen": UnlockFreight, "schuettgutwagen": UnlockFreight,
 	"silowagen": UnlockFreight, "rungenwagen": UnlockFreight, "schiebewandwagen": UnlockFreight, "autowagen": UnlockFreight,
 }
 
 // UnitUnlock liefert die nötige Freischaltung eines Fahrzeugs ("" = keine).
-func UnitUnlock(id string) string { return unitUnlock[id] }
+func UnitUnlock(id string) string {
+	if need, ok := unitUnlock[id]; ok {
+		return need
+	}
+	u, _ := UnitByID(id) // Teile von Gelenkfahrzeugen: Freischaltung der Familie
+	return u.Unlock
+}
 
 func UnlockByID(id string) (Unlock, bool) {
 	for _, u := range Unlocks {
@@ -104,8 +109,8 @@ func (p Progress) CanBuy(id string) (bool, string) {
 
 // MissingUnlock: erste Freischaltung, die für diese Fahrzeuge fehlt ("" = alles frei).
 func (p Progress) MissingUnlock(ids []string) string {
-	for _, id := range ids {
-		if need := unitUnlock[id]; need != "" && !p.Has(need) {
+	for _, id := range ExpandLegacy(ids) {
+		if need := UnitUnlock(id); need != "" && !p.Has(need) {
 			return need
 		}
 	}
@@ -114,7 +119,9 @@ func (p Progress) MissingUnlock(ids []string) string {
 
 func init() {
 	for i := range UnitTypes {
-		UnitTypes[i].Unlock = unitUnlock[UnitTypes[i].ID]
+		if need, ok := unitUnlock[UnitTypes[i].ID]; ok {
+			UnitTypes[i].Unlock = need
+		}
 	}
 }
 

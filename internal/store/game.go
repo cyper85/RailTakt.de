@@ -130,3 +130,41 @@ func unmarshalAll(pairs ...any) error {
 	}
 	return nil
 }
+
+// MigrateCompositions schreibt gespeicherte Zusammenstellungen (Fahrzeuge, Schnellauswahl) mit
+// expand um – z. B. frühere Einzel-Einheiten in die Teile der Gelenkfahrzeuge. Nur geänderte
+// Zeilen werden geschrieben; ein zweiter Lauf ändert nichts mehr.
+func MigrateCompositions(ctx context.Context, pool *pgxpool.Pool, expand func([]string) []string) (int, error) {
+	n := 0
+	for _, t := range []struct{ table, col string }{{"game.vehicle", "composition"}, {"game.player_preset", "units"}} {
+		rows, err := pool.Query(ctx, fmt.Sprintf(`SELECT id, %s FROM %s WHERE %s IS NOT NULL`, t.col, t.table, t.col))
+		if err != nil {
+			return n, err
+		}
+		updates := map[int][]string{}
+		for rows.Next() {
+			var id int
+			var raw []byte
+			if err := rows.Scan(&id, &raw); err != nil {
+				rows.Close()
+				return n, err
+			}
+			var ids []string
+			if json.Unmarshal(raw, &ids) != nil {
+				continue
+			}
+			if next := expand(ids); len(next) != len(ids) || fmt.Sprint(next) != fmt.Sprint(ids) {
+				updates[id] = next
+			}
+		}
+		rows.Close()
+		for id, ids := range updates {
+			b, _ := json.Marshal(ids)
+			if _, err := pool.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = $2 WHERE id = $1`, t.table, t.col), id, b); err != nil {
+				return n, err
+			}
+			n++
+		}
+	}
+	return n, nil
+}

@@ -91,7 +91,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 ## 4. Züge
 
 - ✅ Züge werden aus **Einheiten** zusammengestellt: Loks, Triebzüge, Wagen, Steuerwagen
-  (aktuell 40 Typen und 27 Vorlagen; die Güterwagen siehe Abschnitt 9).
+  (aktuell 64 Typen bzw. Teile und 46 Vorlagen; die Güterwagen siehe Abschnitt 9).
 - ✅ **Umbauen** (an-/abhängen, umsortieren), **Verkaufen** und **neue Züge** nur an einer Basis.
 - ✅ **Kaufen an der Basis:** Direkt in der Auswahl stehen nur wenige **fertige Züge** je Verkehrsart
   (Einsteiger und typische Züge, Feld `Shop` der Vorlage) und die eigene **Schnellauswahl** („Meine
@@ -106,17 +106,38 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Beiwagen/Wagen/Teil ohne Führerstand, Lok, Steuerwagen; je Zug **↔ wendefähig** bzw. **→ nur
   Wendeschleifen** (Eisenbahn: Wendezug / Lok muss umsetzen) – auch in der Schnellkauf-Auswahl der
   Basis. Filter: Suche, Richtung, Hersteller, nur verfügbare (bleiben beim Neuzeichnen erhalten).
-- 🔜 **Gelenkfahrzeuge aus Modulen** (beschlossen, noch nicht gebaut): lange Niederflurbahnen
-  (Variobahn, Citadis, Flexity, Tina, Tango), KT4D (2 Hälften), KT8D5 (3 Teile), Regio-Diesel-
-  (2 Teile, Jakobs-Drehgestell) und -Elektrotriebwagen (3–5 Teile) bestehen aus Kopf-, Mittel- und
-  Endmodulen; die Karte zeichnet jedes Modul einzeln (Gelenke → „Wurm“ in Kurven).
-  - **Reale Längen** je Familie als Vorgabe (z. B. Variobahn 3-/5-/7-teilig).
-  - **Endmodul** mit Führerstand (Zweirichtung: etwas weniger Sitz-, mehr Stehplätze, teurer) oder
-    ohne (Einrichtung). Türseiten/Bahnsteigseite bilden wir bewusst nicht ab.
-  - Bestandsfahrzeuge werden einmalig umgestellt (gleiche Länge/Plätze; Tina/Flexity → Endmodul ohne
-    Führerstand).
-  - **Umbau** an der Basis (nicht im Umlauf): Module dazu (Modulpreis + pauschale Werkstattgebühr),
-    heraus (Restwert wie beim Verkauf), Endmodul tauschen.
+- ✅ **Gelenkfahrzeuge aus Teilen** (`internal/game/modules.go`): Kopfteil (Führerstand vorn),
+  Mittelteile, Endteil. Die Karte zeichnet jedes Teil einzeln ohne Abstand → die Fahrzeuge knicken in
+  Kurven an den Gelenken; beim Wenden drehen sich die Teile mit. Familien und **reale Längen**:
+
+  | Familie | Teile | Länge | Endteil |
+  |---|---|---|---|
+  | Niederflur-Straßenbahn (generisch) | 3 / 5 | 30 / 46 m | wählbar |
+  | Gotha G4-65 | 2 | 21,7 m | ohne Führerstand |
+  | Tatra KT4D (bis 3-fach) | 2 | 19 m | ohne Führerstand |
+  | Tatra KT8D5 (bis 2-fach) | 3 | 30,3 m | mit Führerstand |
+  | Stadler Variobahn | 5 / 7 | 31,5 / 42 m | wählbar |
+  | Stadler Tina (Darmstadt, Gera) | 5 | 44 m | wählbar (real: Einrichtung) |
+  | Stadler Tango (bis 2-fach) | 3 / 5 | 28,2 / 46,2 m | wählbar |
+  | Alstom Citadis (302 / 402) | 5 / 7 | 32,4 / 44 m | wählbar |
+  | Alstom Flexity Classic (Dresden D8DD / D12DD) | 3 / 5 | 30 / 45 m | wählbar |
+  | Dieseltriebwagen (wie LINT 41, bis 3-fach) | 2 | 41,8 m | mit Führerstand |
+  | Elektrotriebzug (wie FLIRT, bis 2-fach) | 3–6 | 58,6–106,9 m | mit Führerstand |
+
+  - Plätze, Masse, Leistung und Preis je Meter aus einer Referenzausführung verteilt.
+  - **Endteil mit Führerstand** (Zweirichtung): −6 Sitz-, +3 Stehplätze, +20 % Preis, +0,5 t.
+    Türseiten/Bahnsteigseite bilden wir bewusst nicht ab.
+  - Prüfung: je Fahrzeug Kopfteil + Mittelteile + Endteil in einer realen Länge, Mehrfachtraktion je
+    Familie begrenzt. Straßenbahnen halten mit der Mitte des ersten Wagens – bei Gelenkwagen des Kopfteils.
+  - **Vorlagen** für jede Länge und Richtung („Stadler Variobahn (7-teilig, Einrichtung)“); die
+    Standardausführung behält die alte Vorlagen-ID.
+  - **Bestand:** Beim Serverstart werden frühere Einzel-Einheiten in Fahrzeugen und Schnellauswahl
+    einmalig in Teile übersetzt (`ExpandLegacy`, `store.MigrateCompositions`): Tina/Flexity
+    Einrichtung, Variobahn/Citadis/Tango/KT8D5/Niederflur Zweirichtung, Regio-Triebzüge 2- bzw.
+    4-teilig.
+  - Grafiken der Teile: `go run ./cmd/unitsvg` (aus den Familiendaten erzeugt).
+- 🔜 **Umbau mit Teilen** (beschlossen): an der Basis (nicht im Umlauf) Teile dazu (Teilpreis +
+  pauschale Werkstattgebühr), heraus (Restwert wie beim Verkauf), Endteil tauschen.
 - ✅ **Basen-Übersicht:** Jede Basis ist einklappbar (bei einer Basis offen); die Kaufauswahl merkt
   sich je Basis den zuletzt gewählten Zug.
 - ✅ **Zugnamen** folgen der Zusammenstellung: Name der passenden Vorlage, sonst die Fahrzeuge kurz
@@ -161,7 +182,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Losfahren geht von jedem Gleis desselben Bahnhofs bzw. Bahnhofsbereichs.
 - ✅ **Losschicken von Hand:** Zug + gespeicherter Zuglauf, der am Standort beginnt → Abfahrt sofort.
 - ✅ **Halteposition:** Eisenbahnen halten mit der **Zugmitte** dort (OSM-Haltepositionen liegen meist
-  in Bahnsteigmitte). **Straßenbahnen** halten mit der **Mitte des ersten Fahrzeugs** dort (Haltestellen-
+  in Bahnsteigmitte). **Straßenbahnen** halten mit der **Mitte des ersten Wagens** (bei Gelenkwagen: Kopfteil) dort (Haltestellen-
   schild), der Rest steht dahinter; die Zugmitte steht also (Zuglänge − erstes Fahrzeug) / 2 zurück,
   am Start auch hinter dem ersten Gleis. Technisch rechnet die Fahrzeitrechnung mit diesem Bezugs-
   punkt (Geschwindigkeitsgrenzen gelten ab dort) und verschiebt den Fahrtverlauf danach auf die

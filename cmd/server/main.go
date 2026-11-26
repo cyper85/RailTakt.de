@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"trainsimulator/internal/game"
 	"trainsimulator/internal/store"
 )
 
@@ -61,6 +62,12 @@ func main() {
 
 	if err := store.MigrateGame(ctx, pool); err != nil {
 		log.Fatalf("Spiel-Schema anlegen: %v", err)
+	}
+	// Frühere Einzel-Einheiten (z. B. "tina") → Teile der Gelenkfahrzeuge
+	if n, err := store.MigrateCompositions(ctx, pool, game.ExpandLegacy); err != nil {
+		log.Fatalf("Zusammenstellungen umstellen: %v", err)
+	} else if n > 0 {
+		log.Printf("%d Zusammenstellungen auf Gelenkfahrzeug-Teile umgestellt", n)
 	}
 
 	mux := http.NewServeMux()

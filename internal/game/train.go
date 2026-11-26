@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 
 	"trainsimulator/internal/network"
 )
@@ -35,7 +34,7 @@ func NewTrain(ids []string, gauge string) (Train, error) {
 		return Train{}, errors.New("ein Zug braucht mindestens ein Fahrzeug")
 	}
 	t := Train{Gauge: gauge}
-	for _, id := range ids {
+	for _, id := range ExpandLegacy(ids) {
 		u, ok := UnitByID(id)
 		if !ok {
 			return Train{}, fmt.Errorf("unbekanntes Fahrzeug %q", id)
@@ -124,15 +123,15 @@ func (t Train) Dwell() float64 {
 	switch {
 	case t.Mode() == ModeTram:
 		return 20
-	case len(t.Units) == 1:
+	case len(vehicleSpans(t.Units)) == 1:
 		return 30
 	default:
-		return 30 + 5*float64(len(t.Units))
+		return 30 + 5*float64(len(vehicleSpans(t.Units)))
 	}
 }
 
-// LeadOffset: Straßenbahnen halten mit der Mitte des ersten Fahrzeugs über der Halteposition –
-// so weit (m) steht die Zugmitte dahinter. Eisenbahn: 0 (Zugmitte am Halt).
+// LeadOffset: Straßenbahnen halten mit der Mitte des ersten Wagens über der Halteposition – bei
+// Gelenkwagen des Kopfteils. So weit (m) steht die Zugmitte dahinter. Eisenbahn: 0 (Zugmitte am Halt).
 func (t Train) LeadOffset() float64 {
 	if t.Mode() != ModeTram || len(t.Units) < 2 {
 		return 0
@@ -195,22 +194,7 @@ func (t Train) Price() int {
 }
 
 // Summary beschreibt die Zusammenstellung kurz, z. B. "E-Lok (Fernverkehr) + 8× Reisezugwagen".
-func (t Train) Summary() string {
-	var parts []string
-	for i := 0; i < len(t.Units); {
-		j := i
-		for j < len(t.Units) && t.Units[j].ID == t.Units[i].ID {
-			j++
-		}
-		if j-i > 1 {
-			parts = append(parts, fmt.Sprintf("%d× %s", j-i, t.Units[i].Name))
-		} else {
-			parts = append(parts, t.Units[i].Name)
-		}
-		i = j
-	}
-	return strings.Join(parts, " + ")
-}
+func (t Train) Summary() string { return vehicleList(t.Units, false) }
 
 // Reversal beschreibt einen Richtungswechsel im Zuglauf.
 type Reversal struct {
@@ -287,23 +271,16 @@ func (rev Reversal) TurnTime() float64 {
 	return turnaroundCab
 }
 
-// couplingRules: Grenzen je Kupplungsfamilie. Exact: nur genau diese Reihenfolge (fest gekuppelt).
+// couplingRules: Grenzen je Kupplungsfamilie. Gelenkfahrzeuge (modules.go) prüft
+// checkArticulated – hier steht für sie nur, wie viele Beiwagen dazu dürfen.
 var couplingRules = map[string]struct {
 	MaxPowered, MaxCars int
-	Exact               []string
 }{
-	"gotha57":   {MaxPowered: 2, MaxCars: 2},
-	"gotha62":   {MaxPowered: 2, MaxCars: 2},
-	"g4_65":     {Exact: []string{"g4_65_a", "g4_65_b"}},
-	"tatra4":    {MaxPowered: 2, MaxCars: 1}, // Großzug: 2 Triebwagen + 1 Beiwagen
-	"tatra6":    {MaxPowered: 2, MaxCars: 1},
-	"kt4d":      {MaxPowered: 3}, // bis Dreifachtraktion (Erfurt)
-	"kt8d5":     {MaxPowered: 2},
-	"tango":     {MaxPowered: 2},
-	"variobahn": {MaxPowered: 1},
-	"tina":      {MaxPowered: 1},
-	"citadis":   {MaxPowered: 1},
-	"flexity":   {MaxPowered: 1},
+	"gotha57": {MaxPowered: 2, MaxCars: 2},
+	"gotha62": {MaxPowered: 2, MaxCars: 2},
+	"tatra4":  {MaxPowered: 2, MaxCars: 1}, // Großzug: 2 Triebwagen + 1 Beiwagen
+	"tatra6":  {MaxPowered: 2, MaxCars: 1},
+	"tram":    {MaxCars: 1},
 }
 
 // checkCoupling: Fahrzeuge einer Kupplungsfamilie passen nur untereinander zusammen.
@@ -330,15 +307,11 @@ func checkCoupling(units []UnitType) error {
 		}
 	}
 	rule := couplingRules[family]
-	if rule.Exact != nil {
-		ids := make([]string, len(units))
-		for i, u := range units {
-			ids[i] = u.ID
+	if f, ok := familyByID(family); ok {
+		if err := checkArticulated(f, units); err != nil {
+			return err
 		}
-		if !slices.Equal(ids, rule.Exact) {
-			return fmt.Errorf("%s gibt es nur als Ganzes (beide Hälften, vordere zuerst) und ohne weitere Fahrzeuge", strings.TrimSuffix(units[0].Name, " (vordere Hälfte)"))
-		}
-		return nil
+		powered = 0 // Gelenkfahrzeuge zählt checkArticulated
 	}
 	if rule.MaxPowered > 0 && powered > rule.MaxPowered {
 		return fmt.Errorf("höchstens %d Triebwagen in einem Zug", rule.MaxPowered)

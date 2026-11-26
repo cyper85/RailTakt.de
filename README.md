@@ -50,6 +50,7 @@ Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typech
 |----------------------|--------|
 | `cmd/importer`       | Kommandozeilenprogramm: PBF → Netz → PostGIS |
 | `cmd/server`         | HTTP-Server: GeoJSON-API, Zuglauf-API, statische Seiten |
+| `cmd/unitsvg`        | erzeugt die Draufsichten der Gelenkfahrzeug-Teile (`frontend/public/units/m_*.svg`) |
 | `internal/osmdata`   | PBF-Datei in den Speicher laden |
 | `internal/topology`  | Import: Knoten, Pfade, Übergänge, Stationen/Haltepositionen, Signale |
 | `internal/network`   | Netz zur Laufzeit: Fortsetzungen, Zuglauf prüfen, stabil verankern und nachbauen |

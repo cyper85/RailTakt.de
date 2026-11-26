@@ -249,23 +249,32 @@ export interface UnitPlacement {
   lengthM: number;
 }
 
-const COUPLING_GAP = 0.6; // m zwischen zwei Fahrzeugen
+const COUPLING_GAP = 0.6; // m zwischen zwei Fahrzeugen (Teile eines Gelenkwagens: kein Abstand)
+
+/** Gehört das Teil zum Fahrzeug davor (Mittel- oder Endteil eines Gelenkwagens)? */
+const joinsPrevious = (u: UnitType) => u.part === 'mitte' || u.part === 'ende';
 
 /** Reihenfolge der Fahrzeuge nach k Richtungswechseln. Mit Führerstand an beiden Enden
- *  dreht sich der Zug einfach um; sonst setzt die Lok ans andere Ende um. */
-function orderAfter(units: UnitType[], k: number): UnitType[] {
-  let order = units;
-  const cabBothEnds = units[0].kind !== 'car' && units[units.length - 1].kind !== 'car';
-  for (let i = 0; i < k; i++) {
-    if (cabBothEnds) {
-      order = [...order].reverse();
-    } else {
-      const locos = order.filter((u) => u.kind === 'loco');
-      const rest = order.filter((u) => u.kind !== 'loco').reverse();
-      order = [...locos, ...rest];
-    }
+ *  dreht sich der Zug einfach um; sonst setzt die Lok ans andere Ende um.
+ *  gaps[i]: Abstand hinter order[i]; turned: Zug läuft rückwärts (Grafiken umdrehen). */
+function orderAfter(units: UnitType[], k: number): { order: UnitType[]; gaps: number[]; turned: boolean } {
+  const first = units[0];
+  const last = units[units.length - 1];
+  const cabBothEnds = first.kind !== 'car' && first.cab_ends !== 'none' && last.kind !== 'car' && !last.cab_ends;
+  const gapsOf = (list: UnitType[]) => list.map((_, i) => (i + 1 < list.length && !joinsPrevious(list[i + 1]) ? COUPLING_GAP : 0));
+  if (cabBothEnds) {
+    const turned = k % 2 === 1;
+    if (!turned) return { order: units, gaps: gapsOf(units), turned };
+    const gaps = gapsOf(units).slice(0, -1).reverse();
+    return { order: [...units].reverse(), gaps: [...gaps, 0], turned };
   }
-  return order;
+  let order = units;
+  for (let i = 0; i < k; i++) {
+    const locos = order.filter((u) => u.kind === 'loco');
+    const rest = order.filter((u) => u.kind !== 'loco').reverse();
+    order = [...locos, ...rest];
+  }
+  return { order, gaps: order.map((_, i) => (i + 1 < order.length ? COUPLING_GAP : 0)), turned: false };
 }
 
 /** Fahrzeuge, deren Grafik eine Richtung hat (Führerstand nur vorne, Tender hinten). */
@@ -284,16 +293,20 @@ export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, own
     let k = p.legs.findIndex((leg) => d < leg.to - 0.01);
     if (k < 0) k = p.legs.length - 1;
     const leg = p.legs[k];
-    const order = orderAfter(units, k);
-    const trainLength = order.reduce((s, u) => s + u.length_m, 0) + COUPLING_GAP * (order.length - 1);
-    // Spitze eine halbe Zuglänge vor der Mitte – auf der verlängerten Abschnittslinie gemessen.
-    const head = d - leg.from + leg.back + trainLength / 2;
+    const { order, gaps, turned } = orderAfter(units, k);
+    // Spitze eine halbe Zuglänge vor der Mitte – auf der verlängerten Abschnittslinie gemessen. Wie
+    // beim Server ohne Kupplungsabstände (die hängen hinten an), sonst stünde das erste Fahrzeug
+    // einer Straßenbahn nicht genau über der Halteposition.
+    const bodyLength = order.reduce((s, u) => s + u.length_m, 0);
+    const head = d - leg.from + leg.back + bodyLength / 2;
     let offset = 0;
     order.forEach((u, i) => {
       const center = head - offset - u.length_m / 2;
       const a = pointAt(leg.line, leg.cum, center - u.length_m / 2);
       const b = pointAt(leg.line, leg.cum, center + u.length_m / 2);
-      const flip = directional(u) && i > 0 && i >= order.length / 2;
+      // Gelenkteile drehen mit dem Zug (Kopf- und Endteile haben eine Richtung); sonst nur
+      // gerichtete Fahrzeuge in der hinteren Zughälfte (Steuerwagen, Tender).
+      const flip = u.part ? turned : directional(u) && i > 0 && i >= order.length / 2;
       out.push({
         runId: p.run.id,
         own: p.run.player_id === ownPlayer,
@@ -304,7 +317,7 @@ export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, own
         widthM: u.width_m,
         lengthM: u.length_m,
       });
-      offset += u.length_m + COUPLING_GAP;
+      offset += u.length_m + gaps[i];
     });
   }
   return out;

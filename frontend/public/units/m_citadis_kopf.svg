@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 75 24" width="75" height="24">
+  <title>Alstom Citadis – Kopfteil, Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1.0" y="1" width="73.0" height="22.0" rx="5" fill="#e2e8f0" stroke="#334155" stroke-width="1.2"/>
+  <rect x="4.0" y="10.0" width="67.0" height="4" fill="#475569"/>
+  <rect x="69.0" y="4" width="4" height="16.0" rx="1.5" fill="#0f172a"/>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M32 6 L42 12 L32 18"/></g>
+</svg>

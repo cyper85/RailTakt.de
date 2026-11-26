@@ -147,6 +147,7 @@ export interface UnitType {
   cargo?: string; // Güterwagen: Ladegattung
   cab_ends?: string; // Führerstände: leer = beide Enden, front = Einrichtungsfahrzeug, none = keiner
   coupling?: string; // Kupplungsfamilie
+  part?: 'kopf' | 'mitte' | 'ende'; // Teil eines Gelenkfahrzeugs
 }
 
 export interface Preset {

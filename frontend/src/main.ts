@@ -1353,9 +1353,11 @@ function stripHTML(ids: string[], editable = false, scale = 3): string {
     .map((id, i) => {
       const u = catalog.get(id);
       if (!u) return '';
-      const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="width:${(u.length_m * scale).toFixed(0)}px">`;
+      // Teile eines Gelenkwagens ohne Abstand zum Teil davor
+      const joined = u.part === 'mitte' || u.part === 'ende' ? 'margin-left:-2px;' : '';
+      const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="${editable ? '' : joined}width:${(u.length_m * scale).toFixed(0)}px">`;
       if (!editable) return img;
-      return `<span class="unit">${img}<span class="unit-tools">
+      return `<span class="unit" style="${joined}">${img}<span class="unit-tools">
           <button class="icon" data-unit-move="${i}:-1" title="nach vorne">◀</button>
           <button class="icon" data-unit-move="${i}:1" title="nach hinten">▶</button>
           <button class="icon" data-unit-remove="${i}" title="abhängen">✕</button></span></span>`;
@@ -1534,6 +1536,13 @@ const makerOf = (name: string) => MAKERS.find((m) => name.startsWith(m)) ?? 'Son
 function unitDir(u: UnitType): { key: 'both' | 'one' | 'part'; label: string; title: string } {
   if (u.kind === 'car') {
     return { key: 'part', label: u.mode === 'tram' ? 'Beiwagen' : 'Wagen', title: 'ohne Führerstand und Antrieb' };
+  }
+  if (u.part === 'kopf') return { key: 'part', label: 'Kopfteil', title: 'vorderes Teil eines Gelenkfahrzeugs, mit Führerstand – dahinter Mittelteile und ein Endteil' };
+  if (u.part === 'mitte') return { key: 'part', label: 'Mittelteil', title: 'zwischen Kopf- und Endteil' };
+  if (u.part === 'ende') {
+    return u.cab_ends
+      ? { key: 'one', label: 'Endteil → Einrichtung', title: 'ohne Führerstand: mehr Sitzplätze, günstiger – das Fahrzeug wendet nur in Wendeschleifen' }
+      : { key: 'both', label: 'Endteil ↔ Zweirichtung', title: 'mit Führerstand: wendet überall, kostet aber Sitzplätze und mehr Geld' };
   }
   if (u.kind === 'control') return { key: 'both', label: 'Steuerwagen', title: 'Führerstand für den Wendezug' };
   if (u.kind === 'loco') return { key: 'both', label: 'Lok', title: 'Führerstände an beiden Enden' };
