@@ -43,7 +43,7 @@ func TestTrackFee(t *testing.T) {
 		return network.New("t", nodes, paths, nil, nil, nil)
 	}
 	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}}, Halts: []int{0, 1}}
-	bus, _ := NewTrain([]string{"schienenbus"}, "1435")
+	bus, _ := NewTrain([]string{"ferkeltaxi"}, "1435")
 	ic, _ := NewTrain(append([]string{"e_lok_fern"}, repeat("reisezugwagen", 8)...), "1435")
 	branch, main := TrackFee(mk("branch"), r, bus), TrackFee(mk("main"), r, bus)
 	if main.Track <= branch.Track {
@@ -73,7 +73,7 @@ func TestUnlocks(t *testing.T) {
 	if ok, _ := p.CanBuy(UnlockExpress); ok {
 		t.Error("Schnellzüge ohne Elektrozüge kaufbar")
 	}
-	if miss := p.MissingUnlock([]string{"schienenbus", "et_regio"}); miss != UnlockElectric {
+	if miss := p.MissingUnlock([]string{"ferkeltaxi", "et_regio"}); miss != UnlockElectric {
 		t.Errorf("fehlende Freischaltung %q", miss)
 	}
 	p.Bought[UnlockElectric] = true
@@ -122,7 +122,7 @@ func TestGothaCoupling(t *testing.T) {
 			t.Errorf("%v: %v", ids, err)
 		}
 	}
-	bad := [][]string{{"t57", "b57", "b57", "b57"}, {"t57", "t57", "t57"}, {"t57", "b4_62"}, {"t57", "tram_beiwagen"},
+	bad := [][]string{{"t57", "b57", "b57", "b57"}, {"t57", "t57", "t57"}, {"t57", "b4_62"}, {"t57", "b4d"},
 		{"g4_65_a"}, {"g4_65_b", "g4_65_a"}, {"g4_65_a", "g4_65_b", "b57"}, {"g4_65_a", "g4_65_b", "g4_65_a", "g4_65_b"}}
 	for _, ids := range bad {
 		if _, err := NewTrain(ids, "1000"); err == nil {

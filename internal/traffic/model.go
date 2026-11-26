@@ -40,10 +40,10 @@ var (
 	Tau            = 3 * 3600.0 // s Spielzeit: so lange warten Fahrgäste im Mittel, dann verfallen sie
 	TransferRadius = 300.0      // m: Stationen in diesem Abstand bilden einen Umsteigeknoten (auch Bahn ↔ Straßenbahn)
 	MaxLevel       = 2          // so oft darf ein Fahrgast umsteigen
-	ServiceFull    = 8.0        // Abfahrten je Spieltag für volle Versorgung (etwa Zweistundentakt)
-	ServiceMin     = 0.1        // Versorgung ohne Bedienung: 10 % des Möglichen
-	ServiceMemory  = 86400.0    // s Spielzeit: so lange wirken Abfahrten auf die Versorgung nach
-	maxDistKm      = map[string]float64{"rail": 120, "tram": 25}
+	// Takt: Abfahrten je Relation → Faktor, siehe taktCurve in takt.go
+	ServiceMin    = 0.1     // Versorgung ohne Bedienung: 10 % des Möglichen
+	ServiceMemory = 86400.0 // s Spielzeit: so lange wirken Abfahrten auf die Versorgung nach
+	maxDistKm     = map[string]float64{"rail": 120, "tram": 25}
 )
 
 // Fahrtzwecke mit Quelle, Ziel und Tagesgang.

@@ -73,6 +73,8 @@ type Profile struct {
 	// Offset: so weit (m) steht die Zugmitte hinter dem Bezugspunkt der Halte (Straßenbahn: Mitte des
 	// ersten Fahrzeugs über der Halteposition). Points, Halts und Waits sind schon verschoben.
 	Offset float64 `json:"offset,omitempty"`
+	// DelayBy: Fahrt, wegen der die Abfahrt später ist (Anzeige des Grundes)
+	DelayBy int `json:"delay_by,omitempty"`
 }
 
 type cell struct {
@@ -86,6 +88,7 @@ type cell struct {
 type Wait struct {
 	D       float64 `json:"d"`
 	Seconds float64 `json:"s"`
+	By      int     `json:"by,omitempty"` // Fahrt, auf die gewartet wird (Anzeige des Grundes)
 }
 
 // WaitTime: wann und wo der Zug unterwegs warten muss (für die Anzeige).
@@ -93,6 +96,7 @@ type WaitTime struct {
 	D   float64 `json:"d"`
 	Arr float64 `json:"arr"`
 	Dur float64 `json:"dur"`
+	By  int     `json:"by,omitempty"` // Fahrt, auf die gewartet wird
 }
 
 // Compute rechnet den Fahrtverlauf eines Zuglaufs für einen Zug.
@@ -106,6 +110,7 @@ type stopInfo struct {
 	haltPos int
 	rev     *Reversal
 	wait    float64
+	by      int
 }
 
 // ComputeWithWaits rechnet den Fahrtverlauf mit zusätzlichen Wartehalten.
@@ -163,6 +168,9 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 		ci = max(1, min(len(cells)-1, ci)) // nicht am Start oder Ziel
 		if ci > 0 {
 			at(ci).wait += w.Seconds
+			if w.By != 0 {
+				at(ci).by = w.By
+			}
 		}
 	}
 	idx := make([]int, 0, len(stops)+2)
@@ -196,7 +204,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 				}
 			}
 			if s.wait > 0 {
-				prof.Waits = append(prof.Waits, WaitTime{D: round1(dist), Arr: round1(time + wait), Dur: round1(s.wait)})
+				prof.Waits = append(prof.Waits, WaitTime{D: round1(dist), Arr: round1(time + wait), Dur: round1(s.wait), By: s.by})
 				wait += s.wait
 			}
 			if s.halt {

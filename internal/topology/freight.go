@@ -2,6 +2,7 @@ package topology
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"slices"
 
@@ -165,4 +166,70 @@ func sortedIntKeys[V any](m map[int]V) []int {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// isolatedMinStops: So viele Fahrgast-Haltepositionen braucht ein zusammenhängendes Gleisnetz,
+// damit es als befahrbar gilt (gleiche Regel wie network.markIsolated im Server).
+const isolatedMinStops = 3
+
+// checkFreightIsolated meldet Güterkunden, deren Ladestellen alle auf einem Gleisstück ohne
+// Verbindung zum übrigen Netz liegen (einzeln erfasste oder unterbrochene Anschlussgleise).
+// Der Server bietet ihnen keine Güter an; die Meldung zeigt, wo sich in OSM eine Lücke schließen
+// ließe. Zusammenhang ungerichtet über die Pfade.
+func (b *builder) checkFreightIsolated() {
+	adj := map[int64][]int64{}
+	for _, p := range b.net.Paths {
+		adj[p.From] = append(adj[p.From], p.To)
+		adj[p.To] = append(adj[p.To], p.From)
+	}
+	comp := map[int64]int{}
+	size := map[int]float64{} // Gleislänge je Stück (m)
+	n := 0
+	for _, start := range sortedKeys(adj) {
+		if comp[start] != 0 {
+			continue
+		}
+		n++
+		comp[start] = n
+		for q := []int64{start}; len(q) > 0; q = q[1:] {
+			for _, y := range adj[q[0]] {
+				if comp[y] == 0 {
+					comp[y] = n
+					q = append(q, y)
+				}
+			}
+		}
+	}
+	for _, p := range b.net.Paths {
+		size[comp[p.From]] += p.Length
+	}
+	kind := map[int]*Station{}
+	for _, st := range b.net.Stations {
+		kind[st.ID] = st
+	}
+	passengers := map[int]int{}
+	for _, s := range b.net.Stops {
+		if st := kind[s.Station]; st != nil && st.Kind != "freight" {
+			passengers[comp[s.Node]]++
+		}
+	}
+	connected := map[int]bool{}
+	first := map[int]*StopPosition{}
+	for _, s := range b.net.Stops {
+		if first[s.Station] == nil {
+			first[s.Station] = s
+		}
+		if c := comp[s.Node]; c != 0 && passengers[c] >= isolatedMinStops {
+			connected[s.Station] = true
+		}
+	}
+	for _, st := range b.net.Stations {
+		s := first[st.ID]
+		if st.Kind != "freight" || connected[st.ID] || s == nil {
+			continue
+		}
+		b.issue("freight_isolated",
+			fmt.Sprintf("Güterkunde %q: Anschlussgleis ohne Verbindung zum Netz (Gleisstück %.0f m) – bekommt keine Güter; in OSM fehlt vermutlich ein Gleisstück",
+				st.Name, size[comp[s.Node]]), "node", s.Node, s.Point)
+	}
 }

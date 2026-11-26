@@ -89,6 +89,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 	b.buildAdjacency()
 	b.classifyNodes()
 	b.buildPaths()
+	b.checkFreightIsolated()
 	b.buildTransitions()
 	b.buildSignals()
 	b.buildZones()

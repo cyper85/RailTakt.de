@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 273 28" width="273" height="28">
+  <title>Twindexx Vario Steuerwagen – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="271" height="26" fill="#f3f4f6" rx="5" stroke="#6b7280" stroke-width="1.5"/>
+  <rect x="4" y="3" width="235" height="3" fill="#c8102e"/>
+  <rect x="4" y="22" width="235" height="3" fill="#c8102e"/>
+  <rect x="239" y="1" width="33" height="26" fill="#c8102e" rx="11"/>
+  <rect x="30" y="9" width="200" height="10" fill="#d1d5db" rx="2"/>
+  <rect x="60" y="10" width="6" height="8" fill="#9ca3af" rx="1"/>
+  <rect x="130" y="10" width="6" height="8" fill="#9ca3af" rx="1"/>
+  <rect x="266" y="4" width="4" height="20" fill="#1f2937" rx="1.5"/>
+</svg>

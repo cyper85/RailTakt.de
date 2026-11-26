@@ -151,6 +151,6 @@ func GameTime(t time.Time) float64 { return t.Sub(Epoch).Seconds() * GameSpeed }
 
 // StarterPreset: Mit der ersten Basis bekommt der Spieler einen Einsteigerzug ihrer Verkehrsart.
 func StarterPreset(mode string) (Preset, bool) {
-	id := map[string]string{ModeRail: "schienenbus", ModeTram: "t57", ModeNarrowGauge: "schmalspur_vt"}[mode]
+	id := map[string]string{ModeRail: "ferkeltaxi", ModeTram: "t57", ModeNarrowGauge: "schmalspur_vt"}[mode]
 	return PresetByID(id)
 }

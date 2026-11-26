@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 23" width="110" height="23">
-  <title>Niederflur-Straßenbahn – Kopfteil, Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
-  <rect x="1.0" y="1" width="108.0" height="21.0" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
-  <rect x="4.0" y="9.5" width="102.0" height="4" fill="#dc2626"/>
-  <rect x="104.0" y="4" width="4" height="15.0" rx="1.5" fill="#0f172a"/>
-  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M50 6 L60 12 L50 18"/></g>
-</svg>

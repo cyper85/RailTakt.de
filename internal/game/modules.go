@@ -60,13 +60,16 @@ type artFamily struct {
 	Legacy     string // frühere Einheit, die diese Familie ersetzt (Standardausführung)
 	LegacyPre  string // ID der Standardvorlage, falls nicht gleich Legacy
 	LegacyName string // Name der Standardvorlage
+	// Hauled: Wagenzug ohne eigenen Antrieb (Talgo) – Kopf- und Mittelteile sind Wagen, das Endteil
+	// ist ein Steuerwagen; vorn hängt eine Lok.
+	Hauled bool
+	Loco   string // Wagenzug: Lok für die Vorlagen
+	// PowerEnds: Triebköpfe an beiden Enden (TGV) – nur sie haben Antrieb (je die Hälfte) und keine
+	// Plätze; die Mittelteile sind Wagen mit allen Plätzen.
+	PowerEnds bool
 }
 
 var artFamilies = []artFamily{
-	{ID: "tram", Name: "Niederflur-Straßenbahn", Mode: ModeTram, Traction: "electric", Railways: tramways, Unlock: UnlockElectric,
-		Sections: []int{3, 5}, Head: 11, Mid: 8, Tails: tailBoth, DefaultCab: true, Ref: 3,
-		Seats: 60, Standing: 120, MassT: 40, PowerKW: 400, Price: 30000, VmaxKmh: 70, WidthM: 2.3, MaxVeh: 2,
-		Image: "m_tram", Legacy: "tram", LegacyName: "Straßenbahn"},
 	// Gotha G4-65: zwei fest gekuppelte Hälften, Einrichtungsfahrzeug (IDs wie bisher)
 	{ID: "g4_65", Name: "Gotha G4-65", Mode: ModeTram, Traction: "electric", Railways: tramways,
 		Sections: []int{2}, Head: 10.85, Tails: tailNoCab, Ref: 2,
@@ -107,16 +110,84 @@ var artFamilies = []artFamily{
 		Sections: []int{3, 5}, Head: 11.26, Mid: 7.525, Tails: tailBoth, Ref: 5,
 		Seats: 107, Standing: 153, MassT: 57, PowerKW: 540, Price: 62000, VmaxKmh: 70, WidthM: 2.3, MaxVeh: 1,
 		Image: "m_flexity", Legacy: "flexity", LegacyName: "Alstom Flexity Classic"},
-	// Dieseltriebwagen: zwei Wagenteile auf Jakobs-Drehgestell (wie LINT 41, 41,8 m)
-	{ID: "vt_regio", Name: "Dieseltriebwagen", Mode: ModeRail, Traction: "diesel", Railways: railways, Gauge: "1435",
+	// Alstom Coradia LINT 41 (DB-Baureihe 648): zwei Wagenteile auf Jakobs-Drehgestell, 41,8 m,
+	// 2 × 335 kW, 120 km/h, ≈ 120 Sitzplätze. (Bis Nov. 2026 der allgemeine „Dieseltriebwagen“; die
+	// IDs bleiben für den Bestand.)
+	{ID: "vt_regio", Name: "Alstom Coradia LINT 41 (BR 648)", Mode: ModeRail, Traction: "diesel", Railways: railways, Gauge: "1435",
 		Sections: []int{2}, Head: 20.9, Tails: tailCab, DefaultCab: true, Ref: 2,
-		Seats: 120, Standing: 80, MassT: 70, PowerKW: 800, Price: 35000, VmaxKmh: 120, WidthM: 2.9, MaxVeh: 3,
-		Image: "m_vt_regio", Legacy: "vt_regio", LegacyPre: "rb_vt", LegacyName: "Regionalbahn (Dieseltriebwagen)"},
-	// Elektrotriebzug: 3- bis 6-teilig (wie FLIRT: 58,6 / 74,7 / 90,8 / 106,9 m)
-	{ID: "et_regio", Name: "Elektrotriebzug", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Seats: 120, Standing: 80, MassT: 70, PowerKW: 670, Price: 35000, VmaxKmh: 120, WidthM: 2.9, MaxVeh: 3,
+		Image: "m_vt_regio", Legacy: "vt_regio", LegacyPre: "rb_vt", LegacyName: "Alstom Coradia LINT 41 (BR 648)"},
+	// Bombardier RegioSwinger (DB-Baureihe 612): zweiteiliger Diesel-Neigetechnik-Triebzug, 51,75 m,
+	// 2 × 560 kW, 160 km/h, bis Dreifachtraktion. Masse und Plätze geschätzt (≈ 116 t, 146 Sitzplätze).
+	// Die Neigetechnik bildet das Spiel nicht ab (keine Bogengeschwindigkeiten in den Daten).
+	{ID: "br612", Name: "Bombardier RegioSwinger (BR 612)", Mode: ModeRail, Traction: "diesel", Railways: railways, Gauge: "1435",
+		Sections: []int{2}, Head: 25.875, Tails: tailCab, DefaultCab: true, Ref: 2,
+		Seats: 146, Standing: 90, MassT: 116, PowerKW: 1120, Price: 45000, VmaxKmh: 160, WidthM: 2.85, MaxVeh: 3,
+		Image: "m_br612", Legacy: "br612", LegacyName: "Bombardier RegioSwinger (BR 612)"},
+	// Bombardier Talent 2 (DB-Baureihe 442): Gelenktriebzug 2- bis 6-teilig, 40,1–104,5 m (5-teilig
+	// 88,4 m, ~300 Sitzplätze); Leistung und Masse geschätzt.
+	{ID: "talent2", Name: "Bombardier Talent 2 (BR 442)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Sections: []int{2, 3, 4, 5, 6}, Head: 20.05, Mid: 16.1, Tails: tailCab, DefaultCab: true, Ref: 5,
+		Seats: 300, Standing: 220, MassT: 150, PowerKW: 2880, Price: 85000, VmaxKmh: 160, WidthM: 2.9, MaxVeh: 2,
+		Image: "m_talent2", Legacy: "talent2", LegacyName: "Bombardier Talent 2 (BR 442)"},
+	// Bombardier/Alstom Talent 3: 3-teilig 56,2 m, 160 Sitz- + ~178 Stehplätze, 2.020 kW (vlexx);
+	// länger bis 6-teilig. Masse geschätzt.
+	{ID: "talent3", Name: "Bombardier Talent 3", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Sections: []int{3, 4, 5, 6}, Head: 20.05, Mid: 16.1, Tails: tailCab, DefaultCab: true, Ref: 3,
+		Seats: 160, Standing: 178, MassT: 105, PowerKW: 2020, Price: 60000, VmaxKmh: 160, WidthM: 2.92, MaxVeh: 3,
+		Image: "m_talent3", Legacy: "talent3", LegacyName: "Bombardier Talent 3"},
+	// Siemens Mireo: 3-teilig 69,86 m, bis 2.600 kW, ~214 Sitzplätze, 160 km/h; Masse geschätzt.
+	{ID: "mireo", Name: "Siemens Mireo", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Sections: []int{3, 4, 5}, Head: 23.28, Mid: 23.3, Tails: tailCab, DefaultCab: true, Ref: 3,
+		Seats: 214, Standing: 200, MassT: 108, PowerKW: 2600, Price: 75000, VmaxKmh: 160, WidthM: 2.8, MaxVeh: 2,
+		Image: "m_mireo", Legacy: "mireo", LegacyName: "Siemens Mireo"},
+	// Siemens Mireo Plus B: Akkutriebzug, 2-teilig 46,56 m, 1.700 kW, 120 Sitzplätze, 160 km/h. Fährt
+	// auch ohne Fahrdraht (Traction "battery"); die Reichweite (~80–90 km) bildet das Spiel nicht ab.
+	{ID: "mireo_b", Name: "Siemens Mireo Plus B", Mode: ModeRail, Traction: "battery", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Sections: []int{2}, Head: 23.28, Tails: tailCab, DefaultCab: true, Ref: 2,
+		Seats: 120, Standing: 110, MassT: 80, PowerKW: 1700, Price: 70000, VmaxKmh: 160, WidthM: 2.8, MaxVeh: 3,
+		Image: "m_mireo_b", Legacy: "mireo_b", LegacyName: "Siemens Mireo Plus B"},
+	// ── Schnellzüge (Freischaltung „Schnellzüge“) ──
+	// Siemens ICE 4 (DB-Baureihe 412): 7-, 12- und 13-teilig (200 / 346 / 374 m), 12-teilig 830 Sitz-
+	// plätze, 9,9 MW, 670 t, 250 km/h; Wagen je ≈ 28,75 m.
+	{ID: "ice4", Name: "Siemens ICE 4 (BR 412)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+		Sections: []int{7, 12, 13}, Head: 28.75, Mid: 28.75, Tails: tailCab, DefaultCab: true, Ref: 12,
+		Seats: 830, Standing: 120, MassT: 670, PowerKW: 9900, Price: 380000, VmaxKmh: 250, WidthM: 2.85, MaxVeh: 2,
+		Image: "m_ice4", Legacy: "ice4", LegacyName: "Siemens ICE 4 (BR 412)"},
+	// Hitachi Frecciarossa 1000 (ETR 1000): 8-teilig 202 m, 457 Sitzplätze, 9,8 MW, ≈ 500 t;
+	// zugelassen 300 km/h (Auslegung 360 km/h).
+	{ID: "frecciarossa", Name: "Hitachi Frecciarossa 1000", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+		Sections: []int{8}, Head: 26.25, Mid: 24.92, Tails: tailCab, DefaultCab: true, Ref: 8,
+		Seats: 457, Standing: 40, MassT: 500, PowerKW: 9800, Price: 330000, VmaxKmh: 300, WidthM: 2.92, MaxVeh: 2,
+		Image: "m_frecciarossa", Legacy: "frecciarossa", LegacyName: "Hitachi Frecciarossa 1000"},
+	// Eurostar e320 (Siemens Velaro): 16-teilig 400 m, 894 Sitzplätze, 16 MW, ≈ 965 t, 320 km/h.
+	{ID: "e320", Name: "Eurostar e320 (Siemens Velaro)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+		Sections: []int{16}, Head: 25.7, Mid: 24.775, Tails: tailCab, DefaultCab: true, Ref: 16,
+		Seats: 894, Standing: 60, MassT: 965, PowerKW: 16000, Price: 600000, VmaxKmh: 320, WidthM: 2.95, MaxVeh: 1,
+		Image: "m_e320", Legacy: "e320", LegacyName: "Eurostar e320 (Siemens Velaro)"},
+	// Stadler Smile (SBB Giruno, RABe 501): 11-teilig 202 m, 403 Sitzplätze, 6 MW, ≈ 375 t, 250 km/h.
+	{ID: "smile", Name: "Stadler Smile (SBB Giruno)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+		Sections: []int{11}, Head: 20, Mid: 18, Tails: tailCab, DefaultCab: true, Ref: 11,
+		Seats: 403, Standing: 80, MassT: 375, PowerKW: 6000, Price: 280000, VmaxKmh: 250, WidthM: 2.9, MaxVeh: 2,
+		Image: "m_smile", Legacy: "smile", LegacyName: "Stadler Smile (SBB Giruno)"},
+	// Alstom TGV M (Avelia Horizon), Doppelstock: 2 Triebköpfe + 5, 7 oder 9 Mittelwagen (Gelenk);
+	// 2 + 7 ≈ 200 m und bis 740 Plätze, 320 km/h. Leistung und Masse geschätzt.
+	{ID: "tgvm", Name: "Alstom TGV M (Duplex)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+		Sections: []int{7, 9, 11}, Head: 20, Mid: 22.86, Tails: tailCab, DefaultCab: true, Ref: 9, PowerEnds: true,
+		Seats: 740, Standing: 40, MassT: 400, PowerKW: 8000, Price: 450000, VmaxKmh: 320, WidthM: 2.9, MaxVeh: 2,
+		Image: "m_tgvm", Legacy: "tgvm", LegacyName: "Alstom TGV M (Duplex)"},
+	// Talgo 230 (bei der DB als ICE L): Gelenkwagenzug mit kurzen Wagen (≈ 13,1 m) und Steuerwagen,
+	// gezogen von einer Lok; 17 Wagen ≈ 562 Sitzplätze, 230 km/h. Masse geschätzt.
+	{ID: "talgo230", Name: "Talgo 230", Mode: ModeRail, Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+		Sections: []int{13, 17}, Head: 13.14, Mid: 13.14, Tails: tailCab, DefaultCab: true, Ref: 17, Hauled: true, Loco: "vectron_ac",
+		Seats: 562, Standing: 40, MassT: 270, Price: 200000, VmaxKmh: 230, WidthM: 2.94, MaxVeh: 1,
+		Image: "m_talgo230", Legacy: "talgo230", LegacyName: "Talgo 230"},
+	// Stadler FLIRT: 3- bis 6-teilig (58,6 / 74,7 / 90,8 / 106,9 m), 160 km/h. (Bis Nov. 2026 der
+	// allgemeine „Elektrotriebzug“; die IDs bleiben für den Bestand.)
+	{ID: "et_regio", Name: "Stadler FLIRT", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
 		Sections: []int{3, 4, 5, 6}, Head: 21.25, Mid: 16.1, Tails: tailCab, DefaultCab: true, Ref: 4,
 		Seats: 200, Standing: 150, MassT: 120, PowerKW: 2600, Price: 70000, VmaxKmh: 160, WidthM: 2.9, MaxVeh: 2,
-		Image: "m_et_regio", Legacy: "et_regio", LegacyPre: "rb_et", LegacyName: "Regionalbahn (Elektrotriebzug)"},
+		Image: "m_et_regio", Legacy: "et_regio", LegacyPre: "rb_et", LegacyName: "Stadler FLIRT"},
 }
 
 // Standardausführungen, die direkt in der Kaufauswahl der Basen stehen.
@@ -185,6 +256,32 @@ func (f artFamily) module(part string, cab bool) UnitType {
 	default:
 		u.Name, u.CabEnds, u.Image = f.Name+" – Endteil", CabNone, f.Image+"_ende"
 	}
+	switch {
+	case f.Hauled:
+		u.Traction, u.PowerKW = "", 0
+		u.Kind = KindCar
+		switch {
+		case part == PartHead:
+			u.Name = f.Name + " – Endwagen (Lokseite)"
+		case part == PartMid:
+			u.Name = f.Name + " – Mittelwagen"
+		default:
+			u.Name, u.Kind = f.Name+" – Steuerwagen", KindControl
+		}
+	case f.PowerEnds:
+		mids := float64(f.Ref - 2)
+		if part == PartMid {
+			u.Name, u.Kind, u.Traction, u.PowerKW = f.Name+" – Mittelwagen", KindCar, "", 0
+			u.Seats = int(math.Round(float64(f.Seats) / mids))
+			u.Standing = int(math.Round(float64(f.Standing) / mids))
+		} else {
+			u.Name = f.Name + " – Triebkopf (vorn)"
+			if part == PartTail {
+				u.Name = f.Name + " – Triebkopf (hinten)"
+			}
+			u.PowerKW, u.Seats, u.Standing = f.PowerKW/2, 0, 0
+		}
+	}
 	if f.ID == "g4_65" { // bisherige Namen und Grafiken
 		u.Name = map[string]string{PartHead: "Gotha G4-65 (vordere Hälfte)", PartTail: "Gotha G4-65 (hintere Hälfte)"}[part]
 		u.Image = u.ID
@@ -222,14 +319,7 @@ func familyPresets() []Preset {
 				}
 				id := fmt.Sprintf("%s_%d%s", f.ID, n, map[bool]string{true: "z", false: "e"}[cab])
 				// Zusätze stehen in Klammern – der Zugname (TrainName) lässt sie weg.
-				name := fmt.Sprintf("%s (%d-teilig)", f.Name, n)
-				if f.Tails == tailBoth {
-					dir := "Einrichtung"
-					if cab {
-						dir = "Zweirichtung"
-					}
-					name = fmt.Sprintf("%s (%d-teilig, %s)", f.Name, n, dir)
-				}
+				name := withDetail(f.Name, f.detail(n, cab))
 				def := n == f.Ref && cab == f.DefaultCab
 				if def {
 					id = f.Legacy
@@ -239,11 +329,13 @@ func familyPresets() []Preset {
 					switch {
 					case f.ID == "g4_65":
 						name = f.LegacyName
-					case f.Mode == ModeRail:
-						name = fmt.Sprintf("Regionalbahn (%s, %d-teilig)", f.Name, n)
 					}
 				}
-				out = append(out, Preset{ID: id, Name: name, Mode: f.Mode, Units: f.Composition(n, cab), Shop: def && shopFamilies[f.ID]})
+				units := f.Composition(n, cab)
+				if f.Loco != "" {
+					units = append([]string{f.Loco}, units...)
+				}
+				out = append(out, Preset{ID: id, Name: name, Mode: f.Mode, Units: units, Shop: def && shopFamilies[f.ID]})
 			}
 		}
 	}
@@ -259,6 +351,18 @@ func familyByID(id string) (artFamily, bool) {
 	return artFamily{}, false
 }
 
+// replacedUnits: entfernte Fahrzeuge und ihr Ersatz im Bestand (leer = entfällt).
+var replacedUnits = map[string][]string{
+	"schienenbus": {"ferkeltaxi"}, // Einsteigerfahrzeug seit Nov. 2026
+	// Standard-Niederflurbahn (entfernt Nov. 2026) → Variobahn, gleiche Länge und Richtung
+	"tram":          {"variobahn_kopf", "variobahn_mitte", "variobahn_mitte", "variobahn_mitte", "variobahn_ende_fs"},
+	"tram_kopf":     {"variobahn_kopf"},
+	"tram_mitte":    {"variobahn_mitte"},
+	"tram_ende":     {"variobahn_ende"},
+	"tram_ende_fs":  {"variobahn_ende_fs"},
+	"tram_beiwagen": nil,
+}
+
 // ExpandLegacy ersetzt frühere Einzel-Einheiten (z. B. "tina") durch die Teile der
 // Standardausführung. Alles andere bleibt, wie es ist.
 func ExpandLegacy(ids []string) []string {
@@ -266,6 +370,11 @@ func ExpandLegacy(ids []string) []string {
 	changed := false
 	for _, id := range ids {
 		if _, ok := UnitByID(id); !ok {
+			if repl, ok := replacedUnits[id]; ok {
+				out = append(out, repl...)
+				changed = true
+				continue
+			}
 			for _, f := range artFamilies {
 				if f.Legacy == id && f.ID != "g4_65" {
 					out = append(out, f.Composition(f.Ref, f.DefaultCab)...)
@@ -350,26 +459,15 @@ func vehicleName(part []UnitType) string {
 	if !ok {
 		return u.Name
 	}
-	name := fmt.Sprintf("%s %d-teilig", f.Name, len(part))
-	if f.Tails == tailBoth {
-		if part[len(part)-1].CabEnds == "" {
-			name += " (Zweirichtung)"
-		} else {
-			name += " (Einrichtung)"
-		}
-	}
-	return name
+	return withDetail(f.Name, f.detail(len(part), part[len(part)-1].CabEnds == ""))
 }
 
-// extraPresets: Mehrfachtraktionen und Züge mit Beiwagen aus Gelenkfahrzeugen.
+// extraPresets: Mehrfachtraktionen aus Gelenkfahrzeugen.
 func extraPresets() []Preset {
 	kt4d, _ := familyByID("kt4d")
-	tram, _ := familyByID("tram")
 	return []Preset{
 		{ID: "kt4d_doppel", Name: "Tatra KT4D in Doppeltraktion", Mode: ModeTram,
 			Units: slices.Concat(kt4d.Composition(2, false), kt4d.Composition(2, false))},
-		{ID: "tram_beiwagen", Name: "Straßenbahn mit Beiwagen", Mode: ModeTram,
-			Units: append(tram.Composition(3, true), "tram_beiwagen")},
 	}
 }
 
@@ -406,4 +504,38 @@ func stripParens(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// detail: Zusatz zur Ausführung, z. B. „5-teilig, Zweirichtung“ (Richtung nur, wo wählbar).
+func (f artFamily) detail(n int, cab bool) string {
+	s := fmt.Sprintf("%d-teilig", n)
+	if f.Tails == tailBoth {
+		if cab {
+			s += ", Zweirichtung"
+		} else {
+			s += ", Einrichtung"
+		}
+	}
+	return s
+}
+
+// withDetail hängt einen Zusatz in Klammern an – steht schon einer da („Talent 2 (BR 442)“),
+// kommt er mit hinein: „Talent 2 (BR 442, 5-teilig)“.
+func withDetail(name, detail string) string {
+	if strings.HasSuffix(name, ")") {
+		return name[:len(name)-1] + ", " + detail + ")"
+	}
+	return name + " (" + detail + ")"
+}
+
+// expressPresets: Doppeltraktionen der Schnellzüge.
+func expressPresets() []Preset {
+	ice4, _ := familyByID("ice4")
+	tgv, _ := familyByID("tgvm")
+	return []Preset{
+		{ID: "ice4_7_doppel", Name: "Siemens ICE 4 (BR 412, 2× 7-teilig)", Mode: ModeRail,
+			Units: slices.Concat(ice4.Composition(7, true), ice4.Composition(7, true))},
+		{ID: "tgvm_doppel", Name: "Alstom TGV M (Duplex, Doppeltraktion)", Mode: ModeRail,
+			Units: slices.Concat(tgv.Composition(9, true), tgv.Composition(9, true))},
+	}
 }

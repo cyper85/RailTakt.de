@@ -103,9 +103,15 @@ func TestOpposingTramWaitsAtSwitch(t *testing.T) {
 	back := network.Route{Steps: []network.Step{{Path: 4, Dir: 1}, {Path: 2, Dir: -1}, {Path: 5, Dir: 1}}, Halts: []int{0, 3}}
 	tram, _ := NewTrain([]string{"tram"}, "1000")
 	first := mustBook(t, g, ab, tram, 0, nil)
+	for i := range first.Occupied {
+		first.Occupied[i].RunID = 7 // wie gebuchte Fahrten aus der Datenbank
+	}
 	second := mustBook(t, g, back, tram, 0, first.Occupied)
 	if second.Delay != 0 || len(second.Waits) != 1 {
 		t.Fatalf("Abfahrt %v s später, %d Wartehalte – erwartet: Wartehalt vor der Weiche", second.Delay, len(second.Waits))
+	}
+	if second.Waits[0].By != 7 || len(second.Profile.Waits) != 1 || second.Profile.Waits[0].By != 7 {
+		t.Errorf("Wartegrund: Wait.By %d, Profil %+v – erwartet Fahrt 7", second.Waits[0].By, second.Profile.Waits)
 	}
 	a, b := blockOcc(first.Occupied, g, 2), blockOcc(second.Occupied, g, 2)
 	if b.From < a.To {
@@ -150,7 +156,7 @@ func TestRailOneTrainPerBlock(t *testing.T) {
 		p.Railway = "rail"
 	}
 	g.Paths[2].Length = 1500 // zu kurz für Unterblöcke
-	bus, _ := NewTrain([]string{"schienenbus"}, "1435")
+	bus, _ := NewTrain([]string{"ferkeltaxi"}, "1435")
 	first := mustBook(t, g, ab, bus, 0, nil)
 	second := mustBook(t, g, ab, bus, 0, first.Occupied)
 	a, b := blockOcc(first.Occupied, g, 2), blockOcc(second.Occupied, g, 2)
@@ -186,7 +192,7 @@ func TestRailSubBlocks(t *testing.T) {
 	}
 	ab := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}, {Path: 3, Dir: -1}, {Path: 4, Dir: 1}}, Halts: []int{0, 4}}
 	ba := network.Route{Steps: []network.Step{{Path: 4, Dir: -1}, {Path: 3, Dir: 1}, {Path: 2, Dir: -1}, {Path: 1, Dir: -1}}, Halts: []int{0, 4}}
-	bus, _ := NewTrain([]string{"schienenbus"}, "1435")
+	bus, _ := NewTrain([]string{"ferkeltaxi"}, "1435")
 	first := mustBook(t, g, ab, bus, 0, nil)
 	second := mustBook(t, g, ab, bus, 0, first.Occupied)
 	a, b := blockOcc(first.Occupied, g, 2), blockOcc(second.Occupied, g, 2)

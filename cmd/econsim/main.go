@@ -25,7 +25,7 @@ import (
 func main() {
 	routeID := flag.Int("route", 0, "Zuglauf (ID)")
 	backID := flag.Int("back", 0, "Zuglauf für die Rückfahrt (ID, optional)")
-	units := flag.String("train", "schienenbus", "Fahrzeuge, durch Komma getrennt")
+	units := flag.String("train", "ferkeltaxi", "Fahrzeuge, durch Komma getrennt")
 	every := flag.Float64("every", 60, "Takt in Spielminuten (je Richtung)")
 	days := flag.Int("days", 3, "simulierte Spieltage (gemessen wird der letzte)")
 	flag.Parse()

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 289 29" width="289" height="29">
+  <title>Alstom Coradia A TER (BR 641) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="287" height="27" fill="#f3f4f6" rx="12" stroke="#9ca3af" stroke-width="1.5"/>
+  <rect x="1" y="1" width="32" height="27" fill="#c8102e" rx="12"/>
+  <rect x="256" y="1" width="32" height="27" fill="#c8102e" rx="12"/>
+  <rect x="38" y="8.5" width="213" height="12" fill="#d1d5db" rx="2"/>
+  <rect x="128" y="10" width="6" height="9" fill="#4b5563" rx="1"/>
+  <rect x="155" y="10" width="6" height="9" fill="#4b5563" rx="1"/>
+  <rect x="283" y="6" width="3" height="17" fill="#1f2937" rx="1.5"/>
+  <rect x="3" y="6" width="3" height="17" fill="#1f2937" rx="1.5"/>
+</svg>

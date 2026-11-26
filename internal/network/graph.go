@@ -242,6 +242,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 	}
 	g := New(version, nodes, paths, transitions, stops, zoneList)
 	g.Stations = stations
+	g.markIsolated()
 	return g, nil
 }
 

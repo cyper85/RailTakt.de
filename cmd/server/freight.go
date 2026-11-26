@@ -31,7 +31,7 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 		byStation := map[int]*customer{}
 		for _, s := range g.Stops {
 			st := g.Stations[s.Station]
-			if !st.Freight() {
+			if !st.Freight() || st.Isolated {
 				continue
 			}
 			c := byStation[st.ID]

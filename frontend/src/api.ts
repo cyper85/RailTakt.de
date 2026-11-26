@@ -233,7 +233,8 @@ export interface Profile {
   duration: number;
   reversals?: number[];
   offset?: number; // Straßenbahn: Zugmitte so weit hinter der Halteposition
-  waits?: { d: number; arr: number; dur: number }[];
+  waits?: { d: number; arr: number; dur: number; by?: number }[]; // by: Fahrt, auf die gewartet wird
+  delay_by?: number; // Fahrt, wegen der die Abfahrt später ist
 }
 
 export interface Run {
@@ -323,6 +324,7 @@ export interface StationInfo {
     total: number;
     per_day: number;
     by_destination: { key: string; name: string; n: number }[] | null;
+    relations: { key: string; name: string; per_day: number; level: number; demand: number }[] | null; // Takt je Ziel
     events?: EventInfo[];
   };
 }

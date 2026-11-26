@@ -204,6 +204,7 @@ func shift(o, b Occupation) float64 {
 type Booking struct {
 	Profile  Profile
 	Delay    float64 // spätere Abfahrt (Spielsekunden)
+	DelayBy  int     // Fahrt, wegen der die Abfahrt später ist
 	Waits    []Wait
 	Occupied []Occupation
 }
@@ -329,11 +330,13 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		byRes[b.Res] = append(byRes[b.Res], b)
 	}
 	waits := map[float64]float64{} // neu hinzugekommene Wartehalte
+	waitBy := map[float64]int{}    // … und auf wen sie warten
 	var delay float64
+	var delayBy int
 	for range maxBookSteps {
 		ws := append([]Wait(nil), p.fixed...)
 		for c, s := range waits {
-			ws = append(ws, Wait{D: c, Seconds: s})
+			ws = append(ws, Wait{D: c, Seconds: s, By: waitBy[c]})
 		}
 		sort.Slice(ws, func(i, j int) bool { return ws[i].D < ws[j].D })
 		prof := ComputeWithWaits(g, r, t, revs, ws)
@@ -343,6 +346,7 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		sort.Slice(occ, func(i, j int) bool { return occ[i].From < occ[j].From })
 		var conflict *Occupation
 		need, best := 0.0, -1.0
+		conflictBy := 0
 		for i := range occ {
 			if occ[i].To <= p.after {
 				continue
@@ -397,11 +401,12 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 			if best < 0 && !p.allowDelay {
 				continue // hier kommt der Zug nicht mehr vorbei – der andere muss warten
 			}
-			conflict = &occ[i]
+			conflict, conflictBy = &occ[i], blocker
 			break
 		}
 		if conflict == nil {
-			return Booking{Profile: prof, Delay: delay, Waits: ws, Occupied: occ}, nil
+			prof.DelayBy = delayBy
+			return Booking{Profile: prof, Delay: delay, DelayBy: delayBy, Waits: ws, Occupied: occ}, nil
 		}
 		need = math.Ceil(need + 1)
 		// Wartehalte zwischen dem neuen Wartepunkt und dem belegten Abschnitt werden dorthin
@@ -413,14 +418,18 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 			if c > best && c < conflict.D {
 				moved += s
 				delete(waits, c)
+				delete(waitBy, c)
 			} else if c >= conflict.D && c > best {
 				delete(waits, c)
+				delete(waitBy, c)
 			}
 		}
 		if best < 0 {
 			delay += need + moved // am Startbahnhof warten: später abfahren
+			delayBy = conflictBy
 		} else {
 			waits[best] += need + moved
+			waitBy[best] = conflictBy
 		}
 		total := delay
 		for _, s := range waits {

@@ -28,7 +28,7 @@ type pool struct {
 	T float64 // Spielzeit der letzten Berechnung
 }
 
-// service: Abfahrten an einer Station (gleitende Summe) für die Versorgung.
+// service: Abfahrten (gleitende Summe) – je Relation für den Takt (takt.go).
 type service struct {
 	D float64
 	T float64
@@ -36,19 +36,21 @@ type service struct {
 
 // Engine hält den Zustand des Fahrgastmodells. Alle Methoden sind threadsicher.
 type Engine struct {
-	mu       sync.Mutex
-	nodes    map[string]*node
-	clusters map[int][]*node
-	reach    map[string]map[string]*pair // A → D → Nachfrage
-	pools    map[string]map[poolKey]*pool
-	service  map[string]*service
-	quality  map[string]*quality
+	mu         sync.Mutex
+	nodes      map[string]*node
+	clusters   map[int][]*node
+	reach      map[string]map[string]*pair // A → D → Nachfrage
+	pools      map[string]map[poolKey]*pool
+	service    map[string]*service
+	relService map[relKey]*service // direkte Abfahrten je Relation (Takt, siehe takt.go)
+	quality    map[string]*quality
 }
 
 func NewEngine() *Engine {
 	return &Engine{
 		nodes: map[string]*node{}, clusters: map[int][]*node{}, reach: map[string]map[string]*pair{},
-		pools: map[string]map[poolKey]*pool{}, service: map[string]*service{}, quality: map[string]*quality{},
+		pools: map[string]map[poolKey]*pool{}, quality: map[string]*quality{},
+		relService: map[relKey]*service{},
 	}
 }
 
@@ -111,26 +113,6 @@ func (e *Engine) setPool(k poolKey, p *pool) {
 	e.pools[k.From][k] = p
 }
 
-// serviceLevel: Versorgung einer Station zwischen ServiceMin und 1.
-func (e *Engine) serviceLevel(key string, t float64) float64 {
-	s := e.service[key]
-	if s == nil {
-		return ServiceMin
-	}
-	d := s.D * math.Exp(-(t-s.T)/ServiceMemory)
-	return ServiceMin + (1-ServiceMin)*math.Min(1, d/ServiceFull)
-}
-
-func (e *Engine) addDeparture(key string, t float64) {
-	s := e.service[key]
-	if s == nil {
-		s = &service{T: t}
-		e.service[key] = s
-	}
-	s.D = s.D*math.Exp(-(t-s.T)/ServiceMemory) + 1
-	s.T = t
-}
-
 // advance führt einen Pool bis t nach. Frische Fahrgäste entstehen nur auf Level 0 und nur,
 // solange die Relation verbunden ist.
 func (e *Engine) advance(k poolKey, p *pool, t float64) {
@@ -149,7 +131,7 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 	if t-p.T > 16*Tau { // lange nichts passiert: was vorher war, ist längst verfallen
 		p.W, p.T = 0, t-16*Tau
 	}
-	svc := e.demandFactor(k.From, t)
+	svc := e.demandFactor(k.From, t) * e.relLevel(k.From, k.To, t)
 	for p.T < t {
 		end := math.Min(t, (math.Floor(p.T/3600)+1)*3600)
 		dt := end - p.T
@@ -266,7 +248,9 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 		boarded := res.Boarded
 		e.noteBoarding(key, boarded, math.Max(0, waiting-boarded), in.Now)
 		e.noteServed(key, dests, in.Now)
-		e.addDeparture(key, in.Now)
+		for _, d := range dests {
+			e.addRelDeparture(key, d, in.Now)
+		}
 	}
 	res.Load = load
 	return res
@@ -339,13 +323,14 @@ func lessKey(a, b poolKey) bool {
 
 // Waiting beschreibt die Wartenden an einer Station.
 type Waiting struct {
-	Service float64       `json:"service"` // Versorgung 0,1 … 1
-	Total   float64       `json:"total"`
-	ByDest  []WaitingDest `json:"by_destination"`
-	PerDay  float64       `json:"per_day"`          // erwartete neue Fahrgäste je Tag bei heutiger Versorgung
-	Connect Connectivity  `json:"connect"`          // Anbindung und Kapazität
-	Factor  float64       `json:"factor"`           // Nachfragefaktor gesamt (Versorgung × Bonus × Abzug)
-	Events  []EventInfo   `json:"events,omitempty"` // Veranstaltungen der nächsten 7 Tage
+	Service   float64        `json:"service"`   // Takt: Mittel der Relationen (0,1 … 1,5), gewichtet nach Nachfrage
+	Relations []RelationInfo `json:"relations"` // Takt je Ziel
+	Total     float64        `json:"total"`
+	ByDest    []WaitingDest  `json:"by_destination"`
+	PerDay    float64        `json:"per_day"`          // erwartete neue Fahrgäste je Tag bei heutiger Versorgung
+	Connect   Connectivity   `json:"connect"`          // Anbindung und Kapazität
+	Factor    float64        `json:"factor"`           // Nachfragefaktor gesamt (Versorgung × Bonus × Abzug)
+	Events    []EventInfo    `json:"events,omitempty"` // Veranstaltungen der nächsten 7 Tage
 }
 
 type WaitingDest struct {
@@ -358,7 +343,22 @@ type WaitingDest struct {
 func (e *Engine) WaitingAt(key string, now float64) Waiting {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	w := Waiting{Service: e.serviceLevel(key, now), Connect: e.connectivity(key, now), Factor: e.demandFactor(key, now)}
+	w := Waiting{Connect: e.connectivity(key, now)}
+	// Takt je Relation; „Takt“ der Station = Mittel der Relationen, gewichtet nach ihrer Nachfrage
+	w.Relations = e.relations(key, now)
+	base, weighted := 0.0, 0.0
+	for _, r := range w.Relations {
+		if r.Level > 0 {
+			base += r.Demand / r.Level
+		}
+		weighted += r.Demand
+		w.PerDay += r.Demand
+	}
+	w.Service = ServiceMin
+	if base > 0 {
+		w.Service = weighted / base
+	}
+	w.Factor = e.demandFactor(key, now) * w.Service
 	if n := e.nodes[key]; n != nil {
 		w.Events = UpcomingEvents(n.Venues, now, 7)
 	}
@@ -378,20 +378,15 @@ func (e *Engine) WaitingAt(key string, now float64) Waiting {
 		}
 	}
 	sort.Slice(w.ByDest, func(i, j int) bool { return w.ByDest[i].N > w.ByDest[j].N })
-	for _, pr := range e.reach[key] {
-		for p := range numPurposes {
-			w.PerDay += pr.daily[p] * w.Factor
-		}
-	}
 	return w
 }
 
 // ── Speichern und Laden ──────────────────────────────────────────────────────
 
 type Snapshot struct {
-	Pools   []SnapPool    `json:"pools"`
-	Service []SnapService `json:"service"`
-	Quality []SnapQuality `json:"quality,omitempty"`
+	Pools     []SnapPool     `json:"pools"`
+	Relations []SnapRelation `json:"relations,omitempty"` // Takt je Relation (takt.go)
+	Quality   []SnapQuality  `json:"quality,omitempty"`
 }
 
 type SnapPool struct {
@@ -400,12 +395,6 @@ type SnapPool struct {
 	Level int     `json:"l"`
 	W     float64 `json:"w"`
 	T     float64 `json:"ts"`
-}
-
-type SnapService struct {
-	Key string  `json:"k"`
-	D   float64 `json:"d"`
-	T   float64 `json:"ts"`
 }
 
 // Snapshot liefert den Zustand zum Speichern. Fast leere Umsteiger-Pools fallen weg.
@@ -428,12 +417,12 @@ func (e *Engine) Snapshot(now float64) Snapshot {
 			delete(e.pools, from)
 		}
 	}
-	for k, v := range e.service {
+	for k, v := range e.relService {
 		if v.D*math.Exp(-(now-v.T)/ServiceMemory) < 0.01 {
-			delete(e.service, k)
+			delete(e.relService, k)
 			continue
 		}
-		s.Service = append(s.Service, SnapService{k, v.D, v.T})
+		s.Relations = append(s.Relations, SnapRelation{k.From, k.To, v.D, v.T})
 	}
 	for k, q := range e.quality {
 		q.decay(now)
@@ -459,8 +448,8 @@ func (e *Engine) Restore(s Snapshot) {
 	for _, p := range s.Pools {
 		e.setPool(poolKey{p.From, p.To, p.Level}, &pool{W: p.W, T: p.T})
 	}
-	for _, v := range s.Service {
-		e.service[v.Key] = &service{D: v.D, T: v.T}
+	for _, v := range s.Relations {
+		e.relService[relKey{v.From, v.To}] = &service{D: v.D, T: v.T}
 	}
 	for _, v := range s.Quality {
 		served := v.Served

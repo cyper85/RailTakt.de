@@ -91,7 +91,56 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 ## 4. Züge
 
 - ✅ Züge werden aus **Einheiten** zusammengestellt: Loks, Triebzüge, Wagen, Steuerwagen
-  (aktuell 64 Typen bzw. Teile und 46 Vorlagen; die Güterwagen siehe Abschnitt 9).
+  (aktuell 100 Typen bzw. Teile und 74 Vorlagen; die Güterwagen siehe Abschnitt 9).
+- ✅ **Nur noch reale Personenfahrzeuge (Nov. 2026):** Einsteigerzug der Eisenbahn ist das
+  **Ferkeltaxi (DR VT 2.09)** – 13,55 m, 21,7 t, 132 kW, 90 km/h, 55 Sitzplätze, bis Doppeltraktion,
+  vierfacher Verschleiß wie T57/B57 (ersetzt den Schienenbus). Entfernt: Standard-Niederflur-
+  Straßenbahn samt Beiwagen und die Vorlagen „Regionalexpress (Wendezug)“ und „Intercity“. Der
+  allgemeine Diesel- bzw. Elektrotriebzug heißt jetzt nach seinem Vorbild **Alstom Coradia LINT 41
+  (BR 648)** bzw. **Stadler FLIRT** (gleiche Werte; LINT-Leistung auf reale 2 × 335 kW). Bestand wird
+  beim Serverstart übersetzt (`replacedUnits`: Schienenbus → Ferkeltaxi, Niederflurbahn → Variobahn).
+  Die allgemeinen Loks und Wagen (E-Lok Regional/Fernverkehr, Doppelstock-, Reisezugwagen) bleiben
+  als Bausteine.
+- ✅ **Regionalfahrzeuge (Nov. 2026):** Werte aus Hersteller-/Betreiberdaten, wo nicht belegt
+  Erfahrungswerte (im Code markiert).
+
+  | Fahrzeug | Bauart | Länge | Leistung | km/h | Freischaltung |
+  |---|---|---|---|---|---|
+  | Stadler Regio-Shuttle RS1 (BR 650) | einteilig, Diesel, bis 3-fach | 25,5 m | 514 kW | 120 | – |
+  | Alstom Coradia A TER (BR 641) | einteilig, Diesel, bis 3-fach | 28,9 m | 514 kW | 120 | – |
+  | Bombardier RegioSwinger (BR 612) | 2-teilig, Diesel, bis 3-fach | 51,75 m | 1.120 kW | 160 | – |
+  | Bombardier Talent 2 (BR 442) | 2- bis 6-teilig, Gelenk | 40,1–104,5 m | 2.880 kW (5-tlg.) | 160 | Elektro |
+  | Bombardier Talent 3 | 3- bis 6-teilig, Gelenk | 56,2–104,5 m | 2.020 kW (3-tlg.) | 160 | Elektro |
+  | Siemens Mireo | 3- bis 5-teilig, Gelenk | 69,9–116,5 m | 2.600 kW (3-tlg.) | 160 | Elektro |
+  | Siemens Mireo Plus B | 2-teilig, Akku | 46,6 m | 1.700 kW | 160 | Elektro |
+  | Twindexx Vario Mittel-/Steuerwagen | Doppelstock | 26,8 / 27,3 m | – | 160 | – |
+
+  Der Akkuzug (`Traction: "battery"`) fährt auch ohne Fahrdraht; seine Reichweite (~80–90 km)
+  bildet das Spiel noch nicht ab, ebenso wenig die Neigetechnik der BR 612. Vorlagen: je Länge,
+  dazu „Regionalexpress Twindexx Vario (Wendezug)“ (E-Lok + 4 Mittelwagen + Steuerwagen) und
+  „Regio-Shuttle RS1 in Doppeltraktion“. Die klassischen Doppelstockwagen gab es schon.
+- ✅ **Schnellzüge (Nov. 2026, Freischaltung „Schnellzüge“):**
+
+  | Fahrzeug | Bauart | Länge | Plätze | Leistung | km/h |
+  |---|---|---|---|---|---|
+  | Siemens ICE 4 (BR 412) | 7, 12 oder 13 Wagen, bis 2× 7-teilig | 201 / 345 / 374 m | 553–1.027 | 9,9 MW (12-tlg.) | 250 |
+  | Hitachi Frecciarossa 1000 | 8 Wagen, bis 2-fach | 202 m | ≈ 490 | 9,8 MW | 300 |
+  | Eurostar e320 (Siemens Velaro) | 16 Wagen | 398 m | ≈ 960 | 16 MW | 320 |
+  | Stadler Smile (SBB Giruno) | 11 Wagen, bis 2-fach | 202 m | ≈ 480 | 6 MW | 250 |
+  | Alstom TGV M (Duplex) | 2 Triebköpfe + 5/7/9 Doppelstock-Mittelwagen, bis 2-fach | 154–246 m | 560–1.010 | 8 MW | 320 |
+  | Talgo 230 | Gelenkwagenzug, 13 oder 17 Wagen + Lok (wie ICE L) | 190 / 242 m mit Lok | ≈ 455 / 595 | Lok | 230 |
+  | ÖBB Railjet | Taurus + 6 Wagen + Steuerwagen | 205 m | ≈ 410 | 6,4 MW | 230 |
+
+  Neue Loks: Siemens Vectron AC (BR 193) und Siemens Taurus (ÖBB 1116), je 6,4 MW, 230 km/h.
+  Neu im Modell: **Triebköpfe** (`PowerEnds`: nur die Endteile haben Antrieb und keine Plätze) und
+  **lokbespannte Gelenkwagenzüge** (`Hauled`: Wagen + Steuerwagen, eine gewöhnliche Lok darf davor).
+  Massen von TGV M und Talgo sowie die Railjet-Wagen sind Erfahrungswerte. „TGV M einfach und
+  duplex“: den TGV M gibt es nur als Doppelstockzug – „einfach“ ist hier die Einzeltraktion, dazu
+  eine Vorlage in Doppeltraktion (ebenso ICE 4 2× 7-teilig).
+- ✅ **Moderne Dieselloks:** Bombardier TRAXX P160 DE (BR 246: 2.200 kW, 84 t, 18,9 m, 160 km/h) und
+  die Zweikraftlok Siemens Vectron Dual Mode (BR 248: 2.400 kW, 90 t, 20 m, 160 km/h; `Traction:
+  "dual"` – braucht keinen Fahrdraht). Vorlagen „Regionalexpress Diesel (TRAXX P160 DE, Wendezug)“
+  und „Intercity mit Vectron Dual Mode“.
 - ✅ **Umbauen** (an-/abhängen, umsortieren), **Verkaufen** und **neue Züge** nur an einer Basis.
 - ✅ **Kaufen an der Basis:** Direkt in der Auswahl stehen nur wenige **fertige Züge** je Verkehrsart
   (Einsteiger und typische Züge, Feld `Shop` der Vorlage) und die eigene **Schnellauswahl** („Meine
@@ -112,7 +161,6 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 
   | Familie | Teile | Länge | Endteil |
   |---|---|---|---|
-  | Niederflur-Straßenbahn (generisch) | 3 / 5 | 30 / 46 m | wählbar |
   | Gotha G4-65 | 2 | 21,7 m | ohne Führerstand |
   | Tatra KT4D (bis 3-fach) | 2 | 19 m | ohne Führerstand |
   | Tatra KT8D5 (bis 2-fach) | 3 | 30,3 m | mit Führerstand |
@@ -121,8 +169,8 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Stadler Tango (bis 2-fach) | 3 / 5 | 28,2 / 46,2 m | wählbar |
   | Alstom Citadis (302 / 402) | 5 / 7 | 32,4 / 44 m | wählbar |
   | Alstom Flexity Classic (Dresden D8DD / D12DD) | 3 / 5 | 30 / 45 m | wählbar |
-  | Dieseltriebwagen (wie LINT 41, bis 3-fach) | 2 | 41,8 m | mit Führerstand |
-  | Elektrotriebzug (wie FLIRT, bis 2-fach) | 3–6 | 58,6–106,9 m | mit Führerstand |
+  | Alstom Coradia LINT 41 (BR 648, bis 3-fach) | 2 | 41,8 m | mit Führerstand |
+  | Stadler FLIRT (bis 2-fach) | 3–6 | 58,6–106,9 m | mit Führerstand |
 
   - Plätze, Masse, Leistung und Preis je Meter aus einer Referenzausführung verteilt.
   - **Endteil mit Führerstand** (Zweirichtung): −6 Sitz-, +3 Stehplätze, +20 % Preis, +0,5 t.
@@ -192,7 +240,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Spielzeit läuft 4× so schnell** wie echte Zeit, für alle gleich.
 - ✅ Live-Karte mit den Zügen aller Spieler, **Verfolgen-Kamera**, eigene Basen orange markiert.
 - ✅ **Einstieg:** Die erste Basis ist kostenlos, aber nur an einer kleinen Station (Klasse 6–7, Bahn
-  oder Straßenbahn) und kommt **mit einem Einsteigerzug** ihrer Verkehrsart (Schienenbus, Gotha
+  oder Straßenbahn) und kommt **mit einem Einsteigerzug** ihrer Verkehrsart (Ferkeltaxi DR VT 2.09, Gotha
   T57 bzw. Schmalspur-Triebwagen); das Startkapital von 20.000 € bleibt für weitere Züge,
   Basen und Gebühren → Zuglauf planen → losschicken (Trassengebühr vorher) → Rückfahrt planen.
   Kurze Hinweise im Reiter „Basen“.
@@ -246,7 +294,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 „Konto“. Regeln in `internal/game/economy.go`.
 
 **Ausgaben**
-- ✅ **Fahrzeuge** mit Neupreis je Einheit (Schienenbus 8.000 €, Elektrotriebzug 70.000 €, …).
+- ✅ **Fahrzeuge** mit Neupreis je Einheit (Ferkeltaxi 8.000 €, Stadler FLIRT 4-teilig 70.000 €, …).
   Umbauen: angehängte Fahrzeuge zum Neupreis, abgehängte bringen 60 %. Verkaufen (nur an der Basis):
   60 % des Neupreises.
 - ✅ **Basen** – Preis nach Größenklasse: Klasse 7: 5.000 € … Klasse 1: 400.000 € (Straßenbahn die
@@ -257,7 +305,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   vor dem Losschicken an.
   - Strecke: Zugkilometer × Streckensatz × Zugfaktor. Satz je km: Nebenbahn/unbekannt 1,20 €,
     Hauptbahn (`usage=main`) 2,00 €, ab 200 km/h 3,50 €, Schmalspur 0,80 €, Straßenbahn 0,60 €.
-    Zugfaktor = √(Masse / 100 t), mindestens 0,4 – ein Schienenbus zahlt gut die Hälfte, ein
+    Zugfaktor = √(Masse / 100 t), mindestens 0,4 – ein Ferkeltaxi zahlt knapp die Hälfte, ein
     Intercity etwa das Doppelte eines Regionaltriebzugs.
   - Stationsentgelt je Halt nach Größenklasse: Klasse 1: 40 € … Klasse 7: 0,50 € (Straßenbahn ein
     Fünftel). Große Bahnhöfe sind lukrativ, aber teuer.
@@ -277,7 +325,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
   | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis ab 80 % Zustand abwärts gehen von selbst in die Werkstatt |
 
-  Frei ohne Freischaltung: Einsteigerfahrzeuge, Diesellok, Dieseltriebwagen, Doppelstockwagen,
+  Frei ohne Freischaltung: Einsteigerfahrzeuge, Dieselloks (auch TRAXX P160 DE und Vectron Dual Mode), Dieseltriebwagen, Doppelstockwagen,
   Straßenbahn-Beiwagen, Schmalspur-Triebwagen und -Wagen.
 - ❓ Akkuzüge (neues Fahrzeug), höherer Tarif für Schnellzüge, Aufschlag für historische Züge – noch offen.
 
@@ -292,8 +340,8 @@ Einsteigerzug im regelmäßigen Betrieb fährt seinen Preis in **etwa 1–1,5 ec
 - Alte Straßenbahn (jetzt Gotha T57) auf Jenaer Linie 1 (Zwätzen–Lobeda und zurück, durchgehend): ≈ 525 € Gewinn je
   Fahrt, ≈ 25.000 € je Spieltag = **≈ 4.200 € je echter Stunde** → zweite Bahn (6.000 €) nach ~1,4 h.
 - Niederflur-Straßenbahn auf derselben Linie ≈ 6.100 € je echter Stunde.
-- Schienenbus auf einer 16-km-Nebenbahn mit Kleinstadt am Ende ≈ 580 € Fahrgeld je Fahrt.
-- Die ersten Fahrten bringen deutlich weniger (Versorgung beginnt bei 10 %).
+- Einsteiger-Triebwagen (damals Schienenbus) auf einer 16-km-Nebenbahn mit Kleinstadt am Ende ≈ 580 € Fahrgeld je Fahrt.
+- Die ersten Fahrten bringen deutlich weniger (der Takt einer neuen Verbindung beginnt bei 10 %).
 - Erste Fassung (0,60 € + 0,20 €/km) war zu knapp: ~1.200 € je Stunde, 5 Stunden bis zur zweiten Bahn.
 
 ## 7. Fahrgäste ✅
@@ -357,7 +405,7 @@ wie Bebra). Entschieden: **nur OSM**, damit es auch außerhalb Deutschlands funk
   Bahn-Schwellen wären fast alle Haltestellen Klasse 6–7 gewesen.
 
 Werte werden beim Import berechnet und im Netz-Inspektor prüfbar gemacht; im Spiel zeigt ein Klick
-auf eine Halteposition Größe, Versorgung, Anbindung, Kapazität und Wartende nach Ziel.
+auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende nach Ziel.
 
 **Erzeugung** ✅ (Gravitationsmodell, `internal/traffic`):
 
@@ -372,8 +420,24 @@ auf eine Halteposition Größe, Versorgung, Anbindung, Kapazität und Wartende n
   Die Spielzeit (4×) hat Wochentage: Tag 0 ist ein Montag; ein Spieltag dauert 6 echte Stunden.
 - ✅ **Entfernung:** sehr kurze Wege fährt kaum jemand mit der Bahn, lange werden seltener
   (Straßenbahn auf kürzere Wege abgestimmt).
-- ✅ **Versorgung:** anfangs 10 % des Möglichen; jede Abfahrt an der Station hebt sie, volle
-  Versorgung ab etwa 8 Abfahrten je Spieltag. Ohne Bedienung sinkt sie über einen Spieltag wieder.
+- ✅ **Takt je Relation** (Nov. 2026, ersetzt die frühere Versorgung je Station): Die Nachfrage
+  A → D hängt daran, wie oft ein Zug **direkt** von A nach D fährt – gleitende Zahl direkter
+  Abfahrten, klingt über einen Spieltag ab (`internal/traffic/takt.go`). Ein gespeicherter
+  Zuglauf, der kaum fährt, erzeugt kaum Fahrgäste; dichte Takte werden belohnt. Der Bonus wirkt nur
+  auf die **Menge** der Fahrgäste, nicht auf den Fahrpreis. Dazwischen linear (Betriebstag ≈ 16 h):
+
+  | direkte Abfahrten je Spieltag | Eisenbahn | Straßenbahn |
+  |---|---|---|
+  | nicht bedient | 10 % | 10 % |
+  | Grundtakt | 100 % ab 8 (2-h-Takt) | 100 % ab 16 (60-min-Takt) |
+  | dicht | 130 % bei 16 (60-min-Takt) | 130 % bei 48 (20-min-Takt) |
+  | sehr dicht | 150 % ab 32 (30-min-Takt) | 150 % ab 96 (10-min-Takt) |
+
+  Anlass: Ein selten gefahrener Zuglauf Erfurt Hbf → Erfurt Nord bekam die volle Nachfrage, weil
+  der Hbf durch andere Linien „voll versorgt“ war – die Wartenden stauten sich. Das Stationsfenster
+  zeigt den Takt je Ziel (Abfahrten/Tag und Faktor, schwach bediente markiert); „Takt“ in der
+  Zusammenfassung ist das Mittel, gewichtet nach Nachfrage. Beim ersten Start nach der Umstellung
+  wurden die Abfahrten des letzten Spieltags aus den gespeicherten Fahrten nachgetragen.
 - ✅ **Anbindung (Bonus bis +50 %):** Je mehr Ziele ein Halt direkt erreicht, desto mehr Fahrgäste
   entstehen dort insgesamt – was „genug“ ist, hängt von der eigenen Größenklasse ab. Halb zählt der
   **Anschluss** an größere Bahnhöfe, halb die **Breite** (Zahl der Ziele):
@@ -393,7 +457,7 @@ auf eine Halteposition Größe, Versorgung, Anbindung, Kapazität und Wartende n
   Nachfrage: × (1 − 0,6 · Anteil der Stehengelassenen), gleitend über etwa einen Spieltag – kommen
   wieder alle mit, erholt sie sich. Gemessen wird beim Einsteigen (wer zu diesem Zug wollte und
   nicht hineinpasste), nicht das bloße Verfallen: Das träfe auch seltene Takte, und die bestraft
-  schon die Versorgung. Das Stationsfenster zeigt alle Faktoren (Nachfrage ×…, aufklappbar).
+  schon der Takt. Das Stationsfenster zeigt alle Faktoren (Nachfrage ×…, aufklappbar).
   Beispiel (econsim, Jena Linie 1, 20-min-Takt): T57 +16 %, voll besetzt; 2× T4D + B4D +38 %.
 - ✅ **Bus-Zubringer (Bonus bis +40 %, fest je Station):** Wo Busse Gebiet abseits der Schiene
   erschließen, kommen mehr Fahrgäste zum Halt und fahren von dort mit dem Bus weiter – der Bonus
@@ -450,7 +514,7 @@ Zustand wird jede Minute und beim Beenden in der Datenbank gesichert.
 Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 
 - ✅ **Zustand** je Zug von 100 % abwärts; er sinkt mit jedem Kilometer: 0,05 %/km, alte
-  Einsteigerfahrzeuge (Schienenbus, Zweiachser) 0,2 %/km – eine Fahrt auf der Jenaer Linie kostet
+  Einsteigerfahrzeuge (Ferkeltaxi, Zweiachser T57/B57) 0,2 %/km – eine Fahrt auf der Jenaer Linie kostet
   sie gut 4 %.
 - ✅ **Störanfälligkeit** je km = 0,03 % + 0,8 % · (1 − Zustand)². Ein neuer Zug bleibt auf 22 km
   in etwa 1 % der Fahrten liegen, bei 50 % Zustand in 6 %, bei 20 % in 13 %.
@@ -475,6 +539,11 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 - ✅ **Nach Abschleppen oder Entstören** nehmen die anderen Fahrten ihre Wartehalte zurück, die noch vor
   ihnen liegen oder gerade laufen (gefahrene bleiben); die Neuplanung setzt nur dort wieder welche, wo
   noch ein Konflikt besteht. Entwicklerfunktion `POST /api/dev/replan` (DEV_MODE) macht dasselbe von Hand.
+- ✅ **Wartegrund sichtbar:** Jeder Wartehalt merkt sich die Fahrt, auf die er wartet (`Wait.By`,
+  im Profil `waits[].by`, bei späterer Abfahrt `delay_by`). Am Zug steht dann „wartet auf freie Strecke –
+  wartet auf „Zug X““, „– hinter liegengebliebenem Zug „X““ oder bei einer Kette wartender Züge
+  „– Stau hinter liegengebliebenem Zug „X““. Der liegengebliebene Zug selbst trägt auf der Karte
+  „⚠ Störung“.
 
 ## 9. Güterverkehr 🟡
 
@@ -504,6 +573,14 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 - Jena hat kaum gemappte Anschlussgleise (realistisch: wenig Güterverkehr); Schwerpunkte liegen
   um Saalfeld/Unterwellenborn, Erfurt, Eisenach, Nordhausen, Werra-Kalirevier und Leipzig/Halle.
 - 52 Gleisharfen (`railway=yard`) als mögliche Güterbahnhöfe / öffentliche Ladestellen.
+- ✅ **Abgetrennte Anschlüsse** (Nov. 2026): 24 von 471 Güterkunden lagen auf Gleisstücken ohne
+  Verbindung zum übrigen Netz (einzeln erfasste oder unterbrochene Anschlussgleise, z. B.
+  „Gewerbepark Tatzendpromenade“ in Jena, 99 m Gleis). Der Server markiert beim Laden des Netzes
+  Stationen, deren Gleisstück weniger als 3 Fahrgast-Haltepositionen hat (`Station.Isolated`,
+  Zusammenhang ungerichtet über die Pfade); solche Kunden bekommen keine Güter und erscheinen nicht.
+  Weichenrichtungen prüft das nicht – ein Anschluss, der nur mit Spitzkehre erreichbar ist, bleibt.
+  Der Import meldet dieselben Fälle im Inspector als Auffälligkeit **`freight_isolated`** (mit
+  Kundenname und Länge des Gleisstücks) – dort sieht man, wo in OSM ein Gleisstück fehlt.
 
 **Richtung (besprochen, Nov. 2026):**
 

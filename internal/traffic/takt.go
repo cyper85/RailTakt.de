@@ -1,0 +1,136 @@
+package traffic
+
+import (
+	"math"
+	"sort"
+)
+
+// Takt je Relation: Die Nachfrage A → D hängt daran, wie oft ein Zug direkt von A nach D fährt
+// (gleitende Zahl direkter Abfahrten, klingt über ServiceMemory ab). Ein gespeicherter Zuglauf,
+// der kaum fährt, erzeugt kaum Fahrgäste; ein dichter Takt bringt mehr als „voll“ – bis +50 %.
+// Der Bonus wirkt nur auf die Menge der Fahrgäste, nicht auf den Fahrpreis.
+//
+// Stützpunkte (direkte Abfahrten je Spieltag → Faktor), dazwischen linear; Betriebstag ≈ 16 h:
+//
+//	Eisenbahn:   0 → 10 %,  8 (2-h-Takt) → 100 %, 16 (60 min) → 130 %, 32 (30 min) → 150 %
+//	Straßenbahn: 0 → 10 %, 16 (60 min)   → 100 %, 48 (20 min) → 130 %, 96 (10 min) → 150 %
+var taktCurve = map[string][][2]float64{
+	"rail": {{0, ServiceMin}, {8, 1}, {16, 1.3}, {32, 1.5}},
+	"tram": {{0, ServiceMin}, {16, 1}, {48, 1.3}, {96, 1.5}},
+}
+
+type relKey struct{ From, To string }
+
+// taktLevel: Faktor für d direkte Abfahrten je Spieltag.
+func taktLevel(mode string, d float64) float64 {
+	pts, ok := taktCurve[mode]
+	if !ok {
+		pts = taktCurve["rail"]
+	}
+	if d <= 0 {
+		return pts[0][1]
+	}
+	for i := 1; i < len(pts); i++ {
+		if d <= pts[i][0] {
+			a, b := pts[i-1], pts[i]
+			return a[1] + (b[1]-a[1])*(d-a[0])/(b[0]-a[0])
+		}
+	}
+	return pts[len(pts)-1][1]
+}
+
+// relDepartures: direkte Abfahrten A → D (gleitend, etwa „je Spieltag“).
+func (e *Engine) relDepartures(from, to string, t float64) float64 {
+	s := e.relService[relKey{from, to}]
+	if s == nil {
+		return 0
+	}
+	return s.D * math.Exp(-(t-s.T)/ServiceMemory)
+}
+
+// relLevel: Takt-Faktor der Relation A → D (Verkehrsart der Startstation).
+func (e *Engine) relLevel(from, to string, t float64) float64 {
+	mode := "rail"
+	if n := e.nodes[from]; n != nil {
+		mode = n.Mode
+	}
+	return taktLevel(mode, e.relDepartures(from, to, t))
+}
+
+func (e *Engine) addRelDeparture(from, to string, t float64) {
+	k := relKey{from, to}
+	s := e.relService[k]
+	if s == nil {
+		s = &service{T: t}
+		e.relService[k] = s
+	}
+	if t < s.T { // nachgetragene ältere Abfahrt (SeedDeparture): schon abgeklungen zählen
+		s.D += math.Exp(-(s.T - t) / ServiceMemory)
+		return
+	}
+	s.D = s.D*math.Exp(-(t-s.T)/ServiceMemory) + 1
+	s.T = t
+}
+
+// RelationInfo: Takt einer Verbindung (für das Stationsfenster).
+type RelationInfo struct {
+	Key    string  `json:"key"`
+	Name   string  `json:"name"`
+	PerDay float64 `json:"per_day"` // direkte Abfahrten im letzten Spieltag (gleitend)
+	Level  float64 `json:"level"`   // Takt-Faktor 0,1 … 1,5
+	Demand float64 `json:"demand"`  // neue Fahrgäste je Tag auf dieser Verbindung
+}
+
+// relations: alle verbundenen Ziele einer Station mit Takt, nach Nachfrage sortiert.
+func (e *Engine) relations(key string, t float64) []RelationInfo {
+	station := e.demandFactor(key, t)
+	var out []RelationInfo
+	for dk, pr := range e.reach[key] {
+		lvl := e.relLevel(key, dk, t)
+		daily := 0.0
+		for p := range numPurposes {
+			daily += pr.daily[p]
+		}
+		name := dk
+		if d := e.nodes[dk]; d != nil {
+			name = d.Name
+		}
+		out = append(out, RelationInfo{Key: dk, Name: name, PerDay: e.relDepartures(key, dk, t), Level: lvl,
+			Demand: daily * station * lvl})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Demand != out[j].Demand {
+			return out[i].Demand > out[j].Demand
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+type SnapRelation struct {
+	From string  `json:"f"`
+	To   string  `json:"t"`
+	D    float64 `json:"d"`
+	T    float64 `json:"ts"`
+}
+
+// HasRelationService: Gibt es schon Takt-Daten je Relation? (Sonst nach einem Update aus den
+// letzten Fahrten nachtragen, siehe SeedDeparture.)
+func (e *Engine) HasRelationService() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.relService) > 0
+}
+
+// SeedDeparture trägt eine vergangene Abfahrt nach (Halt index einer Fahrt zur Spielzeit t) –
+// nur für den Takt je Relation, ohne Fahrgäste.
+func (e *Engine) SeedDeparture(halts []string, index int, t float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if index+1 >= len(halts) {
+		return
+	}
+	for _, d := range e.destinations(halts, index) {
+		e.addRelDeparture(halts[index], d, t)
+	}
+}

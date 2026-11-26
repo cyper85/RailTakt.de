@@ -40,8 +40,18 @@ func train(t *testing.T, preset string) Train {
 	return tr
 }
 
+// intercity: lokbespannter Fernzug wie die frühere Vorlage „Intercity“ (E-Lok + 8 Reisezugwagen).
+func intercity(t *testing.T) Train {
+	t.Helper()
+	tr, err := NewTrain(append([]string{"e_lok_fern"}, repeat("reisezugwagen", 8)...), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr
+}
+
 func TestTrainProperties(t *testing.T) {
-	rb, ic, re := train(t, "rb_et"), train(t, "ic"), train(t, "re_dosto")
+	rb, ic, re := train(t, "rb_et"), intercity(t), train(t, "re_twindexx")
 	if ic.Accel(10) >= rb.Accel(10) {
 		t.Errorf("IC (%.2f m/s²) sollte langsamer anfahren als RB (%.2f m/s²)", ic.Accel(10), rb.Accel(10))
 	}
@@ -100,7 +110,7 @@ func TestCheckRules(t *testing.T) {
 
 	// Fahrdraht
 	noWire := lineGraph("no", false)
-	if _, err := train(t, "ic").Check(noWire, r); err == nil || !strings.Contains(err.Error(), "Fahrdraht") {
+	if _, err := intercity(t).Check(noWire, r); err == nil || !strings.Contains(err.Error(), "Fahrdraht") {
 		t.Errorf("E-Lok auf Strecke ohne Fahrdraht: %v", err)
 	}
 	if _, err := train(t, "gueter_diesel").Check(noWire, r); err != nil {
@@ -115,18 +125,18 @@ func TestCheckRules(t *testing.T) {
 	// Wenden in B: Wendezug überall, lokbespannter Zug nur im Bahnhofsbereich (Lok umsetzen).
 	back := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 1, Dir: -1}}, Halts: []int{0, 1, 2}}
 	open, station := lineGraph("contact_line", false), lineGraph("contact_line", true)
-	if _, err := train(t, "re_dosto").Check(open, back); err != nil {
+	if _, err := train(t, "re_twindexx").Check(open, back); err != nil {
 		t.Errorf("Wendezug darf überall wenden: %v", err)
 	}
-	if _, err := train(t, "ic").Check(open, back); err == nil {
+	if _, err := intercity(t).Check(open, back); err == nil {
 		t.Error("IC ohne Steuerwagen durfte auf freier Strecke wenden")
 	}
-	revs, err := train(t, "ic").Check(station, back)
+	revs, err := intercity(t).Check(station, back)
 	if err != nil || len(revs) != 1 || !revs[0].RunAround {
 		t.Fatalf("IC im Bahnhofsbereich: revs=%+v err=%v – erwartet Umsetzen", revs, err)
 	}
 	// Umsetzen kostet Zeit, und am Wendepunkt steht der Zug.
-	ic := train(t, "ic")
+	ic := intercity(t)
 	prof := Compute(station, back, ic, revs)
 	if b := prof.Halts[1]; b.Dep-b.Arr < runAround-0.1 {
 		t.Errorf("Aufenthalt beim Umsetzen %.0f s, erwartet mindestens %.0f s", b.Dep-b.Arr, runAround)

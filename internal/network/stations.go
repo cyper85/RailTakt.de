@@ -32,6 +32,9 @@ type Station struct {
 	Kind          string
 	FreightCat    string
 	FreightAreaHa float64
+	// Isolated: Kein Gleis verbindet die Station mit dem übrigen Netz (z. B. ein einzeln erfasstes
+	// Anschlussgleis) – als Güterkunde nicht erreichbar, siehe markIsolated.
+	Isolated bool
 }
 
 // Venue ist ein Veranstaltungsort an einer Station.
@@ -130,3 +133,50 @@ func (g *Graph) HaltStations(r Route) []*Station {
 
 // Freight: Ist die Station ein Güterkunde (Ladestelle an einem Anschlussgleis)?
 func (s *Station) Freight() bool { return s != nil && s.Kind == "freight" }
+
+// isolatedMinStops: So viele Fahrgast-Haltepositionen braucht ein zusammenhängendes Gleisnetz,
+// damit es als befahrbar gilt. Kleinere Stücke sind einzeln erfasste Anschluss- oder
+// Werksgleise ohne Verbindung (in OSM unterbrochen oder abgebaut).
+const isolatedMinStops = 3
+
+// markIsolated markiert Stationen, deren Haltepositionen alle auf solchen Gleisstücken liegen.
+// Zusammenhang ungerichtet über die Pfade – Weichenrichtungen zählen hier nicht.
+func (g *Graph) markIsolated() {
+	comp := map[int64]int{}
+	adj := map[int64][]int64{}
+	for _, p := range g.Paths {
+		adj[p.From] = append(adj[p.From], p.To)
+		adj[p.To] = append(adj[p.To], p.From)
+	}
+	n := 0
+	for start := range adj {
+		if comp[start] != 0 {
+			continue
+		}
+		n++
+		comp[start] = n
+		for q := []int64{start}; len(q) > 0; q = q[1:] {
+			for _, y := range adj[q[0]] {
+				if comp[y] == 0 {
+					comp[y] = n
+					q = append(q, y)
+				}
+			}
+		}
+	}
+	passengers := map[int]int{}
+	for _, s := range g.Stops {
+		if st := g.Stations[s.Station]; st != nil && !st.Freight() {
+			passengers[comp[s.Node]]++
+		}
+	}
+	connected := map[int]bool{}
+	for _, s := range g.Stops {
+		if c := comp[s.Node]; c != 0 && passengers[c] >= isolatedMinStops {
+			connected[s.Station] = true
+		}
+	}
+	for id, st := range g.Stations {
+		st.Isolated = !connected[id]
+	}
+}

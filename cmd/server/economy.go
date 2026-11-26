@@ -51,6 +51,24 @@ func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*ec
 		return nil, err
 	}
 	log.Printf("Fahrgastmodell: %d gespeicherte Wartegruppen geladen", len(snap.Pools))
+	if !e.engine.HasRelationService() {
+		// Erster Start mit Takt je Relation: die Abfahrten des letzten Spieltags nachtragen,
+		// sonst fiele die Nachfrage überall auf die Grundnachfrage zurück.
+		since := time.Now().Add(-time.Duration(traffic.ServiceMemory / game.GameSpeed * float64(time.Second)))
+		runs, err := store.ListRunHaltsSince(ctx, pool, since)
+		if err != nil {
+			return nil, err
+		}
+		n := 0
+		for _, r := range runs {
+			start := game.GameTime(r.DepartedAt)
+			for i := 0; i < r.HaltsDone && i < len(r.HaltKeys) && i < len(r.HaltArr); i++ {
+				e.engine.SeedDeparture(r.HaltKeys, i, start+r.HaltArr[i])
+				n++
+			}
+		}
+		log.Printf("Fahrgastmodell: Takt je Relation aus %d Fahrten (%d Abfahrten) nachgetragen", len(runs), n)
+	}
 	return e, nil
 }
 
@@ -185,7 +203,7 @@ func trafficStations(g *network.Graph) []traffic.Station {
 func freightCustomers(g *network.Graph) []freight.Customer {
 	var out []freight.Customer
 	for _, s := range g.Stations {
-		if s.Freight() {
+		if s.Freight() && !s.Isolated { // ohne Gleisverbindung nicht erreichbar
 			out = append(out, freight.Customer{Key: s.Key, Name: s.Name, Category: s.FreightCat,
 				Lon: s.Lon, Lat: s.Lat, AreaHa: s.FreightAreaHa})
 		}

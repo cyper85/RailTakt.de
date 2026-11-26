@@ -630,7 +630,7 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
       `<div class="popup"><b>${esc(run.vehicle_name)}</b><br>
        <span class="muted">${esc(run.player_name)} · ${esc(run.route_name)}</span><br>
        Nächster Halt: ${esc(next)}<br>Ziel: ${esc(run.end_name)}, Ankunft in ${duration(live.remainingReal(run))}<br>
-       ${waitingState(run) ? `<div class="warn">${waitingState(run)}</div>` : ''}
+       ${waitingState(run) ? `<div class="warn">${esc(waitingState(run))}</div>` : ''}
        ${run.broken_since ? `<div class="error">⚠ Störung – der Zug steht${run.player_id === me?.player.id ? ' (entstören im Reiter Züge)' : ''}</div>` : ''}
        <div data-popup-load>${Math.round(run.on_board)} von ${run.capacity} Plätzen besetzt</div>
        <button class="link" data-popup-follow>${CAMERA} verfolgen</button>
@@ -673,7 +673,13 @@ function freightPopupHTML(f: api.FreightInfo): string {
 }
 
 /** Nachfragefaktoren einer Station: Takt-Versorgung, Anbindung und Bus-Zubringer (Bonus), Kapazität (Abzug). */
-function demandHTML(w: StationInfo['waiting'], bus: StationInfo['bus']): string {
+/** Takt-Stufen je Verkehrsart (wie taktCurve im Server). */
+const TAKT_HINT: Record<string, string> = {
+  rail: '100 % ab 2-h-Takt, 130 % im Stundentakt, 150 % ab 30-min-Takt',
+  tram: '100 % ab 60-min-Takt, 130 % im 20-min-Takt, 150 % ab 10-min-Takt',
+};
+
+function demandHTML(w: StationInfo['waiting'], bus: StationInfo['bus'], mode: string): string {
   const c = w.connect;
   const pct = (x: number) => `${Math.round(x * 100)} %`;
   const hubs = (c.hubs ?? [])
@@ -691,8 +697,16 @@ function demandHTML(w: StationInfo['waiting'], bus: StationInfo['bus']): string 
   const busLine = bus.lines
     ? `🚌 Bus-Zubringer ${bus.bonus > 0 ? `+${pct(bus.bonus)}` : '–'}: ${bus.lines} Buslinie${bus.lines === 1 ? '' : 'n'} in der Nähe, etwa ${num(bus.feeders)} Zubringer-Busse am Tag${bus.source === 'osm' ? ' (geschätzt aus OpenStreetMap)' : ''}`
     : '🚌 kein Bus in der Nähe';
+  // Takt je Ziel: die nachfragestärksten Verbindungen, schwach bediente markiert
+  const rels = (w.relations ?? []).slice(0, 8);
+  const full = (lvl: number) => (lvl >= 0.995 ? '' : 'warn');
+  const relRows = rels
+    .map((r) => `<span class="${full(r.level)}">${esc(r.name)}: ${r.per_day < 0.5 ? 'kaum bedient' : `${num(r.per_day)} Abfahrten/Tag`} · ${pct(r.level)}</span>`)
+    .join('<br>');
+  const more = (w.relations?.length ?? 0) > rels.length ? `<br>… und ${(w.relations?.length ?? 0) - rels.length} weitere Ziele` : '';
+  const takt = TAKT_HINT[mode] ?? TAKT_HINT.rail;
   return `<details class="demand"><summary class="muted">Nachfrage ×${(w.factor * (1 + bus.bonus)).toFixed(2)} · Takt ${pct(w.service)} · Anbindung ${pct(c.value)}${bus.bonus >= 0.005 ? ` · Bus +${pct(bus.bonus)}` : ''}${c.capacity < 0.995 ? ` · Kapazität −${pct(1 - c.capacity)}` : ''}</summary>
-    <div class="muted">Takt: Abfahrten im letzten Spieltag (8 = voll).<br>
+    <div class="muted">Takt je Ziel (direkte Abfahrten im letzten Spieltag; ${takt}):<br>${relRows || 'noch keine Verbindung'}${more}<br>
       Anbindung (bis +50 %): direkt erreichte Ziele ${c.dests} von ${c.need}<br>${hubs}${cap}<br>
       ${busLine}</div></details>`;
 }
@@ -748,7 +762,7 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
        Klasse ${info.size_class} (${SIZE_LABEL[info.size_class] ?? ''}) ·
        ${num(info.residents)} Einwohner · ${num(info.jobs)} Arbeitsplätze${info.leisure ? ` · Freizeit ${num(info.leisure)}` : ''}<br>
        <span class="muted">etwa ${num(w.per_day)} Fahrgäste am Tag</span>
-       ${demandHTML(w, info.bus)}
+       ${demandHTML(w, info.bus, info.mode)}
        ${eventsHTML(w.events ?? [])}
        ${isNight() ? `<div class="muted">🌙 ${NIGHT_HINT}</div>` : ''}
        ${dests.length
@@ -1443,7 +1457,7 @@ function vehicleDetailHTML(v: Vehicle): string {
     return `${head}${stripHTML(v.composition)}
       <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
         ${breakdownHTML(run)}
-        <br><span class="warn" data-wait-run="${run.id}">${waitingState(run)}</span>
+        <br><span class="warn" data-wait-run="${run.id}">${esc(waitingState(run))}</span>
         <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
         <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>
         <div data-load-detail="${run.id}" class="muted">Lade Fahrgäste …</div>` : '<span class="muted">unterwegs</span>'}</div>
@@ -1529,8 +1543,8 @@ function trainCheck(ids: string[]): string | null | 'loading' {
 // ── Fahrzeugkatalog im Editor: filterbare Liste statt Dropdown ─────────────────
 // Filter bleiben beim Neuzeichnen erhalten (und gelten für Umbau und Kauf gleichermaßen).
 const catFilter = { q: '', dir: '', maker: '', onlyOpen: false };
-const MAKERS = ['Gotha', 'Tatra', 'Stadler', 'Alstom'];
-const makerOf = (name: string) => MAKERS.find((m) => name.startsWith(m)) ?? 'Sonstige';
+const MAKERS = ['Gotha', 'Tatra', 'Stadler', 'Alstom', 'Bombardier', 'Siemens', 'Hitachi', 'Talgo', 'ÖBB'];
+const makerOf = (name: string) => MAKERS.find((m) => name.startsWith(m)) ?? MAKERS.find((m) => name.includes(m)) ?? 'Sonstige';
 
 /** Fahrtrichtung einer Einheit: both = Zweirichtung, one = Einrichtung, part = ohne Führerstand. */
 function unitDir(u: UnitType): { key: 'both' | 'one' | 'part'; label: string; title: string } {
@@ -1737,12 +1751,39 @@ function breakdownHTML(run: api.Run): string {
     <button data-fix="${run.id}" ${(run.fix_price ?? 0) > (me?.player.money ?? 0) ? 'disabled' : ''}>Entstören (${eur(run.fix_price ?? 0)})</button>`;
 }
 
+/** Worauf wartet ein Zug gerade? Fahrt-ID der blockierenden Fahrt oder 0. */
+function currentBlocker(run: api.Run): number {
+  if (run.broken_since) return 0;
+  const t = live.gameElapsed(run);
+  if (t < 0) return run.profile.delay_by ?? 0;
+  return run.profile.waits?.find((x) => t >= x.arr && t < x.arr + x.dur)?.by ?? 0;
+}
+
+/** Grund des Wartens: der blockierende Zug – liegt am Ende einer Wartekette ein Zug mit
+ *  Störung, wird der genannt (Stau). Klartext (für textContent; im HTML mit esc einsetzen). */
+function blockerText(run: api.Run): string {
+  let id = currentBlocker(run);
+  const first = live.runs.find((r) => r.id === id);
+  if (!first) return '';
+  for (let hops = 0; id && hops < 6; hops++) {
+    const r = live.runs.find((x) => x.id === id);
+    if (!r) break;
+    if (r.broken_since) {
+      return r === first ? `hinter liegengebliebenem Zug „${r.vehicle_name}“` : `Stau hinter liegengebliebenem Zug „${r.vehicle_name}“`;
+    }
+    id = currentBlocker(r);
+  }
+  return `wartet auf „${first.vehicle_name}“`;
+}
+
 function waitingState(run: api.Run): string {
   if (run.broken_since) return '';
   const t = live.gameElapsed(run);
-  if (t < 0) return `wartet auf freie Strecke – Abfahrt in ${duration(-t / clock.speed)}`;
+  const why = blockerText(run);
+  const reason = why ? ` – ${why}` : '';
+  if (t < 0) return `wartet auf freie Strecke${reason} – Abfahrt in ${duration(-t / clock.speed)}`;
   const w = run.profile.waits?.find((x) => t >= x.arr && t < x.arr + x.dur);
-  return w ? `wartet auf freie Strecke (noch ${duration((w.arr + w.dur - t) / clock.speed)})` : '';
+  return w ? `wartet auf freie Strecke${reason} (noch ${duration((w.arr + w.dur - t) / clock.speed)})` : '';
 }
 
 /** Umbaukosten wie auf dem Server: neue Fahrzeuge zum Neupreis, abgehängte bringen den Verkaufserlös. */

@@ -15,16 +15,26 @@ type svgStyle struct {
 }
 
 var familyStyles = map[string]svgStyle{
-	"tram":      {Body: "#fef3c7", Stripe: "#dc2626", Stroke: "#b45309"},
-	"kt4d":      {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
-	"kt8d5":     {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
-	"variobahn": {Body: "#f8fafc", Stripe: "#2563eb", Stroke: "#334155"},
-	"tina":      {Body: "#f8fafc", Stripe: "#16a34a", Stroke: "#334155"},
-	"tango":     {Body: "#f8fafc", Stripe: "#ea580c", Stroke: "#334155"},
-	"citadis":   {Body: "#e2e8f0", Stripe: "#475569", Stroke: "#334155"},
-	"flexity":   {Body: "#facc15", Stripe: "#1f2937", Stroke: "#334155"},
-	"vt_regio":  {Body: "#f3f4f6", Stripe: "#1e40af", Stroke: "#9ca3af", Rail: true},
-	"et_regio":  {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"kt4d":         {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
+	"kt8d5":        {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
+	"variobahn":    {Body: "#f8fafc", Stripe: "#2563eb", Stroke: "#334155"},
+	"tina":         {Body: "#f8fafc", Stripe: "#16a34a", Stroke: "#334155"},
+	"tango":        {Body: "#f8fafc", Stripe: "#ea580c", Stroke: "#334155"},
+	"citadis":      {Body: "#e2e8f0", Stripe: "#475569", Stroke: "#334155"},
+	"flexity":      {Body: "#facc15", Stripe: "#1f2937", Stroke: "#334155"},
+	"vt_regio":     {Body: "#f3f4f6", Stripe: "#1e40af", Stroke: "#9ca3af", Rail: true},
+	"et_regio":     {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"br612":        {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"talent2":      {Body: "#f3f4f6", Stripe: "#b91c1c", Stroke: "#9ca3af", Rail: true},
+	"talent3":      {Body: "#f3f4f6", Stripe: "#7c3aed", Stroke: "#9ca3af", Rail: true},
+	"mireo":        {Body: "#f3f4f6", Stripe: "#0e7490", Stroke: "#9ca3af", Rail: true},
+	"mireo_b":      {Body: "#f3f4f6", Stripe: "#65a30d", Stroke: "#9ca3af", Rail: true},
+	"ice4":         {Body: "#f8fafc", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"frecciarossa": {Body: "#c8102e", Stripe: "#374151", Stroke: "#7f1d1d", Rail: true},
+	"e320":         {Body: "#f3f4f6", Stripe: "#1e3a8a", Stroke: "#9ca3af", Rail: true},
+	"smile":        {Body: "#f3f4f6", Stripe: "#dc2626", Stroke: "#9ca3af", Rail: true},
+	"tgvm":         {Body: "#e5e7eb", Stripe: "#7c2d12", Stroke: "#6b7280", Rail: true},
+	"talgo230":     {Body: "#f8fafc", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
 }
 
 // ModuleSVGs liefert Dateiname → Inhalt für alle Teile mit eigener Grafik.
@@ -46,7 +56,7 @@ func ModuleSVGs() map[string]string {
 
 func moduleSVG(f artFamily, st svgStyle, u UnitType) string {
 	w, h := u.LengthM*10, u.WidthM*10
-	cabFront := u.Part == PartHead
+	cabFront := u.Part == PartHead && u.FrontCab()
 	cabRear := u.Part == PartTail && u.CabEnds == ""
 	jointFront := u.Part != PartHead // Faltenbalg rechts zum Teil davor
 	var b strings.Builder

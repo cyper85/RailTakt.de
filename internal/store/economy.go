@@ -242,3 +242,30 @@ func BookFreight(ctx context.Context, db Querier, playerID, runID int, amount in
 		playerID, amount, text, runID)
 	return err
 }
+
+// ListRunHaltsSince liefert Halte (Schlüssel, Ankunft ab Abfahrt, abgerechnete Halte) aller
+// Fahrten, die seit since abgefahren sind – zum Nachtragen des Takts je Relation.
+func ListRunHaltsSince(ctx context.Context, db Querier, since time.Time) ([]*PendingRun, error) {
+	rows, err := db.Query(ctx, `
+		SELECT id, departed_at, halt_keys, halts_done,
+		       (SELECT coalesce(json_agg((h->>'arr')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(profile->'halts') WITH ORDINALITY AS t(h, i))
+		FROM game.run
+		WHERE halt_keys IS NOT NULL AND departed_at >= $1`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*PendingRun
+	for rows.Next() {
+		r := &PendingRun{}
+		var keys, arr []byte
+		if err := rows.Scan(&r.ID, &r.DepartedAt, &keys, &r.HaltsDone, &arr); err != nil {
+			return nil, err
+		}
+		if err := unmarshalAll(keys, &r.HaltKeys, arr, &r.HaltArr); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

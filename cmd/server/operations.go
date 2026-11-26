@@ -234,7 +234,7 @@ func relaxWaits(g *network.Graph, active []*activeRun, now time.Time) {
 			case arr > t: // noch nicht erreicht: weglassen
 				changed = true
 			default: // läuft gerade: endet jetzt
-				keep = append(keep, game.Wait{D: w.D, Seconds: math.Max(1, t-arr)})
+				keep = append(keep, game.Wait{D: w.D, Seconds: math.Max(1, t-arr), By: w.By})
 				changed = true
 			}
 		}

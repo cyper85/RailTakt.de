@@ -280,7 +280,9 @@ var couplingRules = map[string]struct {
 	"gotha62": {MaxPowered: 2, MaxCars: 2},
 	"tatra4":  {MaxPowered: 2, MaxCars: 1}, // Großzug: 2 Triebwagen + 1 Beiwagen
 	"tatra6":  {MaxPowered: 2, MaxCars: 1},
-	"tram":    {MaxCars: 1},
+	"rs1":     {MaxPowered: 3},
+	"vt209":   {MaxPowered: 2},
+	"br641":   {MaxPowered: 3},
 }
 
 // checkCoupling: Fahrzeuge einer Kupplungsfamilie passen nur untereinander zusammen.
@@ -296,22 +298,27 @@ func checkCoupling(units []UnitType) error {
 		return nil
 	}
 	powered, cars := 0, 0
+	fam, articulated := familyByID(family)
 	for _, u := range units {
+		if u.Coupling != family && articulated && fam.Hauled && u.Kind == KindLoco && u.Coupling == "" {
+			continue // Wagenzug (Talgo): eine gewöhnliche Lok zieht ihn
+		}
 		if u.Coupling != family {
 			return fmt.Errorf("%s und %s lassen sich nicht kuppeln", units[0].Name, u.Name)
 		}
-		if u.Powered() {
+		switch {
+		case u.Part != "": // Teile eines Gelenkfahrzeugs zählt checkArticulated
+		case u.Powered():
 			powered++
-		} else {
+		default:
 			cars++
 		}
 	}
 	rule := couplingRules[family]
-	if f, ok := familyByID(family); ok {
-		if err := checkArticulated(f, units); err != nil {
+	if articulated {
+		if err := checkArticulated(fam, units); err != nil {
 			return err
 		}
-		powered = 0 // Gelenkfahrzeuge zählt checkArticulated
 	}
 	if rule.MaxPowered > 0 && powered > rule.MaxPowered {
 		return fmt.Errorf("höchstens %d Triebwagen in einem Zug", rule.MaxPowered)

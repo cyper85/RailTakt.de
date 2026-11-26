@@ -30,9 +30,9 @@ var Unlocks = []Unlock{
 	{ID: UnlockSchedule, Name: "Takt", Passengers: 1000,
 		Description: "Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 Stunden, Straßenbahn alle 10–480 Minuten (Spielzeit)."},
 	{ID: UnlockElectric, Name: "Elektrozüge", Price: 30000 * 100,
-		Description: "E-Loks für den Regionalverkehr, Elektrotriebzug und Niederflur-Straßenbahn."},
+		Description: "E-Loks für den Regionalverkehr, Elektro- und Akkutriebzüge (FLIRT, Talent, Mireo) und moderne Niederflur-Straßenbahnen."},
 	{ID: UnlockExpress, Name: "Schnellzüge", Price: 80000 * 100, Requires: []string{UnlockElectric},
-		Description: "Fernverkehrs-Lok und Reisezugwagen für über 160 km/h."},
+		Description: "Schnellzüge (ICE 4, TGV M, Frecciarossa, Eurostar, Smile, Talgo, Railjet), Fernverkehrsloks und Reisezugwagen über 160 km/h."},
 	{ID: UnlockHistoric, Name: "Historische Züge", Price: 40000 * 100,
 		Description: "Dampfloks für Sonderzüge – auch auf der Schmalspur."},
 	{ID: UnlockFreight, Name: "Güterverkehr", Price: 60000 * 100,
@@ -49,6 +49,7 @@ var Unlocks = []Unlock{
 var unitUnlock = map[string]string{
 	"e_lok_regio": UnlockElectric, // Gelenkfahrzeuge: Feld Unlock der Familie (modules.go)
 	"e_lok_fern":  UnlockExpress, "reisezugwagen": UnlockExpress,
+	"vectron_ac": UnlockExpress, "taurus": UnlockExpress, "rj_wagen": UnlockExpress, "rj_steuer": UnlockExpress,
 	"dampflok": UnlockHistoric, "schmalspur_dampf": UnlockHistoric,
 	"e_lok_gueter": UnlockFreight, "containerwagen": UnlockFreight, "kesselwagen": UnlockFreight, "schuettgutwagen": UnlockFreight,
 	"silowagen": UnlockFreight, "rungenwagen": UnlockFreight, "schiebewandwagen": UnlockFreight, "autowagen": UnlockFreight,

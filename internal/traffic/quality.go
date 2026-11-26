@@ -192,10 +192,11 @@ func classOf(n *node) int {
 	return n.Class
 }
 
-// demandFactor: Versorgung × Anbindungsbonus × Kapazitätsabzug.
+// demandFactor: Faktor der Station – Anbindungsbonus × Kapazitätsabzug. Der Takt wirkt je
+// Relation (relLevel in takt.go), nicht mehr je Station.
 func (e *Engine) demandFactor(key string, t float64) float64 {
 	c := e.connectivity(key, t)
-	return e.serviceLevel(key, t) * (1 + ConnectBonus*c.Value) * c.Capacity
+	return (1 + ConnectBonus*c.Value) * c.Capacity
 }
 
 // ── Speichern ────────────────────────────────────────────────────────────────

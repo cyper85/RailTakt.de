@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 189 30" width="189" height="30">
+  <title>Bombardier TRAXX P160 DE – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="187" height="28" fill="#c8102e" rx="5" stroke="#7f0a1d" stroke-width="1.5"/>
+  <rect x="22" y="6" width="145" height="18" fill="#6b7280" rx="2"/>
+  <rect x="70" y="9" width="30" height="12" fill="#4b5563" rx="1"/>
+  <circle cx="115" cy="15" r="4" fill="#111827"/>
+  <circle cx="128" cy="15" r="4" fill="#111827"/>
+  <rect x="45" y="10" width="14" height="10" fill="#9ca3af" rx="1"/>
+  <rect x="181" y="4" width="4" height="22" fill="#1f2937" rx="1.5"/>
+  <rect x="4" y="4" width="4" height="22" fill="#1f2937" rx="1.5"/>
+</svg>

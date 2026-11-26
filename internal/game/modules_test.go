@@ -3,6 +3,7 @@ package game
 import (
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -94,7 +95,7 @@ func TestLegacyExpansion(t *testing.T) {
 		t.Errorf("TrainName = %q", n)
 	}
 	vario, _ := familyByID("variobahn")
-	if s := (Train{Units: mustUnits(vario.Composition(7, false))}).Summary(); s != "Stadler Variobahn 7-teilig (Einrichtung)" {
+	if s := (Train{Units: mustUnits(vario.Composition(7, false))}).Summary(); s != "Stadler Variobahn (7-teilig, Einrichtung)" {
 		t.Errorf("Summary = %q", s)
 	}
 }
@@ -132,4 +133,49 @@ func TestPrintModules(t *testing.T) {
 		fmt.Fprintf(&b, "%-14s %-52s %5.1f m %3d Plätze %6d € shop=%v\n", p.ID, p.Name, tr.Length(), tr.Capacity(), tr.Price(), p.Shop)
 	}
 	t.Log("\n" + b.String())
+}
+
+// Zweikraftlok fährt auch ohne Fahrdraht, die TRAXX-Diesellok sowieso.
+func TestDieselAndDualModeLocos(t *testing.T) {
+	for _, id := range []string{"re_traxx", "ic_vectron_dm"} {
+		p, _ := PresetByID(id)
+		tr, err := NewTrain(p.Units, "")
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if tr.NeedsCatenary() {
+			t.Errorf("%s braucht angeblich Fahrdraht", id)
+		}
+		if tr.VmaxKmh() != 160 {
+			t.Errorf("%s: %v km/h", id, tr.VmaxKmh())
+		}
+	}
+}
+
+// Jede Vorlage muss ein gültiger Zug sein; alle Fahrzeuge haben eine Grafik.
+func TestAllPresetsBuild(t *testing.T) {
+	for _, p := range Presets {
+		if _, err := NewTrain(p.Units, "1435"); err != nil {
+			t.Errorf("Vorlage %s (%s): %v", p.ID, p.Name, err)
+		}
+	}
+	for _, u := range UnitTypes {
+		if _, err := os.Stat("../../frontend/public/units/" + u.Image + ".svg"); err != nil {
+			t.Errorf("%s: Grafik %s.svg fehlt", u.ID, u.Image)
+		}
+	}
+}
+
+// Akkutriebzug fährt ohne Fahrdraht; Talent 2 braucht ihn.
+func TestBatteryTrain(t *testing.T) {
+	b, _ := PresetByID("mireo_b")
+	e, _ := PresetByID("talent2")
+	tb, err1 := NewTrain(b.Units, "")
+	te, err2 := NewTrain(e.Units, "")
+	if err1 != nil || err2 != nil || tb.NeedsCatenary() || !te.NeedsCatenary() {
+		t.Errorf("Mireo Plus B %v/%v, Talent 2 %v/%v", err1, tb.NeedsCatenary(), err2, te.NeedsCatenary())
+	}
+	if n := TrainName(e.Units); n != "Bombardier Talent 2" {
+		t.Errorf("TrainName = %q", n)
+	}
 }

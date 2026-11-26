@@ -24,7 +24,7 @@ type UnitType struct {
 	Name     string   `json:"name"`
 	Kind     UnitKind `json:"kind"`
 	Mode     string   `json:"mode"`
-	Traction string   `json:"traction,omitempty"` // electric, diesel, steam (leer = ohne Antrieb)
+	Traction string   `json:"traction,omitempty"` // electric, diesel, dual (Zweikraft), battery (Akku), steam (leer = ohne Antrieb)
 	PowerKW  float64  `json:"power_kw,omitempty"`
 	MassT    float64  `json:"mass_t"`
 	LengthM  float64  `json:"length_m"`
@@ -70,23 +70,59 @@ var baseUnits = []UnitType{
 	// Eisenbahn – Loks
 	{ID: "e_lok_regio", Name: "E-Lok (Regionalverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 5600, MassT: 84, LengthM: 19, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Price: 45000, Image: "e_lok_regio"},
+	// Schnellfahr-E-Loks (230 km/h): Siemens Vectron AC (DB-Baureihe 193, zieht den Talgo 230 als
+	// ICE L) und Siemens Taurus (ÖBB 1116, Railjet).
+	{ID: "vectron_ac", Name: "Siemens Vectron AC (BR 193)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+		PowerKW: 6400, MassT: 90, LengthM: 18.98, WidthM: 3.0, VmaxKmh: 230, Railways: railways, Gauge: "1435", Price: 55000, Image: "vectron_ac"},
+	{ID: "taurus", Name: "Siemens Taurus (ÖBB 1116)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+		PowerKW: 6400, MassT: 86, LengthM: 19.28, WidthM: 3.0, VmaxKmh: 230, Railways: railways, Gauge: "1435", Price: 55000, Image: "taurus"},
 	{ID: "e_lok_fern", Name: "E-Lok (Fernverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 6400, MassT: 87, LengthM: 19, WidthM: 3.0, VmaxKmh: 220, Railways: railways, Gauge: "1435", Price: 60000, Image: "e_lok_fern"},
 	{ID: "e_lok_gueter", Name: "E-Lok (Güterverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 5600, MassT: 85, LengthM: 19, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Price: 45000, Image: "e_lok_gueter"},
 	{ID: "diesellok", Name: "Diesellok", Kind: KindLoco, Mode: ModeRail, Traction: "diesel",
 		PowerKW: 1850, MassT: 79, LengthM: 16.5, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Price: 25000, Image: "diesellok"},
+	// Moderne Streckendieselloks: Bombardier TRAXX P160 DE (DB-Baureihe 246, u. a. metronom) und die
+	// Zweikraftlok Siemens Vectron Dual Mode (Baureihe 248) – fährt unter Fahrdraht elektrisch, sonst
+	// mit Diesel, braucht also keinen Fahrdraht (Traction "dual").
+	{ID: "traxx_p160de", Name: "Bombardier TRAXX P160 DE (Diesellok)", Kind: KindLoco, Mode: ModeRail, Traction: "diesel",
+		PowerKW: 2200, MassT: 84, LengthM: 18.9, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Price: 40000, Image: "traxx_p160de"},
+	{ID: "vectron_dm", Name: "Siemens Vectron Dual Mode (Zweikraftlok)", Kind: KindLoco, Mode: ModeRail, Traction: "dual",
+		PowerKW: 2400, MassT: 90, LengthM: 19.98, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Price: 50000, Image: "vectron_dm"},
 	{ID: "dampflok", Name: "Dampflok mit Tender", Kind: KindLoco, Mode: ModeRail, Traction: "steam",
 		PowerKW: 1500, MassT: 110, LengthM: 23, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Price: 30000, Image: "dampflok"},
 	// Eisenbahn – Triebzüge (Diesel- und Elektrotriebzug: modules.go)
-	// Einsteigerfahrzeug: alt, langsam, leicht – kostet wenig Trassengebühr
-	{ID: "schienenbus", Name: "Schienenbus", Kind: KindMU, Mode: ModeRail, Traction: "diesel",
-		PowerKW: 300, MassT: 27, LengthM: 13.3, WidthM: 2.9, VmaxKmh: 90, Seats: 56, Standing: 40, Price: 8000, Railways: railways, Gauge: "1435", Image: "schienenbus"},
+	// Einsteigerfahrzeug: DR-Baureihe VT 2.09 („Ferkeltaxi“, später 771/772) – alt, langsam, leicht,
+	// kostet wenig Trassengebühr, verschleißt aber schnell. 13,55 m, 21,7 t, 132 kW (180 PS), 90 km/h,
+	// 55 Sitzplätze; in Doppeltraktion möglich. (Ersetzt den früheren Schienenbus.)
+	{ID: "ferkeltaxi", Name: "Ferkeltaxi (DR VT 2.09)", Kind: KindMU, Mode: ModeRail, Traction: "diesel", Coupling: "vt209",
+		PowerKW: 132, MassT: 21.7, LengthM: 13.55, WidthM: 2.9, VmaxKmh: 90, Seats: 55, Standing: 35, Price: 8000, Railways: railways, Gauge: "1435", Image: "ferkeltaxi"},
+	// Einteilige Regionaltriebwagen (Diesel), bis Dreifachtraktion:
+	// Stadler Regio-Shuttle RS1 (DB-Baureihe 650): 514 kW, 120 km/h; Länge ≈ 25,5 m, Masse ≈ 40 t,
+	// ≈ 70 Sitzplätze (Länge/Masse/Plätze Erfahrungswerte).
+	{ID: "rs1", Name: "Stadler Regio-Shuttle RS1 (BR 650)", Kind: KindMU, Mode: ModeRail, Traction: "diesel", Coupling: "rs1",
+		PowerKW: 514, MassT: 40, LengthM: 25.5, WidthM: 2.9, VmaxKmh: 120, Seats: 70, Standing: 60, Price: 18000, Railways: railways, Gauge: "1435", Image: "rs1"},
+	// Alstom Coradia A TER (DB-Baureihe 641, „Walfisch“): 80 Plätze; Länge ≈ 28,9 m, Masse ≈ 48 t,
+	// 2 × 257 kW, 120 km/h (Erfahrungswerte).
+	{ID: "br641", Name: "Alstom Coradia A TER (BR 641)", Kind: KindMU, Mode: ModeRail, Traction: "diesel", Coupling: "br641",
+		PowerKW: 514, MassT: 48, LengthM: 28.9, WidthM: 2.9, VmaxKmh: 120, Seats: 80, Standing: 60, Price: 20000, Railways: railways, Gauge: "1435", Image: "br641"},
 	// Eisenbahn – Personenwagen
 	{ID: "dosto", Name: "Doppelstockwagen", Kind: KindCar, Mode: ModeRail,
 		MassT: 50, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 120, Railways: railways, Gauge: "1435", Standing: 40, Price: 18000, Image: "dosto"},
 	{ID: "dosto_steuer", Name: "Doppelstock-Steuerwagen", Kind: KindControl, Mode: ModeRail,
 		MassT: 52, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 100, Railways: railways, Gauge: "1435", Standing: 30, Price: 24000, Image: "dosto_steuer"},
+	// Bombardier Twindexx Vario (DB-Doppelstockwagen der neuen Generation, bis 160 km/h im Regel-
+	// betrieb): Mittelwagen und Steuerwagen; Längen, Massen und Plätze Erfahrungswerte.
+	{ID: "twindexx_mittel", Name: "Bombardier Twindexx Vario – Mittelwagen", Kind: KindCar, Mode: ModeRail,
+		MassT: 50, LengthM: 26.8, WidthM: 2.8, VmaxKmh: 160, Seats: 120, Railways: railways, Gauge: "1435", Standing: 60, Price: 22000, Image: "twindexx_mittel"},
+	{ID: "twindexx_steuer", Name: "Bombardier Twindexx Vario – Steuerwagen", Kind: KindControl, Mode: ModeRail,
+		MassT: 55, LengthM: 27.3, WidthM: 2.8, VmaxKmh: 160, Seats: 90, Railways: railways, Gauge: "1435", Standing: 50, Price: 28000, Image: "twindexx_steuer"},
+	// ÖBB Railjet: 7 Wagen (davon ein Steuerwagen), 205 m mit Lok, 408 Sitzplätze, 230 km/h;
+	// Längen und Massen Erfahrungswerte.
+	{ID: "rj_wagen", Name: "ÖBB Railjet – Wagen", Kind: KindCar, Mode: ModeRail,
+		MassT: 46, LengthM: 26.5, WidthM: 2.8, VmaxKmh: 230, Seats: 62, Railways: railways, Gauge: "1435", Standing: 10, Price: 15000, Image: "rj_wagen"},
+	{ID: "rj_steuer", Name: "ÖBB Railjet – Steuerwagen", Kind: KindControl, Mode: ModeRail,
+		MassT: 50, LengthM: 27.3, WidthM: 2.8, VmaxKmh: 230, Seats: 36, Railways: railways, Gauge: "1435", Standing: 10, Price: 22000, Image: "rj_steuer"},
 	{ID: "reisezugwagen", Name: "Reisezugwagen", Kind: KindCar, Mode: ModeRail,
 		MassT: 45, LengthM: 26.4, WidthM: 2.8, VmaxKmh: 200, Seats: 70, Railways: railways, Gauge: "1435", Standing: 10, Price: 12000, Image: "reisezugwagen"},
 	// Eisenbahn – Güterwagen (beladen)
@@ -104,10 +140,6 @@ var baseUnits = []UnitType{
 		MassT: 60, LengthM: 23, WidthM: 2.9, VmaxKmh: 120, Railways: railways, Gauge: "1435", Price: 7000, Image: "schiebewandwagen", Cargo: "stueck"},
 	{ID: "autowagen", Name: "Autotransportwagen", Kind: KindCar, Mode: ModeRail,
 		MassT: 45, LengthM: 27, WidthM: 3.0, VmaxKmh: 120, Railways: railways, Gauge: "1435", Price: 8000, Image: "autowagen", Cargo: "auto"},
-
-	// Straßenbahn
-	{ID: "tram_beiwagen", Name: "Straßenbahn-Beiwagen", Kind: KindCar, Mode: ModeTram, Coupling: "tram",
-		MassT: 15, LengthM: 15, WidthM: 2.3, VmaxKmh: 70, Seats: 40, Railways: tramways, Standing: 60, Price: 8000, Image: "tram_beiwagen"},
 
 	// Gothawagen (VEB Waggonbau Gotha, in Thüringen u. a. in Erfurt, Gera, Gotha, Jena, Nordhausen).
 	// Werte nach Wikipedia; wo dort nichts steht (Stehplätze T4-62/B4-62, Leistung T4-62), geschätzt.
@@ -175,13 +207,22 @@ func repeat(id string, n int) []string {
 
 // Presets: feste Vorlagen, je Gelenkfahrzeug-Familie alle realen Ausführungen (modules.go) und
 // einige Mehrfachtraktionen.
-var Presets = slices.Concat(basePresets, familyPresets(), extraPresets())
+var Presets = slices.Concat(basePresets, familyPresets(), extraPresets(), expressPresets())
 
 var basePresets = []Preset{
-	{ID: "schienenbus", Name: "Schienenbus (Einsteiger)", Mode: ModeRail, Shop: true, Units: []string{"schienenbus"}},
-	{ID: "re_dosto", Name: "Regionalexpress (Wendezug)", Mode: ModeRail,
-		Units: append(append([]string{"e_lok_regio"}, repeat("dosto", 4)...), "dosto_steuer")},
-	{ID: "ic", Name: "Intercity", Mode: ModeRail, Units: append([]string{"e_lok_fern"}, repeat("reisezugwagen", 8)...)},
+	{ID: "ferkeltaxi", Name: "Ferkeltaxi (DR VT 2.09, Einsteiger)", Mode: ModeRail, Shop: true, Units: []string{"ferkeltaxi"}},
+	{ID: "ferkeltaxi_doppel", Name: "Ferkeltaxi in Doppeltraktion", Mode: ModeRail, Units: []string{"ferkeltaxi", "ferkeltaxi"}},
+	{ID: "re_traxx", Name: "Regionalexpress Diesel (TRAXX P160 DE, Wendezug)", Mode: ModeRail,
+		Units: append(append([]string{"traxx_p160de"}, repeat("dosto", 4)...), "dosto_steuer")},
+	{ID: "re_twindexx", Name: "Regionalexpress Twindexx Vario (Wendezug)", Mode: ModeRail,
+		Units: append(append([]string{"e_lok_regio"}, repeat("twindexx_mittel", 4)...), "twindexx_steuer")},
+	{ID: "rs1", Name: "Stadler Regio-Shuttle RS1 (BR 650)", Mode: ModeRail, Units: []string{"rs1"}},
+	{ID: "rs1_doppel", Name: "Regio-Shuttle RS1 in Doppeltraktion", Mode: ModeRail, Units: []string{"rs1", "rs1"}},
+	{ID: "br641", Name: "Alstom Coradia A TER (BR 641)", Mode: ModeRail, Units: []string{"br641"}},
+	{ID: "railjet", Name: "ÖBB Railjet", Mode: ModeRail,
+		Units: append(append([]string{"taurus"}, repeat("rj_wagen", 6)...), "rj_steuer")},
+	{ID: "ic_vectron_dm", Name: "Intercity mit Vectron Dual Mode", Mode: ModeRail,
+		Units: append([]string{"vectron_dm"}, repeat("reisezugwagen", 6)...)},
 	{ID: "gueter_container", Name: "Containerzug", Mode: ModeRail, Units: append([]string{"e_lok_gueter"}, repeat("containerwagen", 20)...)},
 	{ID: "gueter_diesel", Name: "Güterzug (Diesel)", Mode: ModeRail, Shop: true,
 		Units: append(append([]string{"diesellok"}, repeat("kesselwagen", 6)...), repeat("schuettgutwagen", 6)...)},
@@ -213,9 +254,8 @@ func legacyComposition(typeID string) []string {
 	switch typeID {
 	case "regio":
 		return []string{"et_regio"}
-	case "ic":
-		p, _ := PresetByID("ic")
-		return p.Units
+	case "ic": // frühere Vorlage „Intercity“
+		return append([]string{"e_lok_fern"}, repeat("reisezugwagen", 8)...)
 	case "freight":
 		p, _ := PresetByID("gueter_diesel")
 		return p.Units

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 273 28" width="273" height="28">
+  <title>ÖBB Railjet Steuerwagen – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="271" height="26" fill="#4b5563" rx="5" stroke="#1f2937" stroke-width="1.5"/>
+  <rect x="4" y="3" width="235" height="3" fill="#b91c1c"/>
+  <rect x="4" y="22" width="235" height="3" fill="#b91c1c"/>
+  <rect x="239" y="1" width="33" height="26" fill="#b91c1c" rx="11"/>
+  <rect x="20" y="9" width="210" height="10" fill="#6b7280" rx="2"/>
+  <rect x="266" y="4" width="4" height="20" fill="#1f2937" rx="1.5"/>
+</svg>
