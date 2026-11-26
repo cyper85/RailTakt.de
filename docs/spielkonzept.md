@@ -33,6 +33,12 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Gleise projiziert → Bahnhofspunkt auf nahe Streckengleise (gleiche Gleisart).
   Sonderfälle: Bus-`stop_area`s, falsch getaggte Bussteige, Duplikate gleichen Namens, benachbarte
   Stationen werden erkannt.
+- ✅ **Gleisnummern** der Haltepositionen aus `railway:track_ref` oder `local_ref`; steht sie nur in
+  `ref` (sieht aus wie ein Gleis: „2“, „12a“), wird sie übernommen – das betrifft gut 800 Bahn-
+  Haltepositionen (z. B. Jena West Gleis 2). Der Netz-Inspektor meldet das als Auffälligkeit
+  `track_ref_in_ref` (in OSM besser `local_ref`), außerdem `track_ref_missing`: Halteposition ohne
+  Gleisnummer, obwohl andere desselben Bahnhofs eine haben (Haltepunkte an einem Gleis mit je einer
+  Halteposition pro Richtung brauchen keine und werden nicht gemeldet).
 - ✅ **Gleichnamige Stationen** derselben Verkehrs- und Gleisart bis 300 m Abstand werden eine
   Station (wie der Umsteigeradius) – typisch je Fahrtrichtung ein eigener Haltestellenbereich
   (Erfurt Universität 106 m, Baumerstraße 138 m; im Netz 39 solche Paare). Sonst bekäme jede
@@ -94,6 +100,23 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Preis. Aus dem Editor kauft man direkt (er bleibt für weitere Käufe offen) oder speichert die
   Zusammenstellung als Schnellauswahl (`game.player_preset`, höchstens 40, nur für den Spieler selbst
   sichtbar; auch aus dem Umbau-Editor). Die übrigen Vorlagen bleiben für die Zugnamen.
+- ✅ **Fahrzeugkatalog im Editor** (Kauf und Umbau): scrollbare Liste statt Dropdown – oben die
+  Vorlagen (ganzer Zug, „übernehmen“), darunter die einzelnen Fahrzeuge mit Draufsicht, Kennzahlen und
+  Knöpfen „◀ +“ / „+ ▶“ (vorne/hinten anhängen). Kennzeichen: **↔ Zweirichtung**, **→ Einrichtung**,
+  Beiwagen/Wagen/Teil ohne Führerstand, Lok, Steuerwagen; je Zug **↔ wendefähig** bzw. **→ nur
+  Wendeschleifen** (Eisenbahn: Wendezug / Lok muss umsetzen) – auch in der Schnellkauf-Auswahl der
+  Basis. Filter: Suche, Richtung, Hersteller, nur verfügbare (bleiben beim Neuzeichnen erhalten).
+- 🔜 **Gelenkfahrzeuge aus Modulen** (beschlossen, noch nicht gebaut): lange Niederflurbahnen
+  (Variobahn, Citadis, Flexity, Tina, Tango), KT4D (2 Hälften), KT8D5 (3 Teile), Regio-Diesel-
+  (2 Teile, Jakobs-Drehgestell) und -Elektrotriebwagen (3–5 Teile) bestehen aus Kopf-, Mittel- und
+  Endmodulen; die Karte zeichnet jedes Modul einzeln (Gelenke → „Wurm“ in Kurven).
+  - **Reale Längen** je Familie als Vorgabe (z. B. Variobahn 3-/5-/7-teilig).
+  - **Endmodul** mit Führerstand (Zweirichtung: etwas weniger Sitz-, mehr Stehplätze, teurer) oder
+    ohne (Einrichtung). Türseiten/Bahnsteigseite bilden wir bewusst nicht ab.
+  - Bestandsfahrzeuge werden einmalig umgestellt (gleiche Länge/Plätze; Tina/Flexity → Endmodul ohne
+    Führerstand).
+  - **Umbau** an der Basis (nicht im Umlauf): Module dazu (Modulpreis + pauschale Werkstattgebühr),
+    heraus (Restwert wie beim Verkauf), Endmodul tauschen.
 - ✅ **Basen-Übersicht:** Jede Basis ist einklappbar (bei einer Basis offen); die Kaufauswahl merkt
   sich je Basis den zuletzt gewählten Zug.
 - ✅ **Zugnamen** folgen der Zusammenstellung: Name der passenden Vorlage, sonst die Fahrzeuge kurz
@@ -159,8 +182,24 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   wird gebucht und bezahlt wie von Hand; fehlt Geld, Zug oder Trasse, fällt sie aus (Protokoll im
   Reiter „Takt“). Verpasste Abfahrten werden nicht nachgeholt. Züge im Umlauf lassen sich nicht von
   Hand losschicken.
+  - ✅ **Übergänge zwischen Zugläufen:** Der nächste Zuglauf muss vom Endpunkt des vorigen aus
+    wirklich fahrbar sein, sonst ließe sich das Wendeverbot umgehen (Zuglauf bis zur Haltestelle,
+    nächster Zuglauf in Gegenrichtung oder vom Gegengleis). Je Übergang und Zug:
+    - gleicher Punkt, gleiche Richtung → ohne Zuschlag;
+    - Verbindungsfahrt ohne Wenden (z. B. durch eine Wendeschleife, bis 1 km) → Fahrzeit dieser Fahrt
+      mit Anfahren und Bremsen;
+    - Wenden am Endpunkt (ggf. mit anschließender Verbindungsfahrt) → nur, wenn der Zug dort wenden
+      darf (wie im Zuglauf: Straßenbahn nur mit Führerstand hinten, Eisenbahn ohne Steuerwagen nur im
+      Bahnhofsbereich); Zuschlag 2 min für den Führerstandswechsel (abrüsten, ums Fahrzeug, aufrüsten)
+      bzw. 8 min für das Umsetzen der Lok;
+    - „Gleis egal“ am Endpunkt bzw. Start im Bahnhofsbereich → das Gleis wählt erst die Buchung, der
+      Übergang zählt als Wenden im Bahnhof;
+    - sonst (Sprung aufs Gegengleis, Wenden ohne Wendemöglichkeit) → Umlauf lässt sich nicht speichern.
+    Im Betrieb fährt der Zug erst nach Ankunft + Übergangszeit weiter. Bestehende Umläufe, deren
+    Übergang nicht passt, fahren nicht mehr weiter (Grund im Protokoll), bis sie angepasst sind. Die
+    Verbindungsfahrt selbst wird (noch) nicht gebucht oder gezeichnet – der Zug steht dafür am Endpunkt.
   - ✅ **Genug Züge:** Umlaufzeit = Summe der Fahrzeiten aller Zugläufe (langsamster Zug, mit Halte-
-    und Wendezeiten). Der Takt braucht mindestens ⌈Umlaufzeit / Takt⌉ Züge (54 min Umlauf bei
+    und Wendezeiten) plus die Übergänge. Der Takt braucht mindestens ⌈Umlaufzeit / Takt⌉ Züge (54 min Umlauf bei
     30-min-Takt → 2 Züge). Das Formular zeigt es live an, mit zu wenigen Zügen lässt sich nicht speichern.
   - ✅ **Übersicht:** Der Reiter Takt zeigt eine kompakte Liste (Name, Takt, nächste Abfahrt, Zahl der
     Züge, ⚠ bei Problemen); ein Klick öffnet das Seitenfenster mit Zugläufen, Zügen, Protokoll und

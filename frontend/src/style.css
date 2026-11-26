@@ -179,3 +179,28 @@ ul.preset-list li { display: flex; justify-content: space-between; align-items: 
 
 /* Veranstaltungen im Stationsfenster */
 .popup .events { margin: 4px 0; padding: 4px 6px; border-left: 3px solid var(--accent); background: rgba(29, 78, 216, .05); }
+
+/* Fahrzeugkatalog im Zug-Editor (filterbare Liste) */
+.catalog { border: 1px solid var(--border); border-radius: 8px; }
+.cat-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px; border-bottom: 1px solid var(--border); }
+.cat-filter input[type=search] { flex: 1 1 120px; min-width: 0; font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.cat-filter label { display: inline-flex; align-items: center; gap: 3px; }
+.cat-scroll { max-height: 320px; overflow-y: auto; }
+.cat-head { position: sticky; top: 0; background: var(--bg); font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--border); z-index: 1; }
+ul.cat-list { list-style: none; margin: 0; padding: 0; }
+li.cat-row { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+li.cat-row.locked { opacity: .55; }
+li.cat-row .cat-img { overflow: hidden; display: flex; align-items: center; }
+li.cat-row .cat-img img { max-width: 110px; height: auto; }
+li.cat-row .cat-img .strip { padding: 0; gap: 1px; overflow: hidden; }
+li.cat-row .cat-add { display: flex; gap: 2px; white-space: nowrap; }
+li.cat-row .cat-add .icon { border: 1px solid var(--border); border-radius: 5px; color: inherit; font-size: 12px; }
+.badge.dir-both { background: #dcfce7; color: #166534; border-color: #86efac; }
+.badge.dir-one { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+.badge.dir-part { background: #f3f4f6; color: #4b5563; border-color: #d1d5db; }
+.spec { margin: 2px 0 6px; }
+#dialog:has(.catalog) { width: 500px; }
+@media (max-width: 640px) { #dialog:has(.catalog) { width: auto; } }
+li.cat-row .cat-add button { font-size: 12px; padding: 2px 7px; }
+li.cat-row[hidden], .cat-list[hidden], .cat-head[hidden] { display: none; }

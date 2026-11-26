@@ -9,7 +9,9 @@ import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 
-const OPTION_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
+// Farben der Planer-Optionen: rot, blau, grün, orange, violett, türkis, rosa, senf, braun, hellgrün.
+// Ab der 11. Option wiederholen sie sich gestrichelt (siehe optionStyle).
+const OPTION_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#ea580c', '#7c3aed', '#0891b2', '#f472b6', '#ca8a04', '#92400e', '#84cc16'];
 const RAILWAY_COLORS: Record<string, string> = {
   rail: '#4b5563',
   light_rail: '#7c3aed',
@@ -39,7 +41,6 @@ const goods = new Map<string, api.Good>();
 let editing: { vehicleId: number; units: string[]; baseId?: number } | null = null;
 let myPresets: api.PlayerPreset[] | null = null; // eigene Schnellauswahl (null = neu laden)
 const trainChecks = new Map<string, string | null | 'loading'>(); // Prüfergebnis je Zusammenstellung
-let addUnitChoice = ''; // zuletzt gewähltes Fahrzeug im Umbau-Dropdown (bleibt nach dem Anhängen stehen)
 
 // Draufsichten: SVGs werden einmal mit PPM Pixeln je Meter gerastert und dann von der
 // Zeichenfläche (overlay.ts) maßstäblich auf die Karte gezeichnet.
@@ -147,6 +148,23 @@ let account: api.AccountInfo | null = null;
 
 /** Seitenfenster zeichnen: Nutzerkonto oder Detailansicht eines Zuges (oder schließen). */
 function renderDialog() {
+  // Scrollstand (Fenster, Katalogliste) und Fokus im Suchfeld über das Neuzeichnen retten
+  const scrolls = new Map<string, number>([['', dialog.scrollTop]]);
+  dialog.querySelectorAll<HTMLElement>('[data-keep-scroll]').forEach((el) => scrolls.set(el.dataset.keepScroll!, el.scrollTop));
+  const focused = document.activeElement instanceof HTMLInputElement && dialog.contains(document.activeElement)
+    ? { sel: document.activeElement.matches('[data-cat-q]') ? '[data-cat-q]' : '', pos: document.activeElement.selectionStart }
+    : null;
+  renderDialogContent();
+  dialog.scrollTop = scrolls.get('') ?? 0;
+  dialog.querySelectorAll<HTMLElement>('[data-keep-scroll]').forEach((el) => (el.scrollTop = scrolls.get(el.dataset.keepScroll!) ?? 0));
+  if (focused?.sel) {
+    const el = dialog.querySelector<HTMLInputElement>(focused.sel);
+    el?.focus();
+    if (el && focused.pos !== null) el.setSelectionRange(focused.pos, focused.pos);
+  }
+}
+
+function renderDialogContent() {
   if (accountOpen && me) {
     dialog.hidden = false;
     dialog.innerHTML = accountPageHTML();
@@ -366,8 +384,27 @@ function destListHTML(list: api.DestCount[], total: number, what: string): strin
     if (what === 'warten') return '<div class="muted">Gerade wartet kaum jemand.</div>';
     return `<div class="muted">${total >= 0.5 ? 'Fahrgäste mit vielen verschiedenen Zielen (je weniger als einer).' : 'Der Zug ist leer.'}</div>`;
   }
-  return `<div class="waiting"><b>${num(total)} ${what}</b>
-    <div class="dest-list">${list.map((d) => `<div><span>→ ${esc(d.name)}</span><b>${num(d.n)}</b></div>`).join('')}</div></div>`;
+  const shown = roundToTotal(list, total);
+  return `<div class="waiting"><b>${num(Math.round(total))} ${what}</b>
+    <div class="dest-list">${shown.map((d) => `<div><span>${d.name === null ? '<span class="muted">weitere Ziele</span>' : `→ ${esc(d.name)}`}</span><b>${d.n}</b></div>`).join('')}</div></div>`;
+}
+
+/**
+ * Fahrgäste sind im Modell Bruchteile (2,6 + 1,4 + …). Einzeln gerundet passt die Summe der Ziele
+ * nicht zur gerundeten Gesamtzahl – deshalb nach größten Resten verteilen. Was der Server als sehr
+ * kleine Gruppen nicht einzeln liefert, ist ein eigener Posten „weitere Ziele“ (name = null).
+ */
+function roundToTotal(list: api.DestCount[], total: number): { name: string | null; n: number }[] {
+  const rest = Math.max(0, total - list.reduce((s, d) => s + d.n, 0));
+  const items = [...list.map((d) => ({ name: d.name as string | null, v: d.n })), { name: null, v: rest }];
+  const out = items.map((x) => ({ name: x.name, n: Math.floor(x.v), frac: x.v - Math.floor(x.v) }));
+  let left = Math.round(total) - out.reduce((s, x) => s + x.n, 0);
+  for (const x of [...out].sort((a, b) => b.frac - a.frac)) {
+    if (left <= 0) break;
+    x.n++;
+    left--;
+  }
+  return out.filter((x) => x.n > 0).map(({ name, n }) => ({ name, n }));
 }
 
 /** Fahrgäste im Zug nach Ziel in ein Element laden. */
@@ -471,6 +508,20 @@ function addLayers() {
     id: 'candidates-top', type: 'line', source: 'candidates', filter: ['==', ['get', 'option'], -1],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': 10, 'line-opacity': 1 },
+  });
+  // Ab der 11. Option wiederholen sich die Farben – diese Optionen sind gestrichelt (weiße Lücken
+  // über der Farbe). Die Strichelung lässt sich nicht je Feature steuern, deshalb eine eigene Ebene.
+  const dash = { 'line-color': '#ffffff', 'line-width': 3, 'line-dasharray': [1.2, 1.2] };
+  map.addLayer(
+    {
+      id: 'candidates-dash', type: 'line', source: 'candidates', filter: ['==', ['get', 'dashed'], true],
+      layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: dash,
+    },
+    'candidates-top', // unter der hervorgehobenen Option
+  );
+  map.addLayer({
+    id: 'candidates-top-dash', type: 'line', source: 'candidates', filter: ['==', ['get', 'option'], -1],
+    layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: dash,
   });
   map.on('mousemove', 'candidates', (e) => highlightOption(e.features?.[0]?.properties?.option ?? null));
   map.on('mouseleave', 'candidates', () => highlightOption(null));
@@ -779,6 +830,18 @@ map.on('touchmove', (e) => {
 /** Option auf der Karte über alle anderen legen (null = keine). */
 function highlightOption(option: number | null) {
   map.setFilter('candidates-top', ['==', ['get', 'option'], option ?? -1]);
+  map.setFilter('candidates-top-dash', ['all', ['==', ['get', 'option'], option ?? -1], ['==', ['get', 'dashed'], true]]);
+}
+
+/** Farbe und Strichelung der i-ten Option: 10 Farben, ab der 11. dieselben gestrichelt. */
+function optionStyle(i: number): { color: string; dashed: boolean } {
+  return { color: OPTION_COLORS[i % OPTION_COLORS.length], dashed: Math.floor(i / OPTION_COLORS.length) % 2 === 1 };
+}
+
+/** Farbfeld einer Option in der Liste – gestrichelte Optionen gestreift wie auf der Karte. */
+function swatchStyle(i: number): string {
+  const { color, dashed } = optionStyle(i);
+  return dashed ? `background:repeating-linear-gradient(90deg, ${color} 0 4px, #fff 4px 7px)` : `background:${color}`;
 }
 
 function chooseLine(index: number) {
@@ -939,7 +1002,7 @@ function renderMap() {
   setData(
     'candidates',
     view.lines.map((c, i) => ({
-      ...lineFeature(graph.line(c.preview), { option: i, color: OPTION_COLORS[i % OPTION_COLORS.length] }),
+      ...lineFeature(graph.line(c.preview), { option: i, ...optionStyle(i) }),
       id: i,
     })),
   );
@@ -1285,12 +1348,12 @@ function compatible(v: Vehicle, r: SavedRoute): boolean {
 const unitURL = (image: string) => `${import.meta.env.BASE_URL}units/${image}.svg`;
 
 /** Zug als Bildleiste (Draufsichten, maßstäblich). */
-function stripHTML(ids: string[], editable = false): string {
+function stripHTML(ids: string[], editable = false, scale = 3): string {
   return `<div class="strip">${ids
     .map((id, i) => {
       const u = catalog.get(id);
       if (!u) return '';
-      const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="width:${(u.length_m * 3).toFixed(0)}px">`;
+      const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="width:${(u.length_m * scale).toFixed(0)}px">`;
       if (!editable) return img;
       return `<span class="unit">${img}<span class="unit-tools">
           <button class="icon" data-unit-move="${i}:-1" title="nach vorne">◀</button>
@@ -1311,9 +1374,9 @@ function specHTML(ids: string[]): string {
   const price = us.reduce((s, u) => s + u.price, 0);
   const power = us.reduce((s, u) => s + (u.power_kw ?? 0), 0);
   const mass = us.reduce((s, u) => s + u.mass_t, 0);
-  const cab = us[0].kind !== 'car' && us[0].cab_ends !== 'none' && us[us.length - 1].kind !== 'car' && !us[us.length - 1].cab_ends;
   const powered = us.filter((u) => u.kind === 'loco' || u.kind === 'mu');
   const electric = powered.length > 0 && powered.every((u) => u.traction === 'electric');
+  const d = trainDir(us);
   const facts = [
     `${length.toFixed(0)} m`,
     `${vmax} km/h`,
@@ -1321,11 +1384,16 @@ function specHTML(ids: string[]): string {
     seats ? `${seats} Sitz-${standing ? ` + ${standing} Steh` : ''}plätze` : '',
     cargoFacts(us),
     `Neupreis ${eur(price * 100)}`,
-    cab ? (us[0].mode === 'tram' ? 'Zweirichtung (wendet überall)' : 'Wendezug') : us[0].mode === 'tram' ? 'wendet nur in Wendeschleifen' : 'Lok muss umsetzen',
     electric ? 'braucht Fahrdraht' : '',
     powered.length ? '' : '⚠ ohne Antrieb',
   ].filter(Boolean);
-  return `<div class="muted">${facts.join(' · ')}</div>`;
+  const hint =
+    d.key === 'both'
+      ? 'Führerstand an beiden Zugenden – wendet überall, wo das Gleis es erlaubt'
+      : us[0].mode === 'tram'
+        ? 'Kein Führerstand am Zugende – wendet nur in Wendeschleifen (oder hinten einen Zweirichtungswagen anhängen)'
+        : 'Ohne Führerstand am Zugende muss die Lok umsetzen – nur im Bahnhofsbereich';
+  return `<div class="spec">${dirBadge(d.key, d.label, hint)} <span class="muted">${facts.join(' · ')}</span></div>`;
 }
 
 /** Zugliste: eine kompakte Zeile je Zug (feste Höhe, Werte ändern sich nur im Text).
@@ -1418,11 +1486,12 @@ function editorHTML(v: Vehicle): string {
     ${specHTML(ids)}
     ${check === 'loading' ? '' : check ? `<p class="error">${esc(check)}</p>` : ''}
     ${rebuildCostHTML(v.composition, ids)}
-    ${addUnitRowHTML(mode)}
     <div class="row">
       <button data-edit-save="${v.id}">Speichern</button>
       <button data-edit-cancel>Abbrechen</button>
     </div>
+    <h2>Fahrzeuge anhängen</h2>
+    ${catalogHTML(mode)}
     <h2>Schnellauswahl</h2>
     ${savePresetHTML(check === null)}`;
 }
@@ -1455,18 +1524,124 @@ function trainCheck(ids: string[]): string | null | 'loading' {
   return 'loading';
 }
 
-/** Auswahl zum Anhängen und die Knöpfe vorne/hinten – gemeinsam für Umbau und Kauf. */
-function addUnitRowHTML(mode: string | undefined): string {
-  const options = units.filter((u) => u.mode === mode);
-  return `<div class="row">
-      <select data-add-unit>${options
-        .map(
-          (u) =>
-            `<option value="${u.id}" ${u.id === addUnitChoice ? 'selected' : ''} ${unlocked(u.unlock) ? '' : 'disabled'}>${unlocked(u.unlock) ? '' : '🔒 '}${esc(u.name)} (${u.length_m} m, ${eur(u.price * 100)})</option>`,
-        )
-        .join('')}</select>
-      <button data-add="front">vorne</button><button data-add="back">hinten anhängen</button>
+// ── Fahrzeugkatalog im Editor: filterbare Liste statt Dropdown ─────────────────
+// Filter bleiben beim Neuzeichnen erhalten (und gelten für Umbau und Kauf gleichermaßen).
+const catFilter = { q: '', dir: '', maker: '', onlyOpen: false };
+const MAKERS = ['Gotha', 'Tatra', 'Stadler', 'Alstom'];
+const makerOf = (name: string) => MAKERS.find((m) => name.startsWith(m)) ?? 'Sonstige';
+
+/** Fahrtrichtung einer Einheit: both = Zweirichtung, one = Einrichtung, part = ohne Führerstand. */
+function unitDir(u: UnitType): { key: 'both' | 'one' | 'part'; label: string; title: string } {
+  if (u.kind === 'car') {
+    return { key: 'part', label: u.mode === 'tram' ? 'Beiwagen' : 'Wagen', title: 'ohne Führerstand und Antrieb' };
+  }
+  if (u.kind === 'control') return { key: 'both', label: 'Steuerwagen', title: 'Führerstand für den Wendezug' };
+  if (u.kind === 'loco') return { key: 'both', label: 'Lok', title: 'Führerstände an beiden Enden' };
+  if (u.cab_ends === 'none') return { key: 'part', label: 'Teil ohne Führerstand', title: 'z. B. hintere Hälfte eines Gelenkwagens' };
+  if (u.cab_ends === 'front') return { key: 'one', label: '→ Einrichtung', title: 'nur vorn ein Führerstand – wendet allein nur in Wendeschleifen' };
+  return { key: 'both', label: '↔ Zweirichtung', title: 'Führerstände an beiden Enden – wendet überall, wo das Gleis es erlaubt' };
+}
+
+/** Fahrtrichtung eines ganzen Zuges. */
+function trainDir(us: UnitType[]): { key: 'both' | 'one'; label: string } {
+  const cab = us.length > 0 && us[0].kind !== 'car' && us[0].cab_ends !== 'none' && us[us.length - 1].kind !== 'car' && !us[us.length - 1].cab_ends;
+  if (us[0]?.mode === 'tram') return cab ? { key: 'both', label: '↔ wendefähig' } : { key: 'one', label: '→ nur Wendeschleifen' };
+  return cab ? { key: 'both', label: '↔ Wendezug' } : { key: 'one', label: '→ Lok muss umsetzen' };
+}
+
+const dirBadge = (key: string, label: string, title = '') =>
+  `<span class="badge dir-${key}" ${title ? `title="${esc(title)}"` : ''}>${esc(label)}</span>`;
+
+function unitFacts(u: UnitType): string {
+  return [
+    `${u.length_m} m`,
+    `${u.vmax_kmh} km/h`,
+    u.seats || u.standing ? `${u.seats ?? 0} + ${u.standing ?? 0} Plätze` : '',
+    u.cargo ? cargoFacts([u]) : '',
+    eur(u.price * 100),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Katalog: Vorlagen (fertige Züge) und einzelne Fahrzeuge, filterbar – gemeinsam für Umbau und Kauf. */
+function catalogHTML(mode: string | undefined): string {
+  const list = units.filter((u) => u.mode === mode);
+  const tpl = presets.filter((p) => p.mode === mode);
+  const makers = [...new Set([...list.map((u) => makerOf(u.name))])];
+  const unitRows = list
+    .map((u) => {
+      const d = unitDir(u);
+      const open = unlocked(u.unlock);
+      const w = Math.min(110, u.length_m * 3);
+      return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(u.name.toLowerCase())}" data-dir="${d.key}"
+          data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}">
+        <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="width:${w.toFixed(0)}px"></span>
+        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)}
+          <br><span class="muted">${unitFacts(u)}</span></span>
+        <span class="cat-add">${open
+          ? `<button class="icon" data-add="front" data-add-id="${u.id}" title="vorne anhängen">◀ +</button>
+             <button class="icon" data-add="back" data-add-id="${u.id}" title="hinten anhängen">+ ▶</button>`
+          : '<span class="muted">gesperrt</span>'}</span>
+      </li>`;
+    })
+    .join('');
+  const tplRows = tpl
+    .map((p) => {
+      const us = p.units.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
+      if (!us.length) return '';
+      const d = trainDir(us);
+      const open = presetUnlocked(p);
+      const seats = us.reduce((s, u) => s + (u.seats ?? 0), 0);
+      const standing = us.reduce((s, u) => s + (u.standing ?? 0), 0);
+      const length = us.reduce((s, u) => s + u.length_m, 0);
+      return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(p.name.toLowerCase())}" data-dir="${d.key}"
+          data-maker="${makerOf(us[0].name)}" data-avail="${open ? 1 : 0}">
+        <span class="cat-img">${stripHTML(p.units, false, Math.min(3, 108 / length))}</span>
+        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)}
+          <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${seats} + ${standing} Plätze · ` : ''}${eur(presetPrice(p))}</span></span>
+        <span class="cat-add">${open ? `<button data-preset-use="${p.id}">übernehmen</button>` : '<span class="muted">gesperrt</span>'}</span>
+      </li>`;
+    })
+    .join('');
+  const opt = (v: string, label: string, cur: string) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
+  return `<div class="catalog">
+      <div class="cat-filter">
+        <input type="search" data-cat-q placeholder="Suchen …" value="${esc(catFilter.q)}">
+        <select data-cat-dir>${opt('', 'alle Richtungen', catFilter.dir)}${opt('both', '↔ Zweirichtung', catFilter.dir)}${opt('one', '→ Einrichtung', catFilter.dir)}${opt('part', 'Wagen & Teile', catFilter.dir)}</select>
+        ${makers.length > 1 ? `<select data-cat-maker>${opt('', 'alle Hersteller', catFilter.maker)}${makers.map((m) => opt(m, m, catFilter.maker)).join('')}</select>` : ''}
+        <label class="muted"><input type="checkbox" data-cat-open ${catFilter.onlyOpen ? 'checked' : ''}> nur verfügbare</label>
+      </div>
+      <div class="cat-scroll" data-keep-scroll="catalog">
+        ${tplRows ? `<div class="cat-head">Vorlagen – ganzer Zug</div><ul class="cat-list">${tplRows}</ul>` : ''}
+        <div class="cat-head">Einzelne Fahrzeuge</div><ul class="cat-list">${unitRows}</ul>
+        <p class="muted cat-empty" hidden>Nichts gefunden – Filter anpassen.</p>
+      </div>
     </div>`;
+}
+
+/** Filter auf die Katalogzeilen anwenden (ohne neu zu zeichnen – das Suchfeld behält den Fokus). */
+function applyCatalogFilter() {
+  const rows = dialog.querySelectorAll<HTMLElement>('[data-cat]');
+  const q = catFilter.q.trim().toLowerCase();
+  let shown = 0;
+  rows.forEach((el) => {
+    const ok =
+      (!q || el.dataset.search!.includes(q)) &&
+      (!catFilter.dir || el.dataset.dir === catFilter.dir) &&
+      (!catFilter.maker || el.dataset.maker === catFilter.maker) &&
+      (!catFilter.onlyOpen || el.dataset.avail === '1');
+    el.hidden = !ok;
+    if (ok) shown++;
+  });
+  dialog.querySelectorAll<HTMLElement>('.cat-list').forEach((ul) => {
+    const head = ul.previousElementSibling as HTMLElement | null;
+    const any = [...ul.children].some((li) => !(li as HTMLElement).hidden);
+    ul.hidden = !any;
+    if (head?.classList.contains('cat-head')) head.hidden = !any;
+  });
+  const empty = dialog.querySelector<HTMLElement>('.cat-empty');
+  if (empty) empty.hidden = shown > 0 || rows.length === 0;
 }
 
 /** „Als Schnellauswahl speichern“ für die Zusammenstellung im Editor. */
@@ -1513,11 +1688,12 @@ function composeHTML(): string {
     ${ids.length ? stripHTML(ids, true) : ''}
     ${specHTML(ids)}
     ${check === 'loading' ? '<p class="muted">Prüfe …</p>' : check ? `<p class="${ids.length ? 'error' : 'muted'}">${esc(check)}</p>` : ''}
-    ${addUnitRowHTML(b.mode)}
     <div class="row">
       <button data-compose-buy ${ok && !reason ? '' : 'disabled'}>Kaufen${ids.length ? ` für ${eur(price)}` : ''}</button>
       ${reason && ids.length ? `<span class="warn">${reason}</span>` : ''}
     </div>
+    <h2>Vorlage wählen oder Fahrzeuge anhängen</h2>
+    ${catalogHTML(b.mode)}
     <h2>Schnellauswahl</h2>
     ${savePresetHTML(ok)}
     ${mineList}`;
@@ -1620,7 +1796,9 @@ function basesHTML(): string {
       const mine = ensureMyPresets().filter((p) => p.mode === b.mode);
       const option = (value: string, p: { name: string; units: string[] }) => {
         const ok = presetUnlocked(p);
-        return `<option value="${value}" ${ok ? '' : 'disabled'} ${value === chosen ? 'selected' : ''}>${ok ? '' : '🔒 '}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
+        const us = p.units.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
+        const dir = us.length ? `${trainDir(us).key === 'both' ? '↔' : '→'} ` : '';
+        return `<option value="${value}" ${ok ? '' : 'disabled'} ${value === chosen ? 'selected' : ''}>${ok ? '' : '🔒 '}${dir}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
       };
       const full = b.used >= b.slots;
       const open =baseOpen.get(b.id) ?? m.bases.length === 1;
@@ -1801,7 +1979,7 @@ function lineButton(c: LineChoice, i: number): string {
     .map((s) => graph.path(s.path).name)
     .find((n) => n);
   return `<button class="option" data-option="${i}">
-      <span class="swatch" style="background:${OPTION_COLORS[i % OPTION_COLORS.length]}"></span>
+      <span class="swatch" style="${swatchStyle(i)}"></span>
       <span>${name ? `<b>${esc(name)}</b><br>` : ''}${c.side ? `<b>${esc(c.side)}</b><br>` : ''}<span class="muted">${via}${until}, ${km(graph.length(c.preview))}</span></span>
     </button>`;
 }
@@ -1979,17 +2157,36 @@ function bindPanel() {
     render();
   });
   on('[data-add]', (el) => {
-    const id = dialog.querySelector<HTMLSelectElement>('[data-add-unit]')?.value;
-    if (!id) return;
-    addUnitChoice = id;
-    // (die Auswahl wird auch beim Ändern gemerkt, s. u. – falls zwischendurch neu gezeichnet wird)
-    if (el.dataset.add === 'front') editing!.units.unshift(id);
-    else editing!.units.push(id);
+    const id = el.dataset.addId;
+    if (!id || !editing) return;
+    if (el.dataset.add === 'front') editing.units.unshift(id);
+    else editing.units.push(id);
     render();
   });
-  dialog.querySelector<HTMLSelectElement>('[data-add-unit]')?.addEventListener('change', (e) => {
-    addUnitChoice = (e.target as HTMLSelectElement).value;
+  on('[data-preset-use]', (el) => {
+    const p = presets.find((x) => x.id === el.dataset.presetUse);
+    if (p && editing) editing.units = [...p.units];
+    render();
   });
+  // Katalogfilter: nur ein- und ausblenden, nicht neu zeichnen
+  const catInput = dialog.querySelector<HTMLInputElement>('[data-cat-q]');
+  catInput?.addEventListener('input', () => {
+    catFilter.q = catInput.value;
+    applyCatalogFilter();
+  });
+  dialog.querySelector<HTMLSelectElement>('[data-cat-dir]')?.addEventListener('change', (e) => {
+    catFilter.dir = (e.target as HTMLSelectElement).value;
+    applyCatalogFilter();
+  });
+  dialog.querySelector<HTMLSelectElement>('[data-cat-maker]')?.addEventListener('change', (e) => {
+    catFilter.maker = (e.target as HTMLSelectElement).value;
+    applyCatalogFilter();
+  });
+  dialog.querySelector<HTMLInputElement>('[data-cat-open]')?.addEventListener('change', (e) => {
+    catFilter.onlyOpen = (e.target as HTMLInputElement).checked;
+    applyCatalogFilter();
+  });
+  applyCatalogFilter();
   on('[data-edit-save]', (el) => {
     const units = editing!.units;
     editing = null;

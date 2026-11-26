@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -416,9 +417,34 @@ func (b *builder) resolveGroup(g *stationGroup, index *segIndex) []pendingInsert
 
 	// Stufe 1: echte Haltepositionen aus OSM.
 	if len(g.stops) > 0 {
+		withRef := 0 // Haltepositionen mit Gleisnummer – fehlt sie nur bei einigen, ist das auffällig
+		for _, id := range g.stops {
+			if trackRef(b.data.Nodes[id].Tags) != "" {
+				withRef++
+			}
+		}
 		for _, id := range g.stops {
 			n := b.data.Nodes[id]
-			b.addStop(st, id, SourceOSM, trackRef(n.Tags), firstNonEmpty(n.Tags["name"], g.name), "node", id)
+			ref := trackRef(n.Tags)
+			b.addStop(st, id, SourceOSM, ref, firstNonEmpty(n.Tags["name"], g.name), "node", id)
+			// Gleisnummern prüfen (nur Eisenbahn – Straßenbahnen haben meist keine): Im Planer
+			// unterscheidet sie die Halte eines Bahnhofs.
+			if g.mode != "rail" {
+				continue
+			}
+			switch {
+			case ref != "" && firstNonEmpty(n.Tags["railway:track_ref"], n.Tags["local_ref"]) == "":
+				b.issue("track_ref_in_ref",
+					fmt.Sprintf("%q: Gleis %s steht nur in ref – übernommen; in OSM besser local_ref=%s", g.name, ref, ref),
+					"node", id, n.Point)
+			case ref == "" && withRef > 0:
+				// Haltepunkte an einem Gleis (je Richtung eine Halteposition) brauchen keine
+				// Gleisnummer – auffällig ist nur, wenn andere Haltepositionen desselben
+				// Bahnhofs eine haben.
+				b.issue("track_ref_missing",
+					fmt.Sprintf("%q: Halteposition ohne Gleisnummer, andere des Bahnhofs haben eine (railway:track_ref/local_ref) – im Planer nicht unterscheidbar",
+						g.name), "node", id, n.Point)
+			}
 		}
 		return nil
 	}
@@ -606,9 +632,20 @@ func (h hit) clamped() bool {
 	return (h.seg == 0 && h.t == 0) || (h.seg == len(h.way.NodeIDs)-2 && h.t == 1)
 }
 
+// trackRef: Gleisnummer einer Halteposition. Richtig getaggt ist railway:track_ref oder local_ref;
+// oft steht sie aber in ref (Jena West Gleis 2) – das übernehmen wir, wenn es wie eine
+// Gleisnummer aussieht (1–2 Ziffern, ggf. mit Buchstabe: "2", "12", "3a").
 func trackRef(t map[string]string) string {
-	return firstNonEmpty(t["railway:track_ref"], t["local_ref"])
+	if r := firstNonEmpty(t["railway:track_ref"], t["local_ref"]); r != "" {
+		return r
+	}
+	if looksLikeTrack.MatchString(t["ref"]) {
+		return t["ref"]
+	}
+	return ""
 }
+
+var looksLikeTrack = regexp.MustCompile(`^[0-9]{1,2}[a-zA-Z]?$`)
 
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {

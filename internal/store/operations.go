@@ -16,6 +16,16 @@ func UpdateRunPlan(ctx context.Context, db Querier, runID int, prof game.Profile
 	return err
 }
 
+// LastArrival: Ankunft der letzten Fahrt eines Fahrzeugs (ok = false, wenn es noch keine gab).
+func LastArrival(ctx context.Context, db Querier, vehicleID int) (time.Time, bool, error) {
+	var t *time.Time
+	err := db.QueryRow(ctx, `SELECT max(arrives_at) FROM game.run WHERE vehicle_id = $1 AND status = 'arrived'`, vehicleID).Scan(&t)
+	if err != nil || t == nil {
+		return time.Time{}, false, err
+	}
+	return *t, true, nil
+}
+
 // MarkBroken: Der Zug ist liegengeblieben (die Störungsstelle ist damit verbraucht).
 func MarkBroken(ctx context.Context, db Querier, runID int, since time.Time, atD float64) error {
 	_, err := db.Exec(ctx, `UPDATE game.run SET broken_since = $2, broken_at_d = $3, breakdown_d = NULL WHERE id = $1`,

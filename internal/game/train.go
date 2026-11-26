@@ -245,30 +245,46 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 		if cur.Path != next.Path || cur.Dir != -next.Dir {
 			continue
 		}
-		rev := Reversal{Pos: i, RunAround: !t.CabBothEnds()}
-		if rev.RunAround && t.Mode() == ModeTram {
-			name := "freier Strecke"
-			if s := g.StopAt(g.Exit(cur)); s != nil {
-				name = s.Name
-			}
-			return nil, fmt.Errorf("Wenden in %s nicht möglich: Die Straßenbahn hat hinten keinen Führerstand (Beiwagen oder "+
-				"Einrichtungswagen) – sie wendet nur in einer Wendeschleife; oder hänge hinten einen Zweirichtungs-Triebwagen an", name)
+		rev, err := t.ReverseAt(g, g.Exit(cur))
+		if err != nil {
+			return nil, err
 		}
-		if rev.RunAround {
-			node := g.Exit(cur)
-			// An einer Ladestelle wird ohnehin rangiert – dort darf die Lok umsetzen.
-			if g.ZoneOf(node) == nil && !g.StationAt(node).Freight() {
-				name := "freier Strecke"
-				if s := g.StopAt(node); s != nil {
-					name = s.Name
-				}
-				return nil, fmt.Errorf("Wenden in %s nicht möglich: Ohne Führerstand am Zugende muss die Lok umsetzen, "+
-					"und das geht nur in einem Bahnhofsbereich (oder mit Steuerwagen)", name)
-			}
-		}
+		rev.Pos = i
 		revs = append(revs, rev)
 	}
 	return revs, nil
+}
+
+// ReverseAt: Darf der Zug an diesem Knoten die Richtung wechseln (ob der Knoten das überhaupt
+// erlaubt, prüft der Graph)? Pos bleibt leer.
+func (t Train) ReverseAt(g *network.Graph, node int64) (Reversal, error) {
+	rev := Reversal{RunAround: !t.CabBothEnds()}
+	if !rev.RunAround {
+		return rev, nil
+	}
+	name := "freier Strecke"
+	if s := g.StopAt(node); s != nil {
+		name = s.Name
+	}
+	if t.Mode() == ModeTram {
+		return rev, fmt.Errorf("Wenden in %s nicht möglich: Die Straßenbahn hat hinten keinen Führerstand (Beiwagen oder "+
+			"Einrichtungswagen) – sie wendet nur in einer Wendeschleife; oder hänge hinten einen Zweirichtungs-Triebwagen an", name)
+	}
+	// An einer Ladestelle wird ohnehin rangiert – dort darf die Lok umsetzen.
+	if g.ZoneOf(node) == nil && !g.StationAt(node).Freight() {
+		return rev, fmt.Errorf("Wenden in %s nicht möglich: Ohne Führerstand am Zugende muss die Lok umsetzen, "+
+			"und das geht nur in einem Bahnhofsbereich (oder mit Steuerwagen)", name)
+	}
+	return rev, nil
+}
+
+// TurnTime: So lange dauert ein Richtungswechsel (Spielsekunden): Führerstand wechseln
+// (abrüsten, ans andere Ende gehen, aufrüsten) bzw. Lok umsetzen.
+func (rev Reversal) TurnTime() float64 {
+	if rev.RunAround {
+		return runAround
+	}
+	return turnaroundCab
 }
 
 // couplingRules: Grenzen je Kupplungsfamilie. Exact: nur genau diese Reihenfolge (fest gekuppelt).

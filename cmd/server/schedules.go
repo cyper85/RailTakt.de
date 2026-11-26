@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -463,6 +464,32 @@ func (e *economy) runSchedules(ctx context.Context) error {
 			return true
 		}
 
+		// turned: Ist der Zug nach der Ankunft vom vorigen Zuglauf bereit für den Zuglauf idx
+		// (Wenden bzw. Verbindungsfahrt erledigt)? Passt der Übergang nicht, fährt er nicht weiter.
+		turned := func(v *store.Vehicle, idx int) bool {
+			prev, route := byID[s.Routes[(idx-1+len(s.Routes))%len(s.Routes)]], byID[s.Routes[idx]]
+			if prev == nil || route == nil {
+				return true // meldet send
+			}
+			train, err := trainOf(v)
+			if err != nil {
+				return true
+			}
+			sec, err := transitionTime(g, prev, route, train)
+			if err != nil {
+				logOnce(ctx, e.pool, s.ID, v.ID, fmt.Sprintf("%s: %v", v.Name, err))
+				return false
+			}
+			if sec <= 0 {
+				return true
+			}
+			at, ok, err := store.LastArrival(ctx, e.pool, v.ID)
+			if err != nil || !ok {
+				return true
+			}
+			return time.Since(at) >= time.Duration(sec/game.GameSpeed*float64(time.Second))
+		}
+
 		// 1. Weiterfahrt: Züge mitten im Umlauf fahren den nächsten Zuglauf, sobald sie da sind.
 		// Steht ein Zug nicht am Start seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt),
 		// nimmt er den Zuglauf des Umlaufs, der dort beginnt; beim ersten wartet er auf den Takt.
@@ -498,6 +525,9 @@ func (e *economy) runSchedules(ctx context.Context) error {
 			if next == 0 {
 				continue // wartet auf die Taktabfahrt
 			}
+			if !turned(v, next) {
+				continue // wendet noch bzw. Übergang passt nicht
+			}
 			send(sv, next, "Weiterfahrt")
 		}
 
@@ -522,7 +552,7 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		sent := false
 		for _, sv := range s.Vehicles {
 			v := vByID[sv.VehicleID]
-			if sv.NextIndex != 0 || !ready(v) || placeOf(g, *v.Location) != startPlace {
+			if sv.NextIndex != 0 || !ready(v) || placeOf(g, *v.Location) != startPlace || !turned(v, 0) {
 				continue
 			}
 			if sent = send(sv, 0, label); sent {
@@ -593,20 +623,111 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 	longest := 0.0
 	for _, t := range trains {
 		total := 0.0
-		for _, id := range ids {
-			rec := byID[id]
-			if rec == nil {
-				return 0, userErr("Zuglauf %d nicht gefunden", id)
+		for i, id := range ids {
+			rec, next := byID[id], byID[ids[(i+1)%len(ids)]]
+			if rec == nil || next == nil {
+				return 0, userErr("Zuglauf nicht gefunden")
 			}
 			revs, err := t.Check(g, rec.Route)
 			if err != nil {
 				return 0, userErr("„%s“: %v", rec.Name, err)
 			}
 			total += game.Compute(g, rec.Route, t, revs).Duration
+			turn, err := transitionTime(g, rec, next, t)
+			if err != nil {
+				return 0, err
+			}
+			total += turn
 		}
 		longest = math.Max(longest, total)
 	}
 	return longest / 60, nil
+}
+
+// linkMaxLen: so lang darf eine Verbindungsfahrt zwischen zwei Zugläufen höchstens sein (m).
+const linkMaxLen = 1000.0
+
+// transitionTime: Übergang vom Ende des Zuglaufs a zum Start von b (Spielsekunden).
+//   - Weiterfahrt vom selben Punkt in dieselbe Richtung: 0
+//   - Verbindungsfahrt ohne Wenden (z. B. durch eine Wendeschleife): Fahrzeit mit Anfahren und Bremsen
+//   - Wenden am Endpunkt: Führerstand wechseln bzw. Lok umsetzen – nur, wenn der Zug dort wenden darf
+//     (danach ggf. noch eine Verbindungsfahrt)
+//
+// Sonst passen die Zugläufe nicht zusammen – ein Sprung aufs Gegengleis wäre ein Wenden ohne Wendestelle.
+func transitionTime(g *network.Graph, a, b *store.RouteRecord, t game.Train) (float64, error) {
+	if len(a.Route.Steps) == 0 || len(b.Route.Steps) == 0 || len(a.Route.Halts) == 0 {
+		return 0, userErr("„%s“ oder „%s“ ist leer", a.Name, b.Name)
+	}
+	arrival := a.Route.Steps[a.Route.Halts[len(a.Route.Halts)-1]-1]
+	first := b.Route.Steps[0]
+	drive := func(steps []network.Step) (float64, error) {
+		if len(steps) == 0 {
+			return 0, nil
+		}
+		r := network.Route{Steps: steps, Halts: []int{0, len(steps)}}
+		revs, err := t.Check(g, r)
+		if err != nil {
+			return 0, err
+		}
+		return game.Compute(g, r, t, revs).Duration, nil
+	}
+	best, why := -1.0, error(nil)
+	if steps, ok := g.Link(arrival, first, false, linkMaxLen); ok {
+		if len(steps) == 0 {
+			return 0, nil
+		}
+		if sec, err := drive(steps); err == nil {
+			best = sec
+		} else {
+			why = err
+		}
+	}
+	// Mit einmal Wenden – am Endpunkt, unterwegs (z. B. im Abstellgleis hinter einem Stumpfgleis-Halt)
+	// oder erst am Start des nächsten Zuglaufs. Wenden mitten in der Verbindungsfahrt rechnet
+	// drive (über Check/Compute), an den Rändern kommt die Wendezeit hier dazu.
+	node := g.Exit(arrival)
+	if steps, ok := g.Link(arrival, first, true, linkMaxLen); ok {
+		back := func(s network.Step) network.Step { return network.Step{Path: s.Path, Dir: -s.Dir} }
+		turnAt := int64(-1)
+		switch {
+		case len(steps) == 0 && first == back(arrival), len(steps) > 0 && steps[0] == back(arrival):
+			turnAt = node
+		case len(steps) > 0 && steps[len(steps)-1] == back(first):
+			turnAt = g.Entry(first)
+		}
+		sec, err := drive(steps)
+		if err == nil && turnAt >= 0 {
+			var rev game.Reversal
+			if rev, err = t.ReverseAt(g, turnAt); err == nil {
+				sec += rev.TurnTime()
+			}
+		}
+		if err == nil && (best < 0 || sec < best) {
+			best = sec
+		}
+		if err != nil && why == nil {
+			why = err
+		}
+	}
+	if best >= 0 {
+		return best, nil
+	}
+	// „Gleis egal“ im Bahnhofsbereich: Welches Gleis es wird, entscheidet erst die Trassenbuchung –
+	// dann gilt der Übergang als Wenden im Bahnhof (im Bahnhofsbereich darf auch die Lok umsetzen).
+	if z := g.ZoneOf(node); z != nil && why == nil &&
+		(slices.Contains(a.Route.AnyTrack, a.Route.Halts[len(a.Route.Halts)-1]) || slices.Contains(b.Route.AnyTrack, 0)) {
+		rev, err := t.ReverseAt(g, node)
+		if err != nil {
+			return 0, userErr("Von „%s“ zu „%s“: %v", a.Name, b.Name, err)
+		}
+		return rev.TurnTime(), nil
+	}
+	where := a.Halts[len(a.Halts)-1].Name
+	if why != nil {
+		return 0, userErr("Von „%s“ zu „%s“: %v", a.Name, b.Name, why)
+	}
+	return 0, userErr("„%s“ endet in %s auf einem anderen Gleis oder in anderer Richtung, als „%s“ beginnt – "+
+		"dazwischen gibt es keine Verbindung (bis %.0f m, höchstens einmal wenden)", a.Name, where, b.Name, linkMaxLen)
 }
 
 // neededVehicles: so viele Züge braucht ein Takt mindestens.
