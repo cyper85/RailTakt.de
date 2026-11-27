@@ -240,6 +240,13 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 
 ## 5. Spielablauf
 
+- ✅ **Statusleiste** oben rechts (neben den Zoom-Knöpfen, scrollt nicht mit dem Panel): Spielzeit,
+  Kontostand (Klick → Reiter Finanzen), Nutzerkonto, abmelden.
+- ✅ **Störungsmeldung:** Bleibt ein eigener Zug liegen, erscheint in der Statusleiste ein rot
+  pulsierendes „⚠ n“ und ein kurzer Warnton (Zweiklang; Browser spielen Ton erst nach einer ersten
+  Nutzeraktion). Überfahren mit der Maus zeigt Zug, Ort (vor welchem Halt, welcher Zuglauf) und die
+  Zeit bis zum Abschleppen; ein Klick fährt die Karte hin und öffnet das Zugfenster mit „Entstören“.
+
 - ✅ **Basen** sind Bahnhöfe einer Verkehrsart (aus dem Gleis der gewählten Halteposition). Nur dort
   bekommt, verkauft und baut man Züge um.
 - ✅ Züge stehen im **Inventar** des Bahnhofs, an dem sie angekommen sind – nie im Gleisfeld.

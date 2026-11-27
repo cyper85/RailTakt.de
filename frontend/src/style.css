@@ -204,3 +204,21 @@ li.cat-row .cat-add .icon { border: 1px solid var(--border); border-radius: 5px;
 @media (max-width: 640px) { #dialog:has(.catalog) { width: auto; } }
 li.cat-row .cat-add button { font-size: 12px; padding: 2px 7px; }
 li.cat-row[hidden], .cat-list[hidden], .cat-head[hidden] { display: none; }
+
+/* Statusleiste oben rechts (links neben den Zoom-Knöpfen) */
+#status {
+  position: absolute; top: 10px; right: 52px; z-index: 3; display: flex; align-items: center; gap: 10px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 5px 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .12); font-size: 13.5px; white-space: nowrap;
+}
+#status[hidden] { display: none; }
+#status button.link { padding: 0; font-size: 13.5px; color: inherit; }
+#status button.link.muted { font-size: 12px; color: var(--muted); }
+#status button.link:hover b { text-decoration: underline; }
+#status b.neg { color: var(--error); }
+#status button.alert {
+  border: none; background: var(--error); color: #fff; font-weight: 600; border-radius: 12px; padding: 2px 9px;
+  animation: alert-pulse 1.2s ease-in-out infinite;
+}
+@keyframes alert-pulse { 50% { box-shadow: 0 0 0 5px rgba(185, 28, 28, .25); } }
+@media (max-width: 640px) { #status { right: 50px; gap: 7px; font-size: 12.5px; } }

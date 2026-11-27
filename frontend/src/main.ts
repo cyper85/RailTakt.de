@@ -137,6 +137,7 @@ let clock = { game: 0, real: 0, speed: 4 };
 let loadShown: number | null = null; // Fahrt, deren Fahrgäste nach Ziel aufgeklappt sind
 let detailVehicle: number | null = null; // Zug, dessen Detailansicht offen ist
 const dialog = document.getElementById('dialog')!;
+const statusBar = document.getElementById('status')!; // Statusleiste oben rechts (renderStatus)
 
 /** Elemente in Panel und Detailfenster finden (Aktionen und Live-Werte stehen in beiden). */
 function qa<T extends Element = HTMLElement>(sel: string): T[] {
@@ -360,6 +361,8 @@ async function pollStatus() {
     const brokenBefore = live.runs.filter((r) => r.broken_since).length;
     const status = await api.loadRunStatus();
     if (live.patch(status)) await poll();
+    checkNewBreakdowns();
+    renderStatus();
     if (statusRound++ % 2 === 0) {
       const waiting = await api.loadWaiting();
       overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
@@ -975,6 +978,7 @@ function render() {
   syncFreightVisibility();
   content.innerHTML = me ? `${headerHTML()}${messageHTML()}${tabHTML()}` : loginHTML();
   renderDialog();
+  renderStatus();
   bindPanel();
 }
 
@@ -1068,9 +1072,9 @@ function updateCountdowns() {
     const run = live.runs.find((r) => r.id === Number(el.dataset.waitRun));
     el.textContent = run ? waitingState(run) : '';
   });
-  const moneyEl = content.querySelector<HTMLElement>('[data-money]');
+  const moneyEl = statusBar.querySelector<HTMLElement>('[data-money]');
   if (moneyEl && me) moneyEl.textContent = eur(me.player.money);
-  const clockEl = content.querySelector<HTMLElement>('[data-clock]');
+  const clockEl = statusBar.querySelector<HTMLElement>('[data-clock]');
   if (clockEl) clockEl.textContent = gameClock();
 }
 
@@ -1125,14 +1129,88 @@ function loginHTML(): string {
     </form>`;
 }
 
+// ── Statusleiste oben rechts: Konto, Kontostand, Spielzeit, Störungen ─────────
+// Eigenes Fenster neben den Zoom-Knöpfen, damit es bei langen Listen im Panel nicht wegscrollt.
+let knownBroken: Set<number> | null = null; // eigene Fahrten mit Störung (für den Warnton)
+
+/** Eigene liegengebliebene Fahrten. */
+function ownBroken(): api.Run[] {
+  return me ? live.runs.filter((r) => r.broken_since && r.player_id === me!.player.id) : [];
+}
+
+function renderStatus() {
+  if (!me) {
+    statusBar.hidden = true;
+    statusBar.innerHTML = '';
+    return;
+  }
+  const p = me.player;
+  const broken = ownBroken();
+  const tip = broken
+    .map((r) => {
+      const pos = live.positions().find((x) => x.run.id === r.id);
+      const near = pos ? (r.halt_names[pos.nextHalt] ?? r.end_name) : r.end_name;
+      const left = towIn(r);
+      return `${r.vehicle_name}: Störung vor ${near} (${r.route_name})${left !== null ? ` – abgeschleppt in ${duration(left)}` : ''}`;
+    })
+    .join('\n');
+  statusBar.hidden = false;
+  statusBar.innerHTML = `${broken.length ? `<button class="alert" data-status-alert title="${esc(tip)}\nKlicken: hinfahren und entstören">⚠ ${broken.length}</button>` : ''}
+    <span class="muted" title="Spielzeit (läuft ${clock.speed}× so schnell). 🌙 = ${NIGHT_HINT}">🕐 <span data-clock>${gameClock()}</span></span>
+    <button class="link" data-status-money title="Finanzen"><b data-money class="${p.money < 0 ? 'neg' : ''}">${eur(p.money)}</b></button>
+    <button class="link account-link" data-status-account title="Nutzerkonto"><b>${esc(p.name)}</b></button>
+    <button class="link muted" data-status-logout>abmelden</button>`;
+  statusBar.querySelector('[data-status-money]')?.addEventListener('click', () => {
+    accountOpen = false;
+    tab = 'account';
+    render();
+  });
+  statusBar.querySelector('[data-status-account]')?.addEventListener('click', () => openAccount(!accountOpen));
+  statusBar.querySelector('[data-status-logout]')?.addEventListener('click', () => onLogout());
+  statusBar.querySelector('[data-status-alert]')?.addEventListener('click', () => goToBreakdown());
+}
+
+/** Zur (ersten) Störung: Karte hin, Zugfenster mit „Entstören“ öffnen. */
+function goToBreakdown() {
+  const r = ownBroken()[0];
+  if (!r) return;
+  const pos = live.positions().find((x) => x.run.id === r.id);
+  if (pos) map.flyTo({ center: pos.coord, zoom: Math.max(map.getZoom(), 15) });
+  openDetail(r.vehicle_id);
+}
+
+/** Neue Störung bei den eigenen Zügen? Dann Warnton (nicht beim ersten Laden). */
+function checkNewBreakdowns() {
+  const now = new Set(ownBroken().map((r) => r.id));
+  if (knownBroken && [...now].some((id) => !knownBroken!.has(id))) beep();
+  knownBroken = now;
+}
+
+let audio: AudioContext | null = null;
+/** Kurzer Zweiklang als Warnton (Browser spielen Ton erst nach einer Nutzeraktion ab). */
+function beep() {
+  try {
+    audio ??= new AudioContext();
+    const t0 = audio.currentTime;
+    for (const [i, f] of [880, 660].entries()) {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.frequency.value = f;
+      osc.type = 'sine';
+      gain.gain.setValueAtTime(0.0001, t0 + i * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.25, t0 + i * 0.18 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.18 + 0.16);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(t0 + i * 0.18);
+      osc.stop(t0 + i * 0.18 + 0.17);
+    }
+  } catch {
+    /* kein Ton möglich */
+  }
+}
+
 function headerHTML(): string {
-  const p = me!.player;
-  return `<div class="who">
-      <span><button class="link account-link" data-account title="Nutzerkonto"><b>${esc(p.name)}</b></button> · <b data-money class="${p.money < 0 ? 'neg' : ''}">${eur(p.money)}</b>
-        <span class="muted" title="Spielzeit (läuft ${clock.speed}× so schnell). 🌙 = ${NIGHT_HINT}">· <span data-clock>${gameClock()}</span></span></span>
-      <button class="link" data-logout>abmelden</button>
-    </div>
-    <nav class="tabs">
+  return `<nav class="tabs">
       ${(['fleet', 'bases', 'routes', 'takt', 'account'] as Tab[])
         .map(
           (t) =>
