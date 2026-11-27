@@ -96,6 +96,9 @@ func (e *economy) run(ctx context.Context) {
 			if err := e.autoRepair(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("Automatische Wartung: %v", err)
 			}
+			if err := e.runInfra(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("Infrastrukturkasse: %v", err)
+			}
 		}
 		if err := e.process(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Abrechnung: %v", err)
@@ -105,6 +108,7 @@ func (e *economy) run(ctx context.Context) {
 				log.Printf("Fahrgastmodell aktualisieren: %v", err)
 			}
 			e.updateSatisfaction(ctx)
+			e.updateDemandEvents(ctx)
 			e.save(ctx)
 			lastSave = time.Now()
 		}

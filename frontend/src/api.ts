@@ -225,6 +225,7 @@ export interface Me {
   dev_mode: boolean;
   progress: { passengers: number; unlocked: string[] };
   satisfaction?: { score: number; factor: number; no_data?: boolean }; // Kundenzufriedenheit (Statusleiste)
+  price_factor?: number; // Ereignis: Faktor auf Fahrzeugpreise (1 = keins)
 }
 
 export interface Profile {
@@ -613,3 +614,55 @@ export interface StationSat {
   score: number;
   worst: SatPart;
 }
+
+// ── Infrastrukturkasse und Nachrichten ──────────────────────────────────────
+
+export interface InfraPoint {
+  bucket: number;
+  fees: number; // Cent, Gebühren aller Spieler
+  own: number; // davon eigene
+  wear: number; // negativ
+  track: number; // negativ
+  stations: number; // negativ
+  state: number; // negativ (Entnahme des Landes)
+  other: number;
+}
+
+export interface FeeFactors {
+  level: number;
+  size: number;
+  event: number;
+  total: number;
+  assets: number; // Cent
+  week: number; // Cent
+}
+
+export interface InfraInfo {
+  balance: number; // Cent
+  fee_level: number;
+  upkeep_day: number; // Cent, letzte 24 Spielstunden
+  reserve_days: number;
+  warming?: boolean; // noch kein ganzer Spieltag gemessen
+  factors: FeeFactors;
+  price_factor: number;
+  event_fee_until: number;
+  event_price_until: number;
+  series: InfraPoint[];
+  bucket: number;
+  first: number;
+  now: number;
+}
+
+export interface News {
+  id: number;
+  at: string;
+  game_time: number;
+  kind: 'event' | 'fee' | 'state' | 'unlock' | 'size' | 'random';
+  title: string;
+  body: string;
+  lon?: number;
+  lat?: number;
+}
+
+export const loadInfra = (range: 'hours' | 'days') => request<InfraInfo>(`/api/infra?range=${range}`);
+export const loadNews = () => request<News[]>('/api/news');

@@ -116,6 +116,7 @@ func main() {
 	registerPresetAPI(mux, pool)
 	registerFreightAPI(mux, cache, econ)
 	registerStatsAPI(mux, pool, cache)
+	registerNewsAPI(mux, pool)
 
 	mux.Handle("GET /", http.FileServer(http.Dir("web")))
 

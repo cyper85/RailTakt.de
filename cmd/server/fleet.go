@@ -232,6 +232,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			"player": p, "bases": outBases, "vehicles": outVehicles,
 			"game_speed": game.GameSpeed, "game_time": gameNow(), "dev_mode": devMode,
 			"satisfaction": map[string]any{"score": sat.Score, "factor": sat.Factor, "no_data": sat.NoData},
+			"price_factor": priceFactor(r.Context(), pool),
 			"progress":     map[string]any{"passengers": math.Floor(prog.Passengers), "unlocked": unlocked},
 		})
 	})
@@ -523,7 +524,8 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			if err := store.InsertVehicle(r.Context(), tx, vehicle); err != nil {
 				return err
 			}
-			return charge(r.Context(), tx, p.ID, game.UnitsPrice(train.IDs()), "vehicle", "Kauf "+vehicle.Name, nil)
+			price := game.Cents(math.Round(float64(game.UnitsPrice(train.IDs())) * priceFactor(r.Context(), tx))) // Ereignis: Rabatt/Aufschlag
+			return charge(r.Context(), tx, p.ID, price, "vehicle", "Kauf "+vehicle.Name, nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -572,6 +574,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			if cost < 0 {
 				return store.Book(r.Context(), tx, p.ID, -cost, "rebuild", "Umbau "+v.Name+" → "+newName+" (Fahrzeuge verkauft)", nil)
 			}
+			cost = game.Cents(math.Round(float64(cost) * priceFactor(r.Context(), tx)))
 			return charge(r.Context(), tx, p.ID, cost, "rebuild", "Umbau "+v.Name+" → "+newName, nil)
 		})
 		if err != nil {
@@ -647,13 +650,18 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			serverError(w, err)
 			return
 		}
+		factors, err := playerFeeFactors(r.Context(), pool, p)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 		for _, rec := range routes {
 			if rec.Status != "ok" || rec.StartPlace != here {
 				continue
 			}
 			q := quoteOut{RouteID: rec.ID}
 			train.PushStart = startPush(r.Context(), pool, g, v, train, rec.Route)
-			if b, fee, err := plan(g, rec, train, booked); err != nil {
+			if b, fee, err := plan(g, rec, train, booked, factors.Total); err != nil {
 				q.Error = err.Error()
 			} else {
 				q.Fee, q.Duration, q.Delay, q.Wait = fee, b.Profile.Duration, b.Delay, b.TotalWait()-b.Delay
@@ -877,7 +885,7 @@ var bookMu sync.Mutex
 
 // plan prüft, ob ein Zug einen Zuglauf fahren kann, und bucht die Trasse gegen die laufenden
 // Fahrten (Wartezeiten, spätere Abfahrt) – Ergebnis samt Gebühr.
-func plan(g *network.Graph, rec *store.RouteRecord, train game.Train, booked []game.Occupation) (game.Booking, game.Fee, error) {
+func plan(g *network.Graph, rec *store.RouteRecord, train game.Train, booked []game.Occupation, feeFactor float64) (game.Booking, game.Fee, error) {
 	revs, err := train.Check(g, rec.Route) // Gleisart, Spurweite, Fahrdraht, Wenden
 	if err != nil {
 		return game.Booking{}, game.Fee{}, err
@@ -886,7 +894,7 @@ func plan(g *network.Graph, rec *store.RouteRecord, train game.Train, booked []g
 	if err != nil {
 		return game.Booking{}, game.Fee{}, err
 	}
-	return b, game.TrackFee(g, rec.Route, train), nil
+	return b, scaledFee(game.TrackFee(g, rec.Route, train), feeFactor), nil
 }
 
 // bookedOccupations: Belegungen aller laufenden Fahrten auf dem aktuellen Netz.
@@ -1077,7 +1085,11 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
 		}
 		train.PushStart = startPush(ctx, tx, g, v, train, route.Route) // z. B. aus einem Anschlussgleis
-		booking, fee, err := plan(g, route, train, booked)
+		factors, err := playerFeeFactors(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		booking, fee, err := plan(g, route, train, booked, factors.Total)
 		if err != nil {
 			return userError{err.Error()}
 		}
@@ -1124,6 +1136,9 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			return err
 		}
 		if err := charge(ctx, tx, p.ID, fee.Total, "fee", "Trassengebühr "+route.Name, &run.ID); err != nil {
+			return err
+		}
+		if err := bookRunInfra(ctx, tx, g, route.Route, train, p.ID, fee.Total, route.Name, now); err != nil {
 			return err
 		}
 		return store.SetVehicleLocation(ctx, tx, v.ID, nil, "")

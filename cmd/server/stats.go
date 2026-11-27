@@ -251,8 +251,18 @@ func statHints(routes []statRoute, stations []statStation, days bool) []statHint
 	return out
 }
 
+// euroText: ganze Euro mit Tausenderpunkten („1.250.000 €“, „-55 €“).
 func euroText(cent int64) string {
-	return fmt.Sprintf("%.0f €", math.Round(float64(cent)/100))
+	e := int64(math.Round(float64(cent) / 100))
+	sign := ""
+	if e < 0 {
+		sign, e = "-", -e
+	}
+	s := fmt.Sprint(e)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "." + s[i:]
+	}
+	return sign + s + " €"
 }
 
 func firstN(s []statStation, n int) []statStation {

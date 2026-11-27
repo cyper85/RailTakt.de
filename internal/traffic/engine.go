@@ -45,6 +45,7 @@ type Engine struct {
 	service      map[string]*service
 	relService   map[relKey]*service // direkte Abfahrten je Relation (Takt, siehe takt.go)
 	satisfaction map[int]float64     // Nachfragefaktor je Spieler (Kundenzufriedenheit)
+	boost        map[string]float64  // Nachfrage-Ereignisse je Station (Stadtfest u. Ä.)
 	quality      map[string]*quality
 }
 
@@ -133,7 +134,7 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 	if t-p.T > 16*Tau { // lange nichts passiert: was vorher war, ist längst verfallen
 		p.W, p.T = 0, t-16*Tau
 	}
-	svc := e.demandFactor(k.From, t) * e.relLevel(k.From, k.To, t) * e.satFactor(k.From, k.To)
+	svc := e.demandFactor(k.From, t) * e.relLevel(k.From, k.To, t) * e.satFactor(k.From, k.To) * e.boostFactor(k.From, k.To)
 	for p.T < t {
 		end := math.Min(t, (math.Floor(p.T/3600)+1)*3600)
 		dt := end - p.T

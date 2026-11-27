@@ -175,3 +175,22 @@ func (e *Engine) SeedDeparture(halts []string, index int, t float64) {
 		e.addRelDeparture(halts[index], d, t, 0)
 	}
 }
+
+// SetBoost übernimmt Nachfrage-Ereignisse (Stadtfest u. Ä.): Faktor je Station.
+func (e *Engine) SetBoost(boost map[string]float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.boost = boost
+}
+
+// boostFactor: Ereignis an Start oder Ziel der Relation – der größere Faktor zählt.
+func (e *Engine) boostFactor(from, to string) float64 {
+	f := 1.0
+	if b, ok := e.boost[from]; ok && b > f {
+		f = b
+	}
+	if b, ok := e.boost[to]; ok && b > f {
+		f = b
+	}
+	return f
+}

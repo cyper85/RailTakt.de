@@ -9,6 +9,7 @@ import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
+import { infraHTML, newsHTML } from './infra';
 
 // Farben der Planer-Optionen: rot, blau, grün, orange, violett, türkis, rosa, senf, braun, hellgrün.
 // Ab der 11. Option wiederholen sie sich gestrichelt (siehe optionStyle).
@@ -369,6 +370,7 @@ async function pollStatus() {
     if (live.patch(status)) await poll();
     checkNewBreakdowns();
     renderStatus();
+    if (statusRound % 15 === 0) void pollNews(); // Nachrichten etwa alle 30 s
     if (statusRound++ % 2 === 0) {
       const waiting = await api.loadWaiting();
       overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
@@ -983,6 +985,7 @@ function render() {
   renderMap();
   syncFreightVisibility();
   content.innerHTML = me ? `${headerHTML()}${messageHTML()}${tabHTML()}` : loginHTML();
+  if (!me) newsBox.hidden = true;
   renderDialog();
   renderStatus();
   bindPanel();
@@ -1236,7 +1239,7 @@ function headerHTML(): string {
 
 const LEDGER_KIND: Record<string, string> = {
   base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr',
-  fares: 'Fahrgeld', freight: 'Fracht', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt', unlock: 'Freischaltung',
+  fares: 'Fahrgeld', freight: 'Fracht', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt', unlock: 'Freischaltung', event: 'Ereignis',
 };
 
 function accountHTML(): string {
@@ -1258,6 +1261,8 @@ function accountHTML(): string {
     <p>Kontostand: <b>${eur(me!.player.money)}</b></p>
     <p class="muted">Einnahmen kommen Halt für Halt: Wer aussteigt, zahlt – je Fahrgast ein Grundpreis plus Kilometer Luftlinie.
       Vor jeder Fahrt wird die Trassengebühr fällig.</p>
+    ${infraSectionHTML()}
+    <h2>Kontoauszug</h2>
     ${ledger.length ? `<table class="ledger">${rows}</table>` : '<p class="muted">Noch keine Buchungen.</p>'}
     <button data-ledger-reload>Aktualisieren</button>
     ${unlocksHTML()}`;
@@ -1780,7 +1785,7 @@ function composeHTML(): string {
   const ids = e.units;
   const check = trainCheck(ids);
   const ok = check === null;
-  const price = ids.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100;
+  const price = Math.round(ids.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100 * (me?.price_factor ?? 1)); // Ereignis: Rabatt/Aufschlag
   const locked = ids.some((id) => !unlocked(catalog.get(id)?.unlock));
   const full = b.used >= b.slots;
   const reason = full
@@ -1891,6 +1896,7 @@ function rebuildCostHTML(old: string[], next: string[]): string {
     else cost += (catalog.get(id)?.price ?? 0) * 100;
   }
   for (const [id, n] of count) cost -= Math.round((catalog.get(id)?.price ?? 0) * 100 * resaleShare) * n;
+  if (cost > 0) cost = Math.round(cost * (me?.price_factor ?? 1)); // Ereignis: Rabatt/Aufschlag auf Neufahrzeuge
   if (cost === 0) return '';
   return cost > 0
     ? `<p>Umbau kostet <b>${eur(cost)}</b>${cost > me!.player.money ? ' <span class="error">– nicht genug Geld</span>' : ''}</p>`
@@ -2218,6 +2224,11 @@ function bindPanel() {
   });
   // Nutzerkonto
   on('[data-account]', () => openAccount(!accountOpen));
+  on('[data-infra-range]', (el) => {
+    infraRange = el.dataset.infraRange === 'days' ? 'days' : 'hours';
+    ensureInfra(true);
+    render();
+  });
   on('[data-stats-open]', () => {
     statsDialogOpen = true;
     render();
@@ -2761,4 +2772,96 @@ function satChipHTML(): string {
     ? 'Kundenzufriedenheit: noch keine Fahrten (neutral)'
     : `Kundenzufriedenheit ${Math.round(s.score)} (${lvl.label}) – Nachfrage ×${factor}. Klicken: Statistik`;
   return `<button class="sat-chip ${lvl.cls}" data-status-sat title="${esc(tip)}">☺ ${Math.round(s.score)}</button>`;
+}
+
+// ── Infrastrukturkasse (Reiter Finanzen) ─────────────────────────────────────
+let infra: api.InfraInfo | null = null;
+let infraRange: 'hours' | 'days' = 'hours';
+let infraLoadedAt = 0;
+let infraLoading = false;
+
+function ensureInfra(force = false) {
+  if (infraLoading || (!force && infra && Date.now() - infraLoadedAt < 60000)) return;
+  infraLoading = true;
+  void api
+    .loadInfra(infraRange)
+    .then((i) => {
+      infra = i;
+      infraLoadedAt = Date.now();
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      infraLoading = false;
+      if (tab === 'account') render();
+    });
+}
+
+function infraSectionHTML(): string {
+  ensureInfra();
+  return infraHTML(infra && infra.bucket === (infraRange === 'days' ? 24 : 1) ? infra : null, infraRange);
+}
+
+// ── Nachrichtenfenster (unten rechts, einklappbar) ───────────────────────────
+const newsBox = document.getElementById('news')!;
+let newsList: api.News[] = [];
+const storedNum = (key: string, fallback: number) => {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : Number(v);
+  } catch {
+    return fallback;
+  }
+};
+const storeNum = (key: string, v: number) => {
+  try {
+    localStorage.setItem(key, String(v));
+  } catch {
+    /* ohne Speicher geht es auch */
+  }
+};
+let newsOpen = storedNum('trainsim.news.open', 1) === 1;
+let newsSeen = storedNum('trainsim.news.seen', 0);
+
+function renderNews() {
+  if (!me) {
+    newsBox.hidden = true;
+    return;
+  }
+  newsBox.hidden = false;
+  newsBox.classList.toggle('open', newsOpen);
+  newsBox.innerHTML = newsHTML(newsList, newsOpen, newsSeen);
+  newsBox.querySelector('[data-news-toggle]')?.addEventListener('click', () => {
+    newsOpen = !newsOpen;
+    storeNum('trainsim.news.open', newsOpen ? 1 : 0);
+    if (!newsOpen) markNewsSeen();
+    renderNews();
+  });
+  newsBox.querySelectorAll<HTMLElement>('[data-news-go]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const [lon, lat] = el.dataset.newsGo!.split(',').map(Number);
+      map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 14) });
+    }),
+  );
+}
+
+/** Beim Einklappen gelten alle Meldungen als gelesen. */
+function markNewsSeen() {
+  const top = newsList[0]?.id ?? 0;
+  if (top > newsSeen) {
+    newsSeen = top;
+    storeNum('trainsim.news.seen', top);
+  }
+}
+
+async function pollNews() {
+  if (!me) return;
+  try {
+    const list = await api.loadNews();
+    const fresh = list[0]?.id ?? 0;
+    const known = newsList[0]?.id ?? 0;
+    newsList = list;
+    if (fresh !== known || newsBox.hidden) renderNews();
+  } catch {
+    /* später wieder */
+  }
 }

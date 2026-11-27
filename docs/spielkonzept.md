@@ -383,6 +383,41 @@ Einsteigerzug im regelmäßigen Betrieb fährt seinen Preis in **etwa 1–1,5 ec
 - Die ersten Fahrten bringen deutlich weniger (der Takt einer neuen Verbindung beginnt bei 10 %).
 - Erste Fassung (0,60 € + 0,20 €/km) war zu knapp: ~1.200 € je Stunde, 5 Stunden bis zur zweiten Bahn.
 
+### Infrastrukturkasse, flexible Gebühren, Nachrichten und Ereignisse (Nov. 2026)
+
+- ✅ **Infrastrukturkasse** (öffentliche Hand, gemeinsam für alle Spieler; `game/infra.go`,
+  `cmd/server/infra.go`): alle Trassen- und Stationsentgelte fließen hinein (Start 1 Mio €).
+  **Instandhaltung** geht laufend ab: Verschleiß je Fahrt (1,2 € × Zugkm × Streckensatz ×
+  Zugfaktor – schwere Züge auf Hauptstrecken am teuersten) und Grundkosten je Spielstunde für jede
+  in den letzten 7 Spieltagen genutzte Strecke (je km und Tag: Straßenbahn 80 €, Schmalspur 50 €,
+  Nebenbahn 60 €, Hauptbahn 120 €, Schnellfahrstrecke 200 €) und Station (je Tag nach Klasse 1–7:
+  4.000 / 2.000 / 1.000 / 400 / 200 / 80 / 30 €). Nie befahrene Strecken kosten nichts.
+  Stand Nov. 2026: ≈ 83.000 € Gebühren gegen ≈ 52.000 € Strecken + 22.000 € Stationen + ≈ 60.000 €
+  Verschleiß je Spieltag → die Gebühren steigen über den Regelkreis.
+- ✅ **Regelkreis** (einmal je Spieltag, erst wenn ein ganzer Tag gemessen ist): Reserve = Kasse /
+  Instandhaltung der letzten 24 h. Im Minus +15 %, unter 5 Tagen +7 %, über 20 Tagen −5 %
+  (Faktor 0,5–5). Jede Änderung kommt als Nachricht.
+- ✅ **Entnahme des Landes:** Reserve über 30 Tage → das Land nimmt die Hälfte über 15 Tagen und
+  meldet es positiv („Erfolgreiches Jahr auf der Schiene: Freistaat investiert … in neue Radwege /
+  Schulen und Kitas / Freibäder …“).
+- ✅ **Größenzuschlag** auf die Gebühren nach dem höheren von Vermögen (Geld + Fahrzeugwert) und
+  Umsatz der letzten 7 Spieltage: ×1 bis 1 Mio € bzw. 500.000 €, ×1,5 bei 10 Mio € bzw. 5 Mio €,
+  ×2 ab 50 Mio € bzw. 20 Mio € (logarithmisch dazwischen). Gebühr = Grundgebühr × Netz × Größe ×
+  Ereignis. Anzeige im Reiter Finanzen (Faktor, Aufschlüsselung, Kasse mit Verlauf).
+- ✅ **Nachrichtenfenster** unten rechts (einklappbar, „n neu“; Klick auf eine Meldung mit Ort fährt
+  die Karte hin): Veranstaltungen an Stationen der eigenen Zugläufe (nächste 2 Tage),
+  Freischaltungen, Wachstum (Größenzuschlag in 0,1er-Stufen), Gebührenänderungen, Entnahmen,
+  Zufallsereignisse. Tabelle `game.news` (global oder je Spieler, ohne Doppelte).
+- ✅ **Zufallsereignisse** (einmal je Spieltag, ausgewürfelt mit dem Tag als Startwert):
+  - global (60 %): Trassenpreise −20 % für 2 Tage bzw. +15 % für 1 Tag; Fahrzeuge −10 % bzw. +15 %
+    für 3 Tage (Kauf und Umbau);
+  - regional (50 %): Stadtfest, Weihnachtsmarkt, Großkonzert, Messe an einer bedienten Station der
+    Klasse 1–4 – Nachfrage ×1,5 für einen Tag an allen Stationen bis 1,5 km darum
+    (`game.demand_event`, im Fahrgastmodell `SetBoost`);
+  - persönlich: Förderprämie bei Zufriedenheit ≥ 80 (30 %; 2 % des Wochenumsatzes, 5.000–200.000 €),
+    Bußgeld ab 3 Störungen am Tag (1 % des Wochenumsatzes, mindestens 5.000 €).
+  - Noch offen: mehr Güteraufkommen als Ereignis.
+
 ## 7. Fahrgäste ✅
 
 **Bahnhofsgröße** (nicht aus der Weichenanzahl – das überschätzt Umsteige- und Rangierbahnhöfe

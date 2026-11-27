@@ -253,3 +253,62 @@ CREATE TABLE IF NOT EXISTS game.stat_station (
     PRIMARY KEY (player_id, station_key, hour)
 );
 CREATE INDEX IF NOT EXISTS stat_station_hour ON game.stat_station (player_id, hour);
+
+-- Infrastrukturkasse (öffentliche Hand, gemeinsam für alle Spieler): Trassen- und Stationsentgelte
+-- fließen hinein, die Instandhaltung geht ab. fee_level ist der Regelkreis-Faktor auf die Gebühren.
+CREATE TABLE IF NOT EXISTS game.infra (
+    id          int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    balance     bigint NOT NULL,                    -- Cent
+    fee_level   double precision NOT NULL DEFAULT 1,
+    last_hour   bigint NOT NULL,                    -- zuletzt abgerechnete Spielstunde (Grundkosten)
+    last_day    bigint NOT NULL,                    -- zuletzt ausgewerteter Spieltag (Regelkreis, Nachrichten)
+    event_fee   double precision NOT NULL DEFAULT 1, -- Ereignis: Faktor auf die Gebühren …
+    event_fee_until bigint NOT NULL DEFAULT 0,      -- … bis zu dieser Spielstunde
+    event_price double precision NOT NULL DEFAULT 1, -- Ereignis: Faktor auf Fahrzeugpreise …
+    event_price_until bigint NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS game.infra_ledger (
+    id        bigserial PRIMARY KEY,
+    at        timestamptz NOT NULL DEFAULT now(),
+    hour      bigint NOT NULL,                      -- Spielstunde
+    amount    bigint NOT NULL,                      -- Cent, + Einnahme der Kasse, − Ausgabe
+    kind      text NOT NULL,                        -- fees, wear, track, stations, state, event
+    player_id int REFERENCES game.player ON DELETE SET NULL,
+    text      text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS infra_ledger_hour ON game.infra_ledger (hour);
+-- Wann wurde eine Strecke bzw. Station zuletzt genutzt (für die Grundkosten der Instandhaltung)?
+CREATE TABLE IF NOT EXISTS game.infra_path_use (
+    path_id   int PRIMARY KEY,
+    last_hour bigint NOT NULL
+);
+CREATE TABLE IF NOT EXISTS game.infra_station_use (
+    station_key text PRIMARY KEY,
+    class       int NOT NULL,
+    last_hour   bigint NOT NULL
+);
+
+-- Nachrichten (Fenster „Nachrichten“): global (player_id NULL) oder für einen Spieler.
+-- key verhindert doppelte Meldungen (z. B. dieselbe Veranstaltung).
+CREATE TABLE IF NOT EXISTS game.news (
+    id        bigserial PRIMARY KEY,
+    at        timestamptz NOT NULL DEFAULT now(),
+    game_time double precision NOT NULL,
+    player_id int REFERENCES game.player ON DELETE CASCADE,
+    kind      text NOT NULL,                        -- event, fee, state, unlock, size, random
+    key       text NOT NULL,
+    title     text NOT NULL,
+    body      text NOT NULL DEFAULT '',
+    lon       double precision,
+    lat       double precision
+);
+CREATE UNIQUE INDEX IF NOT EXISTS news_key ON game.news (coalesce(player_id, 0), key);
+CREATE INDEX IF NOT EXISTS news_recent ON game.news (id DESC);
+
+-- Zufallsereignisse mit Wirkung auf die Nachfrage (Stadtfest u. Ä.): Faktor je Station bis …
+CREATE TABLE IF NOT EXISTS game.demand_event (
+    station_key text NOT NULL,
+    factor      double precision NOT NULL,
+    until_hour  bigint NOT NULL,
+    PRIMARY KEY (station_key, until_hour)
+);
