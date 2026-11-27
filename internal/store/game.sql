@@ -213,3 +213,43 @@ CREATE TABLE IF NOT EXISTS game.player_preset (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS player_preset_player ON game.player_preset (player_id);
+
+-- Statistik je Spieler, Zuglauf und Spielstunde (hour = Spielsekunden / 3600, abgerundet).
+-- route_id 0 = keinem Zuglauf zugeordnet. Werte werden nur aufaddiert (siehe store/stats.go).
+CREATE TABLE IF NOT EXISTS game.stat_route (
+    player_id    int NOT NULL REFERENCES game.player ON DELETE CASCADE,
+    route_id     int NOT NULL DEFAULT 0,
+    hour         bigint NOT NULL,
+    route_name   text NOT NULL DEFAULT '',
+    runs         int NOT NULL DEFAULT 0,
+    starter_runs int NOT NULL DEFAULT 0,               -- Fahrten mit Einsteiger-Material
+    boarded      double precision NOT NULL DEFAULT 0,
+    alighted     double precision NOT NULL DEFAULT 0,
+    left_behind  double precision NOT NULL DEFAULT 0,  -- wollten mit, passten nicht hinein
+    pkm          double precision NOT NULL DEFAULT 0,  -- Personenkilometer
+    ckm          double precision NOT NULL DEFAULT 0,  -- Platzkilometer
+    crowd_pkm    double precision NOT NULL DEFAULT 0,  -- Personenkilometer über den Sitzplätzen (Stehende)
+    peak         double precision NOT NULL DEFAULT 0,  -- höchste Auslastung eines Abschnitts (0…1)
+    peak_at      text NOT NULL DEFAULT '',             -- … auf welchem Abschnitt
+    fares        bigint NOT NULL DEFAULT 0,            -- Cent
+    freight      bigint NOT NULL DEFAULT 0,
+    fees         bigint NOT NULL DEFAULT 0,
+    wagons       int NOT NULL DEFAULT 0,               -- beladene Güterwagen
+    delay_s      double precision NOT NULL DEFAULT 0,  -- Wartezeit gegenüber dem Plan (Spielsekunden)
+    breakdowns   int NOT NULL DEFAULT 0,
+    PRIMARY KEY (player_id, route_id, hour)
+);
+CREATE INDEX IF NOT EXISTS stat_route_hour ON game.stat_route (player_id, hour);
+
+-- Statistik je Spieler, Station und Spielstunde (Halte der eigenen Züge).
+CREATE TABLE IF NOT EXISTS game.stat_station (
+    player_id   int NOT NULL REFERENCES game.player ON DELETE CASCADE,
+    station_key text NOT NULL,
+    hour        bigint NOT NULL,
+    boarded     double precision NOT NULL DEFAULT 0,
+    alighted    double precision NOT NULL DEFAULT 0,
+    left_behind double precision NOT NULL DEFAULT 0,
+    halts       int NOT NULL DEFAULT 0,
+    PRIMARY KEY (player_id, station_key, hour)
+);
+CREATE INDEX IF NOT EXISTS stat_station_hour ON game.stat_station (player_id, hour);

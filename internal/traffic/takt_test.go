@@ -94,3 +94,24 @@ func TestSeedDeparture(t *testing.T) {
 		t.Errorf("Abfahrten %.4f, erwartet %.4f", got, want)
 	}
 }
+
+// Zwei Spieler bedienen dieselbe Relation: die Zufriedenheit zählt nach ihren Abfahrten gewichtet;
+// Relationen ohne Abfahrten (oder Spieler ohne Wert) bleiben bei 1.
+func TestSatisfactionPerRelation(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	r := keys("dorf1", "stadt")
+	e.SetRoutes(0, [][]string{r, keys("dorf1", "dorf3")})
+	for i := range 3 {
+		e.Halt(HaltInput{Now: float64(i) * 60, Halts: r, Index: 0, Capacity: 1000, Player: 1})
+	}
+	e.Halt(HaltInput{Now: 200, Halts: r, Index: 0, Capacity: 1000, Player: 2})
+	e.SetSatisfaction(map[int]float64{1: 1.5, 2: 0.3})
+	got := e.satFactor("dorf1", "stadt")
+	if got < 1.15 || got > 1.25 { // ≈ (3 · 1,5 + 1 · 0,3) / 4 = 1,2 (leicht abgeklungen)
+		t.Errorf("Faktor %.3f, erwartet ≈ 1,2", got)
+	}
+	if f := e.satFactor("dorf1", "dorf3"); f != 1 {
+		t.Errorf("ohne Abfahrten: %.3f", f)
+	}
+}

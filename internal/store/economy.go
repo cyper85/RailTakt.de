@@ -90,27 +90,33 @@ func SetHomeBase(ctx context.Context, db Querier, vehicleID, baseID int) error {
 
 // PendingRun ist eine Fahrt mit noch nicht abgerechneten Halten.
 type PendingRun struct {
-	ID         int
-	PlayerID   int
-	RouteName  string
-	DepartedAt time.Time
-	HaltKeys   []string
-	HaltArr    []float64 // Ankunft je Halt in Spielsekunden ab Abfahrt
-	HaltsDone  int
-	Load       []traffic.Group
-	Capacity   int
-	Cargo      []freight.Lot
-	CargoCap   map[string]int
+	ID          int
+	PlayerID    int
+	RouteID     int // 0 = Zuglauf gelöscht
+	RouteName   string
+	DepartedAt  time.Time
+	HaltKeys    []string
+	HaltArr     []float64 // Ankunft je Halt in Spielsekunden ab Abfahrt
+	HaltD       []float64 // Halteposition je Halt (m ab Start) – für Personenkilometer
+	HaltNames   []string
+	Composition []string
+	HaltsDone   int
+	Load        []traffic.Group
+	Capacity    int
+	Cargo       []freight.Lot
+	CargoCap    map[string]int
 }
 
 // ListPendingRuns liefert alle Fahrten, deren Halte noch nicht alle abgerechnet sind.
 func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, player_id, route_name, departed_at, halt_keys,
-		       (SELECT coalesce(json_agg((h->>'arr')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(profile->'halts') WITH ORDINALITY AS t(h, i)),
-		       halts_done, load, capacity, cargo, cargo_capacity
-		FROM game.run
-		WHERE halt_keys IS NOT NULL AND halts_done < jsonb_array_length(halt_keys)`)
+		SELECT r.id, r.player_id, r.route_name, r.departed_at, r.halt_keys,
+		       (SELECT coalesce(json_agg((h->>'arr')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(r.profile->'halts') WITH ORDINALITY AS t(h, i)),
+		       r.halts_done, r.load, r.capacity, r.cargo, r.cargo_capacity, coalesce(r.route_id, 0),
+		       (SELECT coalesce(json_agg((h->>'d')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(r.profile->'halts') WITH ORDINALITY AS t(h, i)),
+		       coalesce(r.halt_names, '[]'::jsonb), coalesce(v.composition, '[]'::jsonb)
+		FROM game.run r JOIN game.vehicle v ON v.id = r.vehicle_id
+		WHERE r.halt_keys IS NOT NULL AND r.halts_done < jsonb_array_length(r.halt_keys)`)
 	if err != nil {
 		return nil, err
 	}
@@ -118,11 +124,13 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 	var out []*PendingRun
 	for rows.Next() {
 		r := &PendingRun{}
-		var keys, arr, load, cargo, cargoCap []byte
-		if err := rows.Scan(&r.ID, &r.PlayerID, &r.RouteName, &r.DepartedAt, &keys, &arr, &r.HaltsDone, &load, &r.Capacity, &cargo, &cargoCap); err != nil {
+		var keys, arr, load, cargo, cargoCap, hd, names, comp []byte
+		if err := rows.Scan(&r.ID, &r.PlayerID, &r.RouteName, &r.DepartedAt, &keys, &arr, &r.HaltsDone, &load, &r.Capacity, &cargo, &cargoCap,
+			&r.RouteID, &hd, &names, &comp); err != nil {
 			return nil, err
 		}
-		if err := unmarshalAll(keys, &r.HaltKeys, arr, &r.HaltArr, load, &r.Load, cargo, &r.Cargo, cargoCap, &r.CargoCap); err != nil {
+		if err := unmarshalAll(keys, &r.HaltKeys, arr, &r.HaltArr, load, &r.Load, cargo, &r.Cargo, cargoCap, &r.CargoCap,
+			hd, &r.HaltD, names, &r.HaltNames, comp, &r.Composition); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

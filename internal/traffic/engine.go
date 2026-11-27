@@ -32,18 +32,20 @@ type pool struct {
 type service struct {
 	D float64
 	T float64
+	P map[int]float64 // je Spieler (gleitend wie D) – für die Kundenzufriedenheit
 }
 
 // Engine hält den Zustand des Fahrgastmodells. Alle Methoden sind threadsicher.
 type Engine struct {
-	mu         sync.Mutex
-	nodes      map[string]*node
-	clusters   map[int][]*node
-	reach      map[string]map[string]*pair // A → D → Nachfrage
-	pools      map[string]map[poolKey]*pool
-	service    map[string]*service
-	relService map[relKey]*service // direkte Abfahrten je Relation (Takt, siehe takt.go)
-	quality    map[string]*quality
+	mu           sync.Mutex
+	nodes        map[string]*node
+	clusters     map[int][]*node
+	reach        map[string]map[string]*pair // A → D → Nachfrage
+	pools        map[string]map[poolKey]*pool
+	service      map[string]*service
+	relService   map[relKey]*service // direkte Abfahrten je Relation (Takt, siehe takt.go)
+	satisfaction map[int]float64     // Nachfragefaktor je Spieler (Kundenzufriedenheit)
+	quality      map[string]*quality
 }
 
 func NewEngine() *Engine {
@@ -131,7 +133,7 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 	if t-p.T > 16*Tau { // lange nichts passiert: was vorher war, ist längst verfallen
 		p.W, p.T = 0, t-16*Tau
 	}
-	svc := e.demandFactor(k.From, t) * e.relLevel(k.From, k.To, t)
+	svc := e.demandFactor(k.From, t) * e.relLevel(k.From, k.To, t) * e.satFactor(k.From, k.To)
 	for p.T < t {
 		end := math.Min(t, (math.Floor(p.T/3600)+1)*3600)
 		dt := end - p.T
@@ -147,6 +149,7 @@ type HaltInput struct {
 	Now      float64  // Spielzeit
 	Halts    []string // Stationsschlüssel aller Halte der Fahrt (leer = unbekannt)
 	Index    int      // dieser Halt
+	Player   int      // Spieler des Zuges (Kundenzufriedenheit je Relation)
 	Load     []Group  // Fahrgäste im Zug vor dem Halt
 	Capacity int
 }
@@ -157,6 +160,7 @@ type HaltResult struct {
 	Alighted    float64
 	Boarded     float64
 	Transferred float64 // davon steigen hier um
+	Left        float64 // wollten mit, passten aber nicht mehr hinein (Zug voll)
 	Revenue     float64 // Euro für die Fahrgäste, die hier ausgestiegen sind
 }
 
@@ -246,10 +250,11 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 			load = addGroup(load, Group{From: c.k.From, To: c.k.To, Level: c.k.Level, N: n})
 		}
 		boarded := res.Boarded
-		e.noteBoarding(key, boarded, math.Max(0, waiting-boarded), in.Now)
+		res.Left = math.Max(0, waiting-boarded)
+		e.noteBoarding(key, boarded, res.Left, in.Now)
 		e.noteServed(key, dests, in.Now)
 		for _, d := range dests {
-			e.addRelDeparture(key, d, in.Now)
+			e.addRelDeparture(key, d, in.Now, in.Player)
 		}
 	}
 	res.Load = load
@@ -422,7 +427,7 @@ func (e *Engine) Snapshot(now float64) Snapshot {
 			delete(e.relService, k)
 			continue
 		}
-		s.Relations = append(s.Relations, SnapRelation{k.From, k.To, v.D, v.T})
+		s.Relations = append(s.Relations, SnapRelation{k.From, k.To, v.D, v.T, v.P})
 	}
 	for k, q := range e.quality {
 		q.decay(now)
@@ -449,7 +454,7 @@ func (e *Engine) Restore(s Snapshot) {
 		e.setPool(poolKey{p.From, p.To, p.Level}, &pool{W: p.W, T: p.T})
 	}
 	for _, v := range s.Relations {
-		e.relService[relKey{v.From, v.To}] = &service{D: v.D, T: v.T}
+		e.relService[relKey{v.From, v.To}] = &service{D: v.D, T: v.T, P: v.P}
 	}
 	for _, v := range s.Quality {
 		served := v.Served

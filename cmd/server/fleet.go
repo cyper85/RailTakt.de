@@ -227,10 +227,12 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		for i := range outVehicles {
 			outVehicles[i].Schedule = inSchedule[outVehicles[i].ID]
 		}
+		sat, _ := playerSatisfaction(r.Context(), pool, p, time.Now())
 		writeJSON(w, http.StatusOK, map[string]any{
 			"player": p, "bases": outBases, "vehicles": outVehicles,
 			"game_speed": game.GameSpeed, "game_time": gameNow(), "dev_mode": devMode,
-			"progress": map[string]any{"passengers": math.Floor(prog.Passengers), "unlocked": unlocked},
+			"satisfaction": map[string]any{"score": sat.Score, "factor": sat.Factor, "no_data": sat.NoData},
+			"progress":     map[string]any{"passengers": math.Floor(prog.Passengers), "unlocked": unlocked},
 		})
 	})
 
@@ -1111,6 +1113,14 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			return err
 		}
 		if err := store.InsertRun(ctx, tx, run); err != nil {
+			return err
+		}
+		st := store.RouteStat{PlayerID: p.ID, RouteID: route.ID, Hour: statHour(now), RouteName: route.Name, Runs: 1,
+			Fees: fee.Total, DelayS: booking.TotalWait()}
+		if train.Starter() {
+			st.StarterRuns = 1
+		}
+		if err := store.AddRouteStat(ctx, tx, st); err != nil {
 			return err
 		}
 		if err := charge(ctx, tx, p.ID, fee.Total, "fee", "Trassengebühr "+route.Name, &run.ID); err != nil {

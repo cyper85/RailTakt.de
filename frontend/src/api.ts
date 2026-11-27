@@ -224,6 +224,7 @@ export interface Me {
   game_time: number;
   dev_mode: boolean;
   progress: { passengers: number; unlocked: string[] };
+  satisfaction?: { score: number; factor: number; no_data?: boolean }; // Kundenzufriedenheit (Statusleiste)
 }
 
 export interface Profile {
@@ -516,3 +517,99 @@ export const CARGO_LABEL: Record<string, string> = {
   container: 'Containerwagen',
   auto: 'Autotransportwagen',
 };
+
+// ── Statistik ───────────────────────────────────────────────────────────────
+
+export interface StatPoint {
+  bucket: number; // Spielstunde bzw. Spieltag
+  runs: number;
+  boarded: number;
+  wagons: number;
+  fares: number; // Cent
+  freight: number;
+  fees: number;
+  left_behind: number;
+  delay_s: number;
+  breakdowns: number;
+  pkm: number;
+  ckm: number;
+  repair: number; // Cent, negativ
+  invest: number; // Cent, negativ
+  sales: number; // Cent, positiv
+}
+
+export interface StatRoute {
+  route_id: number;
+  route_name: string;
+  schedule?: string;
+  runs: number;
+  starter_runs: number;
+  boarded: number;
+  left_behind: number;
+  peak: number;
+  peak_at: string;
+  fares: number;
+  freight: number;
+  fees: number;
+  wagons: number;
+  breakdowns: number;
+  load: number;
+  crowd: number;
+  result: number; // Cent
+  delay_per_run: number; // Spielsekunden
+}
+
+export interface StatStation {
+  key: string;
+  name: string;
+  boarded: number;
+  alighted: number;
+  left_behind: number;
+  halts: number;
+  left_share: number;
+}
+
+export interface StatHint {
+  level: 'bad' | 'warn' | 'info';
+  text: string;
+  route_id?: number;
+  station?: string;
+}
+
+export interface Statistics {
+  range: 'hours' | 'days';
+  now: number;
+  bucket: number;
+  series: StatPoint[];
+  routes: StatRoute[];
+  top_stations: StatStation[];
+  bottom_stations: StatStation[];
+  hints: StatHint[];
+  satisfaction: SatisfactionInfo;
+  sat_top: StationSat[];
+  sat_bottom: StationSat[];
+}
+
+export const loadStatistics = (range: 'hours' | 'days') => request<Statistics>(`/api/statistics?range=${range}`);
+
+export interface SatPart {
+  key: string;
+  label: string;
+  weight: number;
+  score: number; // 0–100
+  detail: string;
+}
+
+export interface SatisfactionInfo {
+  score: number;
+  factor: number;
+  no_data?: boolean;
+  parts: SatPart[];
+}
+
+export interface StationSat {
+  key: string;
+  name: string;
+  score: number;
+  worst: SatPart;
+}

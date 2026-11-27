@@ -22,12 +22,13 @@ var breakdownWait = game.BreakdownDuration.Seconds() * game.GameSpeed
 
 // activeRun ist eine laufende Fahrt mit allem, was zur Neuplanung nötig ist.
 type activeRun struct {
-	run   *store.Run
-	train game.Train
-	revs  []game.Reversal
-	prof  game.Profile
-	start float64 // Abfahrt, absolute Spielzeit
-	dirty bool
+	run    *store.Run
+	train  game.Train
+	revs   []game.Reversal
+	prof   game.Profile
+	start  float64 // Abfahrt, absolute Spielzeit
+	dirty  bool
+	waited float64 // Wartezeit laut Datenbank – Änderungen zählen als Verspätung (Statistik)
 }
 
 func loadActive(g *network.Graph, runs []*store.Run) []*activeRun {
@@ -49,7 +50,7 @@ func loadActive(g *network.Graph, runs []*store.Run) []*activeRun {
 		if err != nil {
 			continue
 		}
-		a := &activeRun{run: r, train: train, revs: revs, start: game.GameTime(r.DepartedAt)}
+		a := &activeRun{run: r, train: train, revs: revs, start: game.GameTime(r.DepartedAt), waited: waitTotal(r.Waits)}
 		a.prof = game.ComputeWithWaits(g, r.Route, train, revs, r.Waits)
 		out = append(out, a)
 	}
@@ -110,6 +111,10 @@ func (e *economy) operations(ctx context.Context) error {
 		if err := store.MarkBroken(ctx, e.pool, r.ID, now, stop); err != nil {
 			return err
 		}
+		if err := store.AddRouteStat(ctx, e.pool, store.RouteStat{PlayerID: r.PlayerID, RouteID: routeIDOf(r), Hour: statHour(now),
+			RouteName: r.RouteName, Breakdowns: 1}); err != nil {
+			return err
+		}
 		log.Printf("Fahrt %d (%s): Störung bei %.0f m", r.ID, r.VehicleName, stop)
 		replan = true
 	}
@@ -165,6 +170,13 @@ func (e *economy) saveDirty(ctx context.Context, active []*activeRun) error {
 		arrives := a.run.DepartedAt.Add(time.Duration(math.Ceil(a.prof.Duration/game.GameSpeed)) * time.Second)
 		if err := store.UpdateRunPlan(ctx, e.pool, a.run.ID, a.prof, a.run.Waits, arrives); err != nil {
 			return err
+		}
+		if delta := waitTotal(a.run.Waits) - a.waited; math.Abs(delta) > 0.5 {
+			if err := store.AddRouteStat(ctx, e.pool, store.RouteStat{PlayerID: a.run.PlayerID, RouteID: routeIDOf(a.run),
+				Hour: statHour(time.Now()), RouteName: a.run.RouteName, DelayS: delta}); err != nil {
+				return err
+			}
+			a.waited += delta
 		}
 	}
 	return nil
@@ -265,4 +277,19 @@ func (e *economy) relaxAndReplan(ctx context.Context) error {
 	relaxWaits(g, active, now)
 	e.replanAll(g, active, now)
 	return e.saveDirty(ctx, active)
+}
+
+func waitTotal(ws []game.Wait) float64 {
+	s := 0.0
+	for _, w := range ws {
+		s += w.Seconds
+	}
+	return s
+}
+
+func routeIDOf(r *store.Run) int {
+	if r.RouteID == nil {
+		return 0
+	}
+	return *r.RouteID
 }

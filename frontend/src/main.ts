@@ -8,6 +8,7 @@ import { Graph, type LngLat, type Step, type StopInfo } from './graph';
 import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
+import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
 
 // Farben der Planer-Optionen: rot, blau, grün, orange, violett, türkis, rosa, senf, braun, hellgrün.
 // Ab der 11. Option wiederholen sie sich gestrichelt (siehe optionStyle).
@@ -20,7 +21,7 @@ const RAILWAY_COLORS: Record<string, string> = {
 };
 const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur' };
 
-type Tab = 'fleet' | 'bases' | 'routes' | 'takt' | 'account';
+type Tab = 'fleet' | 'bases' | 'routes' | 'takt' | 'stats' | 'account';
 
 const content = document.getElementById('content')!;
 let graph: Graph;
@@ -169,6 +170,11 @@ function renderDialogContent() {
   if (accountOpen && me) {
     dialog.hidden = false;
     dialog.innerHTML = accountPageHTML();
+    return;
+  }
+  if (tab === 'stats' && me && stats && stats.range === statsRange && statsDialogOpen && !accountOpen) {
+    dialog.hidden = false;
+    dialog.innerHTML = statsDialogHTML(stats);
     return;
   }
   if (tab === 'takt' && me && schedView !== null && schedules) {
@@ -695,7 +701,7 @@ function demandHTML(w: StationInfo['waiting'], bus: StationInfo['bus'], mode: st
     .join('<br>');
   const cap =
     c.capacity < 0.995
-      ? `<br><span class="warn">Kapazität −${pct(1 - c.capacity)}: ${pct(c.left_pct)} der Fahrgäste blieben zuletzt stehen (Zug voll)</span>`
+      ? `<br><span class="warn">Kapazität −${pct(1 - c.capacity)}: ${pct(c.left_pct)} der Fahrgäste wurden zuletzt zurückgelassen (Zug voll)</span>`
       : '';
   const busLine = bus.lines
     ? `🚌 Bus-Zubringer ${bus.bonus > 0 ? `+${pct(bus.bonus)}` : '–'}: ${bus.lines} Buslinie${bus.lines === 1 ? '' : 'n'} in der Nähe, etwa ${num(bus.feeders)} Zubringer-Busse am Tag${bus.source === 'osm' ? ' (geschätzt aus OpenStreetMap)' : ''}`
@@ -1156,6 +1162,7 @@ function renderStatus() {
     .join('\n');
   statusBar.hidden = false;
   statusBar.innerHTML = `${broken.length ? `<button class="alert" data-status-alert title="${esc(tip)}\nKlicken: hinfahren und entstören">⚠ ${broken.length}</button>` : ''}
+    ${satChipHTML()}
     <span class="muted" title="Spielzeit (läuft ${clock.speed}× so schnell). 🌙 = ${NIGHT_HINT}">🕐 <span data-clock>${gameClock()}</span></span>
     <button class="link" data-status-money title="Finanzen"><b data-money class="${p.money < 0 ? 'neg' : ''}">${eur(p.money)}</b></button>
     <button class="link account-link" data-status-account title="Nutzerkonto"><b>${esc(p.name)}</b></button>
@@ -1166,6 +1173,13 @@ function renderStatus() {
     render();
   });
   statusBar.querySelector('[data-status-account]')?.addEventListener('click', () => openAccount(!accountOpen));
+  statusBar.querySelector('[data-status-sat]')?.addEventListener('click', () => {
+    accountOpen = false;
+    detailVehicle = null;
+    tab = 'stats';
+    statsDialogOpen = true;
+    render();
+  });
   statusBar.querySelector('[data-status-logout]')?.addEventListener('click', () => onLogout());
   statusBar.querySelector('[data-status-alert]')?.addEventListener('click', () => goToBreakdown());
 }
@@ -1211,10 +1225,10 @@ function beep() {
 
 function headerHTML(): string {
   return `<nav class="tabs">
-      ${(['fleet', 'bases', 'routes', 'takt', 'account'] as Tab[])
+      ${(['fleet', 'bases', 'routes', 'takt', 'stats', 'account'] as Tab[])
         .map(
           (t) =>
-            `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe', takt: 'Takt', account: 'Finanzen' }[t]}</button>`,
+            `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe', takt: 'Takt', stats: 'Statistik', account: 'Finanzen' }[t]}</button>`,
         )
         .join('')}
     </nav>`;
@@ -1426,6 +1440,8 @@ function tabHTML(): string {
       return planner.started ? planningHTML() : routesHTML();
     case 'takt':
       return taktHTML();
+    case 'stats':
+      return statsPanelHTML();
     case 'account':
       return accountHTML();
   }
@@ -2202,6 +2218,15 @@ function bindPanel() {
   });
   // Nutzerkonto
   on('[data-account]', () => openAccount(!accountOpen));
+  on('[data-stats-open]', () => {
+    statsDialogOpen = true;
+    render();
+  });
+  on('[data-stats-range]', (el) => {
+    statsRange = el.dataset.statsRange === 'days' ? 'days' : 'hours';
+    ensureStats(true);
+    render();
+  });
   qa<HTMLInputElement>('[data-delete-confirm]').forEach((input) =>
     input.addEventListener('input', () => {
       const btn = dialog.querySelector<HTMLButtonElement>('[data-account-delete]');
@@ -2226,12 +2251,14 @@ function bindPanel() {
   });
   on('[data-dialog-close]', () => {
     accountOpen = false;
+    statsDialogOpen = false;
     routeEdit = null;
     closeSchedule();
     openDetail(null);
   });
   on('[data-tab]', (el) => {
     tab = el.dataset.tab as Tab;
+    if (tab === 'stats') statsDialogOpen = true;
     if (tab !== 'routes') routeEdit = null;
     editing = null; // Umbau bzw. Zug-Editor gehört zum verlassenen Reiter
     if (tab !== 'fleet') detailVehicle = null;
@@ -2692,4 +2719,46 @@ function closeSchedule() {
   schedView = null;
   schedEditing = false;
   resetDraft();
+}
+
+// ── Statistik (Reiter „Statistik“, Fenster mit Verlauf und Tabellen) ─────────
+let stats: api.Statistics | null = null;
+let statsRange: 'hours' | 'days' = 'hours';
+let statsLoadedAt = 0;
+let statsLoading = false;
+let statsDialogOpen = true; // Fenster mit Verlauf und Tabellen (schließbar, öffnet beim Reiterwechsel wieder)
+
+/** Statistik laden (einmal je Minute bzw. beim Umschalten) und neu zeichnen. */
+function ensureStats(force = false) {
+  if (statsLoading || (!force && stats && Date.now() - statsLoadedAt < 60000)) return;
+  statsLoading = true;
+  void api
+    .loadStatistics(statsRange)
+    .then((s) => {
+      stats = s;
+      statsLoadedAt = Date.now();
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      statsLoading = false;
+      if (tab === 'stats') render();
+    });
+}
+
+function statsPanelHTML(): string {
+  ensureStats();
+  const panel = statsPanel(stats?.range === statsRange ? stats : null, statsRange);
+  return statsDialogOpen ? panel : panel + '<button data-stats-open>Verlauf und Tabellen öffnen</button>';
+}
+
+/** Kundenzufriedenheit in der Statusleiste (Klick: Statistik). */
+function satChipHTML(): string {
+  const s = me?.satisfaction;
+  if (!s) return '';
+  const lvl = satLevel(s.score);
+  const factor = s.factor.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const tip = s.no_data
+    ? 'Kundenzufriedenheit: noch keine Fahrten (neutral)'
+    : `Kundenzufriedenheit ${Math.round(s.score)} (${lvl.label}) – Nachfrage ×${factor}. Klicken: Statistik`;
+  return `<button class="sat-chip ${lvl.cls}" data-status-sat title="${esc(tip)}">☺ ${Math.round(s.score)}</button>`;
 }

@@ -51,6 +51,7 @@ func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*ec
 		return nil, err
 	}
 	log.Printf("Fahrgastmodell: %d gespeicherte Wartegruppen geladen", len(snap.Pools))
+	e.updateSatisfaction(ctx)
 	if !e.engine.HasRelationService() {
 		// Erster Start mit Takt je Relation: die Abfahrten des letzten Spieltags nachtragen,
 		// sonst fiele die Nachfrage überall auf die Grundnachfrage zurück.
@@ -103,6 +104,7 @@ func (e *economy) run(ctx context.Context) {
 			if err := e.refresh(ctx, false); err != nil && ctx.Err() == nil {
 				log.Printf("Fahrgastmodell aktualisieren: %v", err)
 			}
+			e.updateSatisfaction(ctx)
 			e.save(ctx)
 			lastSave = time.Now()
 		}
@@ -115,6 +117,10 @@ func (e *economy) save(ctx context.Context) {
 	}
 	if err := store.SaveFreightState(ctx, e.pool, e.cargo.Snapshot()); err != nil {
 		log.Printf("Gütermodell sichern: %v", err)
+	}
+	// Statistik: Stundenwerte 30 Spieltage aufheben
+	if err := store.PruneStats(ctx, e.pool, statHour(time.Now()), statKeepHours); err != nil {
+		log.Printf("Statistik aufräumen: %v", err)
 	}
 }
 
@@ -243,7 +249,7 @@ func (e *economy) process(ctx context.Context) error {
 	for _, ev := range events {
 		r := ev.run
 		res := e.engine.Halt(traffic.HaltInput{
-			Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Load, Capacity: r.Capacity,
+			Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Load, Capacity: r.Capacity, Player: r.PlayerID,
 		})
 		r.Load = res.Load
 		revenue := game.Euro(res.Revenue)
@@ -263,7 +269,10 @@ func (e *economy) process(ctx context.Context) error {
 			if err := store.BookFreight(ctx, tx, r.PlayerID, r.ID, freightRevenue, "Fracht: "+r.RouteName); err != nil {
 				return err
 			}
-			return store.BookFares(ctx, tx, r.PlayerID, r.ID, revenue, "Fahrgeld: "+r.RouteName)
+			if err := store.BookFares(ctx, tx, r.PlayerID, r.ID, revenue, "Fahrgeld: "+r.RouteName); err != nil {
+				return err
+			}
+			return haltStats(ctx, tx, r, ev, res, revenue, freightRevenue, cargo.Loaded)
 		})
 		if err != nil {
 			return err
@@ -274,3 +283,44 @@ func (e *economy) process(ctx context.Context) error {
 
 // round1 rundet Fahrgastzahlen für die Anzeige.
 func round1(x float64) float64 { return math.Round(x*10) / 10 }
+
+// statHour: Spielstunde eines Zeitpunkts (für die Statistik).
+// statKeepHours: so lange (Spielstunden) bleibt die Statistik.
+const statKeepHours = 30 * 24
+
+func statHour(t time.Time) int64 { return int64(math.Floor(game.GameTime(t) / 3600)) }
+
+// haltStats schreibt die Statistik eines Halts: Ein-, Aus- und Stehengebliebene (Zuglauf und
+// Station), Auslastung bis zum nächsten Halt (Personen- und Platzkilometer, Stehende, Spitze),
+// Einnahmen und beladene Güterwagen.
+func haltStats(ctx context.Context, tx pgx.Tx, r *store.PendingRun, ev haltEvent, res traffic.HaltResult,
+	fares, freightRev int64, wagons int) error {
+	hour := statHour(ev.at)
+	s := store.RouteStat{PlayerID: r.PlayerID, RouteID: r.RouteID, Hour: hour, RouteName: r.RouteName,
+		Boarded: res.Boarded, Alighted: res.Alighted, LeftBehind: res.Left, Fares: fares, Freight: freightRev, Wagons: wagons}
+	i := ev.index
+	if i+1 < len(r.HaltD) && r.Capacity > 0 {
+		km := math.Max(0, r.HaltD[i+1]-r.HaltD[i]) / 1000
+		load := 0.0
+		for _, g := range res.Load {
+			load += g.N
+		}
+		seats := r.Capacity
+		if t, err := game.NewTrain(r.Composition, ""); err == nil {
+			seats = t.Seats()
+		}
+		s.PKM, s.CKM = load*km, float64(r.Capacity)*km
+		s.CrowdPKM = math.Max(0, load-float64(seats)) * km
+		s.Peak = load / float64(r.Capacity)
+		if i+1 < len(r.HaltNames) {
+			s.PeakAt = r.HaltNames[i] + " – " + r.HaltNames[i+1]
+		}
+	}
+	if err := store.AddRouteStat(ctx, tx, s); err != nil {
+		return err
+	}
+	if i < len(r.HaltKeys) {
+		return store.AddStationStat(ctx, tx, r.PlayerID, r.HaltKeys[i], hour, res.Boarded, res.Alighted, res.Left)
+	}
+	return nil
+}

@@ -57,19 +57,59 @@ func (e *Engine) relLevel(from, to string, t float64) float64 {
 	return taktLevel(mode, e.relDepartures(from, to, t))
 }
 
-func (e *Engine) addRelDeparture(from, to string, t float64) {
+func (e *Engine) addRelDeparture(from, to string, t float64, player int) {
 	k := relKey{from, to}
 	s := e.relService[k]
 	if s == nil {
 		s = &service{T: t}
 		e.relService[k] = s
 	}
+	if s.P == nil {
+		s.P = map[int]float64{}
+	}
 	if t < s.T { // nachgetragene ältere Abfahrt (SeedDeparture): schon abgeklungen zählen
-		s.D += math.Exp(-(s.T - t) / ServiceMemory)
+		x := math.Exp(-(s.T - t) / ServiceMemory)
+		s.D += x
+		s.P[player] += x
 		return
 	}
-	s.D = s.D*math.Exp(-(t-s.T)/ServiceMemory) + 1
+	x := math.Exp(-(t - s.T) / ServiceMemory)
+	s.D = s.D*x + 1
+	for p := range s.P {
+		s.P[p] *= x
+	}
+	s.P[player]++
 	s.T = t
+}
+
+// SetSatisfaction übernimmt die Nachfragefaktoren der Spieler aus ihrer Kundenzufriedenheit
+// (game.SatisfactionFactor; fehlt ein Spieler, gilt 1).
+func (e *Engine) SetSatisfaction(factors map[int]float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.satisfaction = factors
+}
+
+// satFactor: Zufriedenheit der Spieler, die die Relation bedienen – gewichtet nach ihren
+// direkten Abfahrten (ohne Abfahrten: 1).
+func (e *Engine) satFactor(from, to string) float64 {
+	s := e.relService[relKey{from, to}]
+	if s == nil {
+		return 1
+	}
+	sum, w := 0.0, 0.0
+	for p, n := range s.P {
+		f, ok := e.satisfaction[p]
+		if !ok {
+			f = 1
+		}
+		sum += f * n
+		w += n
+	}
+	if w <= 0 {
+		return 1
+	}
+	return sum / w
 }
 
 // RelationInfo: Takt einer Verbindung (für das Stationsfenster).
@@ -96,7 +136,7 @@ func (e *Engine) relations(key string, t float64) []RelationInfo {
 			name = d.Name
 		}
 		out = append(out, RelationInfo{Key: dk, Name: name, PerDay: e.relDepartures(key, dk, t), Level: lvl,
-			Demand: daily * station * lvl})
+			Demand: daily * station * lvl * e.satFactor(key, dk)})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Demand != out[j].Demand {
@@ -108,10 +148,11 @@ func (e *Engine) relations(key string, t float64) []RelationInfo {
 }
 
 type SnapRelation struct {
-	From string  `json:"f"`
-	To   string  `json:"t"`
-	D    float64 `json:"d"`
-	T    float64 `json:"ts"`
+	From string          `json:"f"`
+	To   string          `json:"t"`
+	D    float64         `json:"d"`
+	T    float64         `json:"ts"`
+	P    map[int]float64 `json:"p,omitempty"`
 }
 
 // HasRelationService: Gibt es schon Takt-Daten je Relation? (Sonst nach einem Update aus den
@@ -131,6 +172,6 @@ func (e *Engine) SeedDeparture(halts []string, index int, t float64) {
 		return
 	}
 	for _, d := range e.destinations(halts, index) {
-		e.addRelDeparture(halts[index], d, t)
+		e.addRelDeparture(halts[index], d, t, 0)
 	}
 }

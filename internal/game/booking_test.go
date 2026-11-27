@@ -330,3 +330,50 @@ func TestFollowingTramsDoNotOverlap(t *testing.T) {
 		}
 	}
 }
+
+// Nachbau Arnstadt (Nov. 2026): Halt H, 20 m dahinter Weiche W1, 19 m weiter Weiche W2, dann die
+// eingleisige Strecke. Der Gegenzug kommt über die Strecke und biegt an W1 ab. Der erste Wartepunkt
+// vor der Strecke lag so, dass der Zug beim Warten schon auf W1 stand; beim Zurückverlegen an den
+// Halt wurde die Wartezeit doppelt gezählt (1.781 s statt ≈ 890 s). Jetzt: nur so lange wie nötig.
+func TestWaitNotDoubledWhenMovedBack(t *testing.T) {
+	nodes := []*network.Node{{ID: 1, Kind: "stop"}, {ID: 2, Kind: "stop"}, {ID: 3, Kind: "switch"}, {ID: 4, Kind: "switch"},
+		{ID: 5, Kind: "switch"}, {ID: 6, Kind: "stop"}, {ID: 7, Kind: "stop"}}
+	path := func(id int, from, to int64, length float64) *network.Path {
+		return &network.Path{ID: id, From: from, To: to, Length: length, Railway: "rail", Gauge: "1435", Maxspeed: 100}
+	}
+	g := network.New("t", nodes, []*network.Path{path(1, 1, 2, 1000), path(2, 2, 3, 20), path(3, 3, 4, 19),
+		path(4, 4, 5, 4000), path(5, 5, 6, 500), path(6, 3, 7, 1000)}, nil, nil, nil)
+	ours := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}, {Path: 3, Dir: 1}, {Path: 4, Dir: 1}, {Path: 5, Dir: 1}},
+		Halts: []int{0, 1, 5}}
+	opp := network.Route{Steps: []network.Step{{Path: 5, Dir: -1}, {Path: 4, Dir: -1}, {Path: 3, Dir: -1}, {Path: 6, Dir: 1}},
+		Halts: []int{0, 4}}
+	tr, err := NewTrain([]string{"ferkeltaxi", "ferkeltaxi"}, "1435")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := mustBook(t, g, opp, tr, 0, nil)
+	b := mustBook(t, g, ours, tr, 0, first.Occupied)
+	// so lange muss unser Zug mindestens/höchstens warten: bis der Gegenzug W1 geräumt hat
+	var oppW1 Occupation
+	for _, o := range first.Occupied {
+		if o.Res.Node == 3 {
+			oppW1 = o
+		}
+	}
+	free := Occupy(g, ours, Compute(g, ours, tr, nil), tr.Length(), 0, false, 0)
+	var ourW1 Occupation
+	for _, o := range free {
+		if o.Res.Node == 3 {
+			ourW1 = o
+		}
+	}
+	ideal := oppW1.To + railBuffer - ourW1.From
+	if b.TotalWait() > ideal+60 {
+		t.Errorf("Wartezeit %.0f s, nötig wären etwa %.0f s", b.TotalWait(), ideal)
+	}
+	for _, o := range b.Occupied {
+		if o.Res.Node == 3 && o.From < oppW1.To {
+			t.Errorf("unser Zug fährt auf W1 (%.0f), bevor der Gegenzug sie geräumt hat (%.0f)", o.From, oppW1.To)
+		}
+	}
+}

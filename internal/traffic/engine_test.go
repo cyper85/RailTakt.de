@@ -295,7 +295,7 @@ func TestCapacityPenalty(t *testing.T) {
 	if c.Capacity >= 0.9 || c.LeftPct <= 0.5 {
 		t.Errorf("voller Zug ohne Abzug: %+v", c)
 	}
-	// ein Zug mit Platz für alle: der Anteil Stehengelassener sinkt wieder
+	// ein Zug mit Platz für alle: der Anteil Zurückgelassener sinkt wieder
 	e.Halt(HaltInput{Now: now + 3*86400, Halts: halts, Index: 0, Capacity: 1000})
 	if c2 := e.WaitingAt("dorf1", now+3*86400+60).Connect; c2.Capacity <= c.Capacity {
 		t.Errorf("Abzug erholt sich nicht: %v → %v", c.Capacity, c2.Capacity)

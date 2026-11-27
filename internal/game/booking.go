@@ -413,10 +413,19 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		// vorverlegt (sonst summieren sie sich beim Zurückweichen auf). Wartehalte hinter dem
 		// Konflikt entfallen: Durch das frühere Warten kommt der Zug dort ohnehin später an;
 		// sind sie noch nötig, findet die Suche sie wieder.
-		moved := 0.0
+		// Lag ein vorverlegter Wartehalt schon im belegten Abschnitt (der Zug stand beim Warten mit
+		// der Spitze darin, z. B. auf der Weiche davor), steckt er bereits in need: Die Belegung beginnt
+		// vor ihm, also verschiebt ihn das Vorverlegen mit. Nur Wartehalte vor dem Einfahren kommen
+		// obendrauf. (Fehler bis Nov. 2026: beide wurden addiert – doppelte Wartezeit.)
+		entry := conflict.D - half // ab hier (Zugmitte) zählt die Belegung
+		before, inside := 0.0, 0.0
 		for c, s := range waits {
 			if c > best && c < conflict.D {
-				moved += s
+				if c < entry {
+					before += s
+				} else {
+					inside += s
+				}
 				delete(waits, c)
 				delete(waitBy, c)
 			} else if c >= conflict.D && c > best {
@@ -424,11 +433,12 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 				delete(waitBy, c)
 			}
 		}
+		add := before + math.Max(need, inside)
 		if best < 0 {
-			delay += need + moved // am Startbahnhof warten: später abfahren
+			delay += add // am Startbahnhof warten: später abfahren
 			delayBy = conflictBy
 		} else {
-			waits[best] += need + moved
+			waits[best] += add
 			waitBy[best] = conflictBy
 		}
 		total := delay

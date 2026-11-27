@@ -81,3 +81,13 @@ func RepairDuration(t Train, condition float64, broken bool) time.Duration {
 	}
 	return max(minRepairTime, time.Duration(float64(full)*(1-condition)))
 }
+
+// Starter: Fährt der Zug mit Einsteiger-Material (alte Fahrzeuge mit hohem Verschleiß)?
+func (t Train) Starter() bool {
+	for _, u := range t.Units {
+		if _, ok := wearPerKm[u.ID]; ok {
+			return true
+		}
+	}
+	return false
+}

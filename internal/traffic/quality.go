@@ -9,7 +9,7 @@ import "math"
 //     Anschluss an einen Klasse-3-Bahnhof und zehn Zielen zufrieden, ein Großbahnhof will andere
 //     Großbahnhöfe. Nachfrage × (1 + ConnectBonus · Anbindung).
 //   - Kapazität (Abzug): Bleiben Fahrgäste stehen, weil der Zug voll ist, spricht sich das herum:
-//     Nachfrage × (1 − CapacityPenalty · Anteil der Stehengelassenen). Wirkt wie die Versorgung
+//     Nachfrage × (1 − CapacityPenalty · Anteil der Zurückgelassenen). Wirkt wie die Versorgung
 //     etwa einen Spieltag nach und erholt sich, wenn wieder alle mitkommen.
 //
 // Als Ziel zählt ein Umsteigeknoten (mehrere Bahnsteige am selben Platz zählen einmal), und nur,
@@ -17,7 +17,7 @@ import "math"
 
 var (
 	ConnectBonus    = 0.5 // volle Anbindung: +50 % Nachfrage
-	CapacityPenalty = 0.6 // alle stehengelassen: −60 % Nachfrage
+	CapacityPenalty = 0.6 // alle zurückgelassen: −60 % Nachfrage
 	ConnectMemory   = 86400.0
 	connectRecalc   = 600.0 // s Spielzeit: so lange gilt ein berechneter Anbindungswert
 )
@@ -43,7 +43,7 @@ var connectTargets = map[int]struct {
 type quality struct {
 	served   map[string]float64 // Ziel → letzte direkte Fahrt dorthin
 	boarded  float64            // gleitende Summe Eingestiegener
-	left     float64            // gleitende Summe Stehengelassener
+	left     float64            // gleitende Summe Zurückgelassener
 	t        float64            // Stand von boarded/left
 	conn     Connectivity       // zuletzt berechnete Anbindung
 	connT    float64
@@ -57,7 +57,7 @@ type Connectivity struct {
 	Need     int       `json:"need"`     // Ziele für volle Breite
 	Hubs     []HubNeed `json:"hubs"`     // geforderter Anschluss
 	Capacity float64   `json:"capacity"` // Kapazitätsfaktor 1 − Abzug
-	LeftPct  float64   `json:"left_pct"` // Anteil Stehengelassener (gleitend)
+	LeftPct  float64   `json:"left_pct"` // Anteil Zurückgelassener (gleitend)
 }
 
 type HubNeed struct {
@@ -102,7 +102,7 @@ func (q *quality) decay(t float64) {
 	}
 }
 
-// capacityFactor: 1 − CapacityPenalty · Anteil der Stehengelassenen.
+// capacityFactor: 1 − CapacityPenalty · Anteil der Zurückgelassenen.
 func (q *quality) capacityFactor() (factor, leftShare float64) {
 	if q == nil || q.boarded+q.left < 1 {
 		return 1, 0

@@ -310,6 +310,22 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - ✅ **Betriebstage** (Freischaltung 10.000 €): Umlauf nur an gewählten Wochentagen.
     Taktabfahrten außerhalb entfallen planmäßig (ohne Eintrag im Protokoll); Züge mitten im Umlauf
     fahren ihn zu Ende. „Nächste Abfahrt“ überspringt die Ruhezeit.
+- ✅ **Statistik** (Reiter „Statistik“, Nov. 2026): Im Panel Kennzahlen (Fahrgäste,
+  Betriebsergebnis = Fahrgeld + Fracht − Trassen − Werkstatt, Investitionen, Fahrten, Auslastung,
+  zurückgelassen, Wartezeit je Fahrt, Störungen) und **Engpässe und Hinweise**; im Fenster daneben
+  Verlauf (Fahrgäste, Güterwagen, Einnahmen nach oben / Ausgaben nach unten; Tooltip je Säule mit
+  Aufschlüsselung), Tabelle **Zugläufe** (Fahrten, Fahrgäste, Ø Auslastung, Spitze samt Abschnitt,
+  Stehende, zurückgelassen, Ergebnis, Wartezeit/Fahrt, Störungen; auffällige Werte rot) und
+  **Stationen** Top 10 (meiste Fahrgäste) / Bottom 10 (zurückgelassen). Umschaltbar: 48
+  Spielstunden (Tabellen über 24 h) bzw. 30 Spieltage (Tabellen über 7 Tage).
+  - Erfassung (`game.stat_route`, `game.stat_station`, je Spielstunde, 30 Spieltage aufbewahrt):
+    Abfahrt (Fahrt, Gebühr, gebuchte Wartezeit, Einsteiger-Material), Halt (Ein-, Aus-,
+    Zurückgelassene; Personen-/Platzkilometer bis zum nächsten Halt, Stehende, Spitze; Fahrgeld,
+    Fracht, Wagen), Störung, Neuplanung (Änderung der Wartezeit). Werkstatt und Investitionen aus dem
+    Kontoauszug (ab Beginn der Statistik).
+  - Hinweise: voller Zuglauf (Spitze ≥ 95 % und > 5 % zurückgelassen), viele Stehende (> 30 %),
+    ≥ 2 Störungen, > 5 min Wartezeit je Fahrt, schwach ausgelastet (< 12 %), Verlust; Stationen mit
+    vielen Zurückgelassenen (> 10 %). Nach Wirkung sortiert, höchstens 12.
 
 ## 6. Wirtschaft ✅
 
@@ -477,11 +493,30 @@ auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende
   Knoten), nur wenn ihn im letzten Spieltag ein Zug von hier **direkt** angefahren hat.
   Nachfrage × (1 + 0,5 · Anbindung). Später denkbar: Ziele mit einmal Umsteigen zählen halb.
 - ✅ **Kapazität (Abzug bis −60 %):** Bleiben Fahrgäste stehen, weil der Zug voll ist, sinkt die
-  Nachfrage: × (1 − 0,6 · Anteil der Stehengelassenen), gleitend über etwa einen Spieltag – kommen
+  Nachfrage: × (1 − 0,6 · Anteil der Zurückgelassenen), gleitend über etwa einen Spieltag – kommen
   wieder alle mit, erholt sie sich. Gemessen wird beim Einsteigen (wer zu diesem Zug wollte und
   nicht hineinpasste), nicht das bloße Verfallen: Das träfe auch seltene Takte, und die bestraft
   schon der Takt. Das Stationsfenster zeigt alle Faktoren (Nachfrage ×…, aufklappbar).
   Beispiel (econsim, Jena Linie 1, 20-min-Takt): T57 +16 %, voll besetzt; 2× T4D + B4D +38 %.
+- ✅ **Kundenzufriedenheit (Nov. 2026, `internal/game/satisfaction.go`):** 0–100 je Spieler, gemessen
+  über die letzten **72 Spielstunden** aus der Statistik (gleitend). Ohne Fahrten neutral 50.
+
+  | Teil | Gewicht | 100 Punkte | 0 Punkte |
+  |---|---|---|---|
+  | Warten (zurückgelassen, Zug voll) | 30 | 0 % | ≥ 30 % |
+  | Pünktlichkeit (Wartezeit gegenüber Plan je Fahrt) | 20 | 0 min | ≥ 15 min |
+  | Störungen | 15 | keine | ≥ 10 je 100 Fahrten |
+  | Fahrzeuge (Fahrten mit Einsteiger-Material: Ferkeltaxi, T57/B57) | 15 | 0 % | 100 % – erst ab Spieltag 7 |
+  | Komfort (Anteil Stehender an den Personenkilometern) | 20 | 0 % | ≥ 50 % |
+
+  **Wirkung:** Nachfrage × 0,3 (0 Punkte) … × 1,0 (50) … × 1,5 (100), dazwischen linear. Sie gilt
+  je Verbindung für die Spieler, die sie bedienen – gewichtet nach ihren direkten Abfahrten (das
+  Fahrgastmodell merkt sich die Abfahrten je Relation und Spieler); Relationen ohne Abfahrten
+  bleiben bei × 1. Der Server berechnet die Zufriedenheit jede Minute neu.
+  **Anzeige:** Statusleiste „☺ 76“ (Farbe und Text nach Stufe: zufrieden ≥ 75, geht so ≥ 50,
+  unzufrieden ≥ 25, verärgert; Klick → Statistik); Statistik mit Wert, Wirkung und den fünf Teilen als
+  Balken; Top 10 / Bottom 10 der Stationen (Warten dort, die übrigen Teile aus den eigenen Zugläufen,
+  die dort halten; ab 20 Fahrgästen) mit dem schwächsten Teil als Grund.
 - ✅ **Bus-Zubringer (Bonus bis +40 %, fest je Station):** Wo Busse Gebiet abseits der Schiene
   erschließen, kommen mehr Fahrgäste zum Halt und fahren von dort mit dem Bus weiter – der Bonus
   wirkt deshalb auf Quelle **und** Ziel. Gezählt werden **Zubringer-Busse je Tag**: Busfahrten mit
@@ -559,6 +594,12 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
   vor dem nächsten Halt, teilte die Fahrzeitrechnung durch fast null – die Fahrt bekam eine Ankunft in
   Monaten und blockierte als „Strecke belegt“ alle anderen. Jetzt: Anfahren und Bremsen innerhalb der
   Zelle (`cellTime`), mit Test.
+- ✅ **Fehler behoben (Nov. 2026, Arnstadt):** Stand ein Zug am ersten Wartepunkt vor einer
+  eingleisigen Strecke schon mit der Spitze auf einer Weiche davor, verlegte die Buchung das Warten
+  an den Halt zurück – und zählte die schon enthaltene Wartezeit noch einmal dazu (1.781 s statt
+  ≈ 890 s; der Zug wartete weiter, obwohl der Gegenzug längst durch war). Jetzt zählen beim
+  Zurückverlegen nur Wartehalte vor dem Einfahren obendrauf; solche im belegten Abschnitt stecken
+  schon in der nötigen Wartezeit (Test `TestWaitNotDoubledWhenMovedBack`).
 - ✅ **Nach Abschleppen oder Entstören** nehmen die anderen Fahrten ihre Wartehalte zurück, die noch vor
   ihnen liegen oder gerade laufen (gefahrene bleiben); die Neuplanung setzt nur dort wieder welche, wo
   noch ein Konflikt besteht. Entwicklerfunktion `POST /api/dev/replan` (DEV_MODE) macht dasselbe von Hand.
