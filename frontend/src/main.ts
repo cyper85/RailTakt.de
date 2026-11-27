@@ -953,11 +953,13 @@ async function onDispatch(vehicleId: number, routeId: number) {
   }, 'Zug ist abgefahren.');
 }
 
-async function onSave(name: string) {
+async function onSave(name: string, asVariant = false) {
   const result = planner.result();
   if (!result) return;
+  const edit = planner.editing;
+  if (edit && asVariant && name.trim() === edit.name) name = `${name.trim()} (Variante)`;
   try {
-    const rec = await api.saveRoute(name, result);
+    const rec = edit && !asVariant ? await api.replaceRoute(edit.id, name, result) : await api.saveRoute(name, result);
     saved = await api.listRoutes();
     planner.reset();
     shownRoute = rec.id;
@@ -1017,7 +1019,8 @@ function nodeCoord(pos: number): LngLat {
 function renderMap() {
   renderBases();
   highlightOption(null); // Optionen werden neu aufgebaut
-  const shown = saved.find((r) => r.id === shownRoute);
+  // Gewählter Zuglauf (lila) nur im Reiter Zugläufe und nicht beim Planen eines neuen
+  const shown = tab === 'routes' && !planner.started ? saved.find((r) => r.id === shownRoute) : undefined;
   setData('saved', shown && shown.route.steps.length ? [lineFeature(graph.line(shown.route.steps))] : []);
 
   if (!planner.started || !view) {
@@ -2002,10 +2005,20 @@ function routesHTML(): string {
         .map((r) => {
           const halts = r.halts ?? [];
           const review = r.status === 'review' ? `<div class="warn">Prüfen: ${esc(r.problem ?? '')}</div>` : '';
+          const scheds = r.schedules ?? [];
+          const inSched = scheds.length
+            ? `<div class="route-scheds muted">im Umlauf ${scheds.map((s) => `<button class="link" data-goto-sched="${s.id}">${esc(s.name)}</button>`).join(', ')}</div>`
+            : '';
+          const replan = scheds.length
+            ? `<button class="icon" disabled title="Fahrweg gesperrt: steckt im Umlauf ${esc(scheds.map((s) => `„${s.name}“`).join(', '))}. Als Variante bearbeiten geht trotzdem.">⤳</button>`
+            : `<button class="icon" data-route-replan="${r.id}" title="Fahrweg im Planer nachbearbeiten">⤳</button>`;
+          const variant = scheds.length
+            ? `<button class="icon" data-route-variant="${r.id}" title="Im Planer als neue Variante bearbeiten">⧉</button>`
+            : '';
           return `<li class="${r.id === shownRoute ? 'active' : ''}" data-show="${r.id}">
               <div><b>${esc(r.name)}</b><br>
-              <span class="muted">${esc(halts[0]?.name ?? '?')} → ${esc(halts.at(-1)?.name ?? '?')} · ${halts.length} Halte · ${km(r.length_m)}</span>${review}</div>
-              <span class="route-actions"><button class="icon" data-route-edit="${r.id}" title="Bearbeiten">✎</button><button class="icon" data-delete="${r.id}" title="Löschen">✕</button></span>
+              <span class="muted">${esc(halts[0]?.name ?? '?')} → ${esc(halts.at(-1)?.name ?? '?')} · ${halts.length} Halte · ${km(r.length_m)}</span>${inSched}${review}</div>
+              <span class="route-actions">${replan}${variant}<button class="icon" data-route-edit="${r.id}" title="Name und Halte bearbeiten">✎</button><button class="icon" data-delete="${r.id}" title="Löschen">✕</button></span>
             </li>`;
         })
         .join('')
@@ -2179,24 +2192,38 @@ function planningHTML(): string {
       return `<li>
           <label><input type="checkbox" data-halt="${pos}" ${planner.halts.has(pos) ? 'checked' : ''} ${pos === 0 ? 'disabled' : ''}>
           ${esc(stop.station)}${track}${any}${isTip ? ' <span class="muted">(Spitze)</span>' : ''}</label>
-          ${canTurn ? `<button class="link" data-turn="${pos}">hier wenden</button>` : ''}
+          <span class="stop-actions">${
+            planner.canAnyTrack(pos)
+              ? `<button class="link" data-any-track="${pos}" title="${planner.anyTrack.has(pos) ? 'Zurück auf das geplante Gleis' : 'Der Betrieb nimmt das freieste Gleis der Station – am Start das, auf dem der Zug steht'}">${planner.anyTrack.has(pos) ? 'festes Gleis' : 'Gleis egal'}</button>`
+              : ''
+          }${canTurn ? `<button class="link" data-turn="${pos}">hier wenden</button>` : ''}
+          ${pos < planner.steps.length && (pos === 0 || planner.halts.has(pos)) ? `<button class="link" data-truncate="${pos}" title="Ab hier neu planen: alles danach verwerfen">✂</button>` : ''}</span>
         </li>`;
     })
     .join('');
 
   const result = planner.result();
+  const edit = planner.editing;
+  const saveForm = edit
+    ? `<form id="save" class="edit">
+      <input name="name" placeholder="Name des Zuglaufs" required value="${esc(edit.name)}">
+      ${edit.locked ? '' : `<button type="submit" value="replace" ${result ? '' : 'disabled'} title="„${esc(edit.name)}“ überschreiben – Statistik und Takt bleiben">Speichern</button>`}
+      <button type="submit" value="variant" ${result ? '' : 'disabled'} title="Als zusätzlichen Zuglauf speichern, das Original bleibt">Als neue Variante speichern</button>
+    </form>
+    ${edit.locked ? '<p class="muted">Der Zuglauf fährt in einem Umlauf – sein Fahrweg bleibt unverändert, du kannst nur eine Variante anlegen.</p>' : ''}`
+    : `<form id="save">
+      <input name="name" placeholder="Name des Zuglaufs" required>
+      <button type="submit" ${result ? '' : 'disabled'}>Speichern</button>
+    </form>`;
   return `
-    <h2>Zuglauf planen</h2>
+    <h2>${edit ? `Zuglauf „${esc(edit.name)}“ bearbeiten` : 'Zuglauf planen'}</h2>
     <p>Start: <b>${esc(graph.stopAt(planner.startNode!)?.station ?? '?')}</b></p>
     ${view ? decisionHTML(view) : ''}
     <h2>Halte und Haltepositionen unterwegs</h2>
-    <p class="muted">Haken = Zug hält. Der Zuglauf endet am letzten Halt.</p>
+    <p class="muted">Haken = Zug hält. Der Zuglauf endet am letzten Halt. ✂ = ab hier neu planen.</p>
     <ul class="stops">${stops}</ul>
     <p>Länge bis zum letzten Halt: <b>${km(result ? graph.length(result.steps) : 0)}</b></p>
-    <form id="save">
-      <input name="name" placeholder="Name des Zuglaufs" required>
-      <button type="submit" ${result ? '' : 'disabled'}>Speichern</button>
-    </form>
+    ${saveForm}
     <div class="row">
       <button data-undo ${planner.canUndo() ? '' : 'disabled'}>Rückgängig</button>
       <button data-cancel>Abbrechen</button>
@@ -2270,7 +2297,10 @@ function bindPanel() {
   on('[data-tab]', (el) => {
     tab = el.dataset.tab as Tab;
     if (tab === 'stats') statsDialogOpen = true;
-    if (tab !== 'routes') routeEdit = null;
+    if (tab !== 'routes') {
+      routeEdit = null;
+      shownRoute = null; // lila Markierung gehört zum Reiter Zugläufe
+    }
     editing = null; // Umbau bzw. Zug-Editor gehört zum verlassenen Reiter
     if (tab !== 'fleet') detailVehicle = null;
     if (tab === 'account') {
@@ -2582,13 +2612,44 @@ function bindPanel() {
     render();
   });
   on('[data-show]', (el) => {
-    shownRoute = Number(el.dataset.show);
+    const id = Number(el.dataset.show);
+    shownRoute = shownRoute === id ? null : id; // nochmal anklicken: ausblenden
     const r = saved.find((s) => s.id === shownRoute);
     if (r?.route.steps.length) fitTo(graph.line(r.route.steps));
     render();
   });
   on('[data-delete]', (el) => void onDeleteRoute(Number(el.dataset.delete)));
   on('[data-route-edit]', (el) => openRouteEdit(Number(el.dataset.routeEdit)));
+  const replan = (id: number, locked: boolean) => {
+    const r = saved.find((s) => s.id === id);
+    if (!r?.route.steps.length) return;
+    routeEdit = null;
+    shownRoute = null;
+    planner.load(r.id, r.name, locked, r.route);
+    message = null;
+    fitTo(graph.line(r.route.steps));
+    render();
+  };
+  on('[data-route-replan]', (el) => replan(Number(el.dataset.routeReplan), false));
+  on('[data-route-variant]', (el) => replan(Number(el.dataset.routeVariant), true));
+  on('[data-any-track]', (el) => {
+    planner.toggleAnyTrack(Number(el.dataset.anyTrack));
+    render();
+  });
+  on('[data-truncate]', (el) => {
+    planner.truncateAt(Number(el.dataset.truncate));
+    afterChange();
+  });
+  on('[data-goto-sched]', (el) => {
+    tab = 'takt';
+    routeEdit = null;
+    shownRoute = null;
+    schedules = null;
+    schedView = Number(el.dataset.gotoSched);
+    schedEditing = false;
+    message = null;
+    render();
+  });
   on('[data-redit-save]', () => void onSaveRouteEdit());
   qa<HTMLInputElement>('[data-redit-halt]').forEach((el) =>
     el.addEventListener('change', () => {
@@ -2612,7 +2673,7 @@ function bindPanel() {
     }),
   );
   // Klick auf "Löschen" soll nicht zusätzlich die Anzeige umschalten.
-  content.querySelectorAll('[data-delete], [data-route-edit]').forEach((el) => el.addEventListener('click', (e) => e.stopPropagation()));
+  content.querySelectorAll('[data-delete], [data-route-edit], [data-route-replan], [data-route-variant], [data-goto-sched]').forEach((el) => el.addEventListener('click', (e) => e.stopPropagation()));
 
   // Option in der Liste auf der Karte hervorheben, solange die Maus darüber ist.
   const hover = (sel: string, source: string, attr: string) =>
@@ -2633,7 +2694,8 @@ function bindPanel() {
   content.querySelector<HTMLFormElement>('#save')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const name = new FormData(e.target as HTMLFormElement).get('name');
-    void onSave(String(name ?? ''));
+    const by = (e as SubmitEvent).submitter as HTMLButtonElement | null;
+    void onSave(String(name ?? ''), by?.value === 'variant');
   });
 }
 

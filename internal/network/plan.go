@@ -138,7 +138,7 @@ func (g *Graph) PlanFor(r Route) (Plan, error) {
 		passAt[zp.from] = zp
 	}
 
-	plan.Items = append(plan.Items, Item{Kind: "halt", Halt: g.haltRef(g.NodeAt(r, 0))})
+	plan.Items = append(plan.Items, Item{Kind: "halt", Halt: g.haltRef(g.NodeAt(r, 0)), AnyTrack: anyTrack[0]})
 	if _, ok := passAt[0]; !ok {
 		plan.Start = g.firstPoint(r.Steps[0])
 	}
@@ -194,6 +194,9 @@ func (g *Graph) Resolve(plan Plan) (Route, error) {
 		return Route{}, fmt.Errorf("Start %q nicht mehr gefunden", plan.Items[0].Halt.Name)
 	}
 	rb := &routeBuilder{g: g, route: Route{Halts: []int{0}}}
+	if plan.Items[0].AnyTrack {
+		rb.route.AnyTrack = []int{0} // Start auf beliebigem Gleis
+	}
 	idx := 1
 
 	if z := g.ZoneOf(start); z != nil {

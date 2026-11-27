@@ -43,6 +43,8 @@ export class Planner {
   halts = new Set<number>();
   anyTrack = new Set<number>();
   startNode: number | null = null;
+  /** Gespeicherter Zuglauf, der gerade nachbearbeitet wird (null = Neuplanung). */
+  editing: { id: number; name: string; locked: boolean } | null = null; // locked: steckt im Umlauf, nur als Variante speicherbar
   private history: Snapshot[] = [];
 
   constructor(private readonly graph: Graph) {}
@@ -194,7 +196,30 @@ export class Planner {
     this.halts = new Set();
     this.anyTrack = new Set();
     this.startNode = null;
+    this.editing = null;
     this.history = [];
+  }
+
+  /** Gespeicherten Zuglauf zum Nachbearbeiten laden. */
+  load(id: number, name: string, locked: boolean, route: { steps: Step[]; halts: number[]; any_track?: number[] }) {
+    if (!route.steps.length) return;
+    this.reset();
+    this.startNode = this.graph.entry(route.steps[0]);
+    this.steps = [...route.steps];
+    this.halts = new Set([0, ...route.halts]);
+    this.anyTrack = new Set(route.any_track ?? []);
+    this.editing = { id, name, locked };
+  }
+
+  /** Ab einer Position neu planen: alles danach verwerfen (rückgängig machbar). */
+  truncateAt(pos: number) {
+    if (pos < 0 || pos >= this.steps.length) return;
+    this.snapshot();
+    this.steps = this.steps.slice(0, pos);
+    this.halts = new Set([...this.halts].filter((h) => h <= pos));
+    this.anyTrack = new Set([...this.anyTrack].filter((h) => h <= pos));
+    if (pos > 0) this.halts.add(pos);
+    this.autoAdvance();
   }
 
   /** Farbige Option wählen (Weiche auf freier Strecke oder Ausfahrt aus einer Zone). */
@@ -243,6 +268,24 @@ export class Planner {
     } else {
       this.halts.add(pos);
     }
+  }
+
+  /** „Gleis egal“ möglich? Halt (oder Start) in einem Bahnhofsbereich, dessen Station dort
+   *  mehrere Gleise hat. Unterwegs nur, wenn das Gleis per Halt gewählt wurde (Start/Ziel immer). */
+  canAnyTrack(pos: number): boolean {
+    if (!this.halts.has(pos) || this.startNode === null) return false;
+    const node = this.nodeAt(pos);
+    const zone = this.graph.zoneOf(node);
+    const stop = this.graph.stopAt(node);
+    if (!zone || !stop) return false;
+    return this.graph.stops.filter((s) => s.station === stop.station && zone.nodes.has(s.node)).length > 1;
+  }
+
+  toggleAnyTrack(pos: number) {
+    if (!this.canAnyTrack(pos)) return;
+    this.snapshot();
+    if (this.anyTrack.has(pos)) this.anyTrack.delete(pos);
+    else this.anyTrack.add(pos);
   }
 
   canUndo(): boolean {

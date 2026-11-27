@@ -72,7 +72,75 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			serverError(w, err)
 			return
 		}
+		if playerID != 0 {
+			if err := attachSchedules(r.Context(), pool, playerID, routes); err != nil {
+				serverError(w, err)
+				return
+			}
+		}
 		writeJSON(w, http.StatusOK, nonNilSlice(routes))
+	})
+
+	// Fahrweg neu speichern (Bearbeiten im Planer) – nur, solange der Zuglauf in keinem Umlauf steckt.
+	// Eine Variante ist dagegen ein neuer Zuglauf (POST).
+	mux.HandleFunc("PUT /api/routes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		player, ok := requirePlayer(w, r, pool)
+		if !ok {
+			return
+		}
+		id, err := strconv.Atoi(r.PathValue("id"))
+		if err != nil {
+			clientError(w, "ungültige ID")
+			return
+		}
+		var req struct {
+			Name  string        `json:"name"`
+			Route network.Route `json:"route"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			clientError(w, "ungültiges JSON: "+err.Error())
+			return
+		}
+		g, routes, err := loadRoutes(r.Context(), pool, cache, player.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		var rec *store.RouteRecord
+		for _, x := range routes {
+			if x.ID == id && x.PlayerID != nil && *x.PlayerID == player.ID {
+				rec = x
+			}
+		}
+		if rec == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if err := attachSchedules(r.Context(), pool, player.ID, []*store.RouteRecord{rec}); err != nil {
+			serverError(w, err)
+			return
+		}
+		if len(rec.Schedules) > 0 {
+			clientError(w, "„"+rec.Name+"“ fährt im Umlauf „"+rec.Schedules[0].Name+"“ – erst dort herausnehmen oder als Variante speichern")
+			return
+		}
+		plan, err := g.PlanFor(req.Route)
+		if err != nil {
+			clientError(w, err.Error())
+			return
+		}
+		if name := strings.TrimSpace(req.Name); name != "" {
+			rec.Name = name
+		}
+		rec.Plan, rec.Halts, rec.Route, rec.Length = plan, plan.Halts(), req.Route, plan.Length
+		rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", ""
+		if err := store.UpdateResolved(r.Context(), pool, rec); err != nil {
+			serverError(w, err)
+			return
+		}
+		go econ.routesChanged(context.Background())
+		setPlaces(g, rec)
+		writeJSON(w, http.StatusOK, rec)
 	})
 
 	mux.HandleFunc("POST /api/routes", func(w http.ResponseWriter, r *http.Request) {
@@ -298,4 +366,26 @@ func loadRoutes(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, play
 		setPlaces(g, rec)
 	}
 	return g, routes, nil
+}
+
+// attachSchedules trägt ein, in welchen Umläufen die Zugläufe stecken.
+func attachSchedules(ctx context.Context, db store.Querier, playerID int, routes []*store.RouteRecord) error {
+	list, err := store.ListSchedules(ctx, db, playerID)
+	if err != nil {
+		return err
+	}
+	byRoute := map[int][]store.RouteSchedule{}
+	for _, s := range list {
+		seen := map[int]bool{}
+		for _, id := range s.Routes {
+			if !seen[id] {
+				seen[id] = true
+				byRoute[id] = append(byRoute[id], store.RouteSchedule{ID: s.ID, Name: s.Name})
+			}
+		}
+	}
+	for _, r := range routes {
+		r.Schedules = byRoute[r.ID]
+	}
+	return nil
 }

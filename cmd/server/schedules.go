@@ -449,11 +449,17 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		send := func(sv store.ScheduleVehicle, idx int, label string) bool {
 			v := vByID[sv.VehicleID]
 			route := byID[s.Routes[idx]]
+			// Beginnt der nächste Zuglauf auf festem Gleis im selben Bahnhof, soll ein Ziel auf beliebigem
+			// Gleis möglichst dort ankommen – dann wendet der Zug direkt.
+			var preferEnd int64
+			if next := byID[s.Routes[(idx+1)%len(s.Routes)]]; next != nil && len(next.Route.Steps) > 0 && !slices.Contains(next.Route.AnyTrack, 0) {
+				preferEnd = g.NodeAt(next.Route, 0)
+			}
 			if route == nil {
 				logOnce(ctx, e.pool, s.ID, sv.VehicleID, "Zuglauf fehlt – Umlauf prüfen")
 				return false
 			}
-			run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID)
+			run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, preferEnd)
 			if err != nil {
 				logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s: %s – %v", label, v.Name, err))
 				return false
@@ -477,6 +483,9 @@ func (e *economy) runSchedules(ctx context.Context) error {
 			}
 			_, endPush, _ := arrivalState(ctx, e.pool, g, v, train) // unbekannt: Lok vorn
 			sec, _, err := transitionTime(g, prev, route, train, endPush)
+			if err != nil && idx == 0 {
+				sec, err = layoverSeconds, nil // Ende des Umlaufs: über die Abstellung (siehe cycleMinutes)
+			}
 			if err != nil {
 				logOnce(ctx, e.pool, s.ID, v.ID, fmt.Sprintf("%s: %v", v.Name, err))
 				return false
@@ -637,6 +646,11 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 			}
 			total += game.Compute(g, rec.Route, t, revs).Duration
 			turn, startPush, err := transitionTime(g, rec, next, t, t.EndPushing(revs))
+			if err != nil && i == len(ids)-1 {
+				// Ende des Umlaufs: Bis zur nächsten Taktabfahrt kann der Zug über die Abstellung
+				// ans richtige Gleis (gleicher Bahnhof – das prüft checkCycle).
+				turn, startPush, err = layoverSeconds, false, nil
+			}
 			if err != nil {
 				return 0, err
 			}
@@ -651,6 +665,11 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 	}
 	return longest / 60, nil
 }
+
+// layoverSeconds: Bereitstellung am Ende eines Umlaufs, wenn der Zug nicht direkt vom letzten Zuglauf
+// in den ersten übergehen kann (anderes Gleis, andere Richtung): Er fährt in die Abstellung und
+// steht zur nächsten Taktabfahrt am richtigen Gleis bereit (Spielsekunden). Danach Lok vorn.
+const layoverSeconds = 15 * 60.0
 
 // linkMaxLen: so lang darf eine Verbindungsfahrt zwischen zwei Zugläufen höchstens sein (m).
 const linkMaxLen = 1000.0

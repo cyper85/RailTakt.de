@@ -110,10 +110,13 @@ export interface SavedRoute {
   status: 'ok' | 'review';
   problem?: string;
   created_at: string;
+  schedules?: { id: number; name: string }[]; // Umläufe, in denen der Zuglauf steckt
 }
 
 export const listRoutes = () => request<SavedRoute[]>('/api/routes');
 export const saveRoute = (name: string, route: RouteData) => post<SavedRoute>('/api/routes', { name, route });
+export const replaceRoute = (id: number, name: string, route: RouteData) =>
+  request<SavedRoute>(`/api/routes/${id}`, { method: 'PUT', body: JSON.stringify({ name, route }) });
 export const deleteRoute = (id: number) => request<void>(`/api/routes/${id}`, { method: 'DELETE' });
 export const updateRoute = (id: number, change: { name?: string; halts?: number[] }) =>
   request<SavedRoute>(`/api/routes/${id}`, { method: 'PATCH', body: JSON.stringify(change) });

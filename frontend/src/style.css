@@ -49,6 +49,9 @@ ul.routes li.active { background: #f3e8ff; }
 
 form#save { display: flex; gap: 6px; margin-top: 10px; }
 form#save input { flex: 1; min-width: 0; font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; }
+form#save.edit { flex-wrap: wrap; }
+form#save.edit input { flex-basis: 100%; }
+ul.stops .stop-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
 .row { display: flex; gap: 6px; margin-top: 8px; }
 
 @media (max-width: 640px) {

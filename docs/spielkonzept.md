@@ -61,6 +61,20 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **In Bahnhofsbereichen** wählt er nur Halt (festes Gleis, **beliebiges Gleis** oder Durchfahrt)
   und Ausfahrt; den Weg durch die Weichen sucht eine Wegsuche (später: der Betrieb dynamisch).
   Gleis fest ist Standard – das Gleis kann die Weiterfahrt bestimmen (z. B. Jena-Göschwitz).
+- ✅ **„Gleis egal“ (dynamisches Gleis)** an Start, Ziel und Halten im Bahnhofsbereich, sofern
+  die Station dort mehrere Gleise hat. Umschalten in der Stationsliste des Planers („Gleis egal“
+  bzw. „festes Gleis“) oder beim Halt über „beliebiges Gleis“. Der Plan merkt es sich, auch am
+  Start, damit es einen Neuimport übersteht. Im Betrieb (`network.TrackVariants`,
+  `planTracks` bei jeder Abfahrt):
+  - **Start:** Der Zug fährt von dem Gleis ab, auf dem er steht, zur geplanten Ausfahrt.
+  - **Halt unterwegs und Ziel:** Für jedes Gleis der Station wird der Weg mit gleicher Einfahrt und
+    Ausfahrt gebucht. Gefahren wird die Variante mit der frühesten Ankunft, bei Gleichstand das
+    geplante Gleis.
+  - **Im Umlauf:** Beginnt der nächste Zuglauf auf festem Gleis im selben Bahnhof, zählt dieses
+    Gleis am Ziel 10 Minuten Vorteil – dort wendet der Zug direkt. Beginnt er auf „Gleis egal“,
+    fährt er einfach vom Ankunftsgleis ab. So finden endender und beginnender Zuglauf ein
+    gemeinsames Gleis.
+  - Die Fahrt speichert den tatsächlich gefahrenen Weg (Anzeige, Standort, nächste Abfahrt).
 - ✅ Ausfahrten: je Ausfahrtsgleis eine Option (der Weg durch die Weichen bis dorthin ist der
   kürzeste). Führen parallele Gleise zum selben Ziel, steht „rechtes Gleis“ / „linkes Gleis“ (in
   Fahrtrichtung) dabei, das rechte zuerst (bei drei und mehr: „ganz rechts“, „2. Gleis von
@@ -84,7 +98,20 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   gewählten Gleis, ohne Halt den kürzesten Weg zur selben Ausfahrt. Je Durchfahrt durch einen
   Bereich ist nur ein Halt möglich – das wird am Ergebnis geprüft und sonst abgelehnt. Gilt ab
   der nächsten Abfahrt. Anlass: ein im Planer versehentlich durchfahrener Halt (Erfurt Klinikum).
-- 🟡 Später beim Bearbeiten: **ab einer Stelle neu planen** (Planer mit dem bestehenden Zuglauf öffnen).
+- ✅ **Fahrweg nachbearbeiten** (⤳ in der Zugläufe-Liste): öffnet den Zuglauf im Planer. Dort
+  lässt er sich an der Spitze verlängern, und jeder Halt hat ✂ „ab hier neu planen“ (alles
+  danach wird verworfen, rückgängig machbar). Zum Speichern gibt es zwei Wege:
+  - **Speichern** überschreibt den Zuglauf (`PUT /api/routes/{id}`). Die ID bleibt, damit auch
+    Statistik und Zuordnung. Gilt ab der nächsten Abfahrt.
+  - **Als neue Variante speichern** legt einen zusätzlichen Zuglauf an, das Original bleibt.
+    Bei unverändertem Namen wird „(Variante)“ angehängt.
+- ✅ **Zugläufe in Umläufen:** Die Liste zeigt bei jedem Zuglauf, in welchen Umläufen er fährt;
+  ein Link öffnet den Umlauf im Reiter Takt.
+  - Der Fahrweg solcher Zugläufe ist gesperrt, weil der Umlauf mit seinen Anschlüssen und seiner
+    Umlaufzeit darauf geprüft ist. Der Server lehnt das Überschreiben ab.
+  - Möglich bleibt ⧉ „als Variante bearbeiten“: Die Variante lässt sich danach im Umlauf
+    austauschen.
+  - Name und Halte (✎) bleiben auch im Umlauf änderbar.
 - 🟡 Die **Rückfahrt ist ein eigener Zuglauf** (bewusst so, siehe Abschnitt 5).
 - ❓ Manuelles Festlegen des Weges durch einen Bahnhofsbereich – vielleicht später.
 
@@ -284,9 +311,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
       darf (wie im Zuglauf: Straßenbahn nur mit Führerstand hinten, Eisenbahn ohne Steuerwagen nur im
       Bahnhofsbereich); Zuschlag 2 min für den Führerstandswechsel (abrüsten, ums Fahrzeug, aufrüsten)
       bzw. 8 min für das Umsetzen der Lok;
-    - „Gleis egal“ am Endpunkt bzw. Start im Bahnhofsbereich → das Gleis wählt erst die Buchung, der
-      Übergang zählt als Wenden im Bahnhof;
-    - sonst (Sprung aufs Gegengleis, Wenden ohne Wendemöglichkeit) → Umlauf lässt sich nicht speichern.
+    - „Gleis egal“ am Endpunkt bzw. Start im Bahnhofsbereich → das Gleis wählt erst die Abfahrt
+      (siehe Abschnitt 3), der Übergang zählt als Wenden im Bahnhof – auch am Ende des Umlaufs, so
+      entfällt die Bereitstellung über die Abstellung;
+    - sonst (Sprung aufs Gegengleis, Wenden ohne Wendemöglichkeit) → Umlauf lässt sich nicht speichern;
+    - **Ausnahme am Ende des Umlaufs** (letzter → erster Zuglauf, gleicher Bahnhof): Bis zur nächsten
+      Taktabfahrt fährt der Zug über die Abstellung ans richtige Gleis – **15 Spielminuten
+      Bereitstellung** in der Umlaufzeit, danach Lok vorn (Nov. 2026; Anlass: Saalfeld, Ende an
+      Gleis 5, Start an Gleis 6).
     Im Betrieb fährt der Zug erst nach Ankunft + Übergangszeit weiter. Bestehende Umläufe, deren
     Übergang nicht passt, fahren nicht mehr weiter (Grund im Protokoll), bis sie angepasst sind. Die
     Verbindungsfahrt selbst wird (noch) nicht gebucht oder gezeichnet – der Zug steht dafür am Endpunkt.

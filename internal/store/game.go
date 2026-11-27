@@ -36,6 +36,13 @@ type RouteRecord struct {
 	Status         string            `json:"status"`
 	Problem        string            `json:"problem,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
+	// Umläufe, in denen der Zuglauf steckt (nur Laufzeit, für die Anzeige; Fahrweg dann nicht änderbar)
+	Schedules []RouteSchedule `json:"schedules,omitempty"`
+}
+
+type RouteSchedule struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
 }
 
 func InsertRoute(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) error {
