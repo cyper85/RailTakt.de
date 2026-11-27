@@ -1408,7 +1408,7 @@ function specHTML(ids: string[]): string {
       ? 'Führerstand an beiden Zugenden – wendet überall, wo das Gleis es erlaubt'
       : us[0].mode === 'tram'
         ? 'Kein Führerstand am Zugende – wendet nur in Wendeschleifen (oder hinten einen Zweirichtungswagen anhängen)'
-        : 'Ohne Führerstand am Zugende muss die Lok umsetzen – nur im Bahnhofsbereich';
+        : 'Ohne Führerstand am Zugende: wenden durch Umsetzen der Lok (nur im Bahnhofsbereich) oder geschoben als Rangierfahrt – höchstens 25 km/h und 3 km, nur auf Nebengleisen und in Bahnhöfen (z. B. in ein Anschlussgleis)';
   return `<div class="spec">${dirBadge(d.key, d.label, hint)} <span class="muted">${facts.join(' · ')}</span></div>`;
 }
 
@@ -1569,7 +1569,7 @@ function unitDir(u: UnitType): { key: 'both' | 'one' | 'part'; label: string; ti
 function trainDir(us: UnitType[]): { key: 'both' | 'one'; label: string } {
   const cab = us.length > 0 && us[0].kind !== 'car' && us[0].cab_ends !== 'none' && us[us.length - 1].kind !== 'car' && !us[us.length - 1].cab_ends;
   if (us[0]?.mode === 'tram') return cab ? { key: 'both', label: '↔ wendefähig' } : { key: 'one', label: '→ nur Wendeschleifen' };
-  return cab ? { key: 'both', label: '↔ Wendezug' } : { key: 'one', label: '→ Lok muss umsetzen' };
+  return cab ? { key: 'both', label: '↔ Wendezug' } : { key: 'one', label: '→ Lok setzt um oder schiebt' };
 }
 
 const dirBadge = (key: string, label: string, title = '') =>

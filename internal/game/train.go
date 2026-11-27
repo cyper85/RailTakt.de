@@ -13,6 +13,9 @@ import (
 type Train struct {
 	Units []UnitType
 	Gauge string // Spurweite des Zuges (fest für Eisenbahn, sonst von der Basis)
+	// PushStart: Der Zug beginnt geschoben (Lok hinten) – so stand er nach dem vorigen Zuglauf
+	// (z. B. in ein Anschlussgleis hineingeschoben). Siehe push.go.
+	PushStart bool
 }
 
 // Höchstlänge je Verkehrsart (m) – längere Züge passen in kaum einen Bahnhof.
@@ -196,13 +199,17 @@ func (t Train) Price() int {
 // Summary beschreibt die Zusammenstellung kurz, z. B. "E-Lok (Fernverkehr) + 8× Reisezugwagen".
 func (t Train) Summary() string { return vehicleList(t.Units, false) }
 
-// Reversal beschreibt einen Richtungswechsel im Zuglauf.
+// Reversal beschreibt einen Richtungswechsel im Zuglauf – oder (InPlace) ein Umsetzen der Lok ohne
+// Richtungswechsel (siehe push.go).
 type Reversal struct {
 	Pos       int  // Position im Zuglauf
-	RunAround bool // Lok muss umsetzen
+	RunAround bool // Lok setzt um (8 min)
+	InPlace   bool // nur Umsetzen, kein Richtungswechsel: geschobener Zug vor der Ausfahrt auf die Strecke
+	PushAfter bool // danach läuft der Zug geschoben (Lok hinten, Rangierfahrt)
 }
 
-// Check prüft, ob der Zug den Zuglauf fahren darf, und liefert die Richtungswechsel.
+// Check prüft, ob der Zug den Zuglauf fahren darf, und liefert die Richtungswechsel (samt
+// Umsetzen und Schiebefahrten, siehe push.go). Beginnt der Zug geschoben, steht in t.PushStart.
 func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 	electric := t.NeedsCatenary()
 	for _, s := range r.Steps {
@@ -223,43 +230,13 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 			return nil, fmt.Errorf("Strecke ohne Fahrdraht (%s) – der Zug braucht eine Diesel- oder Dampflok", where)
 		}
 	}
-	var revs []Reversal
-	for i := 1; i < len(r.Steps); i++ {
-		cur, next := r.Steps[i-1], r.Steps[i]
-		if cur.Path != next.Path || cur.Dir != -next.Dir {
-			continue
-		}
-		rev, err := t.ReverseAt(g, g.Exit(cur))
-		if err != nil {
-			return nil, err
-		}
-		rev.Pos = i
-		revs = append(revs, rev)
-	}
-	return revs, nil
+	return t.turns(g, r)
 }
 
-// ReverseAt: Darf der Zug an diesem Knoten die Richtung wechseln (ob der Knoten das überhaupt
-// erlaubt, prüft der Graph)? Pos bleibt leer.
+// ReverseAt: Darf der Zug (Lok vorn) an diesem Knoten wenden, und wie? Für Übergänge zwischen
+// Zugläufen; Pos bleibt leer. Siehe Turn.
 func (t Train) ReverseAt(g *network.Graph, node int64) (Reversal, error) {
-	rev := Reversal{RunAround: !t.CabBothEnds()}
-	if !rev.RunAround {
-		return rev, nil
-	}
-	name := "freier Strecke"
-	if s := g.StopAt(node); s != nil {
-		name = s.Name
-	}
-	if t.Mode() == ModeTram {
-		return rev, fmt.Errorf("Wenden in %s nicht möglich: Die Straßenbahn hat hinten keinen Führerstand (Beiwagen oder "+
-			"Einrichtungswagen) – sie wendet nur in einer Wendeschleife; oder hänge hinten einen Zweirichtungs-Triebwagen an", name)
-	}
-	// An einer Ladestelle wird ohnehin rangiert – dort darf die Lok umsetzen.
-	if g.ZoneOf(node) == nil && !g.StationAt(node).Freight() {
-		return rev, fmt.Errorf("Wenden in %s nicht möglich: Ohne Führerstand am Zugende muss die Lok umsetzen, "+
-			"und das geht nur in einem Bahnhofsbereich (oder mit Steuerwagen)", name)
-	}
-	return rev, nil
+	return t.Turn(g, node, false, nil)
 }
 
 // TurnTime: So lange dauert ein Richtungswechsel (Spielsekunden): Führerstand wechseln

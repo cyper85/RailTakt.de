@@ -44,6 +44,7 @@ func loadActive(g *network.Graph, runs []*store.Run) []*activeRun {
 		if err != nil {
 			continue
 		}
+		train.PushStart = r.PushStart
 		revs, err := train.Check(g, r.Route)
 		if err != nil {
 			continue

@@ -650,6 +650,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 				continue
 			}
 			q := quoteOut{RouteID: rec.ID}
+			train.PushStart = startPush(r.Context(), pool, g, v, train, rec.Route)
 			if b, fee, err := plan(g, rec, train, booked); err != nil {
 				q.Error = err.Error()
 			} else {
@@ -1073,6 +1074,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		if placeOf(g, *v.Location) != g.PlaceOf(start) {
 			return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
 		}
+		train.PushStart = startPush(ctx, tx, g, v, train, route.Route) // z. B. aus einem Anschlussgleis
 		booking, fee, err := plan(g, route, train, booked)
 		if err != nil {
 			return userError{err.Error()}
@@ -1097,6 +1099,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			EndStop: endRef, EndName: g.StopAt(endNode).Name,
 			Fee: fee.Total, Capacity: train.Capacity(), HaltKeys: haltKeys(g, route.Route),
 			Waits: booking.Waits, CargoCap: train.CargoCapacity(),
+			PushStart: train.PushStart,
 		}
 		// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt.
 		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
@@ -1116,4 +1119,43 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		return store.SetVehicleLocation(ctx, tx, v.ID, nil, "")
 	})
 	return run, err
+}
+
+// arrivalState: Wie steht der Zug da? Ankunftsrichtung und ob er geschoben ankam (Lok hinten) –
+// aus seiner letzten Fahrt. ok = false: unbekannt (noch keine Fahrt, Netz neu importiert, Zug
+// seitdem versetzt) – dann gilt „Lok vorn“.
+func arrivalState(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train) (network.Step, bool, bool) {
+	r, push, version, ok, err := store.LastRunOf(ctx, db, v.ID)
+	if err != nil || !ok || version != g.Version || len(r.Halts) == 0 || v.Location == nil {
+		return network.Step{}, false, false
+	}
+	last := r.Halts[len(r.Halts)-1]
+	if last < 1 || last > len(r.Steps) {
+		return network.Step{}, false, false
+	}
+	arrival := r.Steps[last-1]
+	if node, found := g.FindStop(*v.Location); !found || node != g.Exit(arrival) {
+		return network.Step{}, false, false
+	}
+	train.PushStart = push
+	revs, err := train.Check(g, r)
+	if err != nil {
+		return network.Step{}, false, false
+	}
+	return arrival, train.EndPushing(revs), true
+}
+
+// startPush: Beginnt der Zuglauf geschoben? Kam der Zug geschoben an und fährt weiter in dieselbe
+// Richtung, schiebt er weiter; wendet er am Start, zieht er (oder schiebt, wenn er gezogen kam und
+// nicht umsetzen kann – game.Train.Turn).
+func startPush(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train, r network.Route) bool {
+	arrival, endPush, ok := arrivalState(ctx, db, g, v, train)
+	if !ok || len(r.Steps) == 0 || g.Entry(r.Steps[0]) != g.Exit(arrival) {
+		return false
+	}
+	if first := r.Steps[0]; first.Path == arrival.Path && first.Dir == -arrival.Dir {
+		rev, err := train.Turn(g, g.Exit(arrival), endPush, nil)
+		return err == nil && rev.PushAfter
+	}
+	return endPush
 }

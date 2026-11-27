@@ -475,7 +475,8 @@ func (e *economy) runSchedules(ctx context.Context) error {
 			if err != nil {
 				return true
 			}
-			sec, err := transitionTime(g, prev, route, train)
+			_, endPush, _ := arrivalState(ctx, e.pool, g, v, train) // unbekannt: Lok vorn
+			sec, _, err := transitionTime(g, prev, route, train, endPush)
 			if err != nil {
 				logOnce(ctx, e.pool, s.ID, v.ID, fmt.Sprintf("%s: %v", v.Name, err))
 				return false
@@ -623,21 +624,28 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 	longest := 0.0
 	for _, t := range trains {
 		total := 0.0
+		push := false // der Umlauf beginnt mit der Lok vorn
 		for i, id := range ids {
 			rec, next := byID[id], byID[ids[(i+1)%len(ids)]]
 			if rec == nil || next == nil {
 				return 0, userErr("Zuglauf nicht gefunden")
 			}
+			t.PushStart = push
 			revs, err := t.Check(g, rec.Route)
 			if err != nil {
 				return 0, userErr("„%s“: %v", rec.Name, err)
 			}
 			total += game.Compute(g, rec.Route, t, revs).Duration
-			turn, err := transitionTime(g, rec, next, t)
+			turn, startPush, err := transitionTime(g, rec, next, t, t.EndPushing(revs))
 			if err != nil {
 				return 0, err
 			}
 			total += turn
+			push = startPush
+		}
+		if push {
+			// Nach einer Runde stünde die Lok am anderen Zugende – die nächste Runde passte nicht.
+			return 0, userErr("Nach einem Umlauf steht die Lok am anderen Zugende (geschoben) – plane eine Wende in einem Bahnhof ein, dort setzt sie um")
 		}
 		longest = math.Max(longest, total)
 	}
@@ -650,83 +658,88 @@ const linkMaxLen = 1000.0
 // transitionTime: Übergang vom Ende des Zuglaufs a zum Start von b (Spielsekunden).
 //   - Weiterfahrt vom selben Punkt in dieselbe Richtung: 0
 //   - Verbindungsfahrt ohne Wenden (z. B. durch eine Wendeschleife): Fahrzeit mit Anfahren und Bremsen
-//   - Wenden am Endpunkt: Führerstand wechseln bzw. Lok umsetzen – nur, wenn der Zug dort wenden darf
-//     (danach ggf. noch eine Verbindungsfahrt)
+//   - Wenden am Endpunkt, unterwegs oder am Start von b – wie im Zuglauf (game.Train.Turn):
+//     Führerstand wechseln, Lok umsetzen (nur im Bahnhof) oder Kopf machen und schieben
 //
+// endPush: Der Zug kommt geschoben an (Lok hinten). Liefert auch, ob b geschoben beginnt.
 // Sonst passen die Zugläufe nicht zusammen – ein Sprung aufs Gegengleis wäre ein Wenden ohne Wendestelle.
-func transitionTime(g *network.Graph, a, b *store.RouteRecord, t game.Train) (float64, error) {
+func transitionTime(g *network.Graph, a, b *store.RouteRecord, t game.Train, endPush bool) (float64, bool, error) {
 	if len(a.Route.Steps) == 0 || len(b.Route.Steps) == 0 || len(a.Route.Halts) == 0 {
-		return 0, userErr("„%s“ oder „%s“ ist leer", a.Name, b.Name)
+		return 0, false, userErr("„%s“ oder „%s“ ist leer", a.Name, b.Name)
 	}
 	arrival := a.Route.Steps[a.Route.Halts[len(a.Route.Halts)-1]-1]
 	first := b.Route.Steps[0]
-	drive := func(steps []network.Step) (float64, error) {
-		if len(steps) == 0 {
-			return 0, nil
-		}
-		r := network.Route{Steps: steps, Halts: []int{0, len(steps)}}
-		revs, err := t.Check(g, r)
+	// Übergang als Folge Ankunft → Verbindungsfahrt → Start durch die Zugprüfung: Wenden an den
+	// Rändern zählen hier, Wenden mitten in der Verbindungsfahrt rechnet Compute mit.
+	over := func(steps []network.Step) (float64, bool, error) {
+		seq := slices.Concat([]network.Step{arrival}, steps, []network.Step{first})
+		tt := t
+		tt.PushStart = endPush
+		revs, err := tt.Check(g, network.Route{Steps: seq, Halts: []int{0, len(seq)}})
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
-		return game.Compute(g, r, t, revs).Duration, nil
-	}
-	best, why := -1.0, error(nil)
-	if steps, ok := g.Link(arrival, first, false, linkMaxLen); ok {
-		if len(steps) == 0 {
-			return 0, nil
-		}
-		if sec, err := drive(steps); err == nil {
-			best = sec
-		} else {
-			why = err
-		}
-	}
-	// Mit einmal Wenden – am Endpunkt, unterwegs (z. B. im Abstellgleis hinter einem Stumpfgleis-Halt)
-	// oder erst am Start des nächsten Zuglaufs. Wenden mitten in der Verbindungsfahrt rechnet
-	// drive (über Check/Compute), an den Rändern kommt die Wendezeit hier dazu.
-	node := g.Exit(arrival)
-	if steps, ok := g.Link(arrival, first, true, linkMaxLen); ok {
-		back := func(s network.Step) network.Step { return network.Step{Path: s.Path, Dir: -s.Dir} }
-		turnAt := int64(-1)
-		switch {
-		case len(steps) == 0 && first == back(arrival), len(steps) > 0 && steps[0] == back(arrival):
-			turnAt = node
-		case len(steps) > 0 && steps[len(steps)-1] == back(first):
-			turnAt = g.Entry(first)
-		}
-		sec, err := drive(steps)
-		if err == nil && turnAt >= 0 {
-			var rev game.Reversal
-			if rev, err = t.ReverseAt(g, turnAt); err == nil {
-				sec += rev.TurnTime()
+		sec, midPush := 0.0, endPush && !t.CabBothEnds()
+		for _, r := range revs {
+			if r.Pos == 1 {
+				midPush = r.PushAfter
+			}
+			if r.Pos == 1 || r.Pos == len(seq)-1 {
+				sec += r.TurnTime()
 			}
 		}
-		if err == nil && (best < 0 || sec < best) {
-			best = sec
+		if len(steps) > 0 {
+			tm := t
+			tm.PushStart = midPush
+			mid := network.Route{Steps: steps, Halts: []int{0, len(steps)}}
+			mrevs, err := tm.Check(g, mid)
+			if err != nil {
+				return 0, false, err
+			}
+			sec += game.Compute(g, mid, tm, mrevs).Duration
 		}
-		if err != nil && why == nil {
-			why = err
+		return sec, tt.EndPushing(revs), nil
+	}
+	best, bestPush, why := -1.0, false, error(nil)
+	try := func(steps []network.Step) {
+		sec, push, err := over(steps)
+		if err != nil {
+			if why == nil {
+				why = err
+			}
+			return
 		}
+		if best < 0 || sec < best {
+			best, bestPush = sec, push
+		}
+	}
+	if steps, ok := g.Link(arrival, first, false, linkMaxLen); ok {
+		try(steps)
+	}
+	// Mit einmal Wenden – am Endpunkt, unterwegs (z. B. im Abstellgleis hinter einem Stumpfgleis-Halt)
+	// oder erst am Start des nächsten Zuglaufs.
+	if steps, ok := g.Link(arrival, first, true, linkMaxLen); ok {
+		try(steps)
 	}
 	if best >= 0 {
-		return best, nil
+		return best, bestPush, nil
 	}
+	node := g.Exit(arrival)
 	// „Gleis egal“ im Bahnhofsbereich: Welches Gleis es wird, entscheidet erst die Trassenbuchung –
 	// dann gilt der Übergang als Wenden im Bahnhof (im Bahnhofsbereich darf auch die Lok umsetzen).
 	if z := g.ZoneOf(node); z != nil && why == nil &&
 		(slices.Contains(a.Route.AnyTrack, a.Route.Halts[len(a.Route.Halts)-1]) || slices.Contains(b.Route.AnyTrack, 0)) {
-		rev, err := t.ReverseAt(g, node)
+		rev, err := t.Turn(g, node, endPush, nil)
 		if err != nil {
-			return 0, userErr("Von „%s“ zu „%s“: %v", a.Name, b.Name, err)
+			return 0, false, userErr("Von „%s“ zu „%s“: %v", a.Name, b.Name, err)
 		}
-		return rev.TurnTime(), nil
+		return rev.TurnTime(), rev.PushAfter, nil
 	}
 	where := a.Halts[len(a.Halts)-1].Name
 	if why != nil {
-		return 0, userErr("Von „%s“ zu „%s“: %v", a.Name, b.Name, why)
+		return 0, false, userErr("Von „%s“ zu „%s“: %v", a.Name, b.Name, why)
 	}
-	return 0, userErr("„%s“ endet in %s auf einem anderen Gleis oder in anderer Richtung, als „%s“ beginnt – "+
+	return 0, false, userErr("„%s“ endet in %s auf einem anderen Gleis oder in anderer Richtung, als „%s“ beginnt – "+
 		"dazwischen gibt es keine Verbindung (bis %.0f m, höchstens einmal wenden)", a.Name, where, b.Name, linkMaxLen)
 }
 

@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS game.traffic_state (
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS waits jsonb NOT NULL DEFAULT '[]';
 -- Störung: verdeckt ausgewürfelte Stelle (m ab Start); NULL = keine
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS breakdown_d double precision;
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS push_start boolean NOT NULL DEFAULT false; -- Zug beginnt geschoben (Lok hinten)
 -- liegengeblieben seit / an Stelle (Zugmitte, m ab Start)
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS broken_since timestamptz;
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS broken_at_d double precision;

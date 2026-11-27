@@ -68,6 +68,10 @@ type Profile struct {
 	// Positionen (in Metern ab Start), an denen der Zug die Richtung wechselt – die
 	// Karte dreht dort die Zeichnung des Zuges um.
 	Reversals []float64 `json:"reversals,omitempty"`
+	// Arounds: Stellen (m ab Start), an denen die Lok ans andere Zugende umsetzt (mit oder ohne
+	// Richtungswechsel); PushStart: der Zug beginnt geschoben (Lok hinten). Für die Zeichnung.
+	Arounds   []float64 `json:"arounds"` // ohne omitempty: fehlt das Feld, ist das Profil älter (Wende = Umsetzen)
+	PushStart bool      `json:"push_start,omitempty"`
 	// Wartehalte unterwegs (Trassenkonflikt)
 	Waits []WaitTime `json:"waits,omitempty"`
 	// Offset: so weit (m) steht die Zugmitte hinter dem Bezugspunkt der Halte (Straßenbahn: Mitte des
@@ -121,12 +125,16 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	// Zellen je Schritt; stepStart[i] = Index der ersten Zelle von Schritt i.
 	var cells []cell
 	stepStart := make([]int, len(r.Steps)+1)
+	pushed := t.pushedSteps(len(r.Steps), revs) // geschoben: Rangiergeschwindigkeit
 	for i, s := range r.Steps {
 		stepStart[i] = len(cells)
 		p := g.Paths[s.Path]
 		limit := p.Maxspeed
 		if limit <= 0 {
 			limit = defaultMaxspeed(p)
+		}
+		if pushed[i] {
+			limit = math.Min(limit, pushVmax)
 		}
 		v := math.Min(vmax, limit/3.6)
 		n := max(1, int(math.Ceil(p.Length/cellLength)))
@@ -185,7 +193,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	}
 	slices.Sort(idx)
 
-	prof := Profile{Points: []Point{{0, 0}}, Halts: []HaltTime{{Pos: r.Halts[0]}}}
+	prof := Profile{Points: []Point{{0, 0}}, Halts: []HaltTime{{Pos: r.Halts[0]}}, PushStart: t.PushStart && !t.CabBothEnds()}
 	time, dist := 0.0, 0.0
 	for k := 0; k+1 < len(idx); k++ {
 		if k > 0 {
@@ -196,8 +204,11 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 				wait += t.Dwell()
 			}
 			if s.rev != nil {
-				prof.Reversals = append(prof.Reversals, round1(dist))
+				if !s.rev.InPlace {
+					prof.Reversals = append(prof.Reversals, round1(dist))
+				}
 				if s.rev.RunAround {
+					prof.Arounds = append(prof.Arounds, round1(dist))
 					wait = math.Max(wait, runAround)
 				} else {
 					wait = math.Max(wait, turnaroundCab)

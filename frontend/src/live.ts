@@ -1,4 +1,4 @@
-import type { Run, RunStatus, UnitType } from './api';
+import type { Profile, Run, RunStatus, UnitType } from './api';
 import type { Graph, LngLat, Step } from './graph';
 
 // Live-Positionen fahrender Züge. Der Server liefert je Fahrt den Fahrtverlauf
@@ -254,27 +254,48 @@ const COUPLING_GAP = 0.6; // m zwischen zwei Fahrzeugen (Teile eines Gelenkwagen
 /** Gehört das Teil zum Fahrzeug davor (Mittel- oder Endteil eines Gelenkwagens)? */
 const joinsPrevious = (u: UnitType) => u.part === 'mitte' || u.part === 'ende';
 
-/** Reihenfolge der Fahrzeuge nach k Richtungswechseln. Mit Führerstand an beiden Enden
- *  dreht sich der Zug einfach um; sonst setzt die Lok ans andere Ende um.
- *  gaps[i]: Abstand hinter order[i]; turned: Zug läuft rückwärts (Grafiken umdrehen). */
-function orderAfter(units: UnitType[], k: number): { order: UnitType[]; gaps: number[]; turned: boolean } {
+/** Reihenfolge der Fahrzeuge an der Stelle d (k Richtungswechsel schon gefahren).
+ *  Mit Führerstand an beiden Enden dreht sich der Zug einfach um. Sonst (Lok + Wagen) entweder
+ *  Umsetzen (die Lok fährt ans andere Ende, profile.arounds) oder Schieben (Lok bleibt hinten –
+ *  Rangierfahrt ins Anschlussgleis, siehe game/push.go); ältere Profile ohne „arounds“: jede Wende
+ *  ist ein Umsetzen. gaps[i]: Abstand hinter order[i]; turned: Zug läuft rückwärts (Gelenkteile drehen). */
+function orderAt(units: UnitType[], prof: Profile, k: number, d: number): { order: UnitType[]; gaps: number[]; turned: boolean } {
   const first = units[0];
   const last = units[units.length - 1];
   const cabBothEnds = first.kind !== 'car' && first.cab_ends !== 'none' && last.kind !== 'car' && !last.cab_ends;
-  const gapsOf = (list: UnitType[]) => list.map((_, i) => (i + 1 < list.length && !joinsPrevious(list[i + 1]) ? COUPLING_GAP : 0));
+  // Reihenfolge als Indizes in units – so bleiben Gelenke erkennbar, egal wie herum
+  let order = units.map((_, i) => i);
+  let turned = false;
+  const reverse = () => {
+    order = [...order].reverse();
+    turned = !turned;
+  };
+  const runAround = () => {
+    const locos = order.filter((i) => units[i].kind === 'loco');
+    order = [...locos, ...order.filter((i) => units[i].kind !== 'loco')];
+  };
   if (cabBothEnds) {
-    const turned = k % 2 === 1;
-    if (!turned) return { order: units, gaps: gapsOf(units), turned };
-    const gaps = gapsOf(units).slice(0, -1).reverse();
-    return { order: [...units].reverse(), gaps: [...gaps, 0], turned };
+    if (k % 2 === 1) reverse();
+  } else {
+    const legacy = !('arounds' in prof);
+    if (prof.push_start) reverse(); // Lok hinten
+    const events: { at: number; kind: 0 | 1 }[] = (prof.reversals ?? []).slice(0, k).map((at) => ({ at, kind: 0 }));
+    for (const at of legacy ? events.map((e) => e.at) : (prof.arounds ?? []).filter((a) => a <= d)) events.push({ at, kind: 1 });
+    events.sort((a, b) => a.at - b.at || a.kind - b.kind); // an derselben Stelle erst wenden, dann umsetzen
+    for (const e of events) {
+      if (e.kind === 0) reverse();
+      else runAround();
+    }
+    turned = false; // Lok und Wagen haben keine Fahrtrichtung in der Grafik
   }
-  let order = units;
-  for (let i = 0; i < k; i++) {
-    const locos = order.filter((u) => u.kind === 'loco');
-    const rest = order.filter((u) => u.kind !== 'loco').reverse();
-    order = [...locos, ...rest];
-  }
-  return { order, gaps: order.map((_, i) => (i + 1 < order.length ? COUPLING_GAP : 0)), turned: false };
+  const list = order.map((i) => units[i]);
+  // Kein Abstand zwischen zwei Teilen desselben Gelenkwagens (Nachbarn in units, das hintere hängt am vorderen)
+  const gaps = order.map((i, n) => {
+    const j = order[n + 1];
+    if (j === undefined) return 0;
+    return Math.abs(i - j) === 1 && joinsPrevious(units[Math.max(i, j)]) ? 0 : COUPLING_GAP;
+  });
+  return { order: list, gaps, turned };
 }
 
 /** Fahrzeuge, deren Grafik eine Richtung hat (Führerstand nur vorne, Tender hinten). */
@@ -293,7 +314,7 @@ export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, own
     let k = p.legs.findIndex((leg) => d < leg.to - 0.01);
     if (k < 0) k = p.legs.length - 1;
     const leg = p.legs[k];
-    const { order, gaps, turned } = orderAfter(units, k);
+    const { order, gaps, turned } = orderAt(units, p.run.profile, k, d);
     // Spitze eine halbe Zuglänge vor der Mitte – auf der verlängerten Abschnittslinie gemessen. Wie
     // beim Server ohne Kupplungsabstände (die hängen hinten an), sonst stünde das erste Fahrzeug
     // einer Straßenbahn nicht genau über der Halteposition.

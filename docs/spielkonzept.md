@@ -196,7 +196,23 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   nicht (selten getaggt).
 - ✅ **Regeln:** mindestens ein Antrieb; elektrische Züge nur unter Fahrdraht (`electrified=no`
   sperrt, fehlende Angabe nicht); Wenden direkt mit Führerstand an beiden Enden, sonst Lok
-  umsetzen – nur in Bahnhofsbereichen.
+  umsetzen – nur in Bahnhofsbereichen – oder schieben (nächster Punkt).
+- ✅ **Schiebefahrt (Rangierfahrt, nur Eisenbahn, Nov. 2026, `internal/game/push.go`):** Ein Zug ohne
+  Führerstand am Zugende kann auch wenden, ohne dass die Lok umsetzt („Kopf machen“) – dann läuft er
+  **geschoben** (Lok hinten, vorn ein Rangierer): höchstens **25 km/h**, höchstens **3 km** am Stück,
+  nur auf **Nebengleisen** (Anschluss-, Abstell-, Rangiergleise, Gleisverbindungen) und in
+  **Bahnhofsbereichen**. So werden Anschlussgleise (Stichgleise) bedient:
+  - Kommt der Zug gezogen an und wendet, schiebt er – im Bahnhof aber nur, wenn er geschoben bis zum
+    nächsten Wenden bzw. Ziel kommt (sonst setzt die Lok dort wie bisher um, 8 min).
+  - Ein geschobener Zug, der wendet, wird wieder gezogen (2 min).
+  - Muss ein geschobener Zug auf die freie Strecke, setzt die Lok im Bahnhofsbereich davor um (8 min,
+    ohne Richtungswechsel); ohne Bahnhof davor lehnt die Prüfung den Zuglauf ab.
+  - Der Zustand „Lok hinten“ gilt über Zugläufe hinweg: Jede Fahrt speichert `push_start`; beim
+    Losschicken folgt er aus der letzten Fahrt (wer hineingeschoben hat, zieht wieder heraus). Ein
+    Umlauf muss mit der Lok am selben Ende enden, wie er begann.
+  - Die Karte zeichnet die Lok beim Schieben hinten (Profil: `arounds`, `push_start`).
+  - Straßenbahnen schieben nicht (nur im Notbetrieb). Die frühere Ausnahme „an Ladestellen darf die
+    Lok umsetzen“ ist entfallen – am Prellbock gibt es kein Umfahrgleis.
 - ✅ **Straßenbahnen wenden nie durch Umsetzen:** Ohne Führerstand am Zugende (Beiwagen hinten oder
   Einrichtungswagen) fahren sie nur durch Wendeschleifen – oder man hängt hinten einen
   Zweirichtungs-Triebwagen an.
@@ -657,8 +673,9 @@ Chemie, Container und Autos teurer).
 - **Beladen:** nur ganze Wagen, nur in passende Wagen, nur zu Zielen, die der Zug später noch anfährt
   (bis zur Wiederkehr der Ladestelle). Bei knappem Platz Wagen für Wagen an die Relation mit den
   meisten Wartenden. **Entladen** am Ziel, dann wird abgerechnet (Buchung „Fracht“).
-- An Ladestellen darf die Lok umsetzen (dort wird ohnehin rangiert) – Güterzüge können also in ein
-  Anschlussgleis fahren und wenden. Basen an Ladestellen gibt es nicht.
+- Bedienung der Ladestellen als **Schiebefahrt** (Abschnitt 4: im Anschlussbahnhof Kopf machen und
+  hineinschieben, wieder herausziehen – oder vorwärts hinein und herausschieben). Basen an Ladestellen
+  gibt es nicht.
 - Anzeige (erst nach der Freischaltung „Güterverkehr“): Ladestellen als gelb-braune Punkte, Badge „▣ n Wg“ für wartende Wagenladungen (ab
   Zoom 12); Klick zeigt Versand/Empfang und die Angebote (wartet, je Tag, Obergrenze, €/Wagen).
   Am Zug „beladen/gesamt Wg“ und die Ladung nach Ware und Ziel.

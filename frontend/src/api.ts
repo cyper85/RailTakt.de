@@ -234,6 +234,8 @@ export interface Profile {
   reversals?: number[];
   offset?: number; // Straßenbahn: Zugmitte so weit hinter der Halteposition
   waits?: { d: number; arr: number; dur: number; by?: number }[]; // by: Fahrt, auf die gewartet wird
+  arounds?: number[] | null; // Lok setzt um (m ab Start); fehlt bei älteren Profilen
+  push_start?: boolean; // beginnt geschoben (Lok hinten)
   delay_by?: number; // Fahrt, wegen der die Abfahrt später ist
 }
 
