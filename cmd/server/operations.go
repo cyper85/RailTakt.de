@@ -161,15 +161,25 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 	for _, a := range active {
 		reserved[a.run.ID] = occupationsExcept(g, reservations, slotOf[a.run.VehicleID])
 	}
+	failed, ok := replanRuns(g, active, nowGame, reserved)
+	if !ok {
+		log.Print("Neuplanung: nach 6 Durchläufen noch nicht ganz konfliktfrei")
+	}
+	e.resolveBlocked(ctx, g, active, now, failed)
+}
+
+// replanRuns plant die laufenden Fahrten (nach Buchung sortiert) gegeneinander und gegen die
+// Takttrassen (reserved je Fahrt) nach. Ergebnis: Fahrten ohne Lösung (Blockade) und ob die
+// Neuplanung zur Ruhe kam. Ohne Datenbank – testbar.
+func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved map[int][]game.Occupation) (failed []*activeRun, ok bool) {
 	occ := make(map[int][]game.Occupation, len(active))
 	for _, a := range active {
 		occ[a.run.ID] = a.occupy(g)
 	}
-	var failed []*activeRun // im letzten Durchlauf ohne Lösung (Blockade)
-	defer func() { e.resolveBlocked(ctx, g, active, now, failed) }()
+	var moved []*activeRun // im letzten Durchlauf noch verändert
 	for pass := 0; pass < 6; pass++ {
 		changed := false
-		failed = nil
+		failed, moved = nil, nil
 		for _, a := range active {
 			others := append([]game.Occupation(nil), reserved[a.run.ID]...)
 			for _, b := range active {
@@ -201,12 +211,17 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 			a.run.Waits, a.prof, a.dirty = b.Waits, b.Profile, true
 			occ[a.run.ID] = b.Occupied
 			changed = true
+			if a.run.BrokenSince == nil {
+				moved = append(moved, a)
+			}
 		}
 		if !changed {
-			return
+			return failed, true
 		}
 	}
-	log.Print("Neuplanung: nach 6 Durchläufen noch nicht ganz konfliktfrei")
+	// Nicht zur Ruhe gekommen: Die Züge, die sich noch verändern, schieben sich gegenseitig Wartezeit zu
+	// (z. B. einer wartet im eingleisigen Abschnitt, den der andere braucht) – das ist eine Blockade.
+	return append(failed, moved...), false
 }
 
 func (e *economy) saveDirty(ctx context.Context, active []*activeRun) error {

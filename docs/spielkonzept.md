@@ -764,6 +764,14 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
   - **Blockade:** Findet sie für Züge trotzdem keine Lösung (auch ohne Rücksicht auf Takttrassen), wird
     der später gebuchte abgeschleppt – unbeschädigt an seine Basis, Meldung im Protokoll des Umlaufs,
     zählt als Störung – und der Rest neu geplant.
+  - **Gegenüber:** Auch wenn jede einzelne Planung eine Lösung findet, können sich zwei Züge endlos
+    Wartezeit zuschieben (einer wartet im eingleisigen Abschnitt, den der andere braucht). Kommt die
+    Neuplanung nach 6 Durchläufen nicht zur Ruhe, gilt das als Blockade der Züge, die sich noch ändern.
+  - **Tests** (`cmd/server/*_test.go`, Testnetz mit Kreuzungsbahnhof): Vorrang ohne Warten im Kreis,
+    Erkennen des Gegenübers, Takttrassen bei der Neuplanung, Bereinigung gestapelter Wartehalte,
+    Reservierung einer Taktfahrt (frei, verschoben nach Wartezeit, vorhandene/verfallene, Vorlauf),
+    eigene Takttrassen kein Hindernis, Stationen der Achse, Kreuzungshalte, Zweigleisigkeit,
+    Wartezeiten in der Umlaufkette, Gleiswahl beim Planen.
   - **Nach dem Serverstart** werden Wartehalte einmal zurückgenommen und neu geplant (räumt Gestapeltes
     auf). Mehrere Wartehalte an derselben Stelle zählen dabei nacheinander (vorher galten sie fälschlich
     alle als schon abgewartet).

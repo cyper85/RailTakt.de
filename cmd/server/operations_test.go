@@ -1,0 +1,121 @@
+package main
+
+import (
+	"math"
+	"testing"
+	"time"
+
+	"trainsimulator/internal/game"
+	"trainsimulator/internal/network"
+	"trainsimulator/internal/store"
+)
+
+func testRun(t *testing.T, g *network.Graph, id int, r network.Route, start float64, waits []game.Wait) *activeRun {
+	t.Helper()
+	tr := rs1(t)
+	revs, err := tr.Check(g, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &store.Run{ID: id, VehicleID: id, Route: r, Waits: waits}
+	return &activeRun{run: run, train: tr, revs: revs, start: start, prof: game.ComputeWithWaits(g, r, tr, revs, waits)}
+}
+
+func waitSum(ws []game.Wait) float64 {
+	s := 0.0
+	for _, w := range ws {
+		s += w.Seconds
+	}
+	return s
+}
+
+// Zwei Züge wollen gleichzeitig über Gleis 1 in Mitte (Gegenrichtung): Der später gebuchte wartet,
+// der früher gebuchte nicht – und ein zweiter Durchlauf legt nichts nach (kein Warten im Kreis).
+func TestReplanRunsPriority(t *testing.T) {
+	g := lineNet(true)
+	for _, westID := range []int{1, 2} {
+		west := testRun(t, g, westID, routeWE, 0, nil)
+		east := testRun(t, g, 3-westID, routeEW1, 60, nil) // gleiches Gleis in Mitte
+		active := []*activeRun{west, east}
+		if west.run.ID > east.run.ID {
+			active = []*activeRun{east, west} // nach Buchung sortiert wie loadActive
+		}
+		first, later := active[0], active[1]         // früher bzw. später gebucht
+		failed, ok := replanRuns(g, active, -1, nil) // vor der Abfahrt: noch keiner im Abschnitt
+		if !ok || len(failed) != 0 {
+			t.Fatalf("Neuplanung nicht zur Ruhe gekommen (ok=%v, ohne Lösung %d)", ok, len(failed))
+		}
+		if len(first.run.Waits) != 0 {
+			t.Errorf("früher gebuchter Zug wartet: %+v", first.run.Waits)
+		}
+		if len(later.run.Waits) == 0 || later.run.Waits[0].By != first.run.ID {
+			t.Fatalf("später gebuchter Zug wartet nicht auf %d: %+v", first.run.ID, later.run.Waits)
+		}
+		before := waitSum(later.run.Waits)
+		if _, ok := replanRuns(g, active, -1, nil); !ok {
+			t.Error("zweiter Durchlauf nicht zur Ruhe gekommen")
+		}
+		if after := waitSum(later.run.Waits); math.Abs(after-before) > 0.5 || len(first.run.Waits) != 0 {
+			t.Errorf("zweiter Durchlauf hat Wartezeit nachgelegt: %.0f → %.0f s", before, after)
+		}
+	}
+}
+
+// Reservierte Takttrassen zählen bei der Neuplanung; findet ein laufender Zug gegen sie keine Lösung,
+// geht er vor (Notfall) statt als Blockade zu gelten.
+func TestReplanRunsReservations(t *testing.T) {
+	g := lineNet(true)
+	tr := rs1(t)
+	revs, _ := tr.Check(g, routeEW1)
+	res := game.Occupy(g, routeEW1, game.Compute(g, routeEW1, tr, revs), tr.Length(), 60, false, -5)
+	run := testRun(t, g, 1, routeWE, 0, nil)
+	failed, ok := replanRuns(g, []*activeRun{run}, 0, map[int][]game.Occupation{1: res})
+	if !ok || len(failed) != 0 || len(run.run.Waits) == 0 || run.run.Waits[0].By != -5 {
+		t.Errorf("wartet nicht auf die Takttrasse: ok=%v, ohne Lösung %d, Wartehalte %+v", ok, len(failed), run.run.Waits)
+	}
+}
+
+// Mehrere Wartehalte an derselben Stelle laufen nacheinander ab: der erste ist vorbei (bleibt), der
+// zweite läuft gerade (endet jetzt), ein späterer ist noch nicht erreicht (fällt weg).
+func TestRelaxWaitsStacked(t *testing.T) {
+	g := lineNet(true)
+	waits := []game.Wait{{D: 2000, Seconds: 300}, {D: 2000, Seconds: 300}, {D: 8000, Seconds: 100}}
+	a := testRun(t, g, 1, routeWE, 0, waits)
+	var arr float64
+	for _, pw := range a.prof.Waits {
+		if math.Abs(pw.D-2000) <= 15 {
+			arr = pw.Arr
+		}
+	}
+	if arr == 0 {
+		t.Fatalf("Wartehalt bei 2000 m fehlt im Profil: %+v", a.prof.Waits)
+	}
+	now := time.Now()
+	a.start = game.GameTime(now) - (arr + 450) // 450 s nach Ankunft am Wartehalt
+	relaxWaits(g, []*activeRun{a}, now)
+	got := a.run.Waits
+	if len(got) != 2 || got[0].Seconds != 300 || math.Abs(got[1].Seconds-150) > 1 {
+		t.Errorf("Wartehalte %+v – erwartet 300 s (vorbei) und 150 s (endet jetzt), der spätere entfällt", got)
+	}
+}
+
+// Gegenüber: Der später gebuchte Zug steht schon im eingleisigen Abschnitt Westdorf–Mitte und wartet
+// dort auf Gleis 1, das der früher gebuchte Gegenzug braucht – der braucht aber auch den Abschnitt.
+// Keine einzelne Planung scheitert, aber zusammen schieben sie sich endlos Wartezeit zu: Das muss als
+// Blockade erkannt werden (abgeschleppt wird dann der später gebuchte).
+func TestReplanRunsDetectsStandoff(t *testing.T) {
+	g := lineNet(true)
+	east := testRun(t, g, 1, routeEW1, 60, nil) // früher gebucht
+	west := testRun(t, g, 2, routeWE, 0, nil)   // später gebucht, fährt gerade los
+	failed, ok := replanRuns(g, []*activeRun{east, west}, 0, nil)
+	if ok {
+		t.Fatal("Gegenüber nicht erkannt – Neuplanung gilt als ruhig")
+	}
+	victim := 0
+	for _, a := range failed {
+		victim = max(victim, a.run.ID)
+	}
+	if victim != 2 {
+		t.Errorf("abgeschleppt würde Fahrt %d, erwartet die später gebuchte (2)", victim)
+	}
+}

@@ -377,3 +377,29 @@ func TestWaitNotDoubledWhenMovedBack(t *testing.T) {
 		}
 	}
 }
+
+// Conflict (Bildfahrplan): gleiche Ressource, zu dicht beieinander – ja; mit Puffer oder anderer
+// Ressource – nein; Folgezüge im geteilten Block – nein.
+func TestConflict(t *testing.T) {
+	a := Occupation{Res: Resource{Block: 1}, Dir: 1, From: 100, To: 200}
+	cases := []struct {
+		name string
+		b    Occupation
+		want bool
+	}{
+		{"überlappt", Occupation{Res: Resource{Block: 1}, Dir: -1, From: 150, To: 250}, true},
+		{"Puffer fehlt", Occupation{Res: Resource{Block: 1}, Dir: -1, From: 210, To: 300}, true},
+		{"mit Puffer", Occupation{Res: Resource{Block: 1}, Dir: -1, From: 200 + railBuffer + 1, To: 400}, false},
+		{"andere Ressource", Occupation{Res: Resource{Block: 2}, Dir: 1, From: 150, To: 250}, false},
+	}
+	for _, c := range cases {
+		if got := Conflict(a, c.b); got != c.want {
+			t.Errorf("%s: Conflict = %v, erwartet %v", c.name, got, c.want)
+		}
+	}
+	s1 := Occupation{Res: Resource{Block: 3}, Dir: 1, From: 100, To: 200, Split: true}
+	s2 := Occupation{Res: Resource{Block: 3}, Dir: 1, From: 120, To: 220, Split: true}
+	if Conflict(s1, s2) {
+		t.Error("geteilter Block, gleiche Richtung: Unterblöcke sichern den Abstand – kein Konflikt")
+	}
+}

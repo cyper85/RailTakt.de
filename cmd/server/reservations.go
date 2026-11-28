@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -160,41 +161,33 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 			if !game.Operates(s.HourFrom, s.HourTo, s.Days, t) {
 				continue
 			}
-			prevEnd := -1.0 // reserviertes Ende des vorigen Zuglaufs dieser Taktfahrt
+			ex := map[int]existingRes{}
+			need := false
 			for i, it := range chain {
-				dep := t + it.off
-				if prevEnd >= 0 { // der vorige Zuglauf musste warten – der Übergang bleibt gleich lang
-					prev := chain[i-1]
-					dep = math.Max(dep, prevEnd+it.off-(prev.off+prev.prof.Duration))
-				}
-				prevEnd = -1
-				key := resKey{s.ID, slot, i}
-				if r := existing[key]; r != nil {
-					if r.Status != "expired" {
-						var prof game.Profile
-						if json.Unmarshal(r.Profile, &prof) == nil {
-							prevEnd = r.Dep + prof.Duration
-						}
+				if r := existing[resKey{s.ID, slot, i}]; r != nil {
+					er := existingRes{expired: r.Status == "expired"}
+					var prof game.Profile
+					if json.Unmarshal(r.Profile, &prof) == nil {
+						er.end = r.Dep + prof.Duration
 					}
-					continue
+					ex[i] = er
+				} else if dep := t + it.off; dep > now+30 && dep <= now+reserveAhead {
+					need = true
 				}
-				if dep <= now+30 || dep > now+reserveAhead {
-					continue
-				}
-				if err := prepare(); err != nil {
-					return err
-				}
-				tr := it.train
-				tr.PushStart = it.push
-				revs, err := tr.Check(g, it.route)
-				if err != nil {
-					continue slots
-				}
-				b, err := game.Book(g, it.route, tr, revs, dep, booked)
-				if err != nil {
-					resLog(ctx, e.pool, s.ID, fmt.Sprintf("Takttrasse %s „%s“: %v", gameClock(dep), it.rec.Name, err))
-					continue slots
-				}
+			}
+			if !need {
+				continue // nichts Neues – ohne Datenbank und Buchung weiter
+			}
+			if err := prepare(); err != nil {
+				return err
+			}
+			plans, failed, err := planSlot(g, chain, t, now, booked, ex)
+			if err != nil {
+				resLog(ctx, e.pool, s.ID, fmt.Sprintf("Takttrasse %s „%s“: %v", gameClock(t+chain[failed].off), chain[failed].rec.Name, err))
+			}
+			for _, pl := range plans {
+				i, it, tr, b, dep := pl.idx, chain[pl.idx], pl.train, pl.booking, pl.dep
+				key := resKey{s.ID, slot, i}
 				fee := scaledFee(game.TrackFee(g, it.route, tr), factors.Total)
 				prof, _ := json.Marshal(b.Profile)
 				res := &store.Reservation{ScheduleID: s.ID, PlayerID: p.ID, Slot: slot, RouteIdx: i, RouteID: it.rec.ID,
@@ -221,11 +214,65 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 				}
 				existing[key] = res
 				booked = append(booked, reservationOcc(g, res)...)
-				prevEnd = res.Dep + b.Profile.Duration
 			}
 		}
 	}
 	return nil
+}
+
+// existingRes: schon vorhandene Reservierung eines Zuglaufs der Taktfahrt.
+type existingRes struct {
+	end     float64 // reservierte Ankunft (Spielsekunden)
+	expired bool
+}
+
+// slotPlan: ein Zuglauf der Taktfahrt, gebucht und bereit zum Reservieren.
+type slotPlan struct {
+	idx     int
+	dep     float64 // gewünschte Abfahrt (die Buchung kann sie um booking.Delay verschieben)
+	booking game.Booking
+	train   game.Train
+}
+
+// planSlot bucht die noch offenen Zugläufe einer Taktfahrt (Taktabfahrt t) im Vorlauf – in
+// Reihenfolge, jeder gegen booked und die vorigen. Muss ein Zuglauf warten, verschiebt sich der
+// nächste so, dass der Übergang gleich lang bleibt. Bei einem Fehler endet die Taktfahrt dort
+// (failed = Index). Ohne Datenbank – testbar.
+func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game.Occupation,
+	existing map[int]existingRes) (plans []slotPlan, failed int, err error) {
+	booked = slices.Clone(booked)
+	prevEnd := -1.0 // reserviertes Ende des vorigen Zuglaufs dieser Taktfahrt
+	for i, it := range chain {
+		dep := t + it.off
+		if prevEnd >= 0 { // der vorige Zuglauf musste warten – der Übergang bleibt gleich lang
+			prev := chain[i-1]
+			dep = math.Max(dep, prevEnd+it.off-(prev.off+prev.prof.Duration))
+		}
+		prevEnd = -1
+		if ex, ok := existing[i]; ok {
+			if !ex.expired {
+				prevEnd = ex.end
+			}
+			continue
+		}
+		if dep <= now+30 || dep > now+reserveAhead {
+			continue
+		}
+		tr := it.train
+		tr.PushStart = it.push
+		revs, err := tr.Check(g, it.route)
+		if err != nil {
+			return plans, i, err
+		}
+		b, err := game.Book(g, it.route, tr, revs, dep, booked)
+		if err != nil {
+			return plans, i, err
+		}
+		plans = append(plans, slotPlan{idx: i, dep: dep, booking: b, train: tr})
+		booked = append(booked, game.Occupy(g, it.route, b.Profile, tr.Length(), dep+b.Delay, tr.Mode() == game.ModeTram, 0)...)
+		prevEnd = dep + b.Delay + b.Profile.Duration
+	}
+	return plans, 0, nil
 }
 
 // cancelReservations storniert die offenen Reservierungen eines Umlaufs und erstattet die Gebühr
