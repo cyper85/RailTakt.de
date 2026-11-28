@@ -312,3 +312,34 @@ CREATE TABLE IF NOT EXISTS game.demand_event (
     until_hour  bigint NOT NULL,
     PRIMARY KEY (station_key, until_hour)
 );
+
+-- Taktplanung: planmäßige Wartezeiten je Umlauf ([{r, route, k, s}]) und an der Fahrt ([{k, s}])
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS holds jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS holds jsonb NOT NULL DEFAULT '[]';
+
+-- Takttrassen (Ausbaustufe B): Reservierung je Taktfahrt (Slot) und Zuglauf im Umlauf
+CREATE TABLE IF NOT EXISTS game.reservation (
+    id              serial PRIMARY KEY,
+    schedule_id     int NOT NULL REFERENCES game.schedule ON DELETE CASCADE,
+    player_id       int NOT NULL,
+    slot            bigint NOT NULL,
+    route_idx       int NOT NULL,
+    route_id        int NOT NULL,
+    route_name      text NOT NULL,
+    dep             double precision NOT NULL,  -- Abfahrt (Spielsekunden)
+    steps           jsonb NOT NULL,
+    halts           jsonb NOT NULL,
+    holds           jsonb NOT NULL DEFAULT '[]',
+    profile         jsonb NOT NULL,
+    length_m        double precision NOT NULL,
+    tram            boolean NOT NULL DEFAULT false,
+    network_version text NOT NULL,
+    fee             bigint NOT NULL,            -- Reservierungsgebühr (Cent)
+    status          text NOT NULL DEFAULT 'reserved',  -- reserved | used | expired
+    run_id          int,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (schedule_id, slot, route_idx)
+);
+CREATE INDEX IF NOT EXISTS reservation_open ON game.reservation (status) WHERE status = 'reserved';
+-- Taktfahrt, die ein Zug gerade fährt (für die Reservierungen seiner weiteren Zugläufe)
+ALTER TABLE game.schedule_vehicle ADD COLUMN IF NOT EXISTS slot bigint;

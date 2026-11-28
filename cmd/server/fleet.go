@@ -542,6 +542,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		if !ok {
 			return
 		}
+		defer invalidatePlans(0) // Zugumbau: Umlaufpläne rechnen mit dem längsten Zug
 		var req struct {
 			Units []string `json:"units"`
 		}
@@ -591,6 +592,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		if !ok {
 			return
 		}
+		defer invalidatePlans(0)
 		id, _ := strconv.Atoi(r.PathValue("id"))
 		err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			v, _, err := vehicleAtBase(r.Context(), tx, cache, p.ID, id)
@@ -692,7 +694,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		}
 		bookMu.Lock()
 		defer bookMu.Unlock()
-		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, 0)
+		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, 0, nil, nil, nil)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -898,7 +900,7 @@ func plan(g *network.Graph, route network.Route, train game.Train, booked []game
 	return b, scaledFee(game.TrackFee(g, route, train), feeFactor), nil
 }
 
-// bookedOccupations: Belegungen aller laufenden Fahrten auf dem aktuellen Netz.
+// bookedOccupations: Belegungen aller laufenden Fahrten und reservierten Takttrassen auf dem aktuellen Netz.
 func bookedOccupations(ctx context.Context, db store.Querier, g *network.Graph) ([]game.Occupation, error) {
 	runs, err := store.ListActiveRuns(ctx, db)
 	if err != nil {
@@ -924,7 +926,9 @@ func bookedOccupations(ctx context.Context, db store.Querier, g *network.Graph) 
 		out = append(out, game.Occupy(g, run.Route, prof, train.Length(), game.GameTime(run.DepartedAt),
 			train.Mode() == game.ModeTram, run.ID)...)
 	}
-	return out, nil
+	// Takttrassen (Reservierungen) sind ebenfalls belegt
+	reserved, err := reservedOccupations(ctx, db, g)
+	return append(out, reserved...), err
 }
 
 // placeOf liefert den Ort (Bahnhof bzw. Bahnhofsbereich) einer gespeicherten Halteposition.
@@ -1038,7 +1042,7 @@ func specOf(t game.Train) trainSpec {
 
 // dispatchRun schickt ein Fahrzeug auf einem Zuglauf los: prüfen, Trasse buchen, Gebühr
 // bezahlen, Störung auswürfeln. Der Aufrufer hält bookMu.
-func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, preferEnd int64) (*store.Run, error) {
+func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, preferEnd int64, fixed *network.Route, res *store.Reservation, own *slotRef) (*store.Run, error) {
 	if err := store.SettleRuns(ctx, pool); err != nil {
 		return nil, err
 	}
@@ -1055,6 +1059,10 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 	booked, err := bookedOccupations(ctx, pool, g)
 	if err != nil {
 		return nil, err
+	}
+	if own != nil {
+		// Die Takttrassen der eigenen Taktfahrt (auch der weiteren Zugläufe) sind kein Hindernis
+		booked = withoutReservations(booked, ownSlotIDs(ctx, pool, *own))
 	}
 	var run *store.Run
 	err = inTx(ctx, pool, func(tx pgx.Tx) error {
@@ -1090,7 +1098,31 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			return err
 		}
 		// Gleiswahl („beliebiges Gleis“), Schiebefahrt ab dem Start und Buchung
-		t, err := planTracks(ctx, tx, g, v, train, route.Route, booked, factors.Total, preferEnd)
+		var t tracked
+		rt := route.Route
+		if res != nil || fixed != nil {
+			// Umlauf: der beim Speichern geplante Weg (Gleise gewählt, Wartezeiten) bzw. genau die
+			// reservierte Takttrasse – zur Laufzeit wird nichts mehr probiert.
+			if res != nil {
+				rt = res.Route
+			} else {
+				rt = *fixed
+				if here, ok := g.FindStop(*v.Location); ok && slices.Contains(rt.AnyTrack, 0) {
+					for _, tv := range g.TrackVariants(rt, 0) { // Start auf beliebigem Gleis: wo er steht
+						if tv.Node == here {
+							rt = tv.Route
+						}
+					}
+				}
+			}
+			train.PushStart = startPush(ctx, tx, g, v, train, rt)
+			var b game.Booking
+			var fee game.Fee
+			b, fee, err = plan(g, rt, train, booked, factors.Total)
+			t = tracked{route: rt, train: train, booking: b, fee: fee}
+		} else {
+			t, err = planTracks(ctx, tx, g, v, train, rt, booked, factors.Total, preferEnd)
+		}
 		if err != nil {
 			return userError{err.Error()}
 		}
@@ -1128,6 +1160,11 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		}
 		if err := store.InsertRun(ctx, tx, run); err != nil {
 			return err
+		}
+		if res != nil {
+			if err := store.SetReservationStatus(ctx, tx, res.ID, "used", &run.ID); err != nil {
+				return err
+			}
 		}
 		st := store.RouteStat{PlayerID: p.ID, RouteID: route.ID, Hour: statHour(now), RouteName: route.Name, Runs: 1,
 			Fees: fee.Total, DelayS: booking.TotalWait()}

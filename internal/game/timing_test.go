@@ -105,6 +105,25 @@ func TestComputeIntermediateHalt(t *testing.T) {
 	}
 }
 
+// Planmäßige Wartezeit (Taktplanung) verlängert den Halt – am Ziel zählt sie nicht.
+func TestComputeHold(t *testing.T) {
+	g := lineGraph("contact_line", false)
+	rb := train(t, "rb_et")
+	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}, Halts: []int{0, 1, 2}}
+	base := Compute(g, r, rb, nil)
+	r.Holds = []network.Hold{{K: 1, S: 240}, {K: 2, S: 600}}
+	prof := Compute(g, r, rb, nil)
+	if b := prof.Halts[1]; math.Abs(b.Dep-b.Arr-rb.Dwell()-240) > 0.2 {
+		t.Errorf("Halt in B %.1f s, erwartet %.0f s", b.Dep-b.Arr, rb.Dwell()+240)
+	}
+	if d := prof.Duration - base.Duration; math.Abs(d-240) > 0.2 {
+		t.Errorf("Fahrzeit %.1f s länger, erwartet 240 s", d)
+	}
+	if len(prof.Waits) != 0 {
+		t.Errorf("Wartezeit als Wartehalt verbucht: %+v", prof.Waits)
+	}
+}
+
 func TestCheckRules(t *testing.T) {
 	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}, Halts: []int{0, 2}}
 

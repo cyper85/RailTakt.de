@@ -21,10 +21,20 @@ type Step struct {
 // AnyTrack enthält die Halt-Positionen (innerhalb von Zonen), an denen das Gleis
 // nicht fest ist: Der Betrieb darf jedes Bahnsteiggleis derselben Station wählen.
 // Steps enthält dann den Weg über das bei der Planung vorgeschlagene Gleis.
+//
+// Holds sind planmäßige Wartezeiten (Taktplanung im Umlauf): Der Zug steht an einem Halt
+// länger als die Haltezeit. Sie gehören zum Fahrplan, nicht zur Trassenbuchung.
 type Route struct {
 	Steps    []Step `json:"steps"`
 	Halts    []int  `json:"halts"`
 	AnyTrack []int  `json:"any_track,omitempty"`
+	Holds    []Hold `json:"holds,omitempty"`
+}
+
+// Hold: planmäßige Wartezeit am Halt Nummer K (Index in Halts, nicht Start und Ziel).
+type Hold struct {
+	K int     `json:"k"`
+	S float64 `json:"s"` // Spielsekunden
 }
 
 // zonePass beschreibt einen Abschnitt des Zuglaufs innerhalb einer Zone.

@@ -45,7 +45,8 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Richtungshälfte nur ihr halbes Einzugsgebiet und damit je Richtung nur die halbe Nachfrage.
   Verschieden benannte Stationen werden weiterhin nur sehr nah (Straßenbahn 100 m) zusammengefasst.
 - ✅ **Signale:** OSM-Haupt-/Kombinationssignale plus virtuelle Blocksignale vor Weichen und hinter
-  Haltepositionen (nicht bei Straßenbahnen – Fahren auf Sicht).
+  Haltepositionen (nicht bei Straßenbahnen – Fahren auf Sicht). Virtuelle Signale stehen 50 m vor
+  der Weiche, also vor dem Grenzzeichen (vorher 10 m – zur Anzeige; der Betrieb rechnet selbst, s. §10).
 - ✅ **Bahnhofsbereiche (Vorfeld-Zonen)** aus der Weichendichte: Weichen < 300 m auseinander,
   Bahnsteiggleise bis 1 500 m; Rangier-/Anschlussgleise trennen Zonen, ein Gleis mit Halt verbindet
   immer.
@@ -64,8 +65,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **„Gleis egal“ (dynamisches Gleis)** an Start, Ziel und Halten im Bahnhofsbereich, sofern
   die Station dort mehrere Gleise hat. Umschalten in der Stationsliste des Planers („Gleis egal“
   bzw. „festes Gleis“) oder beim Halt über „beliebiges Gleis“. Der Plan merkt es sich, auch am
-  Start, damit es einen Neuimport übersteht. Im Betrieb (`network.TrackVariants`,
-  `planTracks` bei jeder Abfahrt):
+  Start, damit es einen Neuimport übersteht. Im Betrieb (`network.TrackVariants`; Einzelfahrten:
+  `planTracks` bei der Abfahrt, Umläufe: einmal beim Speichern im Umlaufplan, siehe 3 – dann gegen den
+  Fahrplan statt gegen die aktuelle Belegung):
   - **Start:** Der Zug fährt von dem Gleis ab, auf dem er steht, zur geplanten Ausfahrt.
   - **Halt unterwegs und Ziel:** Für jedes Gleis der Station wird der Weg mit gleicher Einfahrt und
     Ausfahrt gebucht. Gefahren wird die Variante mit der frühesten Ankunft, bei Gleichstand das
@@ -133,7 +135,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 
   | Fahrzeug | Bauart | Länge | Leistung | km/h | Freischaltung |
   |---|---|---|---|---|---|
-  | Stadler Regio-Shuttle RS1 (BR 650) | einteilig, Diesel, bis 3-fach | 25,5 m | 514 kW | 120 | – |
+  | Stadler Regio-Shuttle RS1 (BR 650) | einteilig, Diesel, bis 5-fach | 25,5 m | 514 kW | 120 | – |
   | Alstom Coradia A TER (BR 641) | einteilig, Diesel, bis 3-fach | 28,9 m | 514 kW | 120 | – |
   | Bombardier RegioSwinger (BR 612) | 2-teilig, Diesel, bis 3-fach | 51,75 m | 1.120 kW | 160 | – |
   | Bombardier Talent 2 (BR 442) | 2- bis 6-teilig, Gelenk | 40,1–104,5 m | 2.880 kW (5-tlg.) | 160 | Elektro |
@@ -342,6 +344,88 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - ✅ **Betriebstage** (Freischaltung 10.000 €): Umlauf nur an gewählten Wochentagen.
     Taktabfahrten außerhalb entfallen planmäßig (ohne Eintrag im Protokoll); Züge mitten im Umlauf
     fahren ihn zu Ende. „Nächste Abfahrt“ überspringt die Ruhezeit.
+- **Taktplanung mit Bildfahrplan** (Nov. 2026): Auf größtenteils eingleisigen Strecken (z. B. Arnstadt –
+  Rottenbach – Saalfeld) müssen Züge in den Takt passen und dafür manchmal an Kreuzungs- oder
+  Wendestellen länger warten. Vorgehen in zwei Stufen:
+  - ✅ **Freischaltung** „Bildfahrplan“ (20.000 €, nach Takt): Neue Spieler sollen nicht gleich mit
+    allen Möglichkeiten überfordert werden – ohne sie gibt es keinen Knopf am Umlauf, und der Server lehnt
+    Diagramm, Wartezeiten und Startverschiebung ab. Schon gesetzte Wartezeiten gelten weiter.
+  - ✅ **A – Planungshilfe** (`cmd/server/timetable.go`, `frontend/src/timetable.ts`): Knopf
+    „Bildfahrplan“ am Umlauf öffnet über der Karte ein **Zeit-Weg-Diagramm**. Waagerecht die Stationen
+    eines Zuglaufs des Umlaufs (wählbar; Bahnhofsbereiche und Haltepunkte, maßstäblich; gleichnamige
+    Haltepunkte dicht hintereinander zählen als eine Station), senkrecht die Zeit nach unten. Jede Fahrt
+    ist eine Linie aus Stationsbesuchen (Einfahrt bis Ausfahrt, senkrecht = Aufenthalt). Gezeigt werden
+    laufende Fahrten **aller Spieler** (durchgezogen) und die **Vorschau** künftiger Taktfahrten aller
+    aktiven Umläufe (gestrichelt; ohne Trassenkonflikte gerechnet, schon abgefahrene Zugläufe zeigt die
+    laufende Fahrt). Farben: dieser Umlauf, eigene, andere Spieler. Zeitfenster 2–12 h, verschiebbar;
+    aktualisiert sich alle 15 s.
+  - ✅ **Kreuzungshalte:** Ein Halt, an dem Züge sich begegnen oder überholen können, hat im
+    Bahnhofsbereich mindestens **zwei Haltepositionen** (stop_positions, also zwei Bahnsteiggleise).
+    Im Diagramm fett mit kräftiger Linie; einfache Haltepunkte gepunktet, Weichenbereiche ohne Halt
+    gestrichelt und grau.
+  - ✅ **Zweigleisige Abschnitte** sind grün hinterlegt – dort dürfen sich Züge auf der Strecke
+    begegnen. Erkennung zwischen zwei benachbarten Bahnhofsbereichen der Achse (Haltepunkte dazwischen
+    teilen das Ergebnis): Gibt es von hinten nach vorn einen Weg, der keinen Block des Achsen-Zuglaufs
+    benutzt und höchstens 1,5-mal so lang ist (+1 km), hat die Gegenrichtung ein eigenes Gleis – genau
+    dann lässt die Trassenbuchung Begegnungen zu. Teilweise zweigleisige Abschnitte gelten als eingleisig.
+  - ✅ **Konflikte:** Für jede Vorschaufahrt rechnet der Server die Belegungen wie die Trassenbuchung
+    (Blöcke, Unterblöcke, Weichen mit Grenzzeichen) und vergleicht sie mit allen laufenden Fahrten und
+    den übrigen Vorschaufahrten. Wo einer warten müsste, ist die Linie rot unterlegt (Tooltip: mit wem);
+    im Kopf steht, wie viele Taktfahrten des Umlaufs betroffen sind. Ein laufender Zuglauf und die
+    Vorschau der folgenden Zugläufe desselben Takts gelten als derselbe Zug.
+  - ✅ **Planmäßige Wartezeit:** An jedem Kreuzungshalt des eigenen Umlaufs (Vorschau) sitzt ein
+    Anfasser ○ an der Abfahrt (auch der Server lehnt sie an anderen Halten ab) – nach unten ziehen = länger warten (ganze Minuten, 0–60 min). Die Vorschau zeigt beim
+    Ziehen live die Verschiebung. Gilt für jede Taktfahrt dieses Umlaufs, nur für eigene Umläufe.
+    Gespeichert im Umlauf (`holds`: Zuglauf-Index, Zuglauf-ID zur Kontrolle, Halt, Sekunden), nicht im
+    Zuglauf – derselbe Zuglauf kann in mehreren Umläufen anders warten. Am Start eines späteren Zuglaufs
+    (Halt 0) verlängert sie den Übergang (der Zug fährt erst nach Wenden + Wartezeit los); am Start des
+    ersten Zuglaufs gilt die Startminute des Takts, am Ziel geht keine.
+  - ✅ **Startminute verschieben:** Am Start des ersten Zuglaufs sitzt ein Anfasser ◇ – nach oben oder
+    unten ziehen verschiebt die Startminute des Takts (höchstens um einen Takt; `PUT
+    /api/schedules/{id}/offset`). Das ist keine Wartezeit: Alle Taktfahrten fahren früher bzw. später.
+    Die Abfahrten werden wie beim Bearbeiten neu gezählt, nichts wird nachgeholt.
+  - ✅ **Andere eigene Umläufe anpassen:** Ein Klick auf die Linie eines anderen eigenen Umlaufs macht
+    ihn zum bearbeiteten Umlauf (blau, mit Anfassern) – die Achse bleibt, so lässt sich ein Umlauf
+    verschieben, damit ein anderer besser durchkommt. Im Kopf: „zurück“ und „Bildfahrplan von …“
+    (dessen eigene Achse). Fremde Umläufe sind nur zu sehen.
+  - ✅ **Keine Verspätung:** Die Wartezeit ist Teil des Fahrplans – sie verlängert die Haltezeit im
+    Fahrtverlauf (`network.Route.Holds`, an der Fahrt gespeichert), ist aber kein Wartehalt der
+    Trassenbuchung und zählt nicht zur Pünktlichkeit bzw. Wartezeit je Fahrt. Umlaufzeit und nötige
+    Züge rechnen sie mit; reicht die Zahl der Züge nicht mehr, wird die Wartezeit abgelehnt.
+  - ✅ **B – Takttrassen vorab buchen** (`cmd/server/reservations.go`, Tabelle `game.reservation`):
+    - Der Betrieb reserviert jede Taktfahrt aktiver Umläufe, sobald sie **weniger als 2 Spielstunden**
+      entfernt ist – alle Zugläufe nacheinander (mit Wartezeiten und Übergängen, gerechnet mit dem
+      längsten Zug des Umlaufs), gebucht gegen laufende Fahrten und ältere Reservierungen. Wer früher
+      reserviert, hat Vorrang; muss eine Reservierung ausweichen, bekommt sie Wartezeiten (im Bildfahrplan
+      sichtbar und mit eigenen Wartezeiten bzw. der Startminute auflösbar).
+    - **Vorrang:** Reservierte Trassen gelten für alle späteren Buchungen als belegt – spontane Fahrten,
+      fremde Takte und die Neuplanung nach Störungen. Ausnahme: die Trassen der eigenen Taktfahrt (ein Zug
+      wartet nie auf seine eigenen weiteren Zugläufe) und der Notfall (ein laufender Zug findet sonst
+      keine Lösung – dann geht er vor).
+    - **Feste Abfahrten:** Auch spätere Zugläufe fahren zur reservierten Zeit, nicht mehr „sobald
+      gewendet“; der Zug fährt genau den reservierten Weg (Gleise schon gewählt). Welche Taktfahrt ein Zug
+      gerade fährt, merkt sich `schedule_vehicle.slot`.
+    - **Gebühr:** 20 % der Trassengebühr beim Reservieren (Kontoauszug „Takttrasse“, Statistik bei den
+      Trassen, Infrastrukturkasse) – zusätzlich zur Trassengebühr beim Losfahren. Malus gegenüber
+      manuellen Fahrten.
+    - **Verfall:** Ist der Zug mehr als **5 Spielminuten** zu spät, verfällt die Reservierung ohne
+      Erstattung (Protokoll); er fährt dann ohne Vorrang. Fällt eine Taktfahrt aus, werden ihre Trassen frei.
+    - **Storno mit Erstattung:** Bearbeiten, Wartezeit, Startminute, Anhalten oder Löschen storniert die
+      offenen Reservierungen des Umlaufs und erstattet die Gebühr – Planen wird nicht bestraft; beim
+      nächsten Takt reserviert der Betrieb neu.
+    - **Bildfahrplan:** reservierte Fahrten dünn durchgezogen („reserviert“), Vorschau gestrichelt.
+      Fremde Takte sind zu sehen, ändern kann man nur eigene.
+  - ✅ **Umlaufplan beim Speichern** (`cmd/server/umlaufplan.go`): Zug (der längste des Umlaufs),
+    Gleiswahl an „Gleis egal“-Halten, Fahrtverläufe mit Wartezeiten, Übergänge (Wenden, Verbindungsfahrten,
+    Abstellung) und Abfahrten relativ zur Taktabfahrt werden einmal gerechnet – beim Speichern des Umlaufs,
+    beim Ändern einer Wartezeit, nach einem Import oder Neustart (Schlüssel: Netzstand, Zugläufe,
+    Wartezeiten, Züge; Zugumbau oder -verkauf verwirft die Pläne). Takt, Wendeprüfung, Reservierung und
+    Bildfahrplan lesen nur noch den Plan; vorher rechnete der Server das alle 2 Sekunden je Umlauf neu.
+    **Gleis egal im Umlauf** wird damit beim Planen entschieden: unterwegs und am Ziel die schnellste
+    Variante, am Ziel bevorzugt das Gleis, auf dem der nächste Zuglauf fest beginnt; am Start das Gleis,
+    auf dem der vorige Zuglauf ankommt (bzw. wo der Zug steht). Es reagiert nicht mehr auf die aktuelle
+    Belegung – mit Takttrassen ist die Trasse ohnehin 2 Stunden vorher fest. Einzelfahrten ohne Umlauf
+    wählen weiter beim Losschicken.
 - ✅ **Statistik** (Reiter „Statistik“, Nov. 2026): Im Panel Kennzahlen (Fahrgäste,
   Betriebsergebnis = Fahrgeld + Fracht − Trassen − Werkstatt, Investitionen, Fahrten, Auslastung,
   zurückgelassen, Wartezeit je Fahrt, Störungen) und **Engpässe und Hinweise**; im Fenster daneben
@@ -390,6 +474,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Takt | 1.000 beförderte Fahrgäste | Umläufe mit festen Abfahrten (weitere je 10.000 Fahrgäste) |
   | Betriebszeiten | 15.000 € (nach Takt) | Umläufe nur zu bestimmten Uhrzeiten, auch Nachtlinien |
   | Betriebstage | 10.000 € (nach Takt) | Umläufe nur an bestimmten Wochentagen |
+  | Bildfahrplan | 20.000 € (nach Takt) | Zeit-Weg-Diagramm je Umlauf, Konflikte, Wartezeiten und Startminute per Ziehen (siehe 3) |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |
   | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur) |
@@ -670,6 +755,18 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 - ✅ **Nach Abschleppen oder Entstören** nehmen die anderen Fahrten ihre Wartehalte zurück, die noch vor
   ihnen liegen oder gerade laufen (gefahrene bleiben); die Neuplanung setzt nur dort wieder welche, wo
   noch ein Konflikt besteht. Entwicklerfunktion `POST /api/dev/replan` (DEV_MODE) macht dasselbe von Hand.
+- ✅ **Fehler behoben (Nov. 2026): Züge warteten im Kreis.** Die Neuplanung ließ jede Fahrt auf alle anderen
+  warten; blockierten sich zwei, legte jeder Durchlauf bei beiden Wartezeit nach (Saalfeld, Erfurt–Ilmenau:
+  Stunden). Fand die Neuplanung keine Lösung mehr, fuhr der Zug ungeplant weiter – so standen sich zwei
+  Züge auf eingleisiger Strecke gegenüber. Jetzt:
+  - **Vorrang bei der Neuplanung:** Eine Fahrt wartet nur auf früher gebuchte Fahrten, liegengebliebene
+    Züge und Abschnitte, in denen der andere schon steht; spätere richten sich nach ihr (kein Kreis).
+  - **Blockade:** Findet sie für Züge trotzdem keine Lösung (auch ohne Rücksicht auf Takttrassen), wird
+    der später gebuchte abgeschleppt – unbeschädigt an seine Basis, Meldung im Protokoll des Umlaufs,
+    zählt als Störung – und der Rest neu geplant.
+  - **Nach dem Serverstart** werden Wartehalte einmal zurückgenommen und neu geplant (räumt Gestapeltes
+    auf). Mehrere Wartehalte an derselben Stelle zählen dabei nacheinander (vorher galten sie fälschlich
+    alle als schon abgewartet).
 - ✅ **Wartegrund sichtbar:** Jeder Wartehalt merkt sich die Fahrt, auf die er wartet (`Wait.By`,
   im Profil `waits[].by`, bei späterer Abfahrt `delay_by`). Am Zug steht dann „wartet auf freie Strecke –
   wartet auf „Zug X““, „– hinter liegengebliebenem Zug „X““ oder bei einer Kette wartender Züge
@@ -806,6 +903,10 @@ Chemie, Container und Autos teurer).
   automatisch als Richtungssperre. **Weichen und Kreuzungen** sind eigene Ressourcen: dort immer nur
   ein Zug zur Zeit.
 - Belegt ist eine Ressource vom Erreichen durch die Zugspitze bis zur Räumung durch das Zugende.
+  **Grenzzeichen:** Eine Weiche oder Kreuzung ist schon belegt, sobald die Zugspitze 40 m davor ist,
+  und erst frei, wenn das Zugende 40 m dahinter ist (Straßenbahn 10 m). Wartende Züge halten 10 m vor
+  diesem Bereich – vorher standen sie nur 10 m vor dem Weichenknoten, und ein vorbeifahrender Zug
+  überlappte auf der Karte mit ihrer Spitze.
 - **Eisenbahn:** höchstens ein Zug je Block (30 s Puffer).
 - **Straßenbahn fährt auf Sicht:** mehrere Bahnen in derselben Richtung dürfen sich einen Block
   teilen, entgegenkommende nicht. Damit sie nicht ineinander fahren (vorher genügte ein Zeitabstand

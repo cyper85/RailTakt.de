@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	virtualSwitchOffset = 10.0  // virtuelles Signal so viele Meter vor der Weiche
+	virtualSwitchOffset = 50.0  // virtuelles Signal so viele Meter vor der Weiche (hinter dem Grenzzeichen)
 	virtualStopOffset   = 5.0   // virtuelles Ausfahrsignal so viele Meter hinter der Halteposition
 	realSwitchSearch    = 400.0 // echtes Hauptsignal in diesem Abstand vor der Weiche ersetzt das virtuelle
 	realStopSearch      = 300.0 // echtes Ausfahrsignal in diesem Abstand hinter der Halteposition

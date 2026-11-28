@@ -28,6 +28,7 @@ type economy struct {
 	cargo   *freight.Engine // Gütermodell
 	mu      sync.Mutex      // ein Durchlauf zur Zeit
 	version string          // Importstand, dessen Stationen das Modell kennt
+	relaxed bool            // Wartehalte nach dem Start einmal bereinigt (siehe operations)
 }
 
 const (

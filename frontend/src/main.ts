@@ -9,6 +9,7 @@ import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
+import { openTimetable } from './timetable';
 import { infraHTML, newsHTML } from './infra';
 
 // Farben der Planer-Optionen: rot, blau, grün, orange, violett, türkis, rosa, senf, braun, hellgrün.
@@ -108,7 +109,7 @@ async function updateCycleHint() {
   const key = `${draftRoutes.join(',')}|${vehicles.join(',')}`;
   if (cycleCache?.key !== key) {
     try {
-      const res = await api.checkSchedule(draftRoutes, vehicles);
+      const res = await api.checkSchedule(draftRoutes, vehicles, draft.id ?? undefined);
       cycleCache = { key, cycle: res.cycle_min, error: res.error };
     } catch {
       return;
@@ -1241,7 +1242,7 @@ function headerHTML(): string {
 }
 
 const LEDGER_KIND: Record<string, string> = {
-  base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr',
+  base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr', reservation: 'Takttrasse',
   fares: 'Fahrgeld', freight: 'Fracht', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt', unlock: 'Freischaltung', event: 'Ereignis',
 };
 
@@ -1376,6 +1377,7 @@ function scheduleDialogHTML(): string {
       <span class="muted">alle ${s.interval_min} min ab Minute ${s.offset_min}${operatingText(s.hour_from, s.hour_to, s.days)}</span></div>${close}</div>
     <div>${s.active ? `nächste Abfahrt <b>${s.next >= 0 ? clockAt(s.next) : '–'}</b>` : '<span class="warn">angehalten</span>'}</div>
     <div class="row">
+      ${unlocked('timetable') ? `<button data-sched-graph="${s.id}" title="Zeit-Weg-Diagramm: alle Züge auf der Strecke, planmäßige Wartezeiten">Bildfahrplan</button>` : ''}
       <button data-sched-edit="${s.id}">Bearbeiten</button>
       <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? 'Anhalten' : 'Fortsetzen'}</button>
       <button class="danger" data-sched-delete="${s.id}">Löschen</button>
@@ -2435,6 +2437,7 @@ function bindPanel() {
     cycleCache = null;
     render();
   });
+  on('[data-sched-graph]', (el) => openTimetable(Number(el.dataset.schedGraph)));
   on('[data-sched-cancel]', () => {
     resetDraft();
     if (schedView === 'new') schedView = null;
@@ -2722,6 +2725,7 @@ const esc = (s: string) =>
 
 // Esc schließt das Detailfenster
 document.addEventListener('keydown', (e) => {
+  if (document.getElementById('timetable')?.hidden === false) return; // schließt erst der Bildfahrplan
   if (e.key !== 'Escape' || (detailVehicle === null && !accountOpen && schedView === null && !routeEdit)) return;
   accountOpen = false;
   routeEdit = null;

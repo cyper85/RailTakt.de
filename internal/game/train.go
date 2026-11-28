@@ -257,7 +257,7 @@ var couplingRules = map[string]struct {
 	"gotha62": {MaxPowered: 2, MaxCars: 2},
 	"tatra4":  {MaxPowered: 2, MaxCars: 1}, // Großzug: 2 Triebwagen + 1 Beiwagen
 	"tatra6":  {MaxPowered: 2, MaxCars: 1},
-	"rs1":     {MaxPowered: 3},
+	"rs1":     {MaxPowered: 5},
 	"vt209":   {MaxPowered: 2},
 	"br641":   {MaxPowered: 3},
 }

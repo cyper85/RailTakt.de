@@ -24,6 +24,7 @@ const (
 	UnlockAutoRepair    = "auto_repair"
 	UnlockScheduleHours = "schedule_hours"
 	UnlockScheduleDays  = "schedule_days"
+	UnlockTimetable     = "timetable"
 )
 
 var Unlocks = []Unlock{
@@ -43,6 +44,8 @@ var Unlocks = []Unlock{
 		Description: "Umläufe nur zu bestimmten Uhrzeiten fahren lassen – z. B. Nachtlinien oder Verstärker im Berufsverkehr."},
 	{ID: UnlockScheduleDays, Name: "Betriebstage", Price: 10000 * 100, Requires: []string{UnlockSchedule},
 		Description: "Umläufe nur an bestimmten Wochentagen fahren lassen – z. B. nur werktags oder nur am Wochenende."},
+	{ID: UnlockTimetable, Name: "Bildfahrplan", Price: 20000 * 100, Requires: []string{UnlockSchedule},
+		Description: "Zeit-Weg-Diagramm je Umlauf: alle Züge auf der Strecke, Konflikte, zweigleisige Abschnitte; planmäßige Wartezeiten an Kreuzungshalten und Startminute per Ziehen."},
 }
 
 // unitUnlock: Welche Freischaltung braucht ein Fahrzeug? (nicht aufgeführt = frei)

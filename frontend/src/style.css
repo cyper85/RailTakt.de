@@ -303,3 +303,58 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 #news .news-icon { flex: none; }
 #news .news-body { color: var(--muted); }
 @media (max-width: 640px) { #news { bottom: auto; top: 52px; width: auto; left: 10px; } }
+
+/* Bildfahrplan */
+#timetable {
+  position: fixed; inset: 16px; z-index: 50; display: flex; flex-direction: column;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, .25);
+}
+#timetable[hidden] { display: none; }
+#timetable .tt-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+#timetable .tt-head > div:first-child { flex: 1 1 auto; }
+#timetable .tt-nav { display: flex; gap: 4px; }
+#timetable .tt-legend { display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
+#timetable .tt-legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
+#timetable .tt-legend i.own { border-color: #1d4ed8; }
+#timetable .tt-legend i.mine { border-color: #0d9488; }
+#timetable .tt-legend i.other { border-color: #9ca3af; }
+#timetable .tt-legend i.plan { border-top: 2px dashed var(--fg); }
+#timetable .tt-msg { margin: 6px 0 0; }
+#timetable .tt-body { flex: 1 1 auto; min-height: 0; overflow: hidden; margin-top: 6px; }
+#timetable .tt-foot { margin-top: 4px; }
+#timetable svg { display: block; user-select: none; }
+.tt-grid { stroke: #f1f5f9; }
+.tt-grid.hour { stroke: #e2e8f0; }
+.tt-time { font-size: 11px; fill: var(--muted); }
+.tt-station { stroke: #cbd5e1; }
+.tt-station.weak { stroke: #e5e7eb; stroke-dasharray: 2 3; }
+.tt-sname { font-size: 11.5px; fill: var(--fg); }
+.tt-sname.weak { fill: var(--muted); font-size: 10.5px; }
+.tt-now { stroke: #dc2626; stroke-width: 1.5; }
+.tt-train { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.tt-train.plan { stroke-dasharray: 6 4; }
+.tt-train.own { stroke: #1d4ed8; stroke-width: 2.5; }
+.tt-train.mine { stroke: #0d9488; }
+.tt-train.other { stroke: #9ca3af; }
+.tt-train:hover { stroke-width: 4; }
+.tt-hold { cursor: ns-resize; }
+.tt-hold circle { fill: #fff; stroke: #1d4ed8; stroke-width: 2; }
+.tt-hold.active circle, .tt-hold:hover circle { fill: #1d4ed8; }
+.tt-hold text { font-size: 11px; font-weight: 600; fill: #1d4ed8; }
+.tt-hold text { paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+#timetable .tt-legend i.conflict { border-color: #dc2626; border-top-width: 5px; opacity: .55; }
+.tt-station.pass { stroke: #94a3b8; stroke-width: 1.5; }
+.tt-sname.pass { font-weight: 700; }
+.tt-station:not(.pass):not(.weak) { stroke-dasharray: 1 3; }
+.tt-conflict { fill: none; stroke: #dc2626; stroke-width: 7; stroke-opacity: .45; stroke-linecap: round; stroke-linejoin: round; pointer-events: stroke; }
+.tt-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: pointer; }
+.tt-hit:hover + .tt-hit, .tt-hit:hover { stroke: rgba(13, 148, 136, .18); }
+.tt-hold.start rect { fill: #fff; stroke: #1d4ed8; stroke-width: 2; }
+.tt-hold.start.active rect, .tt-hold.start:hover rect { fill: #1d4ed8; }
+#timetable .tt-editing { color: #1d4ed8; }
+.tt-double { fill: #dcfce7; fill-opacity: .55; }
+#timetable .tt-legend i.double { height: 10px; border: 0; background: #dcfce7; }
+.tt-train.res { stroke-width: 1.6; stroke-dasharray: none; }
+.tt-train.own.res { stroke-width: 2; }
+#timetable .tt-legend i.res { border-top-width: 2px; }

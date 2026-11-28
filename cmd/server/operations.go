@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"math"
 	"sort"
@@ -93,6 +94,12 @@ func (e *economy) operations(ctx context.Context) error {
 		kept = append(kept, r)
 	}
 	active := loadActive(g, kept)
+	if !e.relaxed {
+		// Einmal nach dem Start: Wartehalte zurücknehmen und neu planen – räumt auf, was eine frühere
+		// Neuplanung unnötig gestapelt hat (Züge, die im Kreis aufeinander warteten).
+		relaxWaits(g, active, now)
+		replan, e.relaxed = true, true
+	}
 	for _, a := range active {
 		r := a.run
 		if r.BreakdownD == nil || r.BrokenSince != nil {
@@ -125,29 +132,69 @@ func (e *economy) operations(ctx context.Context) error {
 		replan = true
 	}
 	if replan {
-		e.replanAll(g, active, now)
+		e.replanAll(ctx, g, active, now)
 	}
 	return e.saveDirty(ctx, active)
 }
 
 // replanAll plant alle Fahrten gegeneinander nach, bis keine Konflikte mehr bleiben. Wartehalte
 // kommen nur hinzu – was schon gefahren ist, ändert sich nicht.
-func (e *economy) replanAll(g *network.Graph, active []*activeRun, now time.Time) {
+func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*activeRun, now time.Time) {
 	nowGame := game.GameTime(now)
+	// Reservierte Takttrassen gelten als belegt (sie wurden vorher gebucht) – außer denen der eigenen
+	// Taktfahrt (weitere Zugläufe desselben Zuges).
+	reservations, err := store.ListReservations(ctx, e.pool, 0, true)
+	if err != nil {
+		log.Printf("Neuplanung: Takttrassen nicht geladen: %v", err)
+	}
+	slotOf := map[int]*slotRef{}
+	if schedules, err := store.ListSchedules(ctx, e.pool, 0); err == nil {
+		for _, s := range schedules {
+			for _, v := range s.Vehicles {
+				if v.Slot != nil {
+					slotOf[v.VehicleID] = &slotRef{s.ID, *v.Slot}
+				}
+			}
+		}
+	}
+	reserved := map[int][]game.Occupation{}
+	for _, a := range active {
+		reserved[a.run.ID] = occupationsExcept(g, reservations, slotOf[a.run.VehicleID])
+	}
 	occ := make(map[int][]game.Occupation, len(active))
 	for _, a := range active {
 		occ[a.run.ID] = a.occupy(g)
 	}
+	var failed []*activeRun // im letzten Durchlauf ohne Lösung (Blockade)
+	defer func() { e.resolveBlocked(ctx, g, active, now, failed) }()
 	for pass := 0; pass < 6; pass++ {
 		changed := false
+		failed = nil
 		for _, a := range active {
-			var others []game.Occupation
+			others := append([]game.Occupation(nil), reserved[a.run.ID]...)
 			for _, b := range active {
-				if b != a {
-					others = append(others, occ[b.run.ID]...)
+				if b == a {
+					continue
+				}
+				// Vorrang: gewartet wird nur auf früher gebuchte Fahrten, liegengebliebene Züge und
+				// Abschnitte, in denen der andere schon steht. Spätere Fahrten richten sich nach uns –
+				// sonst warten zwei Züge im Kreis aufeinander und jeder Durchlauf legt Wartezeit nach.
+				first := b.run.ID < a.run.ID || b.run.BrokenSince != nil
+				for _, o := range occ[b.run.ID] {
+					if first || o.From <= nowGame {
+						others = append(others, o)
+					}
 				}
 			}
 			b, added, err := game.Replan(g, a.run.Route, a.train, a.revs, a.run.Waits, a.start, nowGame, others, a.run.ID)
+			if err != nil {
+				// Notfall: Ein Zug, der schon unterwegs ist, geht vor reservierten Takttrassen
+				b, added, err = game.Replan(g, a.run.Route, a.train, a.revs, a.run.Waits, a.start, nowGame,
+					others[len(reserved[a.run.ID]):], a.run.ID)
+			}
+			if err != nil && a.run.BrokenSince == nil {
+				failed = append(failed, a) // auch gegen die laufenden Züge keine Lösung: Blockade
+			}
 			if err != nil || !added {
 				continue
 			}
@@ -214,7 +261,7 @@ func (e *economy) fixRun(ctx context.Context, runID int) error {
 		}
 	}
 	relaxWaits(g, active, now)
-	e.replanAll(g, active, now)
+	e.replanAll(ctx, g, active, now)
 	return e.saveDirty(ctx, active)
 }
 
@@ -232,12 +279,14 @@ func relaxWaits(g *network.Graph, active []*activeRun, now time.Time) {
 		t := nowGame - a.start
 		var keep []game.Wait
 		changed := false
+		stacked := map[int]float64{} // mehrere Wartehalte an derselben Stelle laufen nacheinander ab
 		for _, w := range r.Waits {
 			// Ankunft am Wartehalt aus dem Profil (dort auf die Zellgrenze gerundet)
 			arr, found := 0.0, false
-			for _, pw := range a.prof.Waits {
+			for i, pw := range a.prof.Waits {
 				if math.Abs(pw.D-w.D) <= 15 {
-					arr, found = pw.Arr, true
+					arr, found = pw.Arr+stacked[i], true
+					stacked[i] += w.Seconds
 					break
 				}
 			}
@@ -275,7 +324,7 @@ func (e *economy) relaxAndReplan(ctx context.Context) error {
 	now := time.Now()
 	active := loadActive(g, runs)
 	relaxWaits(g, active, now)
-	e.replanAll(g, active, now)
+	e.replanAll(ctx, g, active, now)
 	return e.saveDirty(ctx, active)
 }
 
@@ -292,4 +341,37 @@ func routeIDOf(r *store.Run) int {
 		return 0
 	}
 	return *r.RouteID
+}
+
+// resolveBlocked: Fand die Neuplanung für Züge keine Lösung (sie blockieren sich gegenseitig, z. B.
+// Kopf an Kopf auf eingleisiger Strecke), wird der später gebuchte abgeschleppt – unbeschädigt an
+// seine Basis – und der Rest neu geplant. So fährt kein Zug ungeplant in einen belegten Abschnitt.
+func (e *economy) resolveBlocked(ctx context.Context, g *network.Graph, active []*activeRun, now time.Time, failed []*activeRun) {
+	if len(failed) == 0 {
+		return
+	}
+	victim := failed[0]
+	for _, a := range failed {
+		if a.run.ID > victim.run.ID {
+			victim = a
+		}
+	}
+	if err := store.StopRun(ctx, e.pool, victim.run.ID); err != nil {
+		log.Printf("Blockade: Fahrt %d nicht abgeschleppt: %v", victim.run.ID, err)
+		return
+	}
+	log.Printf("Fahrt %d (%s): Blockade – abgeschleppt", victim.run.ID, victim.run.VehicleName)
+	if sid, _, _ := store.ScheduleOf(ctx, e.pool, victim.run.VehicleID); sid != 0 {
+		_ = store.LogSchedule(ctx, e.pool, sid, fmt.Sprintf("%s: „%s“ festgefahren (Blockade mit einem anderen Zug) – abgeschleppt",
+			victim.run.VehicleName, victim.run.RouteName), false)
+	}
+	_ = store.AddRouteStat(ctx, e.pool, store.RouteStat{PlayerID: victim.run.PlayerID, RouteID: routeIDOf(victim.run),
+		Hour: statHour(now), RouteName: victim.run.RouteName, Breakdowns: 1})
+	var rest []*activeRun
+	for _, a := range active {
+		if a != victim {
+			rest = append(rest, a)
+		}
+	}
+	e.replanAll(ctx, g, rest, now) // bis keine Blockade mehr bleibt (je Runde ein Zug weniger)
 }

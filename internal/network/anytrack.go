@@ -78,7 +78,7 @@ func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
 			}
 			return res
 		}
-		nr := Route{Steps: append(slices.Clone(head), tail()...), Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack)}
+		nr := Route{Steps: append(slices.Clone(head), tail()...), Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), Holds: r.Holds}
 		if g.Validate(nr) == nil {
 			seen[node] = true
 			out = append(out, TrackVariant{Node: node, Route: nr})

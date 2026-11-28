@@ -105,3 +105,19 @@ func ListRunStatus(ctx context.Context, db Querier) ([]RunStatus, error) {
 	}
 	return out, rows.Err()
 }
+
+// StopRun: Ein festgefahrener Zug (Blockade mit einem anderen) wird abgeschleppt. Die Fahrt endet
+// (Fahrgäste verloren), das Fahrzeug steht unbeschädigt an seiner Heimatbasis (ohne Basis: am Ziel).
+func StopRun(ctx context.Context, db Querier, runID int) error {
+	_, err := db.Exec(ctx, `
+		WITH r AS (
+		  UPDATE game.run SET status = 'failed', load = '[]',
+		         halts_done = coalesce(jsonb_array_length(halt_keys), halts_done)
+		  WHERE id = $1 AND status = 'running'
+		  RETURNING vehicle_id, end_stop, end_name)
+		UPDATE game.vehicle v SET
+		       location = coalesce((SELECT b.stop FROM game.base b WHERE b.id = v.home_base), r.end_stop),
+		       location_name = coalesce((SELECT b.station_name FROM game.base b WHERE b.id = v.home_base), r.end_name)
+		FROM r WHERE v.id = r.vehicle_id`, runID)
+	return err
+}

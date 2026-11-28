@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"trainsimulator/internal/game"
+	"trainsimulator/internal/network"
 )
 
 // ── Freischaltungen ──────────────────────────────────────────────────────────
@@ -69,14 +70,16 @@ type Schedule struct {
 	HourFrom    int                `json:"hour_from"` // Betriebszeit ab (Stunde, Spielzeit)
 	HourTo      int                `json:"hour_to"`   // bis (ausschließlich); über Mitternacht, wenn kleiner als HourFrom
 	Days        int                `json:"days"`      // Wochentage, Bit 0 = Montag
+	Holds       []ScheduleHold     `json:"holds"`     // planmäßige Wartezeiten (Taktplanung)
 	LastSlot    *int64             `json:"-"`
 	Vehicles    []ScheduleVehicle  `json:"vehicles"`
 	Log         []ScheduleLogEntry `json:"log"`
 }
 
 type ScheduleVehicle struct {
-	VehicleID int `json:"vehicle_id"`
-	NextIndex int `json:"next_index"`
+	VehicleID int    `json:"vehicle_id"`
+	NextIndex int    `json:"next_index"`
+	Slot      *int64 `json:"slot,omitempty"` // Taktfahrt, die der Zug gerade fährt
 }
 
 type ScheduleLogEntry struct {
@@ -106,7 +109,7 @@ func InsertSchedule(ctx context.Context, db Querier, s *Schedule) error {
 // den letzten Protokolleinträgen.
 func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days
+		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, holds
 		FROM game.schedule WHERE ($1 = 0 AND active) OR player_id = $1 ORDER BY id`, playerID)
 	if err != nil {
 		return nil, err
@@ -115,8 +118,12 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	byID := map[int]*Schedule{}
 	for rows.Next() {
 		s := &Schedule{Vehicles: []ScheduleVehicle{}, Log: []ScheduleLogEntry{}}
-		var routes []byte
-		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days); err != nil {
+		var routes, holds []byte
+		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if err := json.Unmarshal(holds, &s.Holds); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -131,14 +138,14 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = db.Query(ctx, `SELECT schedule_id, vehicle_id, next_index FROM game.schedule_vehicle ORDER BY vehicle_id`)
+	rows, err = db.Query(ctx, `SELECT schedule_id, vehicle_id, next_index, slot FROM game.schedule_vehicle ORDER BY vehicle_id`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var sid int
 		var v ScheduleVehicle
-		if err := rows.Scan(&sid, &v.VehicleID, &v.NextIndex); err != nil {
+		if err := rows.Scan(&sid, &v.VehicleID, &v.NextIndex, &v.Slot); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -240,4 +247,42 @@ func UpdateSchedule(ctx context.Context, db Querier, s *Schedule) (bool, error) 
 		}
 	}
 	return true, nil
+}
+
+// ScheduleHold: planmäßige Wartezeit im Umlauf – am Halt K des Zuglaufs Nummer R (Route = dessen ID,
+// zur Kontrolle nach Änderungen am Umlauf). K = 0: längerer Übergang vor der Abfahrt (nicht beim
+// ersten Zuglauf – dort gilt die Startminute des Takts).
+type ScheduleHold struct {
+	R     int `json:"r"`
+	Route int `json:"route"`
+	K     int `json:"k"`
+	S     int `json:"s"` // Spielsekunden
+}
+
+// HoldsFor: Wartezeiten des Zuglaufs Nummer idx – vor der Abfahrt und an den Halten unterwegs.
+func (s *Schedule) HoldsFor(idx int) (start float64, holds []network.Hold) {
+	for _, h := range s.Holds {
+		if h.R != idx || idx >= len(s.Routes) || s.Routes[idx] != h.Route || h.S <= 0 {
+			continue
+		}
+		if h.K == 0 {
+			start += float64(h.S)
+		} else {
+			holds = append(holds, network.Hold{K: h.K, S: float64(h.S)})
+		}
+	}
+	return start, holds
+}
+
+func SetScheduleHolds(ctx context.Context, db Querier, id, playerID int, holds []ScheduleHold) (bool, error) {
+	raw, _ := json.Marshal(nonNil(holds))
+	tag, err := db.Exec(ctx, `UPDATE game.schedule SET holds = $3 WHERE id = $1 AND player_id = $2`, id, playerID, raw)
+	return tag.RowsAffected() > 0, err
+}
+
+// SetScheduleOffset verschiebt die Startminute; lastSlot zählt die Abfahrten neu (nichts nachholen).
+func SetScheduleOffset(ctx context.Context, db Querier, id, playerID, offset int, lastSlot int64) (bool, error) {
+	tag, err := db.Exec(ctx, `UPDATE game.schedule SET offset_min = $3, last_slot = $4 WHERE id = $1 AND player_id = $2`,
+		id, playerID, offset, lastSlot)
+	return tag.RowsAffected() > 0, err
 }

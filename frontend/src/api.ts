@@ -443,8 +443,55 @@ export const updateSchedule = (
   id: number,
   s: ScheduleRequest,
 ) => request<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(s) });
-export const checkSchedule = (routes: number[], vehicles: number[]) =>
-  post<{ cycle_min?: number; error?: string }>('/api/schedules/check', { routes, vehicles });
+// ── Bildfahrplan ─────────────────────────────────────────────────────────────
+
+export interface HoldRef {
+  r: number; // Zuglauf im Umlauf (Index)
+  k: number; // Halt im Zuglauf (0 = Übergang vor der Abfahrt)
+  s: number; // Spielsekunden
+}
+export interface TimetableVisit {
+  i: number; // Station auf der Achse
+  a: number; // Einfahrt (Spielsekunden)
+  b: number; // Ausfahrt
+  h?: HoldRef; // planmäßige Wartezeit hier (eigene Umläufe, Vorschau); r = k = 0: Start, s = Startminute · 60
+}
+export interface TimetableTrain {
+  kind: 'run' | 'res' | 'plan'; // laufend, reservierte Takttrasse, Vorschau
+  mine: boolean;
+  own: boolean;
+  sid?: number; // eigener Umlauf
+  interval_min?: number; // dessen Takt (Vorschau)
+  label: string;
+  player: string;
+  schedule?: string;
+  segs: TimetableVisit[][];
+  conflicts?: { from: number; to: number; with: string }[]; // nur Vorschau: hier müsste jemand warten
+}
+export interface Timetable {
+  schedule: { id: number; name: string; routes: string[]; interval_min: number };
+  axis: {
+    route: number;
+    name: string;
+    stations: { name: string; d: number; pass?: boolean }[];
+    double: boolean[]; // Abschnitt Station i … i+1 zweigleisig
+  };
+  now: number;
+  from: number;
+  to: number;
+  trains: TimetableTrain[];
+}
+export const loadTimetable = (id: number, route: number, from: number | null, span: number) =>
+  request<Timetable>(
+    `/api/schedules/${id}/graph?route=${route}&span=${span}` + (from === null ? '' : `&from=${from}&to=${from + span}`),
+  );
+export const setScheduleOffset = (id: number, offsetMin: number) =>
+  request<{ offset_min: number }>(`/api/schedules/${id}/offset`, { method: 'PUT', body: JSON.stringify({ offset_min: offsetMin }) });
+export const setHold = (id: number, h: HoldRef) =>
+  request<void>(`/api/schedules/${id}/holds`, { method: 'PUT', body: JSON.stringify(h) });
+
+export const checkSchedule = (routes: number[], vehicles: number[], id?: number) =>
+  post<{ cycle_min?: number; error?: string }>('/api/schedules/check', { routes, vehicles, id });
 
 // ── Nutzerkonto ──────────────────────────────────────────────────────────────
 

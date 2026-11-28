@@ -28,7 +28,19 @@ const (
 	maxDelay     = 2 * 3600. // s Spielzeit: länger warten wir nicht – dann ist die Strecke dicht
 	waitMargin   = 10.0      // m Abstand der Zugspitze vor dem belegten Abschnitt
 	maxBookSteps = 2000
+	// Grenzzeichen: So weit vor und hinter dem Weichenknoten liegen die Gleise noch so dicht
+	// beieinander, dass sich Fahrzeuge berühren würden. Die Weiche ist belegt, solange ein Zug
+	// in diesem Bereich steht; Wartende halten davor.
+	railFouling = 40.0 // m
+	tramFouling = 10.0 // m
 )
+
+func fouling(tram bool) float64 {
+	if tram {
+		return tramFouling
+	}
+	return railFouling
+}
 
 // Resource ist ein Block oder ein Konfliktpunkt (genau eins von beiden gesetzt).
 type Resource struct {
@@ -101,8 +113,9 @@ func Occupy(g *network.Graph, r network.Route, prof Profile, length, start float
 		if i > 0 {
 			node := g.Entry(s)
 			if g.IsConflictNode(node) {
-				out = append(out, Occupation{Res: Resource{Node: node}, From: start + tl.enter(d-half),
-					To: start + tl.leave(d+half), Tram: tram, RunID: runID, D: d})
+				foul := fouling(tram)
+				out = append(out, Occupation{Res: Resource{Node: node}, From: start + tl.enter(d-foul-half),
+					To: start + tl.leave(d+foul+half), Tram: tram, RunID: runID, D: d - foul})
 			}
 		}
 		ref := g.BlockOf(s.Path)
@@ -273,6 +286,9 @@ func (tl timeline) at(t float64) (d, v float64) {
 // EnterTime: wann die Zugmitte die Stelle x (m ab Start) erreicht (Spielsekunden ab Abfahrt).
 func (p Profile) EnterTime(x float64) float64 { return timeline{p.Points}.enter(x) }
 
+// LeaveTime: wann die Zugmitte die Stelle x zuletzt dort oder davor ist (Spielsekunden ab Abfahrt).
+func (p Profile) LeaveTime(x float64) float64 { return timeline{p.Points}.leave(x) }
+
 // Position liefert Position und Geschwindigkeit der Zugmitte (für Störungen).
 func (p Profile) Position(t float64) (d, v float64) { return timeline{p.Points}.at(t) }
 
@@ -302,8 +318,8 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		if i > 0 {
 			if haltAt[i] {
 				points = append(points, point{d - off, d - off + half})
-			} else if g.IsConflictNode(g.Entry(s)) && d-waitMargin-half > 1 {
-				points = append(points, point{d - waitMargin - half, d - waitMargin})
+			} else if w := d - fouling(tram) - waitMargin; g.IsConflictNode(g.Entry(s)) && w-half > 1 {
+				points = append(points, point{w - half, w})
 			}
 		}
 		d += g.Paths[s.Path].Length
@@ -461,4 +477,10 @@ func tramSightLength(g *network.Graph, block int) float64 {
 	l := g.Block(block).Length
 	n := math.Max(1, math.Round(l/tramSight))
 	return l / n
+}
+
+// Conflict: Vertragen sich zwei Belegungen derselben Ressource nicht (keine darf so fahren,
+// ohne dass die andere warten müsste)? Für die Konfliktanzeige im Bildfahrplan.
+func Conflict(a, b Occupation) bool {
+	return a.Res == b.Res && shift(a, b) > 0 && shift(b, a) > 0
 }

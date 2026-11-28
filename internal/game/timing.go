@@ -115,6 +115,7 @@ type stopInfo struct {
 	rev     *Reversal
 	wait    float64
 	by      int
+	hold    float64 // planmäßige Wartezeit am Halt
 }
 
 // ComputeWithWaits rechnet den Fahrtverlauf mit zusätzlichen Wartehalten.
@@ -163,6 +164,11 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	for _, h := range r.Halts {
 		s := at(stepStart[h])
 		s.halt, s.haltPos = true, h
+	}
+	for _, h := range r.Holds { // planmäßige Wartezeit (nicht am Start und Ziel)
+		if h.K > 0 && h.K < len(r.Halts)-1 && h.S > 0 {
+			at(stepStart[r.Halts[h.K]]).hold += h.S
+		}
 	}
 	for i := range revs {
 		at(stepStart[revs[i].Pos]).rev = &revs[i]
@@ -214,6 +220,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 					wait = math.Max(wait, turnaroundCab)
 				}
 			}
+			wait += s.hold
 			if s.wait > 0 {
 				prof.Waits = append(prof.Waits, WaitTime{D: round1(dist), Arr: round1(time + wait), Dur: round1(s.wait), By: s.by})
 				wait += s.wait

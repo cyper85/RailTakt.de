@@ -185,6 +185,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			if err := checkCycle(g, routes, req.Routes); err != nil {
 				return err
 			}
+			old := scheduleByID(r.Context(), tx, p.ID, id, req.Routes)
 			if len(req.Vehicles) == 0 {
 				return userErr("Mindestens ein Zug muss im Umlauf fahren")
 			}
@@ -214,7 +215,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 				return userErr("Takt %d min – erlaubt sind %d bis %d Minuten", s.IntervalMin, b[0], b[1])
 			}
 			// Genug Züge für den Takt? Ein Zug ist erst nach einem ganzen Umlauf wieder am Start.
-			cycle, err := cycleMinutes(g, routes, req.Routes, trains)
+			cycle, err := cycleMinutes(g, routes, req.Routes, trains, old)
 			if err != nil {
 				return err
 			}
@@ -239,6 +240,16 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			writeErr(w, err)
 			return
 		}
+		if id != 0 {
+			bookMu.Lock()
+			err = cancelReservations(r.Context(), pool, id) // Umlauf geändert: Takttrassen neu reservieren
+			bookMu.Unlock()
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+		}
+		warmPlan(r.Context(), pool, cache, p.ID, s.ID) // Umlaufplan jetzt rechnen
 		writeJSON(w, http.StatusOK, s)
 	}
 	// Umlaufzeit für das Formular (Hinweis, wie viele Züge der Takt braucht)
@@ -250,6 +261,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		var req struct {
 			Routes   []int `json:"routes"`
 			Vehicles []int `json:"vehicles"`
+			ID       int   `json:"id"` // beim Bearbeiten: Wartezeiten des Umlaufs mitrechnen
 		}
 		if !decode(w, r, &req) {
 			return
@@ -259,6 +271,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			serverError(w, err)
 			return
 		}
+		old := scheduleByID(r.Context(), pool, p.ID, req.ID, req.Routes)
 		var trains []game.Train
 		for _, vid := range req.Vehicles {
 			v, err := store.GetVehicle(r.Context(), pool, vid)
@@ -271,7 +284,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		}
 		out := map[string]any{}
 		if len(trains) > 0 && len(req.Routes) > 0 {
-			cycle, err := cycleMinutes(g, routes, req.Routes, trains)
+			cycle, err := cycleMinutes(g, routes, req.Routes, trains, old)
 			if err != nil {
 				out["error"] = err.Error()
 			} else {
@@ -323,6 +336,15 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			http.NotFound(w, r)
 			return
 		}
+		if !req.Active {
+			bookMu.Lock()
+			err = cancelReservations(r.Context(), pool, id) // angehalten: Takttrassen freigeben (erstattet)
+			bookMu.Unlock()
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 
@@ -332,6 +354,16 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			return
 		}
 		id, _ := strconv.Atoi(r.PathValue("id"))
+		invalidatePlans(id)
+		if scheduleByID(r.Context(), pool, p.ID, id, nil) != nil {
+			bookMu.Lock()
+			err := cancelReservations(r.Context(), pool, id) // erst erstatten, dann löschen
+			bookMu.Unlock()
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+		}
 		found, err := store.DeleteSchedule(r.Context(), pool, id, p.ID)
 		if err != nil {
 			serverError(w, err)
@@ -421,20 +453,38 @@ func (e *economy) runSchedules(ctx context.Context) error {
 	}
 	bookMu.Lock()
 	defer bookMu.Unlock()
+	// Takttrassen im Vorlauf reservieren (Ausbaustufe B)
+	if err := e.reserveSchedules(ctx, schedules); err != nil {
+		log.Printf("Takttrassen: %v", err)
+	}
+	open, err := store.ListReservations(ctx, e.pool, 0, true)
+	if err != nil {
+		return err
+	}
+	resOf := map[int][]*store.Reservation{}
+	for _, r := range open {
+		resOf[r.ScheduleID] = append(resOf[r.ScheduleID], r)
+	}
 	nowGame := gameNow()
 	for _, s := range schedules {
 		p, err := store.GetPlayer(ctx, e.pool, s.PlayerID)
 		if err != nil {
 			continue
 		}
-		g, routes, err := loadRoutes(ctx, e.pool, e.cache, p.ID)
+		g, err := e.cache.get(ctx)
 		if err != nil {
 			return err
 		}
-		byID := map[int]*store.RouteRecord{}
-		for _, r := range routes {
-			byID[r.ID] = r
+		// Umlaufplan (Gleise, Übergänge, Wartezeiten) – beim Speichern gerechnet, hier nur gelesen
+		plan, err := umlaufPlanFor(ctx, e.pool, e.cache, s)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			logOnce(ctx, e.pool, s.ID, 0, "Umlauf passt so nicht: "+err.Error())
+			continue
 		}
+		items := plan.items
 		vehicles, err := store.ListVehicles(ctx, e.pool, p.ID)
 		if err != nil {
 			return err
@@ -446,26 +496,28 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		ready := func(v *store.Vehicle) bool {
 			return v != nil && v.Location != nil && !v.Broken && (v.RepairUntil == nil || v.RepairUntil.Before(time.Now()))
 		}
-		send := func(sv store.ScheduleVehicle, idx int, label string) bool {
+		// send schickt den Zug auf Zuglauf idx (mit Takttrasse res, falls reserviert); slot: beim ersten
+		// Zuglauf die Taktfahrt, die er damit beginnt.
+		send := func(sv store.ScheduleVehicle, idx int, label string, res *store.Reservation, slot *int64) bool {
 			v := vByID[sv.VehicleID]
-			route := byID[s.Routes[idx]]
-			// Beginnt der nächste Zuglauf auf festem Gleis im selben Bahnhof, soll ein Ziel auf beliebigem
-			// Gleis möglichst dort ankommen – dann wendet der Zug direkt.
-			var preferEnd int64
-			if next := byID[s.Routes[(idx+1)%len(s.Routes)]]; next != nil && len(next.Route.Steps) > 0 && !slices.Contains(next.Route.AnyTrack, 0) {
-				preferEnd = g.NodeAt(next.Route, 0)
+			route, fixed := items[idx].rec, items[idx].route
+			var own *slotRef
+			if slot == nil {
+				slot = sv.Slot
 			}
-			if route == nil {
-				logOnce(ctx, e.pool, s.ID, sv.VehicleID, "Zuglauf fehlt – Umlauf prüfen")
-				return false
+			if slot != nil {
+				own = &slotRef{s.ID, *slot}
 			}
-			run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, preferEnd)
+			run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, 0, &fixed, res, own)
 			if err != nil {
 				logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s: %s – %v", label, v.Name, err))
 				return false
 			}
 			clearErr(s.ID, sv.VehicleID)
 			_ = store.SetNextIndex(ctx, e.pool, s.ID, v.ID, (idx+1)%len(s.Routes))
+			if slot != nil {
+				_ = store.SetVehicleSlot(ctx, e.pool, s.ID, v.ID, slot)
+			}
 			_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: %s fährt „%s“ (Gebühr %s)", label, v.Name, route.Name, money(run.Fee)), true)
 			return true
 		}
@@ -473,23 +525,9 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		// turned: Ist der Zug nach der Ankunft vom vorigen Zuglauf bereit für den Zuglauf idx
 		// (Wenden bzw. Verbindungsfahrt erledigt)? Passt der Übergang nicht, fährt er nicht weiter.
 		turned := func(v *store.Vehicle, idx int) bool {
-			prev, route := byID[s.Routes[(idx-1+len(s.Routes))%len(s.Routes)]], byID[s.Routes[idx]]
-			if prev == nil || route == nil {
-				return true // meldet send
-			}
-			train, err := trainOf(v)
-			if err != nil {
-				return true
-			}
-			_, endPush, _ := arrivalState(ctx, e.pool, g, v, train) // unbekannt: Lok vorn
-			sec, _, err := transitionTime(g, prev, route, train, endPush)
-			if err != nil && idx == 0 {
-				sec, err = layoverSeconds, nil // Ende des Umlaufs: über die Abstellung (siehe cycleMinutes)
-			}
-			if err != nil {
-				logOnce(ctx, e.pool, s.ID, v.ID, fmt.Sprintf("%s: %v", v.Name, err))
-				return false
-			}
+			sec := items[(idx-1+len(items))%len(items)].turn // Übergang laut Umlaufplan
+			start, _ := s.HoldsFor(idx)                      // planmäßig längerer Übergang
+			sec += start
 			if sec <= 0 {
 				return true
 			}
@@ -504,8 +542,8 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		// Steht ein Zug nicht am Start seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt),
 		// nimmt er den Zuglauf des Umlaufs, der dort beginnt; beim ersten wartet er auf den Takt.
 		startsAt := func(idx int, place string) bool {
-			r := byID[s.Routes[idx]]
-			return r != nil && len(r.Route.Steps) > 0 && g.PlaceOf(g.NodeAt(r.Route, 0)) == place
+			r := items[idx].route
+			return len(r.Steps) > 0 && g.PlaceOf(g.NodeAt(r, 0)) == place
 		}
 		for i, sv := range s.Vehicles {
 			v := vByID[sv.VehicleID]
@@ -538,13 +576,27 @@ func (e *economy) runSchedules(ctx context.Context) error {
 			if !turned(v, next) {
 				continue // wendet noch bzw. Übergang passt nicht
 			}
-			send(sv, next, "Weiterfahrt")
+			// Takttrasse: erst zur reservierten Zeit; ist der Zug zu spät, verfällt sie
+			res := reservationFor(resOf[s.ID], sv.Slot, next)
+			if res != nil && nowGame < res.Dep {
+				continue
+			}
+			if res != nil && nowGame > res.Dep+reserveTolerance {
+				_ = store.SetReservationStatus(ctx, e.pool, res.ID, "expired", nil)
+				_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: Takttrasse „%s“ verfallen – Zug zu spät", v.Name, res.RouteName), false)
+				res = nil
+			}
+			send(sv, next, "Weiterfahrt", res, nil)
 		}
 
 		// 2. Taktabfahrt des ersten Zuglaufs
 		slot := currentSlot(s, nowGame)
 		if s.LastSlot != nil && slot <= *s.LastSlot {
 			continue
+		}
+		res := reservationFor(resOf[s.ID], &slot, 0)
+		if res != nil && nowGame < res.Dep {
+			continue // die Takttrasse beginnt etwas später (bei der Reservierung verschoben)
 		}
 		if err := store.SetScheduleSlot(ctx, e.pool, s.ID, slot); err != nil {
 			return err
@@ -553,23 +605,20 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		if !game.Operates(s.HourFrom, s.HourTo, s.Days, float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin))*60) {
 			continue // Betriebsruhe: diese Taktabfahrt entfällt planmäßig
 		}
-		first := byID[s.Routes[0]]
-		if first == nil || len(first.Route.Steps) == 0 {
-			_ = store.LogSchedule(ctx, e.pool, s.ID, label+": ausgefallen – erster Zuglauf fehlt oder muss geprüft werden", false)
-			continue
-		}
-		startPlace := g.PlaceOf(g.NodeAt(first.Route, 0))
+		first := items[0].rec
+		startPlace := g.PlaceOf(g.NodeAt(items[0].route, 0))
 		sent := false
 		for _, sv := range s.Vehicles {
 			v := vByID[sv.VehicleID]
 			if sv.NextIndex != 0 || !ready(v) || placeOf(g, *v.Location) != startPlace || !turned(v, 0) {
 				continue
 			}
-			if sent = send(sv, 0, label); sent {
+			if sent = send(sv, 0, label, res, &slot); sent {
 				break
 			}
 		}
 		if !sent {
+			_ = store.ExpireSlot(ctx, e.pool, s.ID, slot) // Takttrassen der ausgefallenen Fahrt werden frei
 			_ = store.LogSchedule(ctx, e.pool, s.ID, label+": ausgefallen – kein Zug bereit in "+first.Halts[0].Name, false)
 		}
 	}
@@ -625,7 +674,8 @@ func (e *economy) autoRepair(ctx context.Context) error {
 
 // cycleMinutes: Dauer eines ganzen Umlaufs (Spielminuten) – Summe der Fahrzeiten aller Zugläufe,
 // gerechnet mit dem langsamsten der Züge (ohne Wartezeiten der Trassenbuchung).
-func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trains []game.Train) (float64, error) {
+// holds: planmäßige Wartezeiten des Umlaufs (nil = keine).
+func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trains []game.Train, holds *store.Schedule) (float64, error) {
 	byID := map[int]*store.RouteRecord{}
 	for _, r := range routes {
 		byID[r.ID] = r
@@ -644,7 +694,13 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 			if err != nil {
 				return 0, userErr("„%s“: %v", rec.Name, err)
 			}
-			total += game.Compute(g, rec.Route, t, revs).Duration
+			r := rec.Route
+			if holds != nil {
+				var start float64
+				start, r.Holds = holds.HoldsFor(i)
+				total += start
+			}
+			total += game.Compute(g, r, t, revs).Duration
 			turn, startPush, err := transitionTime(g, rec, next, t, t.EndPushing(revs))
 			if err != nil && i == len(ids)-1 {
 				// Ende des Umlaufs: Bis zur nächsten Taktabfahrt kann der Zug über die Abstellung
@@ -782,4 +838,24 @@ func nextDeparture(s *store.Schedule, now float64) float64 {
 		slot++
 	}
 	return -1
+}
+
+// scheduleByID: gespeicherter Umlauf (für seine Wartezeiten) mit den Zugläufen routes – nil, wenn
+// es ihn nicht gibt. Wartezeiten zu Zugläufen, die nicht mehr an derselben Stelle stehen, zählen nicht.
+func scheduleByID(ctx context.Context, db store.Querier, playerID, id int, routes []int) *store.Schedule {
+	if id == 0 {
+		return nil
+	}
+	list, err := store.ListSchedules(ctx, db, playerID)
+	if err != nil {
+		return nil
+	}
+	for _, s := range list {
+		if s.ID == id {
+			c := *s
+			c.Routes = routes
+			return &c
+		}
+	}
+	return nil
 }
