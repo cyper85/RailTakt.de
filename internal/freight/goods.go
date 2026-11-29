@@ -56,4 +56,7 @@ func GoodByID(id string) *Good { return goodByID[id] }
 
 // Freight: Fracht in Euro für eine Wagenladung über km (Luftlinie) – Grundbetrag für
 // Be- und Entladen plus Kilometer.
-func (g *Good) Freight(km float64) float64 { return 15 + g.PerKm*km }
+func (g *Good) Freight(km float64) float64 { return freightBase + g.PerKm*km }
+
+// freightBase: Grundbetrag je Wagenladung fürs Be- und Entladen (Euro).
+const freightBase = 15.0

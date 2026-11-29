@@ -279,6 +279,9 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			"bus": map[string]any{"feeders": math.Round(st.BusFeeders), "lines": st.BusLines, "source": st.BusSource,
 				"bonus": traffic.BusBonus(st.Class, st.BusFeeders)},
 		}
+		if info, ok := econ.cargo.InfoAt(st.Key, gameNow()); ok { // Übergabepunkt bzw. Umschlagplatz
+			out["freight"] = info
+		}
 		if p, err := currentPlayer(r, pool); err == nil {
 			bases, err := store.ListBases(r.Context(), pool, p.ID)
 			if err != nil {
@@ -542,7 +545,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		if !ok {
 			return
 		}
-		defer invalidatePlans(0) // Zugumbau: Umlaufpläne rechnen mit dem längsten Zug
+		defer invalidatePlans(0) // Zugumbau: Umlaufpläne rechnen mit langsamstem Zug und größter Länge
 		var req struct {
 			Units []string `json:"units"`
 		}

@@ -395,7 +395,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - ✅ **B – Takttrassen vorab buchen** (`cmd/server/reservations.go`, Tabelle `game.reservation`):
     - Der Betrieb reserviert jede Taktfahrt aktiver Umläufe, sobald sie **weniger als 2 Spielstunden**
       entfernt ist – alle Zugläufe nacheinander (mit Wartezeiten und Übergängen, gerechnet mit dem
-      längsten Zug des Umlaufs), gebucht gegen laufende Fahrten und ältere Reservierungen. Wer früher
+      langsamsten Zug des Umlaufs, belegt mit der größten Zuglänge), gebucht gegen laufende Fahrten und ältere Reservierungen. Wer früher
       reserviert, hat Vorrang; muss eine Reservierung ausweichen, bekommt sie Wartezeiten (im Bildfahrplan
       sichtbar und mit eigenen Wartezeiten bzw. der Startminute auflösbar).
     - **Vorrang:** Reservierte Trassen gelten für alle späteren Buchungen als belegt – spontane Fahrten,
@@ -415,7 +415,13 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
       nächsten Takt reserviert der Betrieb neu.
     - **Bildfahrplan:** reservierte Fahrten dünn durchgezogen („reserviert“), Vorschau gestrichelt.
       Fremde Takte sind zu sehen, ändern kann man nur eigene.
-  - ✅ **Umlaufplan beim Speichern** (`cmd/server/umlaufplan.go`): Zug (der längste des Umlaufs),
+    - **Im Betrieb geprüft (28. 11. 2026):** 334 Takttrassen verbraucht, 71 verfallen (meist „kein Zug
+      bereit“), Erstattung beim Ändern greift. Aufgefallen: Auf den Erfurter Straßenbahnlinien mit
+      gemischter Flotte fuhren Bahnen bis zu 1,8 Stunden nach ihrer Takttrasse ab – reserviert war mit
+      der längsten (schnelleren) Bahn, die langsamere lief in die nächsten Reservierungen. Behoben:
+      Reservierung mit dem langsamsten Zug, Belegung mit der größten Länge.
+  - ✅ **Umlaufplan beim Speichern** (`cmd/server/umlaufplan.go`): Zug (der langsamste des Umlaufs, Belegung mit der größten Zuglänge – bei gemischter Flotte
+    kam sonst eine langsamere Bahn hinter ihrer Takttrasse her und lief in die nächste),
     Gleiswahl an „Gleis egal“-Halten, Fahrtverläufe mit Wartezeiten, Übergänge (Wenden, Verbindungsfahrten,
     Abstellung) und Abfahrten relativ zur Taktabfahrt werden einmal gerechnet – beim Speichern des Umlaufs,
     beim Ändern einer Wartezeit, nach einem Import oder Neustart (Schlüssel: Netzstand, Zugläufe,
@@ -763,10 +769,17 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
     Züge und Abschnitte, in denen der andere schon steht; spätere richten sich nach ihr (kein Kreis).
   - **Blockade:** Findet sie für Züge trotzdem keine Lösung (auch ohne Rücksicht auf Takttrassen), wird
     der später gebuchte abgeschleppt – unbeschädigt an seine Basis, Meldung im Protokoll des Umlaufs,
-    zählt als Störung – und der Rest neu geplant.
+    danach wird der Rest neu geplant.
   - **Gegenüber:** Auch wenn jede einzelne Planung eine Lösung findet, können sich zwei Züge endlos
     Wartezeit zuschieben (einer wartet im eingleisigen Abschnitt, den der andere braucht). Kommt die
-    Neuplanung nach 6 Durchläufen nicht zur Ruhe, gilt das als Blockade der Züge, die sich noch ändern.
+    Neuplanung nach 6 Durchläufen nicht zur Ruhe, sind die Züge verdächtig, die sich in **jedem**
+    Durchlauf verändert haben (vorher: im letzten – dann traf es oft unbeteiligte Bahnen, während die
+    festgefahrenen Züge bei Saalfeld Wartezeit stapelten, bis 12 Stunden).
+  - **Erst ab 2 Stunden Wartezeit abschleppen** (Korrektur 29. 11. 2026): Zunächst galt jede Neuplanung
+    ohne Ruhe als Blockade – in 14 Stunden wurden 41 Züge abgeschleppt, meist Erfurter Straßenbahnen im
+    dichten Takt, wo sich Wartezeiten nur langsam weiterreichen. Jetzt nur, wenn ein beteiligter Zug schon
+    über 2 Spielstunden gewartet hat (die echten Fälle hatten 10 Stunden und mehr) – abgeschleppt wird der,
+    der am längsten festhängt. Abschleppen wegen Blockade zählt nicht als Störung (kein Bußgeld).
   - **Tests** (`cmd/server/*_test.go`, Testnetz mit Kreuzungsbahnhof): Vorrang ohne Warten im Kreis,
     Erkennen des Gegenübers, Takttrassen bei der Neuplanung, Bereinigung gestapelter Wartehalte,
     Reservierung einer Taktfahrt (frei, verschoben nach Wartezeit, vorhandene/verfallene, Vorlauf),
@@ -781,7 +794,7 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
   „– Stau hinter liegengebliebenem Zug „X““. Der liegengebliebene Zug selbst trägt auf der Karte
   „⚠ Störung“.
 
-## 9. Güterverkehr 🟡
+## 9. Güterverkehr ✅
 
 - Industrieanlagen und Güterbahnhöfe sind oft nicht gemappt – aber **Anschlussgleise
   (`service=spur`)** sind es meist, und sie führen zu echten Kunden. Das Gelände an ihrem Ende
@@ -899,8 +912,32 @@ Chemie, Container und Autos teurer).
 - Anzeige (erst nach der Freischaltung „Güterverkehr“): Ladestellen als gelb-braune Punkte, Badge „▣ n Wg“ für wartende Wagenladungen (ab
   Zoom 12); Klick zeigt Versand/Empfang und die Angebote (wartet, je Tag, Obergrenze, €/Wagen).
   Am Zug „beladen/gesamt Wg“ und die Ladung nach Ware und Ziel.
+- ✅ **9b: Übergabepunkte und Umschlagplätze** (Nov. 2026, `internal/freight/nodes.go`, gepflegte Liste an
+  vorhandenen Bahnhöfen – im Code versioniert statt Korrekturtabelle, damit sie im Review sichtbar ist):
+  - **Übergabepunkte** (12, violett auf der Karte): Bahnhöfe an Strecken, die das Importgebiet verlassen
+    (am Rand des Rechtecks, also weit außerhalb Thüringens: Einbeck, Wulfen, Bergwitz, Gatersleben,
+    Mockrehna, Kühren, Arzberg, Wunsiedel, Zapfendorf, Schweinfurt, Sterbfritz, Morschen), je mit
+    **Hinterland** im Namen (z. B. „Richtung Hannover · Seehäfen Hamburg, Bremerhaven“), Weg außerhalb
+    (km) und Waren. Quelle und Senke: bis **100 Wagen/Tag je Ware**, Grundangebot nur **5 %**, wächst mit
+    der Bedienung. **Fracht** = Luftlinie im Gebiet + **30 % des Weges außerhalb** (Übergabezuschlag).
+    Bei einem Deutschland-Server werden die Hinterland-Ziele echte Bahnhöfe (Häfen, Fähranleger).
+  - **Zielwahl:** Übergabepunkte haben eigene Plätze neben den 4 Nahzielen: Fernverkehrsgüter
+    (Container, Autos, Chemie, Stahl) gehen an die 2 mit dem längsten Weg nach draußen (Seehäfen),
+    andere Waren an den nächsten. Vom Übergabepunkt aus wird jeder Kunde mit halbem Gewicht ohne
+    Entfernungsabschlag gewählt.
+  - **Transit** zwischen Übergabepunkten: nur Fernverkehrsgüter, ab 100 km, zu den 3 weitesten,
+    höchstens **20 Wagen/Tag je Paar** – Zusatzgeschäft für die Hauptstrecken.
+  - **Umschlagplätze** (8, türkis): Arnstadt, Erfurt-Vieselbach, Eisenach, Saalfeld, Gera, Nordhausen,
+    Großkorbetha, Halle. Eine Ladung fährt **über** einen späteren Umschlagplatz, wenn der Zug ihr Ziel
+    nicht anfährt und der Umschlagplatz höchstens 60 % der Luftlinie vom Ziel entfernt und mindestens
+    5 km vom Ladeort weg ist (sonst der nächste am Ziel). Dort wird der Abschnitt bezahlt; nach
+    **30 Spielminuten Umschlag** steht die Ladung zur Weiterfahrt bereit (wartet höchstens 2 Spieltage).
+    Den Grundbetrag fürs Be- und Entladen gibt es nur im ersten Abschnitt. Am Zug steht „über …“, im
+    Fenster des Umschlagplatzes die wartende Ladung (↻).
+  - Start (29. 11. 2026): 2.841 Wagenladungen warten, davon 588 an Übergabepunkten; das GVZ Erfurt
+    schickt Container Richtung Hamburg/Bremerhaven (996 €/Wagen) und Rotterdam.
 - ❓ Offen: Ladezeit je Wagen (derzeit nur die normale Haltezeit), Abstimmung der Frachtpreise
-  mit `cmd/econsim`, Übergabepunkte und Umschlagplätze (9b).
+  mit `cmd/econsim`.
 
 ## 10. Betrieb: Trassen und Konflikte ✅ (7a)
 
@@ -962,5 +999,5 @@ Zugläufe, Umläufe), Platz für die spätere Anmeldung.
 | 5 | Bahnhofsgröße (Einwohner, Flächennutzung, Freizeit, Preisklasse) | ✅ |
 | 6 | Geld, Trassengebühr, Fahrgastmodell, Einsteiger-Ablauf | ✅ |
 | 7 | Trassen und Konflikte, Störungen und Verschleiß | ✅ |
-| 8 | Freischaltungen und Takt (✅), Güterverkehr: Kunden, Wagen, Gütermodell (✅), Übergabepunkte und Umschlagplätze (🟡) | 🟡 |
+| 8 | Freischaltungen und Takt (✅), Güterverkehr: Kunden, Wagen, Gütermodell (✅), Übergabepunkte und Umschlagplätze (✅) | ✅ |
 | – | Anmeldung über OAuth | 🟡 sobald Name/Domain feststehen |

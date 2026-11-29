@@ -313,7 +313,7 @@ export const loadLedger = () => request<LedgerEntry[]>('/api/ledger');
 
 export interface StationInfo {
   name: string;
-  freight?: FreightInfo; // nur bei Ladestellen (dann fehlt der Rest)
+  freight?: FreightInfo; // Ladestelle (dann fehlt der Rest) bzw. Übergabepunkt/Umschlagplatz am Bahnhof
   mode: string;
   size_class: number;
   residents: number;
@@ -524,6 +524,7 @@ export interface FreightOffer {
   per_day: number;
   max: number;
   pay: number; // Euro je Wagen
+  transfer?: boolean; // umgeschlagene Ladung, die am Umschlagplatz auf die Weiterfahrt wartet
 }
 
 export interface FreightInfo {
@@ -547,12 +548,15 @@ export interface FreightCustomer {
   lon: number;
   lat: number;
   stops: number[];
+  kind?: 'gateway' | 'hub'; // Übergabepunkt bzw. Umschlagplatz
 }
 export const loadFreightCustomers = () => request<FreightCustomer[]>('/api/freight/customers');
 
 export interface CargoLine {
   to: string;
   to_name: string;
+  via?: string; // fährt bis zu diesem Umschlagplatz
+  via_name?: string;
   good: string;
   good_name: string;
   n: number;

@@ -175,3 +175,35 @@ func TestEuros(t *testing.T) {
 		}
 	}
 }
+
+// Gemischte Flotte: Der Plan rechnet mit dem langsamsten Zug (Ferkeltaxi, 90 km/h) und für die
+// Belegung mit der größten Länge (RS1 in Doppeltraktion) – so passt jeder Zug in seine Takttrasse.
+func TestPlanForTrainsSlowestLongest(t *testing.T) {
+	g := lineNet(true)
+	recs := []*store.RouteRecord{record(1, "West-Ost", routeWE), record(2, "Ost-West", routeEW)}
+	s := &store.Schedule{Routes: []int{1, 2}}
+	fast, err := game.NewTrain([]string{"rs1", "rs1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow, err := game.NewTrain([]string{"ferkeltaxi"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fastChain, err := planChain(g, recs, s, fast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := planForTrains(g, recs, s, []game.Train{fast, slow, fast})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chain[0].prof.Duration <= fastChain[0].prof.Duration {
+		t.Errorf("gerechnet mit dem schnellen Zug (%.0f s ≤ %.0f s)", chain[0].prof.Duration, fastChain[0].prof.Duration)
+	}
+	for _, it := range chain {
+		if it.length != fast.Length() {
+			t.Errorf("Belegungslänge %.1f m, erwartet die größte (%.1f m)", it.length, fast.Length())
+		}
+	}
+}

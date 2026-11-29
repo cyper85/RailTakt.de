@@ -191,7 +191,7 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 				fee := scaledFee(game.TrackFee(g, it.route, tr), factors.Total)
 				prof, _ := json.Marshal(b.Profile)
 				res := &store.Reservation{ScheduleID: s.ID, PlayerID: p.ID, Slot: slot, RouteIdx: i, RouteID: it.rec.ID,
-					RouteName: it.rec.Name, Dep: dep + b.Delay, Route: it.route, Profile: prof, Length: tr.Length(),
+					RouteName: it.rec.Name, Dep: dep + b.Delay, Route: it.route, Profile: prof, Length: it.length,
 					Tram: tr.Mode() == game.ModeTram, NetworkVersion: g.Version,
 					Fee: int64(math.Round(float64(fee.Total) * reservationShare))}
 				text := fmt.Sprintf("Takttrasse „%s“ %s", it.rec.Name, gameClock(res.Dep))
@@ -269,7 +269,7 @@ func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game
 			return plans, i, err
 		}
 		plans = append(plans, slotPlan{idx: i, dep: dep, booking: b, train: tr})
-		booked = append(booked, game.Occupy(g, it.route, b.Profile, tr.Length(), dep+b.Delay, tr.Mode() == game.ModeTram, 0)...)
+		booked = append(booked, game.Occupy(g, it.route, b.Profile, it.length, dep+b.Delay, tr.Mode() == game.ModeTram, 0)...)
 		prevEnd = dep + b.Delay + b.Profile.Duration
 	}
 	return plans, 0, nil

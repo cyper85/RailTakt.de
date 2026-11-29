@@ -1,6 +1,6 @@
 package main
 
-// Umlaufplan: Was ein Umlauf zum Fahren braucht – Zug (der längste), Gleiswahl an „Gleis egal“-Halten,
+// Umlaufplan: Was ein Umlauf zum Fahren braucht – Zug (der langsamste, Belegung mit der größten Länge), Gleiswahl an „Gleis egal“-Halten,
 // Fahrtverläufe mit Wartezeiten, Übergänge (Wenden, Verbindungsfahrten) und die Abfahrten relativ zur
 // Taktabfahrt. Gerechnet wird beim Speichern des Umlaufs (und nach einem Import bzw. Neustart einmal),
 // nicht im Takt des Servers: Reservierung, Weiterfahrt und Bildfahrplan lesen nur noch den Plan.
@@ -88,20 +88,54 @@ func computeUmlaufPlan(ctx context.Context, pool *pgxpool.Pool, cache *graphCach
 			return nil, userErr("Zuglauf fehlt oder muss geprüft werden")
 		}
 	}
-	// Gerechnet wird mit dem längsten Zug des Umlaufs (belegt am längsten).
-	var train game.Train
-	found := false
+	var trains []game.Train
 	for _, sv := range s.Vehicles {
 		if v, err := store.GetVehicle(ctx, pool, sv.VehicleID); err == nil {
-			if t, err := trainOf(v); err == nil && (!found || t.Length() > train.Length()) {
-				train, found = t, true
+			if t, err := trainOf(v); err == nil {
+				trains = append(trains, t)
 			}
 		}
 	}
-	if !found {
+	return planForTrains(g, recs, s, trains)
+}
+
+// planForTrains: Der Plan muss für jeden Zug des Umlaufs passen (die Züge wechseln sich ab). Gerechnet
+// wird mit dem langsamsten Zug (längste Umlaufzeit) und für die Belegung mit der größten Zuglänge –
+// sonst käme ein langsamerer Zug hinter seiner Takttrasse her und liefe in die nächste.
+func planForTrains(g *network.Graph, recs []*store.RouteRecord, s *store.Schedule, trains []game.Train) ([]chainItem, error) {
+	var best []chainItem
+	bestCycle, maxLen := -1.0, 0.0
+	var firstErr error
+	seen := map[string]bool{}
+	for _, t := range trains {
+		maxLen = max(maxLen, t.Length())
+		key := fmt.Sprint(t.IDs())
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		chain, err := planChain(g, chooseTracks(g, recs, t), s, t)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		last := chain[len(chain)-1]
+		if cycle := last.off + last.prof.Duration + last.turn; cycle > bestCycle {
+			best, bestCycle = chain, cycle
+		}
+	}
+	if best == nil {
+		if firstErr != nil {
+			return nil, firstErr
+		}
 		return nil, userErr("kein Zug im Umlauf")
 	}
-	return planChain(g, chooseTracks(g, recs, train), s, train)
+	for i := range best {
+		best[i].length = maxLen
+	}
+	return best, nil
 }
 
 // chooseTracks legt die Gleise an „Gleis egal“-Halten fest (network.TrackVariants), einmal beim Planen:

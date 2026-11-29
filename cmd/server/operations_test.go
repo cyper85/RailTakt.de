@@ -102,7 +102,7 @@ func TestRelaxWaitsStacked(t *testing.T) {
 // Gegenüber: Der später gebuchte Zug steht schon im eingleisigen Abschnitt Westdorf–Mitte und wartet
 // dort auf Gleis 1, das der früher gebuchte Gegenzug braucht – der braucht aber auch den Abschnitt.
 // Keine einzelne Planung scheitert, aber zusammen schieben sie sich endlos Wartezeit zu: Das muss als
-// Blockade erkannt werden (abgeschleppt wird dann der später gebuchte).
+// Blockade erkannt werden – gemeldet werden nur die beiden beteiligten Züge.
 func TestReplanRunsDetectsStandoff(t *testing.T) {
 	g := lineNet(true)
 	east := testRun(t, g, 1, routeEW1, 60, nil) // früher gebucht
@@ -111,11 +111,49 @@ func TestReplanRunsDetectsStandoff(t *testing.T) {
 	if ok {
 		t.Fatal("Gegenüber nicht erkannt – Neuplanung gilt als ruhig")
 	}
-	victim := 0
-	for _, a := range failed {
-		victim = max(victim, a.run.ID)
+	if len(failed) == 0 {
+		t.Fatal("keine beteiligten Züge gemeldet")
 	}
-	if victim != 2 {
-		t.Errorf("abgeschleppt würde Fahrt %d, erwartet die später gebuchte (2)", victim)
+	for _, a := range failed {
+		if a != east && a != west {
+			t.Errorf("unbeteiligte Fahrt %d gemeldet", a.run.ID)
+		}
+	}
+}
+
+// Abgeschleppt wird nur bei echter Blockade (ein Zug hat schon über 2 Stunden gewartet) – und dann der,
+// der am längsten festhängt (nicht irgendein anderer, der sich gerade noch anpasst).
+func TestBlockadeVictim(t *testing.T) {
+	g := lineNet(true)
+	a := testRun(t, g, 1, routeWE, 0, []game.Wait{{D: 2000, Seconds: 600}})
+	b := testRun(t, g, 2, routeEW1, 0, nil)
+	if v := blockadeVictim([]*activeRun{a, b}); v != nil {
+		t.Errorf("abgeschleppt ohne lange Wartezeit: Fahrt %d", v.run.ID)
+	}
+	a.run.Waits = append(a.run.Waits, game.Wait{D: 2000, Seconds: blockadeWait})
+	if v := blockadeVictim([]*activeRun{a, b}); v == nil || v.run.ID != 1 {
+		t.Errorf("Blockade: abgeschleppt würde %v, erwartet Fahrt 1 (hängt fest)", v)
+	}
+	if v := blockadeVictim(nil); v != nil {
+		t.Error("ohne Beteiligte abgeschleppt")
+	}
+}
+
+// Ein unbeteiligter Zug, der sich nur einmal anpasst, gilt nicht als blockiert – auch wenn anderswo
+// ein Gegenüber die Neuplanung nicht zur Ruhe kommen lässt.
+func TestReplanRunsStandoffOnlyInvolved(t *testing.T) {
+	g := lineNet(true)
+	east := testRun(t, g, 1, routeEW1, 60, nil)
+	west := testRun(t, g, 2, routeWE, 0, nil)
+	// dritter Zug, später gebucht, fährt erst 3 Stunden später – hat mit dem Gegenüber nichts zu tun
+	follower := testRun(t, g, 3, routeEW, 3*3600, nil)
+	failed, ok := replanRuns(g, []*activeRun{east, west, follower}, 0, nil)
+	if ok {
+		t.Fatal("Gegenüber nicht erkannt")
+	}
+	for _, a := range failed {
+		if a == follower {
+			t.Error("unbeteiligter Zug als blockiert gemeldet")
+		}
 	}
 }

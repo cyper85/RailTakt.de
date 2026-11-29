@@ -176,10 +176,11 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 	for _, a := range active {
 		occ[a.run.ID] = a.occupy(g)
 	}
-	var moved []*activeRun // im letzten Durchlauf noch verändert
-	for pass := 0; pass < 6; pass++ {
+	changes := map[*activeRun]int{} // in wie vielen Durchläufen sich eine Fahrt verändert hat
+	const passes = 6
+	for pass := 0; pass < passes; pass++ {
 		changed := false
-		failed, moved = nil, nil
+		failed = nil
 		for _, a := range active {
 			others := append([]game.Occupation(nil), reserved[a.run.ID]...)
 			for _, b := range active {
@@ -212,16 +213,21 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 			occ[a.run.ID] = b.Occupied
 			changed = true
 			if a.run.BrokenSince == nil {
-				moved = append(moved, a)
+				changes[a]++
 			}
 		}
 		if !changed {
 			return failed, true
 		}
 	}
-	// Nicht zur Ruhe gekommen: Die Züge, die sich noch verändern, schieben sich gegenseitig Wartezeit zu
-	// (z. B. einer wartet im eingleisigen Abschnitt, den der andere braucht) – das ist eine Blockade.
-	return append(failed, moved...), false
+	// Nicht zur Ruhe gekommen: Züge, die sich in jedem Durchlauf verändert haben, schieben sich
+	// gegenseitig Wartezeit zu (z. B. einer wartet im eingleisigen Abschnitt, den der andere braucht).
+	for _, a := range active {
+		if changes[a] == passes {
+			failed = append(failed, a)
+		}
+	}
+	return failed, false
 }
 
 func (e *economy) saveDirty(ctx context.Context, active []*activeRun) error {
@@ -362,14 +368,9 @@ func routeIDOf(r *store.Run) int {
 // Kopf an Kopf auf eingleisiger Strecke), wird der später gebuchte abgeschleppt – unbeschädigt an
 // seine Basis – und der Rest neu geplant. So fährt kein Zug ungeplant in einen belegten Abschnitt.
 func (e *economy) resolveBlocked(ctx context.Context, g *network.Graph, active []*activeRun, now time.Time, failed []*activeRun) {
-	if len(failed) == 0 {
+	victim := blockadeVictim(failed)
+	if victim == nil {
 		return
-	}
-	victim := failed[0]
-	for _, a := range failed {
-		if a.run.ID > victim.run.ID {
-			victim = a
-		}
 	}
 	if err := store.StopRun(ctx, e.pool, victim.run.ID); err != nil {
 		log.Printf("Blockade: Fahrt %d nicht abgeschleppt: %v", victim.run.ID, err)
@@ -380,8 +381,6 @@ func (e *economy) resolveBlocked(ctx context.Context, g *network.Graph, active [
 		_ = store.LogSchedule(ctx, e.pool, sid, fmt.Sprintf("%s: „%s“ festgefahren (Blockade mit einem anderen Zug) – abgeschleppt",
 			victim.run.VehicleName, victim.run.RouteName), false)
 	}
-	_ = store.AddRouteStat(ctx, e.pool, store.RouteStat{PlayerID: victim.run.PlayerID, RouteID: routeIDOf(victim.run),
-		Hour: statHour(now), RouteName: victim.run.RouteName, Breakdowns: 1})
 	var rest []*activeRun
 	for _, a := range active {
 		if a != victim {
@@ -389,4 +388,23 @@ func (e *economy) resolveBlocked(ctx context.Context, g *network.Graph, active [
 		}
 	}
 	e.replanAll(ctx, g, rest, now) // bis keine Blockade mehr bleibt (je Runde ein Zug weniger)
+}
+
+// blockadeWait: Erst wenn ein beteiligter Zug schon so viel Wartezeit gesammelt hat (Spielsekunden),
+// gilt eine Neuplanung ohne Lösung als Blockade. Sonst kann es auch ein dichter Takt sein, in dem sich
+// Wartezeiten nur langsam weiterreichen – dann versucht es die nächste Neuplanung wieder.
+const blockadeWait = 2 * 3600.0
+
+// blockadeVictim: der am längsten festhängende der beteiligten Züge – nur bei echter Blockade (über
+// blockadeWait gewartet; nil = keine). Bei Gleichstand der später gebuchte.
+func blockadeVictim(involved []*activeRun) *activeRun {
+	var victim *activeRun
+	worst := blockadeWait
+	for _, a := range involved {
+		w := waitTotal(a.run.Waits)
+		if w > worst || (w == worst && victim != nil && a.run.ID > victim.run.ID) {
+			victim, worst = a, w
+		}
+	}
+	return victim
 }

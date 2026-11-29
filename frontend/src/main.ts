@@ -350,6 +350,14 @@ async function refreshRuns() {
   live.update(res.runs, res.server_time, res.game_speed);
   if (freight && overlay) {
     overlay.freight = !unlocked('freight') ? [] : freight.filter((c) => c.waiting >= 1).map((c) => ({ coord: [c.lon, c.lat] as LngLat, n: c.waiting }));
+    setData(
+      'freight-nodes',
+      !unlocked('freight')
+        ? []
+        : freight
+            .filter((c) => c.kind)
+            .map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { kind: c.kind } })),
+    );
   }
   if (waiting && overlay) {
     overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
@@ -434,7 +442,7 @@ async function fillRunLoad(el: Element | null, runId: number) {
       const wagons = cap.map(([c, n]) => `${n}× ${api.CARGO_LABEL[c] ?? c}`).join(', ');
       html += `<div>${loaded} von ${total} Güterwagen beladen <span class="muted">(${esc(wagons)})</span></div>
         ${l.cargo.length
-          ? `<div class="dest-list">${l.cargo.map((c) => `<div><span>${esc(c.good_name)} → ${esc(c.to_name)}</span><b>${c.n} Wg</b></div>`).join('')}</div>`
+          ? `<div class="dest-list">${l.cargo.map((c) => `<div><span>${esc(c.good_name)} → ${esc(c.to_name)}${c.via_name ? ` <span class="muted">über ${esc(c.via_name)}</span>` : ''}</span><b>${c.n} Wg</b></div>`).join('')}</div>`
           : '<div class="muted">Keine Ladung.</div>'}`;
     }
     el.innerHTML = html;
@@ -489,7 +497,7 @@ function addLayers() {
       })),
     ),
   });
-  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops']) {
+  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes']) {
     map.addSource(id, { type: 'geojson', data: fc([]) });
   }
 
@@ -549,6 +557,15 @@ function addLayers() {
     paint: {
       'circle-color': '#fde68a', 'circle-stroke-color': '#92400e', 'circle-stroke-width': 2,
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3, 16, 7],
+    },
+  });
+  // Übergabepunkte (violett) und Umschlagplätze (türkis) des Güterverkehrs – schon von weitem sichtbar
+  map.addLayer({
+    id: 'freight-nodes', type: 'circle', source: 'freight-nodes', minzoom: 6,
+    paint: {
+      'circle-color': ['match', ['get', 'kind'], 'gateway', '#7c3aed', '#0d9488'],
+      'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 14, 10],
     },
   });
   map.addLayer({
@@ -670,7 +687,7 @@ function freightPopupHTML(f: api.FreightInfo): string {
         ${f.offers
           .map(
             (o) => `<tr><td>${esc(o.good_name)} → ${esc(o.to_name)} <span class="muted">${o.km} km, ${esc(api.CARGO_LABEL[o.cargo] ?? o.cargo)}</span></td>
-              <td><b>${Math.floor(o.wagons)}</b></td><td>${o.per_day.toFixed(1)} <span class="muted">(${o.max.toFixed(1)})</span></td><td>${num(o.pay)}</td></tr>`,
+              <td><b>${Math.floor(o.wagons)}</b></td><td>${o.transfer ? '<span class="muted" title="umgeschlagen – wartet hier auf die Weiterfahrt">↻</span>' : `${o.per_day.toFixed(1)} <span class="muted">(${o.max.toFixed(1)})</span>`}</td><td>${num(o.pay)}</td></tr>`,
           )
           .join('')}</table>
        <div class="muted">Wagenladungen verfallen nach etwa einem Spieltag. Wer eine Relation regelmäßig bedient,
@@ -678,7 +695,7 @@ function freightPopupHTML(f: api.FreightInfo): string {
     : f.produces.length
       ? '<div class="muted">Kein Empfänger für diese Ware in Reichweite.</div>'
       : '';
-  return `<div class="popup"><b>${esc(f.name)}</b> <span class="muted">${esc(f.label)} · Ladestelle</span><br>
+  return `<div class="popup"><b>${esc(f.name)}</b> <span class="muted">${esc(f.label)}${f.category === 'uebergabe' || f.category === 'umschlag' ? '' : ' · Ladestelle'}</span><br>
     ${f.produces.length ? `versendet: <b>${names(f.produces)}</b><br>` : ''}
     ${f.consumes.length ? `empfängt: <b>${names(f.consumes)}</b><br>` : ''}
     ${offers}</div>`;
@@ -749,7 +766,7 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
   } catch {
     return;
   }
-  if (info.freight) {
+  if (info.freight && !info.mode) {
     new maplibregl.Popup({ maxWidth: '360px' }).setLngLat(at).setHTML(freightPopupHTML(info.freight)).addTo(map);
     return;
   }
@@ -782,6 +799,7 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
          : w.per_day > 0
            ? '<div class="muted">Gerade wartet kaum jemand.</div>'
            : '<div class="muted">Keine Fahrgäste – kein Zuglauf verbindet diese Station mit einem Ziel.</div>'}
+       ${info.freight && unlocked('freight') ? `<hr>${freightPopupHTML(info.freight)}` : ''}
        ${pickingBase || !me?.bases.length ? base : ''}</div>`,
     )
     .addTo(map);
@@ -2749,6 +2767,7 @@ function cargoFacts(us: UnitType[]): string {
 function syncFreightVisibility() {
   const show = unlocked('freight');
   if (map.getLayer('freight-stops')) map.setLayoutProperty('freight-stops', 'visibility', show ? 'visible' : 'none');
+  if (map.getLayer('freight-nodes')) map.setLayoutProperty('freight-nodes', 'visibility', show ? 'visible' : 'none');
   if (!show && overlay) overlay.freight = [];
 }
 

@@ -219,6 +219,9 @@ func freightCustomers(g *network.Graph) []freight.Customer {
 				Lon: s.Lon, Lat: s.Lat, AreaHa: s.FreightAreaHa})
 		}
 	}
+	for _, n := range freightNodes(g) { // Übergabepunkte und Umschlagplätze (9b)
+		out = append(out, nodeCustomer(n))
+	}
 	return out
 }
 
