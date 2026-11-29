@@ -299,7 +299,7 @@ function orderAt(units: UnitType[], prof: Profile, k: number, d: number): { orde
 }
 
 /** Fahrzeuge, deren Grafik eine Richtung hat (Führerstand nur vorne, Tender hinten). */
-const directional = (u: UnitType) => u.kind === 'control' || u.traction === 'steam';
+export const directional = (u: UnitType) => u.kind === 'control' || u.traction === 'steam';
 
 export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, ownPlayer: number | undefined): UnitPlacement[] {
   const out: UnitPlacement[] = [];

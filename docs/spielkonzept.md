@@ -264,6 +264,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Zweirichtung, Doppeltraktion), Alstom Citadis (Zweirichtung), Alstom Flexity Classic XXL
   (Einrichtung). Werte nach Wikipedia; was dort fehlt (Citadis, Flexity, Tango-Plätze), geschätzt.
 - ✅ **Draufsichten** als SVG je Fahrzeugtyp (echter Maßstab), ab Zoomstufe 15 auf der Karte.
+- ✅ **Bildleiste** (Kaufübersicht, Zugbildung, Zuglisten) wie auf der Karte: Spitze rechts, jedes Bild zeigt
+  mit der rechten Seite in Fahrtrichtung, Steuerwagen und Tender hinten gespiegelt. Vorher lag die Spitze
+  links – bei Triebzügen zeigten die Führerstände nach innen (Nov. 2026). Im Editor: ▶ = nach vorne.
 - ❓ Ausrichtung eines Zuges zwischen zwei Fahrten (steht die Lok vorne?) wird noch nicht gespeichert.
 - ❓ Prüfung der Bahnsteiglänge (passt der Zug an den Bahnsteig?).
 

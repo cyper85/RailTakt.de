@@ -5,7 +5,7 @@ import './style.css';
 import * as api from './api';
 import type { LedgerEntry, Me, Preset, Quote, SavedRoute, StationInfo, UnitType, Vehicle } from './api';
 import { Graph, type LngLat, type Step, type StopInfo } from './graph';
-import { LiveTrains, placeUnits } from './live';
+import { directional, LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
@@ -1473,22 +1473,33 @@ function compatible(v: Vehicle, r: SavedRoute): boolean {
 
 const unitURL = (image: string) => `${import.meta.env.BASE_URL}units/${image}.svg`;
 
-/** Zug als Bildleiste (Draufsichten, maßstäblich). */
+/**
+ * Zug als Bildleiste (Draufsichten, maßstäblich) – wie auf der Karte: Die Spitze (erstes Fahrzeug) ist
+ * rechts, jedes Bild zeigt mit seiner rechten Seite in Fahrtrichtung. Steuerwagen und Tender in der
+ * hinteren Zughälfte sind gespiegelt (Führerstand außen). Vorher lag die Spitze links, und bei
+ * Triebzügen zeigten die Führerstände nach innen.
+ */
 function stripHTML(ids: string[], editable = false, scale = 3): string {
-  return `<div class="strip">${ids
-    .map((id, i) => {
-      const u = catalog.get(id);
-      if (!u) return '';
-      // Teile eines Gelenkwagens ohne Abstand zum Teil davor
-      const joined = u.part === 'mitte' || u.part === 'ende' ? 'margin-left:-2px;' : '';
-      const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="${editable ? '' : joined}width:${(u.length_m * scale).toFixed(0)}px">`;
-      if (!editable) return img;
-      return `<span class="unit" style="${joined}">${img}<span class="unit-tools">
-          <button class="icon" data-unit-move="${i}:-1" title="nach vorne">◀</button>
-          <button class="icon" data-unit-move="${i}:1" title="nach hinten">▶</button>
-          <button class="icon" data-unit-remove="${i}" title="abhängen">✕</button></span></span>`;
-    })
-    .join('')}</div>`;
+  const units = ids.map((id) => catalog.get(id));
+  const parts: string[] = [];
+  for (let i = units.length - 1; i >= 0; i--) {
+    const u = units[i];
+    if (!u) continue;
+    // Teile eines Gelenkwagens ohne Abstand: Links steht jetzt das nachfolgende Teil
+    const next = units[i + 1];
+    const joined = next && (next.part === 'mitte' || next.part === 'ende') ? 'margin-right:-2px;' : '';
+    const flip = !u.part && directional(u) && i > 0 && i >= units.length / 2 ? 'transform:scaleX(-1);' : '';
+    const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="${editable ? '' : joined}${flip}width:${(u.length_m * scale).toFixed(0)}px">`;
+    if (!editable) {
+      parts.push(img);
+      continue;
+    }
+    parts.push(`<span class="unit" style="${joined}">${img}<span class="unit-tools">
+          <button class="icon" data-unit-move="${i}:1" title="nach hinten">◀</button>
+          <button class="icon" data-unit-move="${i}:-1" title="nach vorne">▶</button>
+          <button class="icon" data-unit-remove="${i}" title="abhängen">✕</button></span></span>`);
+  }
+  return `<div class="strip" title="Fahrtrichtung →">${parts.join('')}</div>`;
 }
 
 /** Kennzahlen eines Zuges – im Editor aus dem Katalog gerechnet, sonst vom Server. */
