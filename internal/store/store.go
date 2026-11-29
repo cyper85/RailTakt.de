@@ -120,6 +120,7 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		CREATE INDEX ON net.stop_position (station_id);
 		CREATE INDEX ON net.zone_path (zone_id);
 		CREATE INDEX ON net.zone_node (node_id);
+		CREATE INDEX ON net.zone_node (zone_id); -- /api/graph: Knoten je Bereich (sonst quadratisch, bei Deutschland 41 s)
 		-- Umriss je Zone: alle Zonenpfade mit 25 m gepuffert.
 		UPDATE net.zone z SET geom = (
 		  SELECT ST_Buffer(ST_Collect(p.geom)::geography, 25)::geometry

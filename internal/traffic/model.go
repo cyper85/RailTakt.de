@@ -228,21 +228,12 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 	}
 
 	// Normierung: Anziehung aller Stationen derselben Verkehrsart in Reichweite
-	for _, a := range list {
-		for _, d := range list {
-			if a == d || a.Mode != d.Mode {
-				continue
-			}
-			km := Kilometers(a.Station, d.Station)
-			if km > maxDistKm[a.Mode] {
-				continue
-			}
-			f := distanceFactor(a.Mode, km)
-			for p := range numPurposes {
-				a.norm[p] += attraction(p, d.Station) * f * d.bus
-			}
+	forEachNear(list, func(a, d *node, km float64) {
+		f := distanceFactor(a.Mode, km)
+		for p := range numPurposes {
+			a.norm[p] += attraction(p, d.Station) * f * d.bus
 		}
-	}
+	})
 	for _, n := range list {
 		if len(n.Venues) > 0 {
 			n.eventNorm = eventNorm(n, list)
@@ -269,3 +260,45 @@ func newPair(a, d *node) *pair {
 // Abgestimmt so, dass ein Einsteigerzug im regelmäßigen Betrieb seinen Preis in etwa 1–1,5 echten
 // Stunden einfährt (siehe cmd/econsim).
 func Fare(km float64) float64 { return 2.5 + 0.8*km }
+
+// forEachNear ruft fn für alle Paare verschiedener Stationen derselben Verkehrsart in Reichweite
+// (maxDistKm) auf – über ein Raster statt jede mit jeder: Bei ganz Deutschland (13.700 Stationen)
+// dauerte das sonst über eine Minute.
+func forEachNear(list []*node, fn func(a, d *node, km float64)) {
+	const k = 4 // Zelle = Reichweite / k; gesucht wird ±k Zellen
+	byMode := map[string][]*node{}
+	for _, n := range list {
+		byMode[n.Mode] = append(byMode[n.Mode], n)
+	}
+	for mode, ns := range byMode {
+		maxKm := maxDistKm[mode]
+		if maxKm <= 0 {
+			continue
+		}
+		latC := maxKm / 111.32 / k
+		lonC := maxKm / (111.32 * 0.5) / k // breit genug bis 60° Breite (cos 60° = 0,5)
+		cell := func(n *node) [2]int {
+			return [2]int{int(math.Floor(n.Lon / lonC)), int(math.Floor(n.Lat / latC))}
+		}
+		grid := map[[2]int][]*node{}
+		for _, n := range ns {
+			c := cell(n)
+			grid[c] = append(grid[c], n)
+		}
+		for _, a := range ns {
+			c := cell(a)
+			for dx := -k; dx <= k; dx++ {
+				for dy := -k; dy <= k; dy++ {
+					for _, d := range grid[[2]int{c[0] + dx, c[1] + dy}] {
+						if d == a {
+							continue
+						}
+						if km := Kilometers(a.Station, d.Station); km <= maxKm {
+							fn(a, d, km)
+						}
+					}
+				}
+			}
+		}
+	}
+}

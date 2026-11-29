@@ -988,6 +988,32 @@ Zugläufe, Umläufe), Platz für die spätere Anmeldung.
   werden; danach ist man abgemeldet.
 - Der bisherige Reiter „Konto“ (Buchungen, Freischaltungen) heißt jetzt **„Finanzen“**.
 
+## 11a. Probeimport Deutschland (29. 11. 2026)
+
+Messung, ob das Spiel auf ganz Deutschland wachsen kann – in einer zweiten Datenbank `train_de`
+(nur das Netz: `data/rail-germany.osm.pbf`, Rechteck 5,86–15,04 °O / 47,27–55,06 °N, ohne Gebäude,
+Flächen, Güterkunden und Busse; das Spiel blieb unberührt).
+
+| | Thüringen | Deutschland (nur Netz) |
+|---|---|---|
+| Knoten / Gleisstücke | 26.000 / 31.000 | 205.000 / 247.000 |
+| Gleis | 11.900 km | 92.000 km |
+| Stationen | 2.300 | 13.700 |
+| Import | ca. 1 min | 8 min, Spitzenspeicher 4,4 GB |
+| Serverstart | ca. 1 s | 7 s (vorher 82 s, siehe unten) |
+| Server-Speicher | 210 MB | 0,4–1 GB |
+| `/api/graph` | 1,3 s, 2 MB | 1,1 s (vorher 41 s), 17,6 MB |
+| Gleisgeometrie fürs Frontend | 18 MB | 140 MB (26 MB komprimiert) |
+| Spiel im Browser bereit | 9 s, 109 MB | 20 s, 404 MB |
+
+- ✅ **Behoben:** Index `net.zone_node (zone_id)` (die Abfrage je Bahnhofsbereich war quadratisch);
+  Normierung im Fahrgastmodell über ein Raster innerhalb der Reichweite statt jede Station mit jeder
+  (`traffic.forEachNear`, Test: dieselben Paare).
+- **Folgerung:** Server und Datenbank schaffen Deutschland. Engpass ist das Frontend (alles auf einmal
+  laden) – für einen Deutschland-Server braucht die Karte Kacheln bzw. Laden nur des sichtbaren
+  Ausschnitts. Der Import braucht schon ohne Zusatzdaten 4,4 GB; Gebäude und Flächen für Deutschland
+  sind noch nicht gemessen (Stufe 2).
+
 ## 12. Fahrplan der Entwicklung
 
 | Phase | Inhalt | Status |
