@@ -180,3 +180,19 @@ func TestStaleWaitPending(t *testing.T) {
 		t.Error("Grund noch da – nichts zu tun")
 	}
 }
+
+// Fahrtrichtung am Ende bzw. Anfang eines Schritts: Ankunft West → Ost in Ostdorf und Abfahrt
+// Ost → West dort zeigen in entgegengesetzte Richtungen (gewendet), Weiterfahrt in gleicher Richtung nicht.
+func TestHeadingTurn(t *testing.T) {
+	g := lineNet(true)
+	arrival := routeWE.Steps[len(routeWE.Steps)-1] // auf p6 nach Osten
+	ax, ay := heading(g, arrival, true)
+	dx, dy := heading(g, routeEW.Steps[0], false) // p6 nach Westen
+	if ax*dx+ay*dy >= 0 {
+		t.Errorf("Ankunft (%.4f,%.4f) und Rückfahrt (%.4f,%.4f) sollten entgegengesetzt sein", ax, ay, dx, dy)
+	}
+	sx, sy := heading(g, routeWE.Steps[0], false) // p1 nach Osten
+	if ax*sx+ay*sy <= 0 {
+		t.Error("gleiche Richtung als gewendet erkannt")
+	}
+}

@@ -2,9 +2,11 @@ package topology
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"trainsimulator/internal/geo"
+	"trainsimulator/internal/network"
 	"trainsimulator/internal/osmdata"
 )
 
@@ -307,6 +309,7 @@ func (b *builder) finishPath(p *Path) {
 	}
 	p.Length = p.Cum[len(p.Cum)-1]
 	p.Attrs = attrsFromTags(p.segWays[0].Tags)
+	p.Speeds = pathSpeeds(p)
 	for _, w := range p.segWays {
 		if len(p.WayIDs) == 0 || p.WayIDs[len(p.WayIDs)-1] != w.ID {
 			p.WayIDs = append(p.WayIDs, w.ID)
@@ -460,4 +463,30 @@ func sortedKeys[V any](m map[int64]V) []int64 {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// pathSpeeds: Höchstgeschwindigkeit entlang des Pfades aus jedem OSM-Way (ein Pfad kann über
+// mehrere Ways mit verschiedener maxspeed laufen – vorher galt die des ersten für den ganzen Pfad).
+// maxspeed:forward/backward gelten in bzw. gegen die Richtung des Ways und werden auf die
+// Pfadrichtung umgerechnet.
+func pathSpeeds(p *Path) []network.SpeedSeg {
+	var out []network.SpeedSeg
+	for i, w := range p.segWays {
+		all := network.ParseMaxspeed(w.Tags["maxspeed"])
+		fwd, bwd := all, all
+		if v := network.ParseMaxspeed(w.Tags["maxspeed:forward"]); v > 0 {
+			fwd = v
+		}
+		if v := network.ParseMaxspeed(w.Tags["maxspeed:backward"]); v > 0 {
+			bwd = v
+		}
+		if !p.segForward[i] { // Abschnitt läuft gegen den Way
+			fwd, bwd = bwd, fwd
+		}
+		if n := len(out); n > 0 && out[n-1].Fwd == fwd && out[n-1].Bwd == bwd {
+			continue
+		}
+		out = append(out, network.SpeedSeg{From: math.Round(p.Cum[i]*10) / 10, Fwd: fwd, Bwd: bwd})
+	}
+	return out
 }

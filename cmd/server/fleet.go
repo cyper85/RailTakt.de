@@ -1119,6 +1119,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 				}
 			}
 			train.PushStart = startPush(ctx, tx, g, v, train, rt)
+			train.Flipped = startFlip(ctx, tx, g, v, train, rt) // Wendezug: Steuerwagen vorn?
 			var b game.Booking
 			var fee game.Fee
 			b, fee, err = plan(g, rt, train, booked, factors.Total)
@@ -1192,24 +1193,69 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 // aus seiner letzten Fahrt. ok = false: unbekannt (noch keine Fahrt, Netz neu importiert, Zug
 // seitdem versetzt) – dann gilt „Lok vorn“.
 func arrivalState(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train) (network.Step, bool, bool) {
-	r, push, version, ok, err := store.LastRunOf(ctx, db, v.ID)
-	if err != nil || !ok || version != g.Version || len(r.Halts) == 0 || v.Location == nil {
+	arrival, endPush, _, ok := lastRunEnd(ctx, db, g, v, train)
+	if !ok {
 		return network.Step{}, false, false
 	}
-	last := r.Halts[len(r.Halts)-1]
-	if last < 1 || last > len(r.Steps) {
-		return network.Step{}, false, false
-	}
-	arrival := r.Steps[last-1]
 	if node, found := g.FindStop(*v.Location); !found || node != g.Exit(arrival) {
 		return network.Step{}, false, false
 	}
-	train.PushStart = push
+	return arrival, endPush, true
+}
+
+// lastRunEnd: Wie endete die letzte Fahrt des Zuges? Ankunftsschritt, geschoben (Lok hinten) und
+// umgedreht (Führerstand an beiden Enden, Steuerwagen vorn). ok = false: unbekannt.
+func lastRunEnd(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train) (arrival network.Step, endPush, endFlip, ok bool) {
+	r, push, flip, version, found, err := store.LastRunOf(ctx, db, v.ID)
+	if err != nil || !found || version != g.Version || len(r.Halts) == 0 || v.Location == nil {
+		return network.Step{}, false, false, false
+	}
+	last := r.Halts[len(r.Halts)-1]
+	if last < 1 || last > len(r.Steps) {
+		return network.Step{}, false, false, false
+	}
+	train.PushStart, train.Flipped = push, flip
 	revs, err := train.Check(g, r)
 	if err != nil {
-		return network.Step{}, false, false
+		return network.Step{}, false, false, false
 	}
-	return arrival, train.EndPushing(revs), true
+	return r.Steps[last-1], train.EndPushing(revs), train.EndFlipped(revs), true
+}
+
+// startFlip: Beginnt ein Zug mit Führerstand an beiden Enden umgedreht (Steuerwagen vorn)? Wie er
+// die letzte Fahrt beendet hat – und noch einmal umgedreht, wenn er im selben Bahnhof in die
+// Gegenrichtung abfährt (auch von einem anderen Gleis). Nur für die Darstellung.
+func startFlip(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train, r network.Route) bool {
+	if !train.CabBothEnds() || len(r.Steps) == 0 {
+		return false
+	}
+	arrival, _, endFlip, ok := lastRunEnd(ctx, db, g, v, train)
+	if !ok {
+		return false
+	}
+	if g.PlaceOf(g.Exit(arrival)) != g.PlaceOf(g.Entry(r.Steps[0])) {
+		return endFlip // anderswo weiter (z. B. über die Abstellung): bleibt, wie er ankam
+	}
+	ax, ay := heading(g, arrival, true)
+	dx, dy := heading(g, r.Steps[0], false)
+	return endFlip != (ax*dx+ay*dy < 0) // Gegenrichtung: gewendet
+}
+
+// heading: Fahrtrichtung (Vektor, Ost/Nord) am Ende bzw. am Anfang eines Schritts.
+func heading(g *network.Graph, s network.Step, atEnd bool) (float64, float64) {
+	c := g.Paths[s.Path].Coords
+	if len(c) < 2 {
+		return 0, 0
+	}
+	a, b := c[0], c[1] // Anfang in Pfadrichtung
+	if atEnd == (s.Dir > 0) {
+		a, b = c[len(c)-2], c[len(c)-1] // Ende in Pfadrichtung
+	}
+	if s.Dir < 0 {
+		a, b = b, a
+	}
+	k := math.Cos(a[1] * math.Pi / 180)
+	return (b[0] - a[0]) * k, b[1] - a[1]
 }
 
 // startPush: Beginnt der Zuglauf geschoben? Kam der Zug geschoben an und fährt weiter in dieselbe
@@ -1255,6 +1301,7 @@ func planTracks(ctx context.Context, db store.Querier, g *network.Graph, v *stor
 		}
 	}
 	train.PushStart = startPush(ctx, db, g, v, train, r) // z. B. aus einem Anschlussgleis
+	train.Flipped = startFlip(ctx, db, g, v, train, r)   // Wendezug: Steuerwagen vorn?
 	try := func(r network.Route) (tracked, error) {
 		b, fee, err := plan(g, r, train, booked, feeFactor)
 		return tracked{route: r, train: train, booking: b, fee: fee}, err

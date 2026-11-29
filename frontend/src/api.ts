@@ -232,6 +232,7 @@ export interface Profile {
   waits?: { d: number; arr: number; dur: number; by?: number }[]; // by: Fahrt, auf die gewartet wird
   arounds?: number[] | null; // Lok setzt um (m ab Start); fehlt bei älteren Profilen
   push_start?: boolean; // beginnt geschoben (Lok hinten)
+  flip_start?: boolean; // Zug mit Führerstand an beiden Enden beginnt umgedreht (Steuerwagen vorn)
   delay_by?: number; // Fahrt, wegen der die Abfahrt später ist
 }
 

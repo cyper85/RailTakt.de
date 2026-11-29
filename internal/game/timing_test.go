@@ -208,3 +208,23 @@ func TestTramHaltsWithLeadVehicle(t *testing.T) {
 		t.Errorf("Eisenbahn verschoben: Offset %.1f", p.Offset)
 	}
 }
+
+// Wendezug: umgedreht nach einer ungeraden Zahl von Richtungswechseln (Umsetzen zählt nicht);
+// Züge ohne Führerstand an beiden Enden haben keine Richtung in diesem Sinn.
+func TestEndFlipped(t *testing.T) {
+	mu := train(t, "rb_et")
+	if !mu.CabBothEnds() {
+		t.Skip("Vorlage hat keinen Führerstand an beiden Enden")
+	}
+	revs := []Reversal{{Pos: 1}, {Pos: 2, InPlace: true}}
+	if !mu.EndFlipped(revs) {
+		t.Error("ein Richtungswechsel – sollte umgedreht sein")
+	}
+	mu.Flipped = true
+	if mu.EndFlipped(revs) {
+		t.Error("umgedreht begonnen, ein Richtungswechsel – wieder richtig herum")
+	}
+	if mu.EndFlipped(append(revs, Reversal{Pos: 3})) == false {
+		t.Error("umgedreht begonnen, zwei Richtungswechsel – bleibt umgedreht")
+	}
+}

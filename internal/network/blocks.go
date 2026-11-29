@@ -153,3 +153,24 @@ func (g *Graph) layoutBlock(id int, paths []int) {
 	}
 	g.blockInfo[id] = info
 }
+
+// divergeTolerance: Ein Übergang gilt als abzweigend, wenn er um mehr als so viele Grad krummer ist
+// als der geradeste Übergang derselben Weiche (gemessen von beiden Seiten).
+const divergeTolerance = 3.0
+
+// Diverging: Führt der Übergang vom Pfad-Ende a zum Pfad-Ende b durch den abzweigenden Strang einer
+// Weiche? Unbekannte Winkel (Tests, ältere Daten) gelten als gerade.
+func (g *Graph) Diverging(a, b End) bool {
+	ang, ok := g.angle[[2]End{a, b}]
+	if !ok {
+		return false
+	}
+	straightest := func(from End) float64 {
+		best := 0.0
+		for _, to := range g.trans[from] {
+			best = max(best, g.angle[[2]End{from, to}])
+		}
+		return best
+	}
+	return ang < straightest(a)-divergeTolerance || ang < straightest(b)-divergeTolerance
+}

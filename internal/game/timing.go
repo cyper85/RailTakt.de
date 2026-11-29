@@ -40,6 +40,17 @@ func defaultMaxspeed(p *network.Path) float64 {
 		return 25
 	case p.Railway == "light_rail":
 		return 60
+	}
+	// Eisenbahn ohne Angabe: nach Streckenart (Nov. 2026; vorher pauschal 100 km/h)
+	switch p.Usage {
+	case "main":
+		return 120
+	case "branch":
+		return 80
+	case "tourism":
+		return 50
+	case "industrial", "military", "test":
+		return 40
 	default:
 		return 100
 	}
@@ -72,6 +83,8 @@ type Profile struct {
 	// Richtungswechsel); PushStart: der Zug beginnt geschoben (Lok hinten). Für die Zeichnung.
 	Arounds   []float64 `json:"arounds"` // ohne omitempty: fehlt das Feld, ist das Profil älter (Wende = Umsetzen)
 	PushStart bool      `json:"push_start,omitempty"`
+	// FlipStart: Zug mit Führerstand an beiden Enden beginnt umgedreht (Train.Flipped) – für die Zeichnung.
+	FlipStart bool `json:"flip_start,omitempty"`
 	// Wartehalte unterwegs (Trassenkonflikt)
 	Waits []WaitTime `json:"waits,omitempty"`
 	// Offset: so weit (m) steht die Zugmitte hinter dem Bezugspunkt der Halte (Straßenbahn: Mitte des
@@ -127,20 +140,33 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	var cells []cell
 	stepStart := make([]int, len(r.Steps)+1)
 	pushed := t.pushedSteps(len(r.Steps), revs) // geschoben: Rangiergeschwindigkeit
+	// Weichen: Fährt der Zug in den bzw. aus dem abzweigenden Strang, gilt dort switchKmh.
+	diverge := make([]bool, len(r.Steps)+1) // diverge[i]: Übergang am Anfang von Schritt i abzweigend
+	for i := 1; i < len(r.Steps); i++ {
+		diverge[i] = g.Diverging(exitEnd(r.Steps[i-1]), entryEnd(r.Steps[i]))
+	}
 	for i, s := range r.Steps {
 		stepStart[i] = len(cells)
 		p := g.Paths[s.Path]
-		limit := p.Maxspeed
-		if limit <= 0 {
-			limit = defaultMaxspeed(p)
-		}
-		if pushed[i] {
-			limit = math.Min(limit, pushVmax)
-		}
-		v := math.Min(vmax, limit/3.6)
 		n := max(1, int(math.Ceil(p.Length/cellLength)))
-		for range n {
-			cells = append(cells, cell{dx: p.Length / float64(n), vlim: v})
+		dx := p.Length / float64(n)
+		for k := range n {
+			at := (float64(k) + 0.5) * dx // Mitte der Zelle in Fahrtrichtung
+			pathAt := at
+			if s.Dir < 0 {
+				pathAt = p.Length - at
+			}
+			limit := p.LimitAt(pathAt, s.Dir)
+			if limit <= 0 {
+				limit = defaultMaxspeed(p)
+			}
+			if pushed[i] {
+				limit = math.Min(limit, pushVmax)
+			}
+			if (diverge[i] && at < switchZone) || (diverge[i+1] && p.Length-at < switchZone) {
+				limit = math.Min(limit, switchKmh)
+			}
+			cells = append(cells, cell{dx: dx, vlim: math.Min(vmax, limit/3.6)})
 		}
 	}
 	stepStart[len(r.Steps)] = len(cells)
@@ -152,6 +178,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	for i, c := range cells {
 		bound[i+1] = bound[i] + c.dx
 	}
+	lengthLimits(cells, bound, t.Length(), off)
 
 	// Stopps: Halte, Richtungswechsel und Wartehalte – an allen steht der Zug.
 	stops := map[int]*stopInfo{}
@@ -199,7 +226,8 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	}
 	slices.Sort(idx)
 
-	prof := Profile{Points: []Point{{0, 0}}, Halts: []HaltTime{{Pos: r.Halts[0]}}, PushStart: t.PushStart && !t.CabBothEnds()}
+	prof := Profile{Points: []Point{{0, 0}}, Halts: []HaltTime{{Pos: r.Halts[0]}}, PushStart: t.PushStart && !t.CabBothEnds(),
+		FlipStart: t.Flipped && t.CabBothEnds()}
 	time, dist := 0.0, 0.0
 	for k := 0; k+1 < len(idx); k++ {
 		if k > 0 {
@@ -305,4 +333,51 @@ func cellTime(dx, v0, v1 float64, t Train) float64 {
 	a, b := math.Max(t.Accel(0), 0.05), t.Decel()
 	vp := math.Sqrt(2 * a * b * dx / (a + b))
 	return vp/a + vp/b
+}
+
+const (
+	switchKmh  = 40.0 // km/h im abzweigenden Strang einer Weiche
+	switchZone = 25.0 // m vor bzw. hinter dem Weichenknoten, in denen das gilt
+)
+
+func exitEnd(s network.Step) network.End {
+	if s.Dir > 0 {
+		return network.End{Path: s.Path, End: 1}
+	}
+	return network.End{Path: s.Path, End: 0}
+}
+
+func entryEnd(s network.Step) network.End {
+	if s.Dir > 0 {
+		return network.End{Path: s.Path, End: 0}
+	}
+	return network.End{Path: s.Path, End: 1}
+}
+
+// lengthLimits: Eine Beschränkung gilt, bis das Zugende sie hinter sich hat – und schon, bevor die
+// Zugspitze sie erreicht. Je Zelle (Bezugspunkt) also das Minimum über alle Zellen, die der Zug dort
+// bedeckt: von der Spitze (Mitte + Länge/2) bis zum Ende (Mitte − Länge/2); die Zugmitte steht off
+// hinter dem Bezugspunkt (Straßenbahn: Mitte des ersten Fahrzeugs). Vorher galt die Beschränkung nur
+// für den Bezugspunkt – ein langer Zug beschleunigte schon mitten im Langsamfahrabschnitt.
+func lengthLimits(cells []cell, bound []float64, length, off float64) {
+	if length <= 0 || len(cells) == 0 {
+		return
+	}
+	orig := make([]float64, len(cells))
+	for i, c := range cells {
+		orig[i] = c.vlim
+	}
+	lo := 0 // erste Zelle, die noch in das Fenster reicht
+	for i := range cells {
+		mid := (bound[i] + bound[i+1]) / 2
+		rear, front := mid-off-length/2, mid-off+length/2
+		for lo < len(cells) && bound[lo+1] <= rear {
+			lo++
+		}
+		v := orig[i]
+		for j := lo; j < len(cells) && bound[j] < front; j++ {
+			v = math.Min(v, orig[j])
+		}
+		cells[i].vlim = v
+	}
 }

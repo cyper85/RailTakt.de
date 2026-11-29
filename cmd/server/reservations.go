@@ -108,6 +108,20 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 	if err != nil {
 		return err
 	}
+	// Neuer Import: Takttrassen vom alten Stand stornieren (erstattet) und neu reservieren
+	if open, err := store.ListReservations(ctx, e.pool, 0, true); err == nil {
+		stale := map[int]bool{}
+		for _, r := range open {
+			if r.NetworkVersion != g.Version {
+				stale[r.ScheduleID] = true
+			}
+		}
+		for sid := range stale {
+			if err := cancelReservations(ctx, e.pool, sid); err != nil {
+				return err
+			}
+		}
+	}
 	var booked []game.Occupation // laufende Fahrten und offene Reservierungen (erst bei Bedarf geladen)
 	all, err := store.ListReservations(ctx, e.pool, 0, false)
 	if err != nil {
@@ -297,7 +311,7 @@ func cancelReservations(ctx context.Context, pool *pgxpool.Pool, scheduleID int)
 		if sum == 0 {
 			return nil
 		}
-		text := fmt.Sprintf("Erstattung: %d Takttrassen storniert (Umlauf geändert)", len(list))
+		text := fmt.Sprintf("Erstattung: %d Takttrassen storniert (Umlauf geändert bzw. neuer Netzstand)", len(list))
 		if err := charge(ctx, tx, playerID, -sum, "reservation", text, nil); err != nil {
 			return err
 		}

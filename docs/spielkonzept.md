@@ -223,6 +223,20 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Einfache Physik:** Anfahren mit min(Haftreibung, Leistung / (Masse · v)), konstante Bremsung,
   Höchstgeschwindigkeit = langsamstes Fahrzeug bzw. Strecke (OSM-`maxspeed`). Steigungen bewusst
   nicht (selten getaggt).
+- ✅ **Streckengeschwindigkeit genauer** (29. 11. 2026, neuer Import):
+  - **Je Abschnitt und Richtung:** Jedes Gleisstück hat einen Geschwindigkeitsverlauf (`net.path.speeds`)
+    aus jedem OSM-Weg – vorher galt die maxspeed des ersten Wegs für das ganze Stück zwischen zwei Weichen
+    (1.783 Gleisstücke haben jetzt mehrere Abschnitte). `maxspeed:forward/backward` zählt in der
+    jeweiligen Richtung (504 Gleisstücke). Neigetechnik (`maxspeed:tilting`) bewusst nicht.
+  - **Ohne Angabe nach Streckenart** (`usage`): Hauptbahn 120, Nebenbahn 80, Museumsbahn 50, Industrie
+    und Militär 40, sonst 100 km/h (vorher pauschal 100; betraf rund 1.590 km Hauptgleis in Thüringen).
+  - **Ganzer Zug:** Eine Beschränkung gilt, bevor die Spitze sie erreicht, bis das Zugende sie verlassen
+    hat (vorher nur für die Zugmitte).
+  - **Weichen:** Im abzweigenden Strang (Übergang mehr als 3° krummer als der gerade Strang derselben
+    Weiche) 40 km/h, je 25 m vor und hinter dem Weichenknoten.
+  - Folge: Fahrzeiten werden länger, Umlaufpläne und Takttrassen werden neu gerechnet (Takttrassen vom
+    alten Netzstand storniert und erstattet). Nach dem Import reichte bei „Erfurt – Rennsteig – Themar“
+    die Zahl der Züge nicht mehr (250 min Umlauf, 2-h-Takt, 2 statt 3 Züge).
 - ✅ **Regeln:** mindestens ein Antrieb; elektrische Züge nur unter Fahrdraht (`electrified=no`
   sperrt, fehlende Angabe nicht); Wenden direkt mit Führerstand an beiden Enden, sonst Lok
   umsetzen – nur in Bahnhofsbereichen – oder schieben (nächster Punkt).
@@ -267,7 +281,12 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Bildleiste** (Kaufübersicht, Zugbildung, Zuglisten) wie auf der Karte: Spitze rechts, jedes Bild zeigt
   mit der rechten Seite in Fahrtrichtung, Steuerwagen und Tender hinten gespiegelt. Vorher lag die Spitze
   links – bei Triebzügen zeigten die Führerstände nach innen (Nov. 2026). Im Editor: ▶ = nach vorne.
-- ❓ Ausrichtung eines Zuges zwischen zwei Fahrten (steht die Lok vorne?) wird noch nicht gespeichert.
+- ✅ **Ausrichtung zwischen zwei Fahrten** (Nov. 2026): Lok-Züge merken sich „geschoben“ (Lok hinten,
+  `push_start`). Züge mit Führerstand an beiden Enden (Wendezug, Triebzug) merken sich „umgedreht“
+  (`flip_start` im Fahrtverlauf): wie die vorige Fahrt begann, je Richtungswechsel unterwegs umgedreht, und
+  noch einmal, wenn der Zug im selben Bahnhof in die Gegenrichtung abfährt (Fahrtrichtung bei Ankunft
+  gegen Abfahrt, auch von einem anderen Gleis). So fährt ein Wendezug nach dem Wenden mit dem Steuerwagen
+  voraus – vorher stand bei jeder neuen Fahrt wieder die Lok vorn. Nur Darstellung.
 - ❓ Prüfung der Bahnsteiglänge (passt der Zug an den Bahnsteig?).
 
 ## 5. Spielablauf

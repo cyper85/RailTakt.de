@@ -24,12 +24,13 @@ type Path struct {
 	From, To    int64
 	Length      float64
 	Service     string
-	Railway     string  // rail, light_rail, tram, narrow_gauge
-	Gauge       string  // z. B. "1435", "1000" oder "1435;1000"
-	Maxspeed    float64 // km/h aus OSM, 0 = unbekannt
-	Electrified string  // OSM electrified: contact_line, rail, no, … (leer = unbekannt)
-	Usage       string  // OSM usage: main, branch, industrial, tourism, … (leer = unbekannt)
-	Name        string  // Streckenname aus OSM (für Meldungen)
+	Railway     string     // rail, light_rail, tram, narrow_gauge
+	Gauge       string     // z. B. "1435", "1000" oder "1435;1000"
+	Maxspeed    float64    // km/h aus OSM, 0 = unbekannt
+	Speeds      []SpeedSeg // Höchstgeschwindigkeit je Abschnitt und Richtung (siehe LimitAt)
+	Electrified string     // OSM electrified: contact_line, rail, no, … (leer = unbekannt)
+	Usage       string     // OSM usage: main, branch, industrial, tourism, … (leer = unbekannt)
+	Name        string     // Streckenname aus OSM (für Meldungen)
 	NodeIDs     []int64
 	Coords      [][2]float64 // [lon, lat] je Node
 }
@@ -62,8 +63,9 @@ type Stop struct {
 
 // Transition ist ein erlaubter Übergang zwischen zwei Pfad-Enden.
 type Transition struct {
-	Node int64
-	A, B End
+	Node  int64
+	A, B  End
+	Angle float64 // Winkel zwischen den beiden Gleisen am Knoten (180° = gerade durch; 0 = unbekannt)
 }
 
 // Graph ist das Netz einer bestimmten Importversion.
@@ -73,9 +75,10 @@ type Graph struct {
 	Paths       map[int]*Path
 	Stops       []*Stop
 	Zones       map[int]*Zone
-	Stations    map[int]*Station // nur aus Load; in Tests ggf. leer
-	trans       map[End][]End    // von einem Pfad-Ende erreichbare Pfad-Enden
-	nodeEnds    map[int64][]End  // Pfad-Enden je Knoten
+	Stations    map[int]*Station   // nur aus Load; in Tests ggf. leer
+	trans       map[End][]End      // von einem Pfad-Ende erreichbare Pfad-Enden
+	angle       map[[2]End]float64 // Winkel je Übergang (beide Richtungen)
+	nodeEnds    map[int64][]End    // Pfad-Enden je Knoten
 	stopsByNode map[int64]*Stop
 	zoneOfNode  map[int64]*Zone
 	blocksOnce  sync.Once
@@ -93,6 +96,7 @@ func New(version string, nodes []*Node, paths []*Path, transitions []Transition,
 		Zones:       make(map[int]*Zone, len(zones)),
 		Stations:    make(map[int]*Station),
 		trans:       make(map[End][]End),
+		angle:       make(map[[2]End]float64),
 		nodeEnds:    make(map[int64][]End),
 		stopsByNode: make(map[int64]*Stop, len(stops)),
 		zoneOfNode:  make(map[int64]*Zone),
@@ -114,6 +118,9 @@ func New(version string, nodes []*Node, paths []*Path, transitions []Transition,
 	for _, t := range transitions {
 		g.trans[t.A] = append(g.trans[t.A], t.B)
 		g.trans[t.B] = append(g.trans[t.B], t.A)
+		if t.Angle > 0 {
+			g.angle[[2]End{t.A, t.B}], g.angle[[2]End{t.B, t.A}] = t.Angle, t.Angle
+		}
 	}
 	for _, s := range stops {
 		g.stopsByNode[s.Node] = s
@@ -145,24 +152,35 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 	}
 
 	var paths []*Path
+	// Geschwindigkeitsabschnitte gibt es erst seit Nov. 2026 (ältere Importe: nur maxspeed)
+	speedsCol := "'[]'::jsonb"
+	var hasSpeeds bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'net' AND table_name = 'path' AND column_name = 'speeds')`).Scan(&hasSpeeds); err == nil && hasSpeeds {
+		speedsCol = "coalesce(speeds, '[]'::jsonb)"
+	}
 	rows, err = pool.Query(ctx, `
 		SELECT id, from_node, to_node, length_m, coalesce(service, ''), railway, coalesce(gauge, ''), coalesce(maxspeed, ''), coalesce(electrified, ''), coalesce(name, ''), coalesce(usage, ''),
-		       node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates'
+		       node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates',
+		       `+speedsCol+`
 		FROM net.path`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		p := &Path{}
-		var coords []byte
+		var coords, speeds []byte
 		var maxspeed string
-		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Name, &p.Usage, &p.NodeIDs, &coords); err != nil {
+		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Name, &p.Usage, &p.NodeIDs, &coords, &speeds); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(coords, &p.Coords); err != nil {
 			return nil, err
 		}
 		p.Maxspeed = ParseMaxspeed(maxspeed)
+		if string(speeds) != "null" {
+			_ = json.Unmarshal(speeds, &p.Speeds)
+		}
 		paths = append(paths, p)
 	}
 	if err := rows.Err(); err != nil {
@@ -170,13 +188,13 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 	}
 
 	var transitions []Transition
-	rows, err = pool.Query(ctx, `SELECT node_id, path_a, end_a, path_b, end_b FROM net.transition`)
+	rows, err = pool.Query(ctx, `SELECT node_id, path_a, end_a, path_b, end_b, angle FROM net.transition`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var t Transition
-		if err := rows.Scan(&t.Node, &t.A.Path, &t.A.End, &t.B.Path, &t.B.End); err != nil {
+		if err := rows.Scan(&t.Node, &t.A.Path, &t.A.End, &t.B.Path, &t.B.End, &t.Angle); err != nil {
 			return nil, err
 		}
 		transitions = append(transitions, t)

@@ -275,7 +275,8 @@ function orderAt(units: UnitType[], prof: Profile, k: number, d: number): { orde
     order = [...locos, ...order.filter((i) => units[i].kind !== 'loco')];
   };
   if (cabBothEnds) {
-    if (k % 2 === 1) reverse();
+    // Wendezug bzw. Triebzug: umgedreht, wenn er so ankam bzw. am Start gewendet hat (Steuerwagen vorn)
+    if (!!prof.flip_start !== (k % 2 === 1)) reverse();
   } else {
     const legacy = !('arounds' in prof);
     if (prof.push_start) reverse(); // Lok hinten

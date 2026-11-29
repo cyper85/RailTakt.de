@@ -27,7 +27,8 @@ CREATE TABLE net.path (
     length_m    double precision NOT NULL,
     osm_ways    bigint[] NOT NULL,
     node_ids    bigint[] NOT NULL,           -- alle Nodes entlang des Pfades (für stabile Verankerung von Zugläufen)
-    geom        geometry(LineString, 4326) NOT NULL
+    geom        geometry(LineString, 4326) NOT NULL,
+    speeds      jsonb                        -- Höchstgeschwindigkeit je Abschnitt und Richtung (network.SpeedSeg)
 );
 
 -- Erlaubte Übergänge an einem Knoten (in beide Richtungen befahrbar).

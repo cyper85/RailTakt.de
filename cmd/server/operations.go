@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -47,6 +48,11 @@ func loadActive(g *network.Graph, runs []*store.Run) []*activeRun {
 			continue
 		}
 		train.PushStart = r.PushStart
+		var flip struct {
+			FlipStart bool `json:"flip_start"`
+		}
+		_ = json.Unmarshal(r.Profile, &flip)
+		train.Flipped = flip.FlipStart // Wendezug umgedreht – bleibt bei jeder Neuplanung
 		revs, err := train.Check(g, r.Route)
 		if err != nil {
 			continue

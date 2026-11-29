@@ -8,6 +8,7 @@ import (
 
 	"trainsimulator/internal/demand"
 	"trainsimulator/internal/geo"
+	"trainsimulator/internal/network"
 	"trainsimulator/internal/osmdata"
 )
 
@@ -92,6 +93,7 @@ type Path struct {
 	Length   float64
 	Attrs    TrackAttrs
 	WayIDs   []int64
+	Speeds   []network.SpeedSeg // Höchstgeschwindigkeit je Abschnitt und Richtung (aus jedem OSM-Way)
 
 	segWays    []*osmdata.Way // OSM-Way des Abschnitts i → i+1
 	segForward []bool         // läuft der Abschnitt in Richtung des OSM-Ways?

@@ -16,6 +16,9 @@ type Train struct {
 	// PushStart: Der Zug beginnt geschoben (Lok hinten) – so stand er nach dem vorigen Zuglauf
 	// (z. B. in ein Anschlussgleis hineingeschoben). Siehe push.go.
 	PushStart bool
+	// Flipped: Zug mit Führerstand an beiden Enden (Triebzug, Wendezug) steht umgekehrt – das hintere
+	// Ende (Steuerwagen) fährt vorn, z. B. nach dem Wenden am Ende des vorigen Zuglaufs. Nur Darstellung.
+	Flipped bool
 }
 
 // Höchstlänge je Verkehrsart (m) – längere Züge passen in kaum einen Bahnhof.
@@ -304,4 +307,19 @@ func checkCoupling(units []UnitType) error {
 		return fmt.Errorf("höchstens %d Beiwagen in einem Zug", rule.MaxCars)
 	}
 	return nil
+}
+
+// EndFlipped: Steht der Zug mit Führerstand an beiden Enden nach dem Zuglauf umgedreht? Jeder
+// Richtungswechsel unterwegs (nicht nur Umsetzen) dreht ihn um.
+func (t Train) EndFlipped(revs []Reversal) bool {
+	if !t.CabBothEnds() {
+		return false
+	}
+	f := t.Flipped
+	for _, r := range revs {
+		if !r.InPlace {
+			f = !f
+		}
+	}
+	return f
 }

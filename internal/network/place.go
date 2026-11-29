@@ -76,3 +76,31 @@ func ParseMaxspeed(s string) float64 {
 	}
 	return v * factor
 }
+
+// SpeedSeg: Höchstgeschwindigkeit auf einem Teil eines Gleisstücks, ab From (m vom Anfang) bis zum
+// nächsten Abschnitt – je Fahrtrichtung (Fwd in Pfadrichtung, Bwd dagegen; km/h, 0 = unbekannt).
+// Aus maxspeed bzw. maxspeed:forward/backward jedes OSM-Wegs.
+type SpeedSeg struct {
+	From float64 `json:"f"`
+	Fwd  float64 `json:"a,omitempty"`
+	Bwd  float64 `json:"b,omitempty"`
+}
+
+// LimitAt: Höchstgeschwindigkeit (km/h, 0 = unbekannt) an der Stelle offset (m ab Pfadanfang) in
+// Fahrtrichtung dir (+1 in Pfadrichtung). Ohne Abschnitte (älterer Import) gilt Maxspeed.
+func (p *Path) LimitAt(offset float64, dir int) float64 {
+	if len(p.Speeds) == 0 {
+		return p.Maxspeed
+	}
+	seg := p.Speeds[0]
+	for _, s := range p.Speeds[1:] {
+		if s.From > offset {
+			break
+		}
+		seg = s
+	}
+	if dir < 0 {
+		return seg.Bwd
+	}
+	return seg.Fwd
+}

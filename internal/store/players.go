@@ -309,19 +309,19 @@ func cargoCap(m map[string]int) []byte {
 
 // LastRunOf liefert die letzte angekommene Fahrt eines Fahrzeugs (Fahrweg, ob sie geschoben begann,
 // Importstand) – daraus folgt, an welchem Zugende die Lok jetzt steht. ok = false: keine.
-func LastRunOf(ctx context.Context, db Querier, vehicleID int) (r network.Route, pushStart bool, version string, ok bool, err error) {
+func LastRunOf(ctx context.Context, db Querier, vehicleID int) (r network.Route, pushStart, flipStart bool, version string, ok bool, err error) {
 	var steps, halts []byte
 	err = db.QueryRow(ctx, `
-		SELECT steps, halts, push_start, network_version FROM game.run
-		WHERE vehicle_id = $1 AND status = 'arrived' ORDER BY id DESC LIMIT 1`, vehicleID).Scan(&steps, &halts, &pushStart, &version)
+		SELECT steps, halts, push_start, coalesce((profile->>'flip_start')::boolean, false), network_version FROM game.run
+		WHERE vehicle_id = $1 AND status = 'arrived' ORDER BY id DESC LIMIT 1`, vehicleID).Scan(&steps, &halts, &pushStart, &flipStart, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return r, false, "", false, nil
+		return r, false, false, "", false, nil
 	}
 	if err != nil {
-		return r, false, "", false, err
+		return r, false, false, "", false, err
 	}
 	if err := unmarshalAll(steps, &r.Steps, halts, &r.Halts); err != nil {
-		return r, false, "", false, err
+		return r, false, false, "", false, err
 	}
-	return r, pushStart, version, true, nil
+	return r, pushStart, flipStart, version, true, nil
 }
