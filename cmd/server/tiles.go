@@ -1,0 +1,90 @@
+package main
+
+// Vektorkacheln (Mapbox Vector Tiles) für das Kartennetz: Gleise (Ebene „paths“) und Haltepositionen
+// (Ebene „stops“) direkt aus PostGIS. Die Karte lädt nur, was sichtbar ist – vorher lud das Frontend
+// das ganze Netz als GeoJSON, und MapLibre hielt davon einen Kachelindex für alle Zoomstufen im
+// Speicher (Thüringen: Tab-Prozess knapp 470 MB, Deutschland 140 MB Geometrie).
+//
+// Die URL enthält den Importstand: Kacheln ändern sich nur mit einem Import, Browser und Server
+// dürfen sie also unbegrenzt zwischenspeichern.
+
+import (
+	"net/http"
+	"strconv"
+	"sync"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	tileStopsMinZoom   = 10 // Haltepositionen erst ab hier (wie die Kartenebenen)
+	tileServiceMinZoom = 10 // Nebengleise (Abstell-, Anschluss-, Rangiergleise) erst ab hier
+	tileCacheMax       = 4000
+)
+
+var tileCache = struct {
+	sync.Mutex
+	version string
+	m       map[string][]byte
+}{m: map[string][]byte{}}
+
+const tileSQL = `
+WITH env AS (
+  SELECT ST_TileEnvelope($1, $2, $3) AS e,
+         ST_Transform(ST_TileEnvelope($1, $2, $3, margin => 0.0625), 4326) AS q),
+p AS (
+  SELECT ST_AsMVTGeom(ST_Transform(t.geom, 3857), env.e, 4096, 64, true) AS geom,
+         t.railway, coalesce(t.service, '') AS service
+  FROM net.path t, env
+  WHERE t.geom && env.q AND ($1 >= $4 OR coalesce(t.service, '') = '')),
+s AS (
+  SELECT ST_AsMVTGeom(ST_Transform(t.geom, 3857), env.e, 4096, 16, true) AS geom,
+         t.node_id AS node, t.station_id AS station, coalesce(t.track_ref, '') AS track,
+         t.source = 'freight' AS freight
+  FROM net.stop_position t, env
+  WHERE $1 >= $5 AND t.geom && env.q)
+SELECT coalesce((SELECT ST_AsMVT(p, 'paths', 4096, 'geom') FROM p WHERE p.geom IS NOT NULL), ''::bytea)
+    || coalesce((SELECT ST_AsMVT(s, 'stops', 4096, 'geom') FROM s WHERE s.geom IS NOT NULL), ''::bytea)`
+
+func registerTileAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
+	mux.HandleFunc("GET /api/tiles/{version}/{z}/{x}/{y}", func(w http.ResponseWriter, r *http.Request) {
+		z, err1 := strconv.Atoi(r.PathValue("z"))
+		x, err2 := strconv.Atoi(r.PathValue("x"))
+		y, err3 := strconv.Atoi(r.PathValue("y"))
+		if err1 != nil || err2 != nil || err3 != nil || z < 0 || z > 22 || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
+			http.NotFound(w, r)
+			return
+		}
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		key := r.PathValue("z") + "/" + r.PathValue("x") + "/" + r.PathValue("y")
+		tileCache.Lock()
+		if tileCache.version != g.Version { // neuer Import: alte Kacheln verwerfen
+			tileCache.version, tileCache.m = g.Version, map[string][]byte{}
+		}
+		tile, ok := tileCache.m[key]
+		tileCache.Unlock()
+		if !ok {
+			if err := pool.QueryRow(r.Context(), tileSQL, z, x, y, tileServiceMinZoom, tileStopsMinZoom).Scan(&tile); err != nil {
+				serverError(w, err)
+				return
+			}
+			tileCache.Lock()
+			if len(tileCache.m) >= tileCacheMax {
+				tileCache.m = map[string][]byte{} // einfach leeren – Kacheln sind schnell neu gerechnet
+			}
+			tileCache.m[key] = tile
+			tileCache.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/vnd.mapbox-vector-tile")
+		if r.PathValue("version") == g.Version {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache") // veralteter Stand in der URL: nicht festhalten
+		}
+		_, _ = w.Write(tile)
+	})
+}

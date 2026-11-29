@@ -157,3 +157,26 @@ func TestReplanRunsStandoffOnlyInvolved(t *testing.T) {
 		}
 	}
 }
+
+// Wartehalt auf eine Fahrt, die nicht mehr unterwegs ist: noch nicht abgewartet → neu planen;
+// schon vorbei oder Grund noch da → nichts tun.
+func TestStaleWaitPending(t *testing.T) {
+	g := lineNet(true)
+	a := testRun(t, g, 1, routeWE, 0, []game.Wait{{D: 2000, Seconds: 600, By: 7}, {D: 2000, Seconds: 300, By: 8}})
+	var arr float64
+	for _, pw := range a.prof.Waits {
+		if math.Abs(pw.D-2000) <= 15 {
+			arr = pw.Arr
+		}
+	}
+	gone7 := func(by int) bool { return by == 7 }
+	if !staleWaitPending(a, arr+100, gone7) {
+		t.Error("Wartehalt auf eine angekommene Fahrt läuft noch – sollte neu geplant werden")
+	}
+	if staleWaitPending(a, arr+700, gone7) {
+		t.Error("Wartehalt auf Fahrt 7 ist schon vorbei – nichts zu tun")
+	}
+	if staleWaitPending(a, arr+100, func(int) bool { return false }) {
+		t.Error("Grund noch da – nichts zu tun")
+	}
+}

@@ -100,6 +100,25 @@ func (e *economy) operations(ctx context.Context) error {
 		relaxWaits(g, active, now)
 		replan, e.relaxed = true, true
 	}
+	// Wartehalte, deren Grund weg ist (die Fahrt, auf die gewartet wird, ist angekommen oder
+	// abgeschleppt; die Takttrasse ist verbraucht oder verfallen): diesen Zug neu planen.
+	if open, err := store.ListReservations(ctx, e.pool, 0, true); err == nil {
+		running, reserved := map[int]bool{}, map[int]bool{}
+		for _, a := range active {
+			running[a.run.ID] = true
+		}
+		for _, r := range open {
+			reserved[r.ID] = true
+		}
+		gone := func(by int) bool { return (by > 0 && !running[by]) || (by < 0 && !reserved[-by]) }
+		nowGame := game.GameTime(now)
+		for _, a := range active {
+			if a.run.BrokenSince == nil && staleWaitPending(a, nowGame, gone) {
+				relaxWaits(g, []*activeRun{a}, now)
+				replan = true
+			}
+		}
+	}
 	for _, a := range active {
 		r := a.run
 		if r.BreakdownD == nil || r.BrokenSince != nil {
@@ -280,6 +299,7 @@ func (e *economy) fixRun(ctx context.Context, runID int) error {
 		if err := store.MarkFixed(ctx, e.pool, r.ID); err != nil {
 			return err
 		}
+		r.BrokenSince, r.BrokenAtD = nil, nil // fährt wieder – sonst ließe relaxWaits ihn aus (seine alten Wartehalte blieben)
 	}
 	relaxWaits(g, active, now)
 	e.replanAll(ctx, g, active, now)
@@ -407,4 +427,25 @@ func blockadeVictim(involved []*activeRun) *activeRun {
 		}
 	}
 	return victim
+}
+
+// staleWaitPending: Hat die Fahrt einen Wartehalt, der noch nicht abgewartet ist, dessen Grund aber
+// weg ist (gone)? Mehrere Wartehalte an derselben Stelle laufen nacheinander ab (wie in relaxWaits).
+func staleWaitPending(a *activeRun, nowGame float64, gone func(by int) bool) bool {
+	t := nowGame - a.start
+	stacked := map[int]float64{}
+	for _, w := range a.run.Waits {
+		arr, found := 0.0, false
+		for i, pw := range a.prof.Waits {
+			if math.Abs(pw.D-w.D) <= 15 {
+				arr, found = pw.Arr+stacked[i], true
+				stacked[i] += w.Seconds
+				break
+			}
+		}
+		if found && w.By != 0 && gone(w.By) && arr+w.Seconds > t {
+			return true
+		}
+	}
+	return false
 }

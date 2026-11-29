@@ -19,7 +19,6 @@ export interface PathInfo {
   railway: string;
   service: string | null;
   name: string | null;
-  coords: LngLat[];
 }
 
 export interface StopInfo {
@@ -39,12 +38,14 @@ interface End {
 interface NodeInfo {
   kind: string;
   canReverse: boolean;
+  coord: LngLat;
 }
 
 /** Antwort von /api/graph */
 export interface GraphJSON {
   version: string;
-  nodes: [number, string, boolean][];
+  nodes: [number, string, boolean, number, number][]; // id, Art, Wenden erlaubt, Länge, Breite
+  paths: [number, number, number, number, string, string, string][]; // id, von, nach, Länge, Art, Nebengleis, Name
   transitions: [number, number, 0 | 1, number, 0 | 1][];
   zones: [number, string, number[], number[]][] | null;
 }
@@ -74,20 +75,27 @@ export class Graph {
   private readonly stopsByNode = new Map<number, StopInfo>();
   private readonly zoneOfNode = new Map<number, Zone>();
 
-  constructor(paths: PathInfo[], stops: StopInfo[], graph: GraphJSON) {
+  // Geometrie bei Bedarf (POST /api/paths/geom), kompakt [lon, lat, lon, lat, …] und begrenzt –
+  // beim Start lädt das Frontend nur die Topologie (Speicher, siehe Abschnitt 11a der Doku).
+  private readonly geom = new Map<number, Float64Array>();
+  private readonly loading = new Map<number, Promise<void>>();
+  static readonly geomMax = 40000;
+
+  constructor(stops: StopInfo[], graph: GraphJSON) {
     for (const [id, name, nodes, zonePaths] of graph.zones ?? []) {
       const z: Zone = { id, name, nodes: new Set(nodes), paths: new Set(zonePaths) };
       for (const n of nodes) this.zoneOfNode.set(n, z);
     }
     this.version = graph.version;
     this.stops = stops;
-    for (const p of paths) {
-      this.paths.set(p.id, p);
+    for (const [id, from, to, length, railway, service, name] of graph.paths) {
+      const p: PathInfo = { id, from, to, length, railway, service: service || null, name: name || null };
+      this.paths.set(id, p);
       this.addEnd(p.from, { path: p.id, end: 0 });
       this.addEnd(p.to, { path: p.id, end: 1 });
     }
-    for (const [id, kind, canReverse] of graph.nodes) {
-      this.nodes.set(id, { kind, canReverse });
+    for (const [id, kind, canReverse, lon, lat] of graph.nodes) {
+      this.nodes.set(id, { kind, canReverse, coord: [lon, lat] });
     }
     for (const [, pa, ea, pb, eb] of graph.transitions) {
       this.addTransition({ path: pa, end: ea }, { path: pb, end: eb });
@@ -144,10 +152,67 @@ export class Graph {
     return this.stopsByNode.get(node);
   }
 
-  /** Koordinaten eines Schritts in Fahrtrichtung. */
+  /** Lage eines Knotens. */
+  nodeCoord(node: number): LngLat {
+    return this.nodes.get(node)?.coord ?? [0, 0];
+  }
+
+  /** Koordinaten eines Schritts in Fahrtrichtung – ohne geladene Geometrie die Gerade zwischen den Knoten. */
   coords(s: Step): LngLat[] {
-    const c = this.path(s.path).coords;
-    return s.dir > 0 ? c : [...c].reverse();
+    const p = this.path(s.path);
+    const g = this.geom.get(s.path);
+    let c: LngLat[];
+    if (g) {
+      c = [];
+      for (let i = 0; i + 1 < g.length; i += 2) c.push([g[i], g[i + 1]]);
+    } else {
+      c = [this.nodeCoord(p.from), this.nodeCoord(p.to)];
+    }
+    return s.dir > 0 ? c : c.reverse();
+  }
+
+  /** Ist die Geometrie dieser Schritte schon geladen? */
+  hasGeometry(steps: Step[]): boolean {
+    return steps.every((s) => this.geom.has(s.path));
+  }
+
+  /**
+   * Lädt die Geometrie der Schritte nach (gebündelt, Doppelte nur einmal). Liefert true, wenn etwas
+   * Neues da ist – dann neu zeichnen.
+   */
+  async ensureGeometry(steps: Step[]): Promise<boolean> {
+    const missing = [...new Set(steps.map((s) => s.path))].filter((id) => !this.geom.has(id) && this.paths.has(id));
+    if (!missing.length) return false;
+    const todo = missing.filter((id) => !this.loading.has(id));
+    for (let i = 0; i < todo.length; i += 5000) {
+      const ids = todo.slice(i, i + 5000);
+      const req = fetch('/api/paths/geom', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      })
+        .then((r) => (r.ok ? r.json() : {}))
+        .then((data: Record<string, number[]>) => {
+          for (const [id, flat] of Object.entries(data)) this.remember(Number(id), Float64Array.from(flat));
+        })
+        .catch(() => undefined)
+        .finally(() => ids.forEach((id) => this.loading.delete(id)));
+      ids.forEach((id) => this.loading.set(id, req));
+    }
+    await Promise.all(missing.map((id) => this.loading.get(id)));
+    return missing.some((id) => this.geom.has(id)); // nur bei Erfolg neu zeichnen (sonst Endlosschleife bei Fehlern)
+  }
+
+  private remember(id: number, g: Float64Array) {
+    this.geom.delete(id);
+    this.geom.set(id, g);
+    if (this.geom.size > Graph.geomMax) {
+      // die am längsten nicht geladenen zuerst verwerfen (Map hält die Einfügereihenfolge)
+      for (const old of this.geom.keys()) {
+        this.geom.delete(old);
+        if (this.geom.size <= Graph.geomMax * 0.9) break;
+      }
+    }
   }
 
   /** Linienzug über mehrere Schritte (doppelte Knotenpunkte entfernt). */
@@ -198,9 +263,7 @@ export class Graph {
 
   /** Kürzester Weg zu jeder erreichbaren Ausfahrt (inklusive Ausfahrtsschritt). */
   zoneExits(z: Zone, starts: Step[]): { exit: Step; path: Step[] }[] {
-    const res = this.zoneSearch(starts, (s) =>
-      this.isExit(z, s) ? [true, false] : [false, z.paths.has(s.path)],
-    );
+    const res = this.zoneSearch(starts, (s) => (this.isExit(z, s) ? [true, false] : [false, z.paths.has(s.path)]));
     return [...res.values()].map((path) => ({ exit: path[path.length - 1], path }));
   }
 
@@ -272,7 +335,7 @@ class MinHeap<T> {
   push(x: T) {
     const a = this.items;
     a.push(x);
-    for (let i = a.length - 1; i > 0; ) {
+    for (let i = a.length - 1; i > 0;) {
       const p = (i - 1) >> 1;
       if (this.cmp(a[i], a[p]) >= 0) break;
       [a[i], a[p]] = [a[p], a[i]];
@@ -286,7 +349,7 @@ class MinHeap<T> {
     const last = a.pop();
     if (a.length && last !== undefined) {
       a[0] = last;
-      for (let i = 0; ; ) {
+      for (let i = 0; ;) {
         const l = 2 * i + 1;
         const r = l + 1;
         let m = i;

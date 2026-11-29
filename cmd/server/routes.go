@@ -53,12 +53,38 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		err := pool.QueryRow(r.Context(), `
 			SELECT json_build_object(
 			  'version', (SELECT value::text FROM net.import_meta WHERE key = 'imported_at'),
-			  'nodes', (SELECT json_agg(json_build_array(id, kind, can_reverse)) FROM net.node),
+			  'nodes', (SELECT json_agg(json_build_array(id, kind, can_reverse, round(ST_X(geom)::numeric, 6), round(ST_Y(geom)::numeric, 6))) FROM net.node),
+			  -- Gleisstücke ohne Geometrie (die holt das Frontend bei Bedarf: POST /api/paths/geom)
+			  'paths', (SELECT json_agg(json_build_array(id, from_node, to_node, round(length_m::numeric, 1), railway, coalesce(service, ''), coalesce(name, ''))) FROM net.path),
 			  'transitions', (SELECT json_agg(json_build_array(node_id, path_a, end_a, path_b, end_b)) FROM net.transition),
 			  'zones', (SELECT json_agg(json_build_array(z.id, z.name,
 			      (SELECT json_agg(node_id) FROM net.zone_node WHERE zone_id = z.id),
 			      (SELECT json_agg(path_id) FROM net.zone_path WHERE zone_id = z.id))) FROM net.zone z))`,
 		).Scan(&body)
+		writeRaw(w, body, err)
+	})
+
+	// Geometrie von Gleisstücken bei Bedarf (Planer, Zugläufe, fahrende Züge) – das Frontend lädt beim
+	// Start nur die Topologie. Antwort: {"id": [lon, lat, lon, lat, …], …}
+	mux.HandleFunc("POST /api/paths/geom", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			IDs []int `json:"ids"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if len(req.IDs) > 10000 {
+			clientError(w, "höchstens 10.000 Gleisstücke je Abruf")
+			return
+		}
+		var body []byte
+		err := pool.QueryRow(r.Context(), `
+			SELECT coalesce(json_object_agg(id, (
+			  SELECT json_agg(v ORDER BY i) FROM (
+			    SELECT (d.path[1] - 1) * 2 + 1 AS i, round(ST_X(d.geom)::numeric, 6) AS v FROM ST_DumpPoints(geom) d
+			    UNION ALL
+			    SELECT (d.path[1] - 1) * 2 + 2, round(ST_Y(d.geom)::numeric, 6) FROM ST_DumpPoints(geom) d) c)), '{}')
+			FROM net.path WHERE id = ANY($1)`, req.IDs).Scan(&body)
 		writeRaw(w, body, err)
 	})
 

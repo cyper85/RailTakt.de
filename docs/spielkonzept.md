@@ -785,6 +785,11 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
     Reservierung einer Taktfahrt (frei, verschoben nach Wartezeit, vorhandene/verfallene, Vorlauf),
     eigene Takttrassen kein Hindernis, Stationen der Achse, Kreuzungshalte, Zweigleisigkeit,
     Wartezeiten in der Umlaufkette, Gleiswahl beim Planen.
+  - ✅ **Wartehalte ohne Grund** (29. 11. 2026): Zeigt ein noch nicht abgewarteter Wartehalt auf eine Fahrt,
+    die angekommen oder abgeschleppt ist, oder auf eine verbrauchte/verfallene Takttrasse, wird der Zug im
+    nächsten Takt neu geplant (vorher wartete z. B. ein entstörter Zug fast 2 Stunden auf einen längst
+    angekommenen RE). Beim Entstören gilt der Zug sofort als fahrbereit – vorher übersprang das Aufräumen
+    ausgerechnet ihn.
   - **Nach dem Serverstart** werden Wartehalte einmal zurückgenommen und neu geplant (räumt Gestapeltes
     auf). Mehrere Wartehalte an derselben Stelle zählen dabei nacheinander (vorher galten sie fälschlich
     alle als schon abgewartet).
@@ -1013,6 +1018,28 @@ Flächen, Güterkunden und Busse; das Spiel blieb unberührt).
   laden) – für einen Deutschland-Server braucht die Karte Kacheln bzw. Laden nur des sichtbaren
   Ausschnitts. Der Import braucht schon ohne Zusatzdaten 4,4 GB; Gebäude und Flächen für Deutschland
   sind noch nicht gemessen (Stufe 2).
+
+**Frontend-Speicher (29. 11. 2026)** – gemessen im Browser (Chrome, Spieler mit 58 Zügen, Thüringen):
+
+| | Tab-Prozess | JavaScript Hauptthread |
+|---|---|---|
+| vorher (GeoJSON-Netz, Geometrie im Planer) | 467 MB | 50 MB |
+| ✅ Stufe 1: Kartennetz als Vektorkacheln | 338 MB | 50 MB |
+| ✅ Stufe 2: Planungsnetz ohne Geometrie | 333 MB | 38 MB |
+| zum Vergleich: leere Seite / nur Hintergrundkarte | 74 / 130 MB | – |
+
+- ✅ **Stufe 1 – Vektorkacheln** (`cmd/server/tiles.go`): `/api/tiles/{Importstand}/{z}/{x}/{y}` aus PostGIS
+  (`ST_AsMVT`, Ebenen „paths“ und „stops“; Nebengleise und Haltepositionen erst ab Zoom 10), im Server
+  zwischengespeichert, im Browser unbegrenzt (Importstand in der URL). Vorher hielt MapLibre für die
+  GeoJSON-Quelle einen Kachelindex des ganzen Netzes für alle Zoomstufen im Speicher.
+- ✅ **Stufe 2 – Geometrie bei Bedarf:** `/api/graph` liefert Gleisstücke ohne Geometrie und die
+  Knotenkoordinaten; die Geometrie holt das Frontend gebündelt über `POST /api/paths/geom` (fahrende Züge
+  vor dem Zeichnen, Planer und gezeigter Zuglauf im Hintergrund – bis dahin Geraden zwischen den Knoten),
+  kompakt als Zahlenreihen, höchstens 40.000 Gleisstücke.
+- **Stufe 3 – kompakte Topologie** (offen): Für Thüringen nicht nötig. Für Deutschland braucht der
+  Hauptthread 182 MB (Tab 492 MB), fast alles Topologie (247.000 Gleisstücke, 205.000 Knoten, 280.000
+  Übergänge als Einzelobjekte, eine halbe Million Schlüssel-Strings) – dort typisierte Arrays bzw.
+  Wegsuche auf dem Server.
 
 ## 12. Fahrplan der Entwicklung
 

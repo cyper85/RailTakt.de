@@ -115,6 +115,7 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 	if _, err := tx.Exec(ctx, `
 		CREATE INDEX ON net.path USING gist (geom);
 		CREATE INDEX ON net.node USING gist (geom);
+		CREATE INDEX ON net.stop_position USING gist (geom); -- Vektorkacheln
 		CREATE INDEX ON net.transition (node_id);
 		CREATE INDEX ON net.signal (path_id);
 		CREATE INDEX ON net.stop_position (station_id);

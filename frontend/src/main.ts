@@ -307,7 +307,7 @@ Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve)
 
 async function loadNetworkData() {
   const net = await api.loadNetwork();
-  graph = new Graph(net.paths, net.stops, net.graph);
+  graph = new Graph(net.stops, net.graph);
   planner = new Planner(graph);
   live = new LiveTrains(graph);
 }
@@ -347,6 +347,8 @@ async function refreshRuns() {
     api.loadWaiting().catch(() => null),
     api.loadFreightCustomers().catch(() => null),
   ]);
+  // Geometrie der fahrenden Züge vorher laden (der Zug fährt die echte Linie, nicht die Gerade)
+  await graph.ensureGeometry(res.runs.flatMap((r) => r.route.steps));
   live.update(res.runs, res.server_time, res.game_speed);
   if (freight && overlay) {
     overlay.freight = !unlocked('freight') ? [] : freight.filter((c) => c.waiting >= 1).map((c) => ({ coord: [c.lon, c.lat] as LngLat, n: c.waiting }));
@@ -477,25 +479,12 @@ async function poll() {
 function addLayers() {
   const fc = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features });
 
+  // Kartennetz als Vektorkacheln vom Server (Ebenen „paths“ und „stops“): Die Karte lädt nur, was
+  // sichtbar ist (vorher das ganze Netz als GeoJSON – MapLibre hielt dafür viel Speicher).
   map.addSource('network', {
-    type: 'geojson',
-    data: fc(
-      [...graph.paths.values()].map((p) => ({
-        type: 'Feature',
-        geometry: { type: 'LineString', coordinates: p.coords },
-        properties: { railway: p.railway, service: p.service ?? '' },
-      })),
-    ),
-  });
-  map.addSource('stops', {
-    type: 'geojson',
-    data: fc(
-      graph.stops.map((s) => ({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: s.coord },
-        properties: { node: s.node, station: s.station, track: s.trackRef ?? '', freight: s.source === 'freight' },
-      })),
-    ),
+    type: 'vector',
+    tiles: [`${location.origin}/api/tiles/${encodeURIComponent(graph.version)}/{z}/{x}/{y}`],
+    maxzoom: 14,
   });
   for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes']) {
     map.addSource(id, { type: 'geojson', data: fc([]) });
@@ -503,11 +492,11 @@ function addLayers() {
 
   const railColor = ['match', ['get', 'railway'], ...Object.entries(RAILWAY_COLORS).flat(), '#000'] as any;
   map.addLayer({
-    id: 'net-service', type: 'line', source: 'network', filter: ['!=', ['get', 'service'], ''],
+    id: 'net-service', type: 'line', source: 'network', 'source-layer': 'paths', filter: ['!=', ['get', 'service'], ''],
     paint: { 'line-color': railColor, 'line-opacity': 0.35, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.5, 16, 2] },
   });
   map.addLayer({
-    id: 'net-main', type: 'line', source: 'network', filter: ['==', ['get', 'service'], ''],
+    id: 'net-main', type: 'line', source: 'network', 'source-layer': 'paths', filter: ['==', ['get', 'service'], ''],
     paint: { 'line-color': railColor, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 3] },
   });
   map.addLayer({
@@ -553,7 +542,7 @@ function addLayers() {
   }, 'candidates'); // unter den Optionen
   // Ladestellen der Güterkunden: braune Quadrate-Optik (kräftiger Rand), etwas später sichtbar
   map.addLayer({
-    id: 'freight-stops', type: 'circle', source: 'stops', minzoom: 11, filter: ['==', ['get', 'freight'], true],
+    id: 'freight-stops', type: 'circle', source: 'network', 'source-layer': 'stops', minzoom: 11, filter: ['==', ['get', 'freight'], true],
     paint: {
       'circle-color': '#fde68a', 'circle-stroke-color': '#92400e', 'circle-stroke-width': 2,
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3, 16, 7],
@@ -569,7 +558,7 @@ function addLayers() {
     },
   });
   map.addLayer({
-    id: 'stops', type: 'circle', source: 'stops', minzoom: 10, filter: ['!=', ['get', 'freight'], true],
+    id: 'stops', type: 'circle', source: 'network', 'source-layer': 'stops', minzoom: 10, filter: ['!=', ['get', 'freight'], true],
     paint: {
       'circle-color': '#fff', 'circle-stroke-color': '#111827', 'circle-stroke-width': 1.5,
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 6],
@@ -1036,6 +1025,7 @@ function nodeCoord(pos: number): LngLat {
 }
 
 function renderMap() {
+  requestGeometry();
   renderBases();
   highlightOption(null); // Optionen werden neu aufgebaut
   // Gewählter Zuglauf (lila) nur im Reiter Zugläufe und nicht beim Planen eines neuen
@@ -2948,5 +2938,19 @@ async function pollNews() {
     if (fresh !== known || newsBox.hidden) renderNews();
   } catch {
     /* später wieder */
+  }
+}
+
+/**
+ * Geometrie für alles, was die Planungskarte gerade zeigt, nachladen und danach neu zeichnen. Bis dahin
+ * stehen dort Geraden zwischen den Knoten (Graph.coords).
+ */
+function requestGeometry() {
+  const steps: Step[] = [...planner.steps];
+  const shown = saved.find((r) => r.id === shownRoute);
+  if (shown) steps.push(...shown.route.steps);
+  for (const c of view?.lines ?? []) steps.push(...c.preview);
+  if (steps.length && !graph.hasGeometry(steps)) {
+    void graph.ensureGeometry(steps).then((loaded) => loaded && renderMap());
   }
 }

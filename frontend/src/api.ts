@@ -1,4 +1,4 @@
-import type { GraphJSON, LngLat, PathInfo, Step, StopInfo } from './graph';
+import type { GraphJSON, LngLat, Step, StopInfo } from './graph';
 
 // ── Anmeldung ────────────────────────────────────────────────────────────────
 // Vorerst nur mit Namen; die Spieler-ID merkt sich der Browser und schickt sie mit.
@@ -58,22 +58,13 @@ interface FC<G, P> {
   features: Feature<G, P>[];
 }
 
-export async function loadNetwork(): Promise<{ paths: PathInfo[]; stops: StopInfo[]; graph: GraphJSON }> {
-  const [pathsFC, stopsFC, graph] = await Promise.all([
-    request<FC<{ coordinates: LngLat[] }, Record<string, any>>>('/api/layer/paths'),
+export async function loadNetwork(): Promise<{ stops: StopInfo[]; graph: GraphJSON }> {
+  // Nur Topologie und Haltepositionen – Gleisgeometrie zeigt die Karte als Vektorkacheln, der Planer
+  // lädt sie bei Bedarf (Graph.ensureGeometry).
+  const [stopsFC, graph] = await Promise.all([
     request<FC<{ coordinates: LngLat }, Record<string, any>>>('/api/layer/stops'),
     request<GraphJSON>('/api/graph'),
   ]);
-  const paths = pathsFC.features.map(({ geometry, properties: p }) => ({
-    id: p.id,
-    from: p.from_node,
-    to: p.to_node,
-    length: Number(p.length_m),
-    railway: p.railway,
-    service: p.service,
-    name: p.name,
-    coords: geometry.coordinates,
-  }));
   const stops = stopsFC.features.map(({ geometry, properties: p }) => ({
     id: p.id,
     node: p.node_id,
@@ -82,7 +73,7 @@ export async function loadNetwork(): Promise<{ paths: PathInfo[]; stops: StopInf
     source: p.source,
     coord: geometry.coordinates,
   }));
-  return { paths, stops, graph };
+  return { stops, graph };
 }
 
 // ── Zugläufe ─────────────────────────────────────────────────────────────────
