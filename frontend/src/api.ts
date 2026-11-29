@@ -136,6 +136,9 @@ export interface UnitType {
   standing?: number;
   price: number; // Euro
   railways: string[];
+  gauge?: string; // feste Spurweite (mm); fehlt = die der Basis
+  systems?: string; // Stromsysteme (dc, ac; mehrere mit ;), fehlt = üblich für die Verkehrsart
+  battery_km?: number; // Akku: km am Stück ohne Fahrdraht
   image: string;
   unlock?: string; // nötige Freischaltung
   cargo?: string; // Güterwagen: Ladegattung
@@ -181,6 +184,7 @@ export interface TrainSpec {
 export interface Base {
   id: number;
   mode: string;
+  gauge?: string;
   station_name: string;
   place?: string;
   stop_node?: number;

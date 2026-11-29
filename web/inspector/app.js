@@ -25,20 +25,8 @@ const map = new maplibregl.Map({
   center: [11.03, 50.98], // Erfurt
   zoom: 9,
   hash: true, // Kartenausschnitt in der URL merken
-  style: {
-    version: 8,
-    sources: {
-      osm: {
-        type: 'raster',
-        // eigener Kachelserver (Zugriff nur für freigegebene Seiten: Referer + CORS in dessen nginx)
-        tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tile.stadtplan-ilmenau.de/tile/{z}/{x}/{y}.png`),
-        tileSize: 256,
-        maxzoom: 19,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende (ODbL)',
-      },
-    },
-    layers: [{ id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -0.9, 'raster-opacity': 0.55 } }],
-  },
+  // Hintergrundkarte kommt beim Laden dazu (basemap.js), darüber die Netzebenen
+  style: { version: 8, sources: {}, layers: [] },
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
@@ -60,6 +48,7 @@ const TOGGLES = [
 ];
 
 map.on('load', async () => {
+  await addBasemap(map);
   map.addImage('arrow', arrowImage(), { sdf: true });
 
   for (const name of ['zones', 'paths', 'nodes', 'stations', 'stops', 'signals', 'issues']) {

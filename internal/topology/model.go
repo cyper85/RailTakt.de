@@ -50,7 +50,7 @@ type TrackAttrs struct {
 
 func attrsFromTags(t map[string]string) TrackAttrs {
 	return TrackAttrs{
-		Railway:     t["railway"],
+		Railway:     network.EffectiveRailway(t["railway"], t["gauge"]),
 		Gauge:       t["gauge"],
 		Electrified: t["electrified"],
 		Voltage:     t["voltage"],

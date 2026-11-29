@@ -59,13 +59,31 @@ func NewTrain(ids []string, gauge string) (Train, error) {
 	if l, limit := t.Length(), maxTrainLength[t.Mode()]; l > limit {
 		return Train{}, fmt.Errorf("Zug ist mit %.0f m zu lang (höchstens %.0f m)", l, limit)
 	}
-	if t.Gauge == "" {
-		t.Gauge = t.Units[0].Gauge
+	// Fahrzeuge mit fester Spurweite bestimmen die des Zuges und müssen zueinander passen
+	fixed := t.fixedGauge()
+	for _, u := range t.Units {
+		if u.Gauge != "" && !network.GaugesCompatible(fixed, u.Gauge) {
+			return Train{}, fmt.Errorf("%s fährt auf %s, die anderen Fahrzeuge auf %s", u.Name,
+				network.GaugeClassNames[network.GaugeClass(u.Gauge)], network.GaugeClassNames[network.GaugeClass(fixed)])
+		}
+	}
+	if fixed != "" {
+		t.Gauge = fixed
 	}
 	return t, nil
 }
 
 func (t Train) Mode() string { return t.Units[0].Mode }
+
+// fixedGauge: Spurweite des ersten Fahrzeugs mit fester Spurweite ("" = alle passen sich der Basis an).
+func (t Train) fixedGauge() string {
+	for _, u := range t.Units {
+		if u.Gauge != "" {
+			return u.Gauge
+		}
+	}
+	return ""
+}
 
 func (t Train) IDs() []string {
 	ids := make([]string, len(t.Units))
@@ -148,14 +166,64 @@ func (t Train) LeadOffset() float64 {
 // CabBothEnds: Führerstand vorne und hinten → wenden ohne Umsetzen (Wendezug, Triebwagen).
 func (t Train) CabBothEnds() bool { return t.Units[0].FrontCab() && t.Units[len(t.Units)-1].RearCab() }
 
-// NeedsCatenary: Alle Antriebe sind elektrisch → nur unter Fahrdraht.
-func (t Train) NeedsCatenary() bool {
+// NeedsCatenary: Alle Antriebe sind elektrisch → nur unter Fahrdraht (Akku: begrenzt, siehe OffWireKm).
+func (t Train) NeedsCatenary() bool { return t.OffWireKm() == 0 }
+
+// OffWireKm: Wie weit fährt der Zug am Stück ohne passenden Fahrdraht? Unbegrenzt mit einem
+// Diesel-, Dampf- oder Zweikraftantrieb; mit Akku die kleinste Reichweite der Akkufahrzeuge;
+// rein elektrisch gar nicht.
+func (t Train) OffWireKm() float64 {
+	km := 0.0
+	battery := false
 	for _, u := range t.Units {
-		if u.Powered() && u.Traction != "electric" {
-			return false
+		if !u.Powered() {
+			continue
+		}
+		switch u.Traction {
+		case "electric":
+		case "battery":
+			if !battery || u.BatteryKm < km {
+				km = u.BatteryKm
+			}
+			battery = true
+		default:
+			return math.Inf(1)
 		}
 	}
-	return true
+	return km
+}
+
+// PowerSystems: Stromsysteme, mit denen alle elektrischen Antriebe des Zuges fahren können.
+func (t Train) PowerSystems() []string {
+	var out []string
+	first := true
+	for _, u := range t.Units {
+		if !u.Powered() || !u.Electric() {
+			continue
+		}
+		sys := u.PowerSystems()
+		if first {
+			out, first = slices.Clone(sys), false
+			continue
+		}
+		out = slices.DeleteFunc(out, func(s string) bool { return !slices.Contains(sys, s) })
+	}
+	return out
+}
+
+// CanDraw: Kann der Zug auf diesem Gleis Strom aus dem Fahrdraht nehmen? Unbekannte Angaben zählen
+// als passend.
+func (t Train) CanDraw(p *network.Path) bool {
+	have := p.PowerSystems()
+	if have == nil {
+		return true
+	}
+	for _, s := range t.PowerSystems() {
+		if slices.Contains(have, s) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t Train) Seats() int {
@@ -202,6 +270,25 @@ func (t Train) Price() int {
 // Summary beschreibt die Zusammenstellung kurz, z. B. "E-Lok (Fernverkehr) + 8× Reisezugwagen".
 func (t Train) Summary() string { return vehicleList(t.Units, false) }
 
+// powerError erklärt, warum der Zug ein Gleis nicht befahren kann (Fahrdraht fehlt oder liefert ein
+// anderes Stromsystem).
+func (t Train) powerError(p *network.Path, run float64) error {
+	where := p.Name
+	if where == "" {
+		where = "einem Abschnitt ohne Namen"
+	}
+	if have := p.PowerSystems(); len(have) > 0 {
+		if t.OffWireKm() > 0 {
+			return fmt.Errorf("%.1f km am Stück mit fremdem Stromsystem (%s, %s) – der Akku reicht nur %.0f km", run/1000, network.PowerNames[have[0]], where, t.OffWireKm())
+		}
+		return fmt.Errorf("Fahrdraht mit anderem Stromsystem (%s) auf %s – nur mit Zweisystem-, Zweikraft- oder Dieselfahrzeugen", network.PowerNames[have[0]], where)
+	}
+	if t.OffWireKm() > 0 {
+		return fmt.Errorf("%.1f km am Stück ohne Fahrdraht (bis %s) – der Akku reicht nur %.0f km", run/1000, where, t.OffWireKm())
+	}
+	return fmt.Errorf("Strecke ohne Fahrdraht (%s) – der Zug braucht eine Diesel- oder Dampflok", where)
+}
+
 // Reversal beschreibt einen Richtungswechsel im Zuglauf – oder (InPlace) ein Umsetzen der Lok ohne
 // Richtungswechsel (siehe push.go).
 type Reversal struct {
@@ -214,7 +301,8 @@ type Reversal struct {
 // Check prüft, ob der Zug den Zuglauf fahren darf, und liefert die Richtungswechsel (samt
 // Umsetzen und Schiebefahrten, siehe push.go). Beginnt der Zug geschoben, steht in t.PushStart.
 func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
-	electric := t.NeedsCatenary()
+	offWire := t.OffWireKm() * 1000
+	run := 0.0 // Strecke am Stück ohne passenden Fahrdraht
 	for _, s := range r.Steps {
 		p := g.Paths[s.Path]
 		for _, u := range t.Units {
@@ -225,12 +313,10 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 		if !network.GaugesCompatible(p.Gauge, t.Gauge) {
 			return nil, fmt.Errorf("Spurweite passt nicht (Gleis %s mm, Zug %s mm)", p.Gauge, t.Gauge)
 		}
-		if electric && p.Electrified == "no" {
-			where := p.Name
-			if where == "" {
-				where = "einem Abschnitt ohne Namen"
-			}
-			return nil, fmt.Errorf("Strecke ohne Fahrdraht (%s) – der Zug braucht eine Diesel- oder Dampflok", where)
+		if t.CanDraw(p) {
+			run = 0
+		} else if run += p.Length; run > offWire {
+			return nil, t.powerError(p, run)
 		}
 	}
 	return t.turns(g, r)

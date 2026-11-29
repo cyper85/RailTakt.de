@@ -2,6 +2,7 @@ package network
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -42,17 +43,79 @@ func (g *Graph) RailwayAt(node int64) (railway, gauge string) {
 	return railway, gauge
 }
 
-// GaugesCompatible: gibt es mindestens eine gemeinsame Spurweite? Fehlt die Angabe,
+// Spurklassen: Das Spiel unterscheidet Spurweiten nur grob, damit der Fahrzeugkatalog klein bleibt.
+// Regelspur umfasst auch alle Breitspuren (1520, 1600, 1668, 1676 mm) – bewusst vereinheitlicht.
+// Feldbahnen (unter 700 mm: Park-, Museums-, Grubenbahnen) sind nicht spielbar.
+const (
+	GaugeStandard = "regel"  // ab 1350 mm
+	GaugeMetre    = "meter"  // 900–1349 mm (1000, 1067 …)
+	GaugeNarrow   = "schmal" // 700–899 mm (750, 760, 785 …)
+	GaugeField    = "feld"   // unter 700 mm
+)
+
+// GaugeClassNames: Anzeigenamen der Spurklassen.
+var GaugeClassNames = map[string]string{GaugeStandard: "Regelspur", GaugeMetre: "Meterspur", GaugeNarrow: "Schmalspur (750 mm)", GaugeField: "Feldbahn"}
+
+// GaugeClass ordnet eine Spurweite in mm ihrer Klasse zu ("" = unbekannt). Bei mehreren Werten
+// ("1000;1435") zählt der erste.
+func GaugeClass(gauge string) string {
+	if i := strings.IndexByte(gauge, ';'); i >= 0 {
+		gauge = gauge[:i]
+	}
+	mm, err := strconv.Atoi(strings.TrimSpace(gauge))
+	switch {
+	case err != nil || mm <= 0:
+		return ""
+	case mm >= 1350:
+		return GaugeStandard
+	case mm >= 900:
+		return GaugeMetre
+	case mm >= 700:
+		return GaugeNarrow
+	default:
+		return GaugeField
+	}
+}
+
+// EffectiveRailway korrigiert eine häufige OSM-Ungenauigkeit: Ein Gleis mit railway=rail, aber nur
+// Meter- oder Schmalspurweite (z. B. die Brücke „Ilfelder Viadukt“ der Harzquerbahn), ist ein
+// Schmalspurgleis. Gleise mit Regelspur-Anteil (Dreischienengleis „1000;1435“) bleiben Eisenbahn.
+func EffectiveRailway(railway, gauge string) string {
+	if railway != "rail" {
+		return railway
+	}
+	cs := gaugeClasses(gauge)
+	if len(cs) == 0 || slices.Contains(cs, GaugeStandard) {
+		return railway
+	}
+	return "narrow_gauge"
+}
+
+// RailwaySQL: EffectiveRailway als SQL-Ausdruck über den Spalten railway und gauge von net.path.
+const RailwaySQL = `CASE WHEN railway = 'rail' AND gauge ~ '^\s*[0-9]+\s*(;\s*[0-9]+\s*)*$'
+	AND (SELECT bool_and(g::int < 1350) FROM unnest(string_to_array(gauge, ';')) g) THEN 'narrow_gauge' ELSE railway END`
+
+// gaugeClasses: alle Klassen einer (ggf. mehrfachen) Spurweitenangabe; nil = unbekannt.
+func gaugeClasses(gauge string) []string {
+	var out []string
+	for _, g := range strings.Split(gauge, ";") {
+		if c := GaugeClass(g); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// GaugesCompatible: gibt es mindestens eine gemeinsame Spurklasse? Fehlt die Angabe,
 // nehmen wir Kompatibilität an.
 func GaugesCompatible(a, b string) bool {
-	if a == "" || b == "" {
+	ca, cb := gaugeClasses(a), gaugeClasses(b)
+	if ca == nil || cb == nil {
 		return true
 	}
-	for _, ga := range strings.Split(a, ";") {
-		for _, gb := range strings.Split(b, ";") {
-			if strings.TrimSpace(ga) == strings.TrimSpace(gb) {
-				return true
-			}
+	for _, x := range ca {
+		if slices.Contains(cb, x) {
+			return true
 		}
 	}
 	return false

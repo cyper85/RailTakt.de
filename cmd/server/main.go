@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"trainsimulator/internal/game"
+	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
 )
 
@@ -47,7 +48,15 @@ var layers = map[string]string{
 	                   )) AS bearing,
 	                   s.geom
 	            FROM net.signal s JOIN net.path p ON p.id = s.path_id`,
-	"issues": `SELECT id, kind, message, osm_type, osm_id, geom FROM net.issue`,
+	// Auffälligkeiten des Imports; Gleise mit railway=rail, aber Schmalspurweite (network.EffectiveRailway)
+	// meldet erst der Importer ab Nov. 2026 – für ältere Importe hier aus net.path ergänzt.
+	"issues": `SELECT id, kind, message, osm_type, osm_id, geom FROM net.issue
+	           UNION ALL
+	           SELECT -id, 'railway_gauge', 'railway=rail, aber gauge=' || gauge || ' – als Schmalspurgleis gewertet',
+	                  'way', osm_ways[1], ST_LineInterpolatePoint(geom, 0.5)
+	           FROM net.path
+	           WHERE (` + network.RailwaySQL + `) <> railway
+	             AND NOT EXISTS (SELECT 1 FROM net.issue WHERE kind = 'railway_gauge')`,
 	"zones": `SELECT id, name, switches, stops, ports, round(track_m::numeric) AS track_m, geom
 	          FROM net.zone WHERE geom IS NOT NULL`,
 }

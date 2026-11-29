@@ -99,6 +99,10 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 	return b.net, nil
 }
 
+// issueRailwayGauge: OSM-Gleis als Eisenbahn getaggt, aber nur mit Meter-/Schmalspurweite
+// (siehe network.EffectiveRailway) – im Netz-Inspektor als Auffälligkeit sichtbar.
+const issueRailwayGauge = "railway_gauge"
+
 func (b *builder) issue(kind, msg, osmType string, osmID int64, p geo.Point) {
 	if !b.inBBox(p) {
 		// Außerhalb des Importgebiets fehlen Nachbargleise, weil der Ausschnitt sie
@@ -136,6 +140,10 @@ func (b *builder) selectTracks() {
 			continue
 		}
 		b.tracks = append(b.tracks, w)
+		if r := network.EffectiveRailway(w.Tags["railway"], w.Tags["gauge"]); r != w.Tags["railway"] {
+			b.issue(issueRailwayGauge, fmt.Sprintf("railway=%s, aber gauge=%s – als Schmalspurgleis gewertet",
+				w.Tags["railway"], w.Tags["gauge"]), "way", w.ID, b.point(w.NodeIDs[len(w.NodeIDs)/2]))
+		}
 		for i, n := range w.NodeIDs {
 			// Gleisgrad: Endpunkte eines Ways zählen 1, Zwischenpunkte 2.
 			if i == 0 || i == len(w.NodeIDs)-1 {

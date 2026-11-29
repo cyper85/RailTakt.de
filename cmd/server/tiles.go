@@ -14,6 +14,8 @@ import (
 	"sync"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/network"
 )
 
 const (
@@ -34,7 +36,7 @@ WITH env AS (
          ST_Transform(ST_TileEnvelope($1, $2, $3, margin => 0.0625), 4326) AS q),
 p AS (
   SELECT ST_AsMVTGeom(ST_Transform(t.geom, 3857), env.e, 4096, 64, true) AS geom,
-         t.railway, coalesce(t.service, '') AS service
+         ` + network.RailwaySQL + ` AS railway, coalesce(t.service, '') AS service
   FROM net.path t, env
   WHERE t.geom && env.q AND ($1 >= $4 OR coalesce(t.service, '') = '')),
 s AS (

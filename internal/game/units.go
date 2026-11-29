@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"trainsimulator/internal/network"
 )
 
 // Fahrzeugkatalog: Loks, Triebwagen, Wagen und Steuerwagen. Ein Zug ist eine
@@ -40,7 +42,12 @@ type UnitType struct {
 	CabEnds  string   `json:"cab_ends,omitempty"` // Führerstände: leer = an beiden Enden (bzw. keiner bei Wagen), front, none
 	Coupling string   `json:"coupling,omitempty"` // Kupplungsfamilie: nur Fahrzeuge derselben Familie passen zusammen
 	Cargo    string   `json:"cargo,omitempty"`    // Güterwagen: Ladegattung (siehe internal/freight)
-	Part     string   `json:"part,omitempty"`     // Teil eines Gelenkfahrzeugs: kopf, mitte, ende (siehe modules.go)
+	// Stromsysteme (network.PowerDC/PowerAC, mehrere mit „;“); leer = üblich für die Verkehrsart
+	// (Eisenbahn Wechselstrom, Straßenbahn und Schmalspur Gleichstrom). Siehe PowerSystems.
+	Systems string `json:"systems,omitempty"`
+	// Akku: so viele km am Stück ohne passenden Fahrdraht; geladen wird unter Fahrdraht.
+	BatteryKm float64 `json:"battery_km,omitempty"`
+	Part      string  `json:"part,omitempty"` // Teil eines Gelenkfahrzeugs: kopf, mitte, ende (siehe modules.go)
 }
 
 const (
@@ -54,6 +61,25 @@ func (u UnitType) FrontCab() bool { return u.Kind != KindCar && u.CabEnds != Cab
 // RearCab: Hat die Einheit am Zugende einen Führerstand (zum Wenden ohne Umsetzen)?
 func (u UnitType) RearCab() bool { return u.Kind != KindCar && u.CabEnds == "" }
 
+// Electric: Fährt die Einheit (auch) mit Strom aus dem Fahrdraht?
+func (u UnitType) Electric() bool {
+	return u.Traction == "electric" || u.Traction == "battery" || u.Traction == "dual"
+}
+
+// PowerSystems: Stromsysteme, die die Einheit aus dem Fahrdraht nehmen kann.
+func (u UnitType) PowerSystems() []string {
+	if !u.Electric() {
+		return nil
+	}
+	if u.Systems != "" {
+		return strings.Split(u.Systems, ";")
+	}
+	if u.Mode == ModeRail {
+		return []string{network.PowerAC}
+	}
+	return []string{network.PowerDC}
+}
+
 // Powered: Kann die Einheit den Zug antreiben?
 func (u UnitType) Powered() bool { return u.Kind == KindLoco || u.Kind == KindMU }
 
@@ -61,6 +87,9 @@ var (
 	railways   = []string{"rail", "light_rail"}
 	tramways   = []string{"tram", "light_rail"}
 	narrowways = []string{"narrow_gauge"}
+	// Stadtbahn (Tram-Train): auch auf Eisenbahn- und Schmalspurgleisen – dort nach deren Regeln
+	// (Blockabstand, Trassenpreis); die Spurklasse muss passen (Basis).
+	tramtrainways = []string{"tram", "light_rail", "rail", "narrow_gauge"}
 )
 
 // UnitTypes: Einzelfahrzeuge und die Teile der Gelenkfahrzeuge (modules.go).
@@ -168,13 +197,37 @@ var baseUnits = []UnitType{
 	{ID: "b6a2", Name: "Tatra B6A2 (Beiwagen)", Kind: KindCar, Mode: ModeTram, Coupling: "tatra6",
 		MassT: 14.3, LengthM: 15.3, WidthM: 2.2, VmaxKmh: 55, Seats: 25, Standing: 92, Price: 4500, Railways: tramways, Image: "b6a2"},
 
-	// Schmalspur
+	// Schmalspur. Spurklassen (network.GaugeClass): Fahrzeuge mit fester Spurweite fahren nur in ihrer
+	// Klasse (Meterspur wie die HSB, Schmalspur 750 mm wie in Sachsen); ohne Angabe gilt die der Basis.
 	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampflok", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
 		PowerKW: 700, MassT: 60, LengthM: 13, WidthM: 2.6, VmaxKmh: 40, Railways: narrowways, Price: 15000, Image: "schmalspur_dampf"},
-	{ID: "schmalspur_vt", Name: "Schmalspur-Triebwagen", Kind: KindMU, Mode: ModeNarrowGauge, Traction: "diesel",
-		PowerKW: 300, MassT: 25, LengthM: 17, WidthM: 2.6, VmaxKmh: 50, Seats: 50, Railways: narrowways, Standing: 20, Price: 12000, Image: "schmalspur_vt"},
-	{ID: "schmalspur_wagen", Name: "Schmalspur-Personenwagen", Kind: KindCar, Mode: ModeNarrowGauge,
+	// Historische Dampfloks, Werte nach Wikipedia (Leistung = indizierte Leistung, Masse = Dienstmasse;
+	// Breiten der 750-mm-Loks geschätzt).
+	{ID: "br99_73", Name: "DR-Baureihe 99.73–76 (Sächsische Einheitslok)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
+		PowerKW: 441, MassT: 56.7, LengthM: 10.54, WidthM: 2.3, VmaxKmh: 30, Railways: narrowways, Gauge: "750", Price: 16000, Image: "br99_73"},
+	{ID: "br99_77", Name: "DR-Baureihe 99.77–79 (Neubaulok)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
+		PowerKW: 425, MassT: 55, LengthM: 11.3, WidthM: 2.3, VmaxKmh: 30, Railways: narrowways, Gauge: "750", Price: 16000, Image: "br99_77"},
+	{ID: "br99_23", Name: "DR-Baureihe 99.23–24 (Brockenlok)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
+		PowerKW: 515, MassT: 60.5, LengthM: 12.5, WidthM: 2.65, VmaxKmh: 40, Railways: narrowways, Gauge: "1000", Price: 18000, Image: "br99_23"},
+	{ID: "iv_k", Name: "Sächsische IV K (DR 99.51–60)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
+		PowerKW: 154, MassT: 28, LengthM: 9.0, WidthM: 1.98, VmaxKmh: 30, Railways: narrowways, Gauge: "750", Price: 8000, Image: "iv_k"},
+	// Orenstein & Koppel 1931 für die Mansfelder Bergwerksbahn (Nr. 7), heute Rügensche Bäderbahn (450 PSi)
+	{ID: "rbb_99_4011", Name: "99 4011 (O&K, Rügensche Bäderbahn)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
+		PowerKW: 331, MassT: 38, LengthM: 9.04, WidthM: 2.2, VmaxKmh: 35, Railways: narrowways, Gauge: "750", Price: 11000, Image: "rbb_99_4011"},
+	// Einsteiger: HSB 187 011/013 („Fischstäbchen“), 1955 von Talbot für die Kreis Altenaer Eisenbahn,
+	// seit 1996 im Harz, heute 206 kW. Die ID bleibt vom früheren allgemeinen Schmalspur-Triebwagen.
+	{ID: "schmalspur_vt", Name: "HSB 187 011/013 „Fischstäbchen“", Kind: KindMU, Mode: ModeNarrowGauge, Traction: "diesel",
+		PowerKW: 206, MassT: 28.2, LengthM: 16.2, WidthM: 2.42, VmaxKmh: 50, Seats: 48, Standing: 45, Railways: narrowways, Gauge: "1000",
+		Price: 12000, Image: "schmalspur_vt"},
+	// HSB 187 016–019: Neubautriebwagen des DB-Werks Halberstadt (1999); Breite geschätzt
+	{ID: "hsb_187_016", Name: "HSB 187 016–019 (Halberstädter Neubautriebwagen)", Kind: KindMU, Mode: ModeNarrowGauge, Traction: "diesel",
+		PowerKW: 242, MassT: 34, LengthM: 17.3, WidthM: 2.6, VmaxKmh: 50, Seats: 45, Standing: 40, Railways: narrowways, Gauge: "1000",
+		Price: 22000, Image: "hsb_187_016"},
+	// Wagen ohne feste Spurweite: Ausführung passend zur Basis (Maße typischer Bauarten, geschätzt)
+	{ID: "schmalspur_wagen", Name: "Schmalspur-Personenwagen (offene Bühnen)", Kind: KindCar, Mode: ModeNarrowGauge,
 		MassT: 12, LengthM: 11, WidthM: 2.5, VmaxKmh: 50, Seats: 40, Railways: narrowways, Standing: 10, Price: 4000, Image: "schmalspur_wagen"},
+	{ID: "schmalspur_packwagen", Name: "Schmalspur-Packwagen mit Bremserhaus", Kind: KindCar, Mode: ModeNarrowGauge,
+		MassT: 9, LengthM: 9.5, WidthM: 2.4, VmaxKmh: 50, Railways: narrowways, Price: 3000, Image: "schmalspur_packwagen"},
 }
 
 func UnitByID(id string) (UnitType, bool) {
@@ -234,8 +287,19 @@ var basePresets = []Preset{
 	{ID: "t4d_zug", Name: "Tatra T4D + T4D + B4D (Großzug)", Mode: ModeTram, Units: []string{"t4d", "t4d", "b4d"}},
 	{ID: "t6a2_zug", Name: "Tatra T6A2 + T6A2 + B6A2", Mode: ModeTram, Units: []string{"t6a2", "t6a2", "b6a2"}},
 	{ID: "schmalspur_dampf", Name: "Schmalspur-Dampfzug", Mode: ModeNarrowGauge, Shop: true,
-		Units: append([]string{"schmalspur_dampf"}, repeat("schmalspur_wagen", 4)...)},
-	{ID: "schmalspur_vt", Name: "Schmalspur-Triebwagen", Mode: ModeNarrowGauge, Shop: true, Units: []string{"schmalspur_vt"}},
+		Units: append([]string{"schmalspur_dampf", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 4)...)},
+	{ID: "schmalspur_vt", Name: "HSB „Fischstäbchen“ (Einsteiger, Meterspur)", Mode: ModeNarrowGauge, Shop: true, Units: []string{"schmalspur_vt"}},
+	{ID: "hsb_187_016", Name: "HSB-Neubautriebwagen 187 016–019 (Meterspur)", Mode: ModeNarrowGauge, Shop: true, Units: []string{"hsb_187_016"}},
+	{ID: "brockenzug", Name: "Brockenzug (99.23–24, Meterspur)", Mode: ModeNarrowGauge, Shop: true,
+		Units: append([]string{"br99_23", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 5)...)},
+	{ID: "sachsen_dampfzug", Name: "Sächsischer Dampfzug (99.73–76, 750 mm)", Mode: ModeNarrowGauge, Shop: true,
+		Units: append([]string{"br99_73", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 4)...)},
+	{ID: "neubaulok_zug", Name: "Neubaulok 99.77–79 mit Personenzug (750 mm)", Mode: ModeNarrowGauge,
+		Units: append([]string{"br99_77", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 4)...)},
+	{ID: "iv_k_zug", Name: "Sächsische IV K mit Personenzug (750 mm)", Mode: ModeNarrowGauge,
+		Units: append([]string{"iv_k", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 2)...)},
+	{ID: "ruegen_zug", Name: "99 4011 mit Personenzug (750 mm)", Mode: ModeNarrowGauge,
+		Units: append([]string{"rbb_99_4011", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 3)...)},
 }
 
 func PresetByID(id string) (Preset, bool) {

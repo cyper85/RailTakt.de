@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 173 26" width="173" height="26">
+  <title>HSB 187 016–019 – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="171" height="24" fill="#dc2626" rx="6" stroke="#7f1d1d" stroke-width="1.5"/>
+  <rect x="16" y="3" width="141" height="20" fill="#e5e7eb" rx="2"/>
+  <rect x="40" y="7" width="26" height="12" fill="#9ca3af" rx="2"/>
+  <rect x="104" y="8" width="6" height="10" fill="#6b7280" rx="1"/>
+  <rect x="120" y="8" width="6" height="10" fill="#6b7280" rx="1"/>
+  <path d="M157 3 L166 6 L166 20 L157 23 Z" fill="#1f2937"/>
+  <path d="M16 3 L7 6 L7 20 L16 23 Z" fill="#1f2937"/>
+</svg>

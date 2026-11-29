@@ -35,6 +35,13 @@ const (
 	tramFouling = 10.0 // m
 )
 
+// tramRules: Gelten auf diesem Gleis die Straßenbahnregeln (Fahren auf Sicht, kurzer Abstand an
+// Weichen)? Nur für Straßenbahnen auf Straßen- und Stadtbahngleisen – eine Stadtbahn (Tram-Train)
+// fährt auf Eisenbahn- und Schmalspurgleisen im Blockabstand wie ein Zug.
+func tramRules(tram bool, p *network.Path) bool {
+	return tram && p.Railway != "rail" && p.Railway != "narrow_gauge"
+}
+
 func fouling(tram bool) float64 {
 	if tram {
 		return tramFouling
@@ -96,7 +103,8 @@ func (tl timeline) leave(x float64) float64 {
 }
 
 // Occupy berechnet die Belegungen einer Fahrt. start ist die Abfahrt in absoluter Spielzeit.
-func Occupy(g *network.Graph, r network.Route, prof Profile, length, start float64, tram bool, runID int) []Occupation {
+// tramTrain: Fährt eine Straßenbahn? Ihre Regeln gelten je Gleis (tramRules).
+func Occupy(g *network.Graph, r network.Route, prof Profile, length, start float64, tramTrain bool, runID int) []Occupation {
 	if len(prof.Points) == 0 {
 		return nil
 	}
@@ -109,6 +117,7 @@ func Occupy(g *network.Graph, r network.Route, prof Profile, length, start float
 		if p == nil {
 			continue
 		}
+		tram := tramRules(tramTrain, p)
 		// Konfliktpunkt am Beginn des Schritts (nicht am Start – dort steht der Zug am Bahnsteig)
 		if i > 0 {
 			node := g.Entry(s)
@@ -318,7 +327,7 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		if i > 0 {
 			if haltAt[i] {
 				points = append(points, point{d - off, d - off + half})
-			} else if w := d - fouling(tram) - waitMargin; g.IsConflictNode(g.Entry(s)) && w-half > 1 {
+			} else if w := d - fouling(tramRules(tram, g.Paths[s.Path])) - waitMargin; g.IsConflictNode(g.Entry(s)) && w-half > 1 {
 				points = append(points, point{w - half, w})
 			}
 		}

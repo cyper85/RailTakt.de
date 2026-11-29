@@ -680,19 +680,19 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 	for _, r := range routes {
 		byID[r.ID] = r
 	}
-	longest := 0.0
-	for _, t := range trains {
+	// round: eine Runde, beginnend mit der Lok vorn (push = false) oder hinten (geschoben).
+	// Liefert die Dauer und wie die nächste Runde beginnt.
+	round := func(t game.Train, push bool) (float64, bool, error) {
 		total := 0.0
-		push := false // der Umlauf beginnt mit der Lok vorn
 		for i, id := range ids {
 			rec, next := byID[id], byID[ids[(i+1)%len(ids)]]
 			if rec == nil || next == nil {
-				return 0, userErr("Zuglauf nicht gefunden")
+				return 0, false, userErr("Zuglauf nicht gefunden")
 			}
 			t.PushStart = push
 			revs, err := t.Check(g, rec.Route)
 			if err != nil {
-				return 0, userErr("„%s“: %v", rec.Name, err)
+				return 0, false, userErr("„%s“: %v", rec.Name, err)
 			}
 			r := rec.Route
 			if holds != nil {
@@ -708,14 +708,28 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 				turn, startPush, err = layoverSeconds, false, nil
 			}
 			if err != nil {
-				return 0, err
+				return 0, false, err
 			}
 			total += turn
 			push = startPush
 		}
-		if push {
-			// Nach einer Runde stünde die Lok am anderen Zugende – die nächste Runde passte nicht.
-			return 0, userErr("Nach einem Umlauf steht die Lok am anderen Zugende (geschoben) – plane eine Wende in einem Bahnhof ein, dort setzt sie um")
+		return total, push, nil
+	}
+	longest := 0.0
+	for _, t := range trains {
+		// Der Umlauf muss mit der Lok am selben Ende enden, wie er beginnt. Üblich ist „Lok vorn“; ein
+		// Lokzug, der an einem Kopfbahnhof im Bahnhof schiebt und erst vor der Ausfahrt umsetzt (z. B.
+		// Nordhausen – Brocken), endet aber mit der Lok hinten – dann beginnt er auch so.
+		total, push, err := round(t, false)
+		if err == nil && push {
+			total, push, err = round(t, true)
+			if err == nil && !push {
+				// Lok wechselt jede Runde das Ende – die nächste Runde passte nicht.
+				return 0, userErr("Nach einem Umlauf steht die Lok am anderen Zugende (geschoben) – plane eine Wende in einem Bahnhof ein, dort setzt sie um")
+			}
+		}
+		if err != nil {
+			return 0, err
 		}
 		longest = math.Max(longest, total)
 	}

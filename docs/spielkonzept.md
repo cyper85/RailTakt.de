@@ -120,7 +120,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 ## 4. Züge
 
 - ✅ Züge werden aus **Einheiten** zusammengestellt: Loks, Triebzüge, Wagen, Steuerwagen
-  (aktuell 100 Typen bzw. Teile und 74 Vorlagen; die Güterwagen siehe Abschnitt 9).
+  (aktuell 123 Typen bzw. Teile und 90 Vorlagen; die Güterwagen siehe Abschnitt 9).
 - ✅ **Nur noch reale Personenfahrzeuge (Nov. 2026):** Einsteigerzug der Eisenbahn ist das
   **Ferkeltaxi (DR VT 2.09)** – 13,55 m, 21,7 t, 132 kW, 90 km/h, 55 Sitzplätze, bis Doppeltraktion,
   vierfacher Verschleiß wie T57/B57 (ersetzt den Schienenbus). Entfernt: Standard-Niederflur-
@@ -144,8 +144,8 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Siemens Mireo Plus B | 2-teilig, Akku | 46,6 m | 1.700 kW | 160 | Elektro |
   | Twindexx Vario Mittel-/Steuerwagen | Doppelstock | 26,8 / 27,3 m | – | 160 | – |
 
-  Der Akkuzug (`Traction: "battery"`) fährt auch ohne Fahrdraht; seine Reichweite (~80–90 km)
-  bildet das Spiel noch nicht ab, ebenso wenig die Neigetechnik der BR 612. Vorlagen: je Länge,
+  Der Akkuzug (`Traction: "battery"`) fährt auch ohne Fahrdraht, höchstens 80 km am Stück
+  (`BatteryKm`, siehe „Stromsysteme“ unten); die Neigetechnik der BR 612 bildet das Spiel nicht ab. Vorlagen: je Länge,
   dazu „Regionalexpress Twindexx Vario (Wendezug)“ (E-Lok + 4 Mittelwagen + Steuerwagen) und
   „Regio-Shuttle RS1 in Doppeltraktion“. Die klassischen Doppelstockwagen gab es schon.
 - ✅ **Schnellzüge (Nov. 2026, Freischaltung „Schnellzüge“):**
@@ -237,9 +237,63 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - Folge: Fahrzeiten werden länger, Umlaufpläne und Takttrassen werden neu gerechnet (Takttrassen vom
     alten Netzstand storniert und erstattet). Nach dem Import reichte bei „Erfurt – Rennsteig – Themar“
     die Zahl der Züge nicht mehr (250 min Umlauf, 2-h-Takt, 2 statt 3 Züge).
-- ✅ **Regeln:** mindestens ein Antrieb; elektrische Züge nur unter Fahrdraht (`electrified=no`
-  sperrt, fehlende Angabe nicht); Wenden direkt mit Führerstand an beiden Enden, sonst Lok
+- ✅ **Regeln:** mindestens ein Antrieb; elektrische Züge nur unter passendem Fahrdraht (siehe
+  „Stromsysteme“); Wenden direkt mit Führerstand an beiden Enden, sonst Lok
   umsetzen – nur in Bahnhofsbereichen – oder schieben (nächster Punkt).
+- ✅ **Spurklassen (Nov. 2026, `network.GaugeClass`):** Spurweiten werden nur grob unterschieden,
+  damit der Fahrzeugkatalog klein bleibt – eine Lok gehört ohnehin in genau eine Klasse:
+
+  | Klasse | Spurweiten | Beispiele |
+  |---|---|---|
+  | Regelspur | ab 1350 mm (1435 und alle Breitspuren 1520/1600/1668/1676 – bewusst vereinheitlicht) | DB, später Europa |
+  | Meterspur | 900–1349 mm (1000, 1067) | HSB, Schweiz, Japan |
+  | Schmalspur | 700–899 mm (750, 760, 785) | Sachsen, Rügen, Österreich |
+  | Feldbahn | unter 700 mm | nicht spielbar |
+
+  Gleis und Zug passen, wenn eine Klasse übereinstimmt (unbekannt passt immer). Fahrzeuge mit fester
+  Spurweite (Eisenbahn, historische Schmalspurloks, HSB-Triebwagen) bestimmen die des Zuges und müssen
+  zueinander passen; Wagen ohne Angabe nehmen die der Basis. Eine Basis kauft nur Fahrzeuge ihrer
+  Klasse (Katalog und Vorlagen gefiltert, Server prüft). Straßenbahnen bleiben bei der Spurweite frei.
+  **Feldbahnen** (Thüringen und Umgebung: rund 37 km in 25 Park-, Museums- und Grubenbahnen, je
+  1–2 km, ohne Verkehrsbedarf) sind nicht spielbar – an ihnen lässt sich keine Basis gründen. Im
+  Hinterkopf behalten, falls eine Region mit ernsthaftem Feldbahnnetz dazukommt.
+  OSM-Korrektur (`network.EffectiveRailway`, beim Laden, im Import, in Karte und Planer): Ein Gleis mit
+  `railway=rail`, aber nur Meter- oder Schmalspurweite, gilt als Schmalspurgleis – z. B. die Brücke
+  „Ilfelder Viadukt“ der Harzquerbahn (35 m), an der sonst jeder Zuglauf Nordhausen – Brocken scheiterte.
+  Dreischienengleise mit Regelspur-Anteil bleiben Eisenbahn. Der Netz-Inspektor meldet solche Ways als
+  Auffälligkeit `railway_gauge` (zum Korrigieren in OSM; der Importer erfasst sie künftig selbst, für
+  ältere Importe ergänzt der Server sie aus `net.path`). Derzeit 3 Stellen: Ilfelder Viadukt und ein
+  750-mm-Way im Vogtland (zwei Gleisstücke).
+- ✅ **Stromsysteme (Nov. 2026, `network.PowerSystems`, `Train.Check`):** vereinfacht auf
+  **Gleichstrom** (Straßen-/Stadtbahn, bis 3 kV) und **Bahnstrom** (Wechselstrom, 15 kV und 25 kV wie
+  die Rübelandbahn). Eisenbahn-Elektrofahrzeuge fahren mit Bahnstrom, Straßenbahnen mit Gleichstrom,
+  Zweisystemfahrzeuge mit beidem (`Systems`). Abschnitte ohne passenden Fahrdraht befahren:
+  Diesel-, Dampf- und Zweikraftfahrzeuge unbegrenzt, **Akkufahrzeuge** höchstens `BatteryKm` am Stück
+  (geladen wird unter passendem Fahrdraht; Mireo Plus B 80 km, Citadis-Akku 3 km), reine
+  Elektrofahrzeuge gar nicht. Fehlende Angaben (Fahrdraht oder Spannung unbekannt) zählen als passend.
+  Im Planer zeigt eine Zeile unter der Länge, ob der Fahrweg durchgehend Fahrdraht hat, und warnt bei
+  Abschnitten ohne Fahrdraht oder mit fremdem Stromsystem, welche Fahrzeuge dort fahren können
+  (`/api/graph` liefert dafür je Gleis den Fahrdraht). Im Kauf- und Umbaufenster (Katalog, Vorlagen,
+  Schnellkauf an der Basis, Zugdaten) zeigt ein kleines Symbol den Antrieb: ⚡ braucht Fahrdraht,
+  🔋 Akku (Reichweite im Tooltip), ⚡⛽ Zweikraft, ⛽ Diesel, ♨ Dampf; Wagen ohne Antrieb ohne Symbol.
+- ✅ **Stadtbahn (Tram-Train, Nov. 2026, Freischaltung „Stadtbahn“ 50.000 €, setzt Elektrozüge voraus):**
+  Straßenbahnen, die auch Eisenbahn- und Schmalspurgleise befahren dürfen (wenn die Spurklasse passt).
+  Sie bleiben an der Straßenbahn-Basis; auf Eisenbahn- und Schmalspurgleisen gelten deren Regeln
+  (Blockabstand, 40 m Sicherheitsabstand an Weichen, Trassenpreis der Strecke, volles Stationsentgelt
+  an Eisenbahnhalten), auf Straßenbahngleisen Fahren auf Sicht (`tramRules`). Fahrgäste an
+  Eisenbahnhalten zählen mit deren Einzugsbereich.
+
+  | Fahrzeug | Vorbild | Antrieb | Länge | Plätze | km/h |
+  |---|---|---|---|---|---|
+  | Siemens Combino Duo | Nordhausen, Linie 10 auf der HSB nach Ilfeld | Zweikraft (Gleichstrom + Diesel) | ≈ 26 m (geschätzt) | 54 + 100 | 70 |
+  | Stadler Citylink | Chemnitzer Modell (Burgstädt, Mittweida, Hainichen) | Zweikraft | 37,2 m | 88 + 141 | 100 |
+  | Karlsruher GT8-100D/2S-M | Stadtbahn Karlsruhe | Zweisystem (750 V + 15 kV) | 37,6 m | 100 + 123 | 100 |
+  | Alstom Citadis (Akku) | Nizza (Place Masséna) | Akku, 3 km ohne Fahrdraht | 32–44 m | 56 + 160 | 70 |
+
+  In Nordhausen sind Straßenbahn und HSB über ein Verbindungsgleis ohne Fahrdraht (138 m) verbunden,
+  die HSB bis Ilfeld hat keinen Fahrdraht – dort fährt nur der Combino Duo (wie real). Im
+  Importgebiet liegen außerdem die Lossetalbahn bei Kassel (600 V) und die Strecke Chemnitz–Stollberg
+  (750 V) als Stadtbahnstrecken auf Eisenbahngleisen.
 - ✅ **Schiebefahrt (Rangierfahrt, nur Eisenbahn, Nov. 2026, `internal/game/push.go`):** Ein Zug ohne
   Führerstand am Zugende kann auch wenden, ohne dass die Lok umsetzt („Kopf machen“) – dann läuft er
   **geschoben** (Lok hinten, vorn ein Rangierer): höchstens **25 km/h**, höchstens **3 km** am Stück,
@@ -252,7 +306,11 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     ohne Richtungswechsel); ohne Bahnhof davor lehnt die Prüfung den Zuglauf ab.
   - Der Zustand „Lok hinten“ gilt über Zugläufe hinweg: Jede Fahrt speichert `push_start`; beim
     Losschicken folgt er aus der letzten Fahrt (wer hineingeschoben hat, zieht wieder heraus). Ein
-    Umlauf muss mit der Lok am selben Ende enden, wie er begann.
+    Umlauf muss mit der Lok am selben Ende enden, wie er begann – üblich „Lok vorn“; ein Lokzug zwischen
+    zwei Kopfbahnhöfen (z. B. Nordhausen Nord – Brocken) schiebt im Zielbahnhof aber lieber und setzt
+    erst vor der Ausfahrt um, endet also mit der Lok hinten. Dann gilt der Umlauf als „beginnt mit der
+    Lok hinten“ (Umlaufprüfung und Umlaufplan rechnen gleich, Nov. 2026). Abgelehnt wird nur ein Umlauf,
+    bei dem die Lok jede Runde das Ende wechselt.
   - Die Karte zeichnet die Lok beim Schieben hinten (Profil: `arounds`, `push_start`).
   - Straßenbahnen schieben nicht (nur im Notbetrieb). Die frühere Ausnahme „an Ladestellen darf die
     Lok umsetzen“ ist entfallen – am Prellbock gibt es kein Umfahrgleis.
@@ -277,6 +335,25 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   (Zweirichtung), Stadler Tina (Einrichtung, seit 2026 in Gera), Stadler Tango (Stadtbahn,
   Zweirichtung, Doppeltraktion), Alstom Citadis (Zweirichtung), Alstom Flexity Classic XXL
   (Einrichtung). Werte nach Wikipedia; was dort fehlt (Citadis, Flexity, Tango-Plätze), geschätzt.
+- ✅ **Schmalspur (Nov. 2026):** Einsteiger ist das **„Fischstäbchen“ HSB 187 011/013** (Talbot 1955 für
+  die Kreis Altenaer Eisenbahn, seit 1996 im Harz; 16,2 m, 28,2 t, 206 kW, 50 km/h, 48 + 45 Plätze,
+  Meterspur) – es ersetzt den allgemeinen Schmalspur-Triebwagen (gleiche ID, Bestand bleibt). An einer
+  750-mm-Basis gibt es als Einsteiger den Schmalspur-Dampfzug. Neu (Werte nach Wikipedia; Leistung =
+  indizierte Leistung, Masse = Dienstmasse, Breiten der 750-mm-Loks geschätzt):
+
+  | Fahrzeug | Spur | Länge | Masse | Leistung | km/h | Freischaltung |
+  |---|---|---|---|---|---|---|
+  | DR-Baureihe 99.73–76 (Sächsische Einheitslok) | 750 mm | 10,5 m | 56,7 t | 441 kW | 30 | Historische Züge |
+  | DR-Baureihe 99.77–79 (Neubaulok) | 750 mm | 11,3 m | 55 t | 425 kW | 30 | Historische Züge |
+  | DR-Baureihe 99.23–24 (Brockenlok) | Meterspur | 12,5 m | 60,5 t | 515 kW | 40 | Historische Züge |
+  | Sächsische IV K (DR 99.51–60) | 750 mm | 9,0 m | 28 t | 154 kW | 30 | Historische Züge |
+  | 99 4011 (O&K 1931, Mansfelder Bergwerksbahn Nr. 7, heute Rügensche Bäderbahn) | 750 mm | 9,0 m | 38 t | 331 kW | 35 | Historische Züge |
+  | HSB 187 016–019 (Halberstädter Neubautriebwagen 1999) | Meterspur | 17,3 m | 34 t | 242 kW | 50 | – (22.000 €) |
+
+  Wagen ohne feste Spurweite (passen sich der Basis an): Personenwagen mit offenen Bühnen und **Packwagen
+  mit Bremserhaus** (geschätzt 9,5 m, 9 t). Vorlagen: Brockenzug, Sächsischer Dampfzug, Neubaulok-,
+  IV-K- und 99-4011-Zug, je mit Packwagen. Der Spitzname „Panzer“ für 99 4011 ließ sich nicht belegen
+  und wird nicht verwendet.
 - ✅ **Draufsichten** als SVG je Fahrzeugtyp (echter Maßstab), ab Zoomstufe 15 auf der Karte.
 - ✅ **Bildleiste** (Kaufübersicht, Zugbildung, Zuglisten) wie auf der Karte: Spitze rechts, jedes Bild zeigt
   mit der rechten Seite in Fahrtrichtung, Steuerwagen und Tender hinten gespiegelt. Vorher lag die Spitze
@@ -313,9 +390,12 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   mittig – dort wechselt das erste Fahrzeug.
 - ✅ **Spielzeit läuft 4× so schnell** wie echte Zeit, für alle gleich.
 - ✅ Live-Karte mit den Zügen aller Spieler, **Verfolgen-Kamera**, eigene Basen orange markiert.
+- ✅ **Fahrtzustand** (Nov. 2026) in der Detailansicht eines fahrenden Zuges und im Zug-Popup der Karte,
+  sekündlich aktualisiert: aktuelle Geschwindigkeit (km/h in der Spielwelt, aus dem Fahrtverlauf) und
+  nächster Halt mit Ankunft – hält der Zug gerade, die Abfahrt (`LiveTrains.motion`).
 - ✅ **Einstieg:** Die erste Basis ist kostenlos, aber nur an einer kleinen Station (Klasse 6–7, Bahn
   oder Straßenbahn) und kommt **mit einem Einsteigerzug** ihrer Verkehrsart (Ferkeltaxi DR VT 2.09, Gotha
-  T57 bzw. Schmalspur-Triebwagen); das Startkapital von 20.000 € bleibt für weitere Züge,
+  T57 bzw. „Fischstäbchen“, an 750-mm-Bahnen Schmalspur-Dampfzug); das Startkapital von 20.000 € bleibt für weitere Züge,
   Basen und Gebühren → Zuglauf planen → losschicken (Trassengebühr vorher) → Rückfahrt planen.
   Kurze Hinweise im Reiter „Basen“.
 - ✅ **Takt** wird freigespielt (1.000 beförderte Fahrgäste): **Umläufe** = Folge von Zugläufen, die
@@ -505,13 +585,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Bildfahrplan | 20.000 € (nach Takt) | Zeit-Weg-Diagramm je Umlauf, Konflikte, Wartezeiten und Startminute per Ziehen (siehe 3) |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |
-  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur) |
+  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, IV K, 99 4011) |
+  | Stadtbahn (Tram-Train) | 50.000 € | Combino Duo, Citylink, Karlsruher Zweisystemwagen, Akku-Citadis (setzt Elektrozüge voraus) |
   | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
   | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis ab 80 % Zustand abwärts gehen von selbst in die Werkstatt |
 
   Frei ohne Freischaltung: Einsteigerfahrzeuge, Dieselloks (auch TRAXX P160 DE und Vectron Dual Mode), Dieseltriebwagen, Doppelstockwagen,
-  Straßenbahn-Beiwagen, Schmalspur-Triebwagen und -Wagen.
-- ❓ Akkuzüge (neues Fahrzeug), höherer Tarif für Schnellzüge, Aufschlag für historische Züge – noch offen.
+  Straßenbahn-Beiwagen, Schmalspur-Triebwagen (Fischstäbchen, HSB 187 016–019) und -Wagen.
+- ❓ Höherer Tarif für Schnellzüge, Aufschlag für historische Züge – noch offen.
 
 **Einnahmen**
 - ✅ **Fahrgeld** je Fahrgast und Teilstrecke: 2,50 € + 0,80 € je km **Luftlinie** (Umwege bringen
@@ -1062,6 +1143,12 @@ Flächen, Güterkunden und Busse; das Spiel blieb unberührt).
   Hauptthread 182 MB (Tab 492 MB), fast alles Topologie (247.000 Gleisstücke, 205.000 Knoten, 280.000
   Übergänge als Einzelobjekte, eine halbe Million Schlüssel-Strings) – dort typisierte Arrays bzw.
   Wegsuche auf dem Server.
+- ✅ **Hintergrundkarte als Vektorkarte** (`frontend/src/basemap.ts`): eigener TileServer GL
+  (`vtile.stadtplan-ilmenau.de`, OpenMapTiles-Schema, Stil „OSM Bright“, Deutschland; Zugriff per
+  Referer-Freigabe). Der Stil wird beim Laden gedämpft (alle Farben grau und aufgehellt, Beschriftungen
+  weniger), Bahnlinien, Bahnhofs- und POI-Symbole sowie Einbahnpfeile der Grundkarte entfallen – das
+  Netz zeichnet das Spiel selbst. Ist der Server nicht erreichbar, nimmt das Frontend die bisherige
+  entsättigte Rasterkarte.
 
 ## 12. Fahrplan der Entwicklung
 

@@ -390,6 +390,10 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			class = st.Class
 		}
 		railway, gauge := g.RailwayAt(req.StopNode)
+		if network.GaugeClass(gauge) == network.GaugeField {
+			clientError(w, "Feldbahnen (unter 700 mm Spurweite) sind im Spiel nicht befahrbar")
+			return
+		}
 		ref, _ := g.HaltRefAt(req.StopNode)
 		base := &store.Base{PlayerID: p.ID, Mode: game.ModeOfRailway(railway), StationName: stop.Name, Stop: ref, Gauge: gauge,
 			Slots: game.StartSlots, SizeClass: class}
@@ -417,7 +421,7 @@ func registerFleetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			}
 			if len(existing) == 0 {
 				// Die erste Basis kommt mit einem Einsteigerzug ihrer Verkehrsart.
-				if preset, ok := game.StarterPreset(base.Mode); ok {
+				if preset, ok := game.StarterPreset(base.Mode, base.Gauge); ok {
 					train, err := buildTrain(preset.Units, base)
 					if err != nil {
 						return err
@@ -997,17 +1001,12 @@ func trainOf(v *store.Vehicle) (game.Train, error) {
 	return game.NewTrain(ids, v.Gauge)
 }
 
-// buildTrain bildet einen Zug an einer Basis: Verkehrsart muss passen; Spurweite fest
-// (Eisenbahn) oder die der Basis (Straßenbahn, Schmalspur – bei mehreren die erste).
+// buildTrain bildet einen Zug an einer Basis: Verkehrsart und Spurklasse müssen passen. Die Spurweite
+// ist fest (Eisenbahn, historische Schmalspurfahrzeuge) oder die der Basis (bei mehreren die erste).
 func buildTrain(ids []string, base *store.Base) (game.Train, error) {
 	gauge := base.Gauge
 	if i := strings.IndexByte(gauge, ';'); i >= 0 {
 		gauge = gauge[:i]
-	}
-	if len(ids) > 0 {
-		if u, ok := game.UnitByID(ids[0]); ok && u.Gauge != "" {
-			gauge = u.Gauge
-		}
 	}
 	train, err := game.NewTrain(ids, gauge)
 	if err != nil {
@@ -1016,6 +1015,10 @@ func buildTrain(ids []string, base *store.Base) (game.Train, error) {
 	if train.Mode() != base.Mode {
 		return game.Train{}, userErr("Diese Fahrzeuge passen nicht zu einer %s-Basis", modeLabel[base.Mode])
 	}
+	if !network.GaugesCompatible(train.Gauge, base.Gauge) {
+		return game.Train{}, userErr("Der Zug fährt auf %s, die Basis liegt an %s",
+			network.GaugeClassNames[network.GaugeClass(train.Gauge)], network.GaugeClassNames[network.GaugeClass(base.Gauge)])
+	}
 	return train, nil
 }
 
@@ -1023,23 +1026,25 @@ var modeLabel = map[string]string{game.ModeRail: "Eisenbahn", game.ModeTram: "St
 
 // trainSpec sind die abgeleiteten Werte eines Zuges für die Anzeige.
 type trainSpec struct {
-	Summary       string  `json:"summary"`
-	LengthM       float64 `json:"length_m"`
-	MassT         float64 `json:"mass_t"`
-	PowerKW       float64 `json:"power_kw"`
-	VmaxKmh       float64 `json:"vmax_kmh"`
-	Seats         int     `json:"seats"`
-	Capacity      int     `json:"capacity"`
-	Price         int64   `json:"price"`
-	CabBothEnds   bool    `json:"cab_both_ends"`
-	NeedsCatenary bool    `json:"needs_catenary"`
-	Mode          string  `json:"mode"`
+	Summary       string   `json:"summary"`
+	LengthM       float64  `json:"length_m"`
+	MassT         float64  `json:"mass_t"`
+	PowerKW       float64  `json:"power_kw"`
+	VmaxKmh       float64  `json:"vmax_kmh"`
+	Seats         int      `json:"seats"`
+	Capacity      int      `json:"capacity"`
+	Price         int64    `json:"price"`
+	CabBothEnds   bool     `json:"cab_both_ends"`
+	NeedsCatenary bool     `json:"needs_catenary"`
+	OffWireKm     float64  `json:"off_wire_km"`   // Akku-Reichweite ohne Fahrdraht (-1 = unbegrenzt)
+	PowerSystems  []string `json:"power_systems"` // Stromsysteme aus dem Fahrdraht (dc, ac)
+	Mode          string   `json:"mode"`
 }
 
 func specOf(t game.Train) trainSpec {
 	return trainSpec{
 		Summary: t.Summary(), LengthM: t.Length(), MassT: t.MassT(), PowerKW: t.PowerKW(), VmaxKmh: t.VmaxKmh(),
-		Seats: t.Seats(), Capacity: t.Capacity(), Price: game.UnitsPrice(t.IDs()), CabBothEnds: t.CabBothEnds(), NeedsCatenary: t.NeedsCatenary(), Mode: t.Mode(),
+		Seats: t.Seats(), Capacity: t.Capacity(), Price: game.UnitsPrice(t.IDs()), CabBothEnds: t.CabBothEnds(), NeedsCatenary: t.NeedsCatenary(), OffWireKm: offWireJSON(t.OffWireKm()), PowerSystems: nonNilSlice(t.PowerSystems()), Mode: t.Mode(),
 	}
 }
 
@@ -1341,4 +1346,12 @@ func planTracks(ctx context.Context, db store.Querier, g *network.Graph, v *stor
 		}
 	}
 	return cur, err
+}
+
+// offWireJSON: unbegrenzte Reichweite als -1 (JSON kennt kein Unendlich).
+func offWireJSON(km float64) float64 {
+	if math.IsInf(km, 1) {
+		return -1
+	}
+	return km
 }

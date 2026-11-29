@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 23" width="90" height="23">
+  <title>Siemens Combino Duo – Kopfteil, Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1.0" y="1" width="88.0" height="21.0" rx="5" fill="#f8fafc" stroke="#334155" stroke-width="1.2"/>
+  <rect x="4.0" y="9.5" width="82.0" height="4" fill="#0f766e"/>
+  <rect x="84.0" y="4" width="4" height="15.0" rx="1.5" fill="#0f172a"/>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M40 6 L50 12 L40 18"/></g>
+</svg>

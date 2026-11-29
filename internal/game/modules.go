@@ -43,6 +43,8 @@ type artFamily struct {
 	Railways   []string
 	Gauge      string
 	Unlock     string
+	Systems    string  // Stromsysteme (siehe UnitType.Systems)
+	BatteryKm  float64 // Akku-Reichweite ohne Fahrdraht
 	Sections   []int   // erlaubte Teilzahlen (reale Ausführungen)
 	Head, Mid  float64 // Länge Kopf-/Endteil und Mittelteil (m)
 	Tails      string  // tailBoth, tailCab, tailNoCab
@@ -105,6 +107,33 @@ var artFamilies = []artFamily{
 		Sections: []int{5, 7}, Head: 7.5, Mid: 5.8, Tails: tailBoth, DefaultCab: true, Ref: 5,
 		Seats: 56, Standing: 165, MassT: 41, PowerKW: 480, Price: 48000, VmaxKmh: 70, WidthM: 2.4, MaxVeh: 1,
 		Image: "m_citadis", Legacy: "citadis", LegacyName: "Alstom Citadis"},
+	// Alstom Citadis mit Akku (wie in Nizza über Place Masséna und Garibaldi): fährt kurze Stücke
+	// ohne Fahrdraht und lädt darunter wieder; Werte wie Citadis, Akku etwas schwerer und teurer.
+	{ID: "citadis_akku", Name: "Alstom Citadis (Akku)", Mode: ModeTram, Traction: "battery", Railways: tramways, Unlock: UnlockTramTrain,
+		BatteryKm: 3,
+		Sections:  []int{5, 7}, Head: 7.5, Mid: 5.8, Tails: tailBoth, DefaultCab: true, Ref: 5,
+		Seats: 56, Standing: 160, MassT: 43, PowerKW: 480, Price: 54000, VmaxKmh: 70, WidthM: 2.4, MaxVeh: 1,
+		Image: "m_citadis_akku", Legacy: "citadis_akku", LegacyName: "Alstom Citadis (Akku)"},
+	// Stadtbahnen (Tram-Train) – fahren auch auf Eisenbahn- bzw. Schmalspurgleisen.
+	// Siemens Combino Duo (Nordhausen, Linie 10 auf der Harzquerbahn nach Ilfeld): in der Stadt
+	// elektrisch, auf der HSB dieselelektrisch. Werte geschätzt (dreiteilig, etwa 26 m).
+	{ID: "combino_duo", Name: "Siemens Combino Duo", Mode: ModeTram, Traction: "dual", Railways: tramtrainways, Unlock: UnlockTramTrain,
+		Sections: []int{3}, Head: 9, Mid: 8, Tails: tailBoth, DefaultCab: true, Ref: 3,
+		Seats: 54, Standing: 100, MassT: 38, PowerKW: 400, Price: 58000, VmaxKmh: 70, WidthM: 2.3, MaxVeh: 2,
+		Image: "m_combino_duo", Legacy: "combino_duo", LegacyName: "Siemens Combino Duo (Stadtbahn)"},
+	// Stadler Citylink (Chemnitzer Modell): 37,2 m, 100 km/h, in der Stadt 750 V, auf DB-Strecken
+	// (Burgstädt, Mittweida, Hainichen) mit Diesel-Powerpacks; Fahrmotoren 4 × 145 kW. Masse geschätzt.
+	{ID: "citylink", Name: "Stadler Citylink", Mode: ModeTram, Traction: "dual", Railways: tramtrainways, Unlock: UnlockTramTrain,
+		Sections: []int{3}, Head: 12.7, Mid: 11.8, Tails: tailBoth, DefaultCab: true, Ref: 3,
+		Seats: 88, Standing: 141, MassT: 66, PowerKW: 580, Price: 72000, VmaxKmh: 100, WidthM: 2.65, MaxVeh: 2,
+		Image: "m_citylink", Legacy: "citylink", LegacyName: "Stadler Citylink (Stadtbahn)"},
+	// Karlsruher Zweisystem-Stadtbahnwagen GT8-100D/2S-M: 37,61 m, 59,8 t, 508 kW, 100 km/h,
+	// 100 + 123 Plätze; 750 V Gleichstrom und 15 kV Bahnstrom. Breite geschätzt.
+	{ID: "gt8_2s", Name: "Karlsruher Zweisystemwagen GT8-100D/2S-M", Mode: ModeTram, Traction: "electric", Railways: tramtrainways, Unlock: UnlockTramTrain,
+		Systems:  "dc;ac",
+		Sections: []int{3}, Head: 14.2, Mid: 9.21, Tails: tailBoth, DefaultCab: true, Ref: 3,
+		Seats: 100, Standing: 123, MassT: 59.8, PowerKW: 508, Price: 68000, VmaxKmh: 100, WidthM: 2.65, MaxVeh: 2,
+		Image: "m_gt8_2s", Legacy: "gt8_2s", LegacyName: "Karlsruher Zweisystemwagen (Stadtbahn)"},
 	// Alstom (Bombardier) Flexity Classic: Dresden NGT D8DD 3-teilig 30 m, NGT D12DD 5-teilig 45 m
 	{ID: "flexity", Name: "Alstom Flexity Classic", Mode: ModeTram, Traction: "electric", Railways: tramways, Unlock: UnlockElectric,
 		Sections: []int{3, 5}, Head: 11.26, Mid: 7.525, Tails: tailBoth, Ref: 5,
@@ -142,9 +171,10 @@ var artFamilies = []artFamily{
 		Seats: 214, Standing: 200, MassT: 108, PowerKW: 2600, Price: 75000, VmaxKmh: 160, WidthM: 2.8, MaxVeh: 2,
 		Image: "m_mireo", Legacy: "mireo", LegacyName: "Siemens Mireo"},
 	// Siemens Mireo Plus B: Akkutriebzug, 2-teilig 46,56 m, 1.700 kW, 120 Sitzplätze, 160 km/h. Fährt
-	// auch ohne Fahrdraht (Traction "battery"); die Reichweite (~80–90 km) bildet das Spiel nicht ab.
+	// auch ohne Fahrdraht (Traction "battery"), real etwa 80–90 km am Stück; lädt unter Fahrdraht.
 	{ID: "mireo_b", Name: "Siemens Mireo Plus B", Mode: ModeRail, Traction: "battery", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
-		Sections: []int{2}, Head: 23.28, Tails: tailCab, DefaultCab: true, Ref: 2,
+		BatteryKm: 80,
+		Sections:  []int{2}, Head: 23.28, Tails: tailCab, DefaultCab: true, Ref: 2,
 		Seats: 120, Standing: 110, MassT: 80, PowerKW: 1700, Price: 70000, VmaxKmh: 160, WidthM: 2.8, MaxVeh: 3,
 		Image: "m_mireo_b", Legacy: "mireo_b", LegacyName: "Siemens Mireo Plus B"},
 	// ── Schnellzüge (Freischaltung „Schnellzüge“) ──
@@ -238,7 +268,7 @@ func (f artFamily) module(part string, cab bool) UnitType {
 		PowerKW: math.Round(f.PowerKW * share), MassT: math.Round(f.MassT*share*10) / 10, LengthM: length,
 		WidthM: f.WidthM, VmaxKmh: f.VmaxKmh, Seats: int(math.Round(float64(f.Seats) * share)),
 		Standing: int(math.Round(float64(f.Standing) * share)), Price: int(math.Round(float64(f.Price)*share/100)) * 100,
-		Railways: f.Railways, Gauge: f.Gauge, Unlock: f.Unlock,
+		Railways: f.Railways, Gauge: f.Gauge, Unlock: f.Unlock, Systems: f.Systems, BatteryKm: f.BatteryKm,
 	}
 	switch {
 	case part == PartHead:

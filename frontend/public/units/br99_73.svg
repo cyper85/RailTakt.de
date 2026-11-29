@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 105 23" width="105" height="23">
+  <title>DR-Baureihe 99.73–76 – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="2" width="14" height="19" fill="#27272a" rx="2" stroke="#111" stroke-width="1.2"/>
+  <rect x="3" y="4" width="10" height="15" fill="#1c1917" rx="1"/>
+  <rect x="15" y="1" width="22" height="21" fill="#3f3f46" rx="2.5" stroke="#111" stroke-width="1.2"/>
+  <rect x="19" y="3" width="6" height="17" fill="#a1a1aa" rx="1"/>
+  <rect x="37" y="3.5" width="18" height="16" fill="#27272a" rx="1.5"/>
+  <rect x="37" y="5" width="61" height="13" fill="#18181b" rx="6.5" stroke="#111" stroke-width="1"/>
+  <circle cx="58" cy="11.5" r="3" fill="#3f3f46"/>
+  <circle cx="72" cy="11.5" r="2.2" fill="#52525b"/>
+  <circle cx="90" cy="11.5" r="3.8" fill="#09090b" stroke="#52525b" stroke-width="1.2"/>
+  <rect x="99" y="5" width="4" height="13" fill="#b91c1c"/>
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 22" width="90" height="22">
+  <title>99 4011 (O&amp;K, Rügensche Bäderbahn) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="2.5" width="13" height="17" fill="#27272a" rx="1.5" stroke="#111" stroke-width="1.2"/>
+  <rect x="14" y="1" width="21" height="20" fill="#3f3f46" rx="2.5" stroke="#111" stroke-width="1.2"/>
+  <rect x="17" y="3" width="6" height="16" fill="#a1a1aa" rx="1"/>
+  <rect x="35" y="2.5" width="22" height="17" fill="#27272a" rx="1.5"/>
+  <rect x="35" y="5" width="48" height="12" fill="#18181b" rx="6" stroke="#111" stroke-width="1"/>
+  <circle cx="62" cy="11" r="2.4" fill="#52525b"/>
+  <circle cx="76" cy="11" r="3.4" fill="#09090b" stroke="#52525b" stroke-width="1.2"/>
+  <rect x="84" y="5" width="4" height="12" fill="#b91c1c"/>
+</svg>

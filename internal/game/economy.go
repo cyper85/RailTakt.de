@@ -109,7 +109,7 @@ func trackRate(p *network.Path) float64 {
 	}
 }
 
-// Stationsentgelt je Halt nach Größenklasse (Euro, Eisenbahn); Straßenbahn ein Fünftel.
+// Stationsentgelt je Halt nach Größenklasse (Euro, Eisenbahn); Straßenbahnhalte ein Fünftel.
 var stationFees = [8]float64{0, 40, 25, 15, 8, 4, 1.5, 0.5}
 
 // TrainFactor: schwere Züge nutzen das Netz stärker ab. Ein leichter Schienenbus kostet
@@ -131,8 +131,8 @@ func TrackFee(g *network.Graph, r network.Route, t Train) Fee {
 			class = max(1, min(7, st.Class))
 		}
 		f := stationFees[class]
-		if t.Mode() == ModeTram {
-			f /= 5
+		if t.Mode() == ModeTram && (st == nil || st.Mode != ModeRail) {
+			f /= 5 // Stadtbahn an einem Eisenbahnhalt zahlt den vollen Satz
 		}
 		stations += f
 	}
@@ -149,8 +149,12 @@ var Epoch = time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
 // GameTime: Spielsekunden seit Epoch für einen echten Zeitpunkt.
 func GameTime(t time.Time) float64 { return t.Sub(Epoch).Seconds() * GameSpeed }
 
-// StarterPreset: Mit der ersten Basis bekommt der Spieler einen Einsteigerzug ihrer Verkehrsart.
-func StarterPreset(mode string) (Preset, bool) {
+// StarterPreset: Mit der ersten Basis bekommt der Spieler einen Einsteigerzug ihrer Verkehrsart
+// (Schmalspur: das „Fischstäbchen“ fährt nur auf Meterspur, an 750-mm-Bahnen gibt es einen Dampfzug).
+func StarterPreset(mode, gauge string) (Preset, bool) {
 	id := map[string]string{ModeRail: "ferkeltaxi", ModeTram: "t57", ModeNarrowGauge: "schmalspur_vt"}[mode]
+	if mode == ModeNarrowGauge && network.GaugeClass(gauge) == network.GaugeNarrow {
+		id = "schmalspur_dampf"
+	}
 	return PresetByID(id)
 }

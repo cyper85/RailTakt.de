@@ -25,6 +25,7 @@ const (
 	UnlockScheduleHours = "schedule_hours"
 	UnlockScheduleDays  = "schedule_days"
 	UnlockTimetable     = "timetable"
+	UnlockTramTrain     = "tramtrain"
 )
 
 var Unlocks = []Unlock{
@@ -34,6 +35,8 @@ var Unlocks = []Unlock{
 		Description: "E-Loks für den Regionalverkehr, Elektro- und Akkutriebzüge (FLIRT, Talent, Mireo) und moderne Niederflur-Straßenbahnen."},
 	{ID: UnlockExpress, Name: "Schnellzüge", Price: 80000 * 100, Requires: []string{UnlockElectric},
 		Description: "Schnellzüge (ICE 4, TGV M, Frecciarossa, Eurostar, Smile, Talgo, Railjet), Fernverkehrsloks und Reisezugwagen über 160 km/h."},
+	{ID: UnlockTramTrain, Name: "Stadtbahn (Tram-Train)", Price: 50000 * 100, Requires: []string{UnlockElectric},
+		Description: "Straßenbahnen, die auch auf Eisenbahn- und Schmalspurstrecken fahren (Combino Duo wie in Nordhausen, Citylink wie in Chemnitz, Zweisystemwagen wie in Karlsruhe) und Akku-Straßenbahnen für Abschnitte ohne Fahrdraht."},
 	{ID: UnlockHistoric, Name: "Historische Züge", Price: 40000 * 100,
 		Description: "Dampfloks für Sonderzüge – auch auf der Schmalspur."},
 	{ID: UnlockFreight, Name: "Güterverkehr", Price: 60000 * 100,
@@ -54,6 +57,7 @@ var unitUnlock = map[string]string{
 	"e_lok_fern":  UnlockExpress, "reisezugwagen": UnlockExpress,
 	"vectron_ac": UnlockExpress, "taurus": UnlockExpress, "rj_wagen": UnlockExpress, "rj_steuer": UnlockExpress,
 	"dampflok": UnlockHistoric, "schmalspur_dampf": UnlockHistoric,
+	"br99_73": UnlockHistoric, "br99_77": UnlockHistoric, "br99_23": UnlockHistoric, "iv_k": UnlockHistoric, "rbb_99_4011": UnlockHistoric,
 	"e_lok_gueter": UnlockFreight, "containerwagen": UnlockFreight, "kesselwagen": UnlockFreight, "schuettgutwagen": UnlockFreight,
 	"silowagen": UnlockFreight, "rungenwagen": UnlockFreight, "schiebewandwagen": UnlockFreight, "autowagen": UnlockFreight,
 }

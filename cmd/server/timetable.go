@@ -145,15 +145,25 @@ type chainItem struct {
 
 // planChain rechnet einen Umlauf für einen Zug durch: Zugläufe (recs in Umlauf-Reihenfolge, Gleise
 // schon gewählt) mit Wartezeiten, Übergänge.
+// Beginnt mit der Lok vorn – außer der Umlauf endet mit der Lok hinten (Lokzug, der im Kopfbahnhof
+// schiebt und erst vor der Ausfahrt umsetzt): dann beginnt er auch so (wie cycleMinutes).
 func planChain(g *network.Graph, recs []*store.RouteRecord, s *store.Schedule, t game.Train) ([]chainItem, error) {
+	out, endPush, err := planChainFrom(g, recs, s, t, false)
+	if err == nil && endPush {
+		out, _, err = planChainFrom(g, recs, s, t, true)
+	}
+	return out, err
+}
+
+func planChainFrom(g *network.Graph, recs []*store.RouteRecord, s *store.Schedule, t game.Train, push bool) ([]chainItem, bool, error) {
 	var out []chainItem
-	off, push := 0.0, false
+	off := 0.0
 	for i, rec := range recs {
 		next := recs[(i+1)%len(recs)]
 		t.PushStart = push
 		revs, err := t.Check(g, rec.Route)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		start, holds := s.HoldsFor(i)
 		if i > 0 {
@@ -170,13 +180,13 @@ func planChain(g *network.Graph, recs []*store.RouteRecord, s *store.Schedule, t
 			turn, startPush, err = layoverSeconds, false, nil
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		out[len(out)-1].turn = turn
 		off += turn
 		push = startPush
 	}
-	return out, nil
+	return out, push, nil
 }
 
 func holdSeconds(s *store.Schedule, r, k int) int {

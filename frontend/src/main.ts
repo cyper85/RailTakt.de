@@ -1,3 +1,4 @@
+import { addBasemap } from './basemap';
 import maplibregl, { type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
@@ -260,20 +261,8 @@ const map = new maplibregl.Map({
   center: [11.03, 50.98],
   zoom: 10,
   hash: true,
-  style: {
-    version: 8,
-    sources: {
-      osm: {
-        type: 'raster',
-        // eigener Kachelserver (Zugriff nur für freigegebene Seiten: Referer + CORS in dessen nginx)
-        tiles: ['a', 'b', 'c'].map((s) => `https://${s}.tile.stadtplan-ilmenau.de/tile/{z}/{x}/{y}.png`),
-        tileSize: 256,
-        maxzoom: 19,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende (ODbL)',
-      },
-    },
-    layers: [{ id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -1, 'raster-opacity': 0.45 } }],
-  },
+  // Hintergrundkarte kommt nach dem Laden dazu (basemap.ts), darüber die Spielebenen
+  style: { version: 8, sources: {}, layers: [] },
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
@@ -282,6 +271,7 @@ map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 
 Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve))])
   .then(async () => {
+    await addBasemap(map);
     addLayers();
     const cat = await api.loadUnits();
     units = cat.units;
@@ -402,13 +392,14 @@ async function pollStatus() {
 
 /** Liste „Ziel: Anzahl“ – für Wartende an Stationen und Fahrgäste im Zug. */
 function destListHTML(list: api.DestCount[], total: number, what: string): string {
-  if (!list.length) {
-    if (what === 'warten') return '<div class="muted">Gerade wartet kaum jemand.</div>';
-    return `<div class="muted">${total >= 0.5 ? 'Fahrgäste mit vielen verschiedenen Zielen (je weniger als einer).' : 'Der Zug ist leer.'}</div>`;
-  }
+  // Angezeigt werden nur ganze Fahrgäste (das Modell rechnet mit Bruchteilen).
   const shown = roundToTotal(list, total);
+  if (!shown.length) {
+    return `<div class="muted">${what === 'warten' ? 'Gerade wartet niemand.' : 'Der Zug ist leer.'}</div>`;
+  }
+  const other = shown.length === 1 ? 'verschiedene Ziele' : 'weitere Ziele';
   return `<div class="waiting"><b>${num(Math.round(total))} ${what}</b>
-    <div class="dest-list">${shown.map((d) => `<div><span>${d.name === null ? '<span class="muted">weitere Ziele</span>' : `→ ${esc(d.name)}`}</span><b>${d.n}</b></div>`).join('')}</div></div>`;
+    <div class="dest-list">${shown.map((d) => `<div><span>${d.name === null ? `<span class="muted">${other}</span>` : `→ ${esc(d.name)}`}</span><b>${d.n}</b></div>`).join('')}</div></div>`;
 }
 
 /**
@@ -647,7 +638,7 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
     .setHTML(
       `<div class="popup"><b>${esc(run.vehicle_name)}</b><br>
        <span class="muted">${esc(run.player_name)} · ${esc(run.route_name)}</span><br>
-       Nächster Halt: ${esc(next)}<br>Ziel: ${esc(run.end_name)}, Ankunft in ${duration(live.remainingReal(run))}<br>
+       <span data-motion-run="${run.id}">${motionText(run) || `Nächster Halt: ${esc(next)}`}</span><br>Ziel: ${esc(run.end_name)}, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span><br>
        ${waitingState(run) ? `<div class="warn">${esc(waitingState(run))}</div>` : ''}
        ${run.broken_since ? `<div class="error">⚠ Störung – der Zug steht${run.player_id === me?.player.id ? ' (entstören im Reiter Züge)' : ''}</div>` : ''}
        <div data-popup-load>${Math.round(run.on_board)} von ${run.capacity} Plätzen besetzt</div>
@@ -1075,6 +1066,10 @@ function updateCountdowns() {
   qa('[data-eta-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.etaRun));
     el.textContent = run ? duration(live.remainingReal(run)) : 'gleich';
+  });
+  qa('[data-motion-run]').forEach((el) => {
+    const run = live.runs.find((r) => r.id === Number(el.dataset.motionRun));
+    if (run) el.innerHTML = motionText(run);
   });
   qa('[data-load-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.loadRun));
@@ -1515,6 +1510,8 @@ function specHTML(ids: string[]): string {
   const mass = us.reduce((s, u) => s + u.mass_t, 0);
   const powered = us.filter((u) => u.kind === 'loco' || u.kind === 'mu');
   const electric = powered.length > 0 && powered.every((u) => u.traction === 'electric');
+  const battery = powered.length > 0 && powered.every((u) => u.traction === 'electric' || u.traction === 'battery') && !electric;
+  const range = Math.min(...powered.filter((u) => u.traction === 'battery').map((u) => u.battery_km ?? 0));
   const d = trainDir(us);
   const facts = [
     `${length.toFixed(0)} m`,
@@ -1524,6 +1521,9 @@ function specHTML(ids: string[]): string {
     cargoFacts(us),
     `Neupreis ${eur(price * 100)}`,
     electric ? 'braucht Fahrdraht' : '',
+    battery ? `Akku: höchstens ${range} km am Stück ohne Fahrdraht` : '',
+    powered.some((u) => u.traction === 'dual') ? 'Zweikraft: fährt auch ohne Fahrdraht' : '',
+    powered.length && powered.every((u) => u.systems?.includes(';')) ? 'Zweisystem: Straßenbahn- und Bahnstrom' : '',
     powered.length ? '' : '⚠ ohne Antrieb',
   ].filter(Boolean);
   const hint =
@@ -1532,7 +1532,7 @@ function specHTML(ids: string[]): string {
       : us[0].mode === 'tram'
         ? 'Kein Führerstand am Zugende – wendet nur in Wendeschleifen (oder hinten einen Zweirichtungswagen anhängen)'
         : 'Ohne Führerstand am Zugende: wenden durch Umsetzen der Lok (nur im Bahnhofsbereich) oder geschoben als Rangierfahrt – höchstens 25 km/h und 3 km, nur auf Nebengleisen und in Bahnhöfen (z. B. in ein Anschlussgleis)';
-  return `<div class="spec">${dirBadge(d.key, d.label, hint)} <span class="muted">${facts.join(' · ')}</span></div>`;
+  return `<div class="spec">${dirBadge(d.key, d.label, hint)} ${powerBadge(us)} <span class="muted">${facts.join(' · ')}</span></div>`;
 }
 
 /** Zugliste: eine kompakte Zeile je Zug (feste Höhe, Werte ändern sich nur im Text).
@@ -1571,6 +1571,17 @@ function fleetHTML(): string {
   return `<p class="muted">Zug anklicken für Details und Aktionen.</p><ul class="vehicle-list">${rows}</ul>`;
 }
 
+/** Fahrender Zug: aktuelle Geschwindigkeit und nächster Halt (mit Ankunft bzw. Abfahrt). */
+function motionText(run: api.Run): string {
+  const m = live.motion(run.id);
+  if (!m) return '';
+  const speed = `<b>${Math.round(m.kmh)} km/h</b>`;
+  const name = m.halt >= 0 ? run.halt_names[m.halt] : undefined;
+  if (!name) return speed;
+  if (m.stopped) return `${speed} · hält in <b>${esc(name)}</b>, Abfahrt in ${duration(m.inReal)}`;
+  return `${speed} · nächster Halt <b>${esc(name)}</b> in ${duration(m.inReal)}`;
+}
+
 /** Detailansicht eines Zuges (im eigenen Fenster). */
 function vehicleDetailHTML(v: Vehicle): string {
   const run = live.runs.find((r) => r.vehicle_id === v.id);
@@ -1579,6 +1590,7 @@ function vehicleDetailHTML(v: Vehicle): string {
   if (!v.place) {
     return `${head}${stripHTML(v.composition)}
       <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
+        <br><span data-motion-run="${run.id}">${motionText(run)}</span>
         ${breakdownHTML(run)}
         <br><span class="warn" data-wait-run="${run.id}">${esc(waitingState(run))}</span>
         <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
@@ -1630,7 +1642,7 @@ function editorHTML(v: Vehicle): string {
       <button data-edit-cancel>Abbrechen</button>
     </div>
     <h2>Fahrzeuge anhängen</h2>
-    ${catalogHTML(mode)}
+    ${catalogHTML(mode, v.gauge)}
     <h2>Schnellauswahl</h2>
     ${savePresetHTML(check === null)}`;
 }
@@ -1698,10 +1710,48 @@ function trainDir(us: UnitType[]): { key: 'both' | 'one'; label: string } {
 const dirBadge = (key: string, label: string, title = '') =>
   `<span class="badge dir-${key}" ${title ? `title="${esc(title)}"` : ''}>${esc(label)}</span>`;
 
+/**
+ * Kleines Symbol: braucht der Zug (bzw. das Fahrzeug) Fahrdraht? ⚡ = nur unter Fahrdraht, 🔋 = Akku
+ * (begrenzt ohne Fahrdraht), ⚡⛽ = Zweikraft, ⛽ = Diesel, ♨ = Dampf. Wagen ohne Antrieb: nichts.
+ * Regel wie game.Train.OffWireKm: ein Diesel-/Dampf-/Zweikraftantrieb genügt für Strecken ohne Fahrdraht.
+ */
+function powerBadge(us: UnitType[]): string {
+  const p = powerInfo(us);
+  return p ? `<span class="badge power" title="${esc(p.title)}">${p.icon}</span>` : '';
+}
+
+function powerInfo(us: UnitType[]): { icon: string; title: string } | null {
+  const powered = us.filter((u) => u.kind === 'loco' || u.kind === 'mu');
+  if (!powered.length) return null;
+  const tr = new Set(powered.map((u) => u.traction ?? ''));
+  const two = powered.every((u) => u.systems?.includes(';')) ? ' (Zweisystem: Straßenbahn- und Bahnstrom)' : '';
+  let icon: string, title: string;
+  if (tr.has('dual')) [icon, title] = ['⚡⛽', 'Zweikraft: unter Fahrdraht elektrisch, sonst Diesel – fährt überall'];
+  else if (tr.has('diesel') && tr.size === 1) [icon, title] = ['⛽', 'Diesel – braucht keinen Fahrdraht'];
+  else if (tr.has('steam') && tr.size === 1) [icon, title] = ['♨', 'Dampf – braucht keinen Fahrdraht'];
+  else if (tr.has('diesel') || tr.has('steam')) [icon, title] = ['⛽', 'mit Diesel- bzw. Dampfantrieb – braucht keinen Fahrdraht'];
+  else if (tr.has('battery')) {
+    const km = Math.min(...powered.filter((u) => u.traction === 'battery').map((u) => u.battery_km ?? 0));
+    [icon, title] = ['🔋', `Akku – höchstens ${km} km am Stück ohne Fahrdraht${two}`];
+  } else [icon, title] = ['⚡', `braucht Fahrdraht${two}`];
+  return { icon, title };
+}
+
+/** Antrieb in Worten (nur, wo er für die Strecke zählt: Zweikraft, Akku, Zweisystem, Stadtbahn). */
+function tractionFact(u: UnitType): string {
+  const parts: string[] = [];
+  if (u.traction === 'dual') parts.push('Zweikraft (Fahrdraht + Diesel)');
+  if (u.traction === 'battery') parts.push(`Akku${u.battery_km ? ` bis ${u.battery_km} km ohne Fahrdraht` : ''}`);
+  if (u.systems?.includes(';')) parts.push('Zweisystem (Straßenbahn- und Bahnstrom)');
+  if (u.mode === 'tram' && u.railways.includes('rail')) parts.push('auch auf Eisenbahngleisen');
+  return parts.join(', ');
+}
+
 function unitFacts(u: UnitType): string {
   return [
     `${u.length_m} m`,
     `${u.vmax_kmh} km/h`,
+    tractionFact(u),
     u.seats || u.standing ? `${u.seats ?? 0} + ${u.standing ?? 0} Plätze` : '',
     u.cargo ? cargoFacts([u]) : '',
     eur(u.price * 100),
@@ -1710,10 +1760,36 @@ function unitFacts(u: UnitType): string {
     .join(' · ');
 }
 
+/** Verkehrsart einer Basis, bei Schmalspur mit Spurklasse (Meterspur / 750 mm). */
+function baseModeLabel(b: api.Base): string {
+  const m = MODE_LABEL[b.mode] ?? b.mode;
+  if (b.mode !== 'narrow_gauge') return m;
+  const c = gaugeClass(b.gauge);
+  return c === 'meter' ? `${m} (Meterspur)` : c === 'schmal' ? `${m} (750 mm)` : m;
+}
+
+/** Spurklasse wie network.GaugeClass im Server: Regelspur (auch Breitspur), Meterspur, Schmalspur (750 mm), Feldbahn. */
+function gaugeClass(gauge: string | undefined): string {
+  const mm = parseInt((gauge ?? '').split(';')[0], 10);
+  if (!(mm > 0)) return '';
+  return mm >= 1350 ? 'regel' : mm >= 900 ? 'meter' : mm >= 700 ? 'schmal' : 'feld';
+}
+
+/** Passt ein Fahrzeug zur Spurweite (Basis bzw. Zug)? Ohne feste Spurweite passt es immer. */
+function fitsGauge(u: UnitType, gauge: string | undefined): boolean {
+  const a = gaugeClass(u.gauge), b = gaugeClass(gauge);
+  return !a || !b || a === b;
+}
+
+/** Passt eine Vorlage zu Verkehrsart und Spurweite? */
+function presetFits(p: { mode: string; units: string[] }, mode: string | undefined, gauge: string | undefined): boolean {
+  return p.mode === mode && p.units.every((id) => { const u = catalog.get(id); return !u || fitsGauge(u, gauge); });
+}
+
 /** Katalog: Vorlagen (fertige Züge) und einzelne Fahrzeuge, filterbar – gemeinsam für Umbau und Kauf. */
-function catalogHTML(mode: string | undefined): string {
-  const list = units.filter((u) => u.mode === mode);
-  const tpl = presets.filter((p) => p.mode === mode);
+function catalogHTML(mode: string | undefined, gauge?: string): string {
+  const list = units.filter((u) => u.mode === mode && fitsGauge(u, gauge));
+  const tpl = presets.filter((p) => presetFits(p, mode, gauge));
   const makers = [...new Set([...list.map((u) => makerOf(u.name))])];
   const unitRows = list
     .map((u) => {
@@ -1723,7 +1799,7 @@ function catalogHTML(mode: string | undefined): string {
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(u.name.toLowerCase())}" data-dir="${d.key}"
           data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}">
         <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="width:${w.toFixed(0)}px"></span>
-        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)}
+        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}
           <br><span class="muted">${unitFacts(u)}</span></span>
         <span class="cat-add">${open
           ? `<button class="icon" data-add="front" data-add-id="${u.id}" title="vorne anhängen">◀ +</button>
@@ -1744,7 +1820,7 @@ function catalogHTML(mode: string | undefined): string {
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(p.name.toLowerCase())}" data-dir="${d.key}"
           data-maker="${makerOf(us[0].name)}" data-avail="${open ? 1 : 0}">
         <span class="cat-img">${stripHTML(p.units, false, Math.min(3, 108 / length))}</span>
-        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)}
+        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)} ${powerBadge(us)}
           <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${seats} + ${standing} Plätze · ` : ''}${eur(presetPrice(p))}</span></span>
         <span class="cat-add">${open ? `<button data-preset-use="${p.id}">übernehmen</button>` : '<span class="muted">gesperrt</span>'}</span>
       </li>`;
@@ -1803,7 +1879,7 @@ function savePresetHTML(ok: boolean): string {
 function composeHTML(): string {
   const e = editing!;
   const b = me!.bases.find((x) => x.id === e.baseId);
-  const head = `<div class="dialog-head"><div><b>Zug zusammenstellen</b>${b ? `<br><span class="muted">Basis ${esc(b.station_name)} · ${esc(MODE_LABEL[b.mode] ?? b.mode)}</span>` : ''}</div>
+  const head = `<div class="dialog-head"><div><b>Zug zusammenstellen</b>${b ? `<br><span class="muted">Basis ${esc(b.station_name)} · ${esc(baseModeLabel(b))}</span>` : ''}</div>
       <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
   if (!b) return `${head}<p class="muted">Basis nicht gefunden.</p>`;
   const ids = e.units;
@@ -1819,7 +1895,7 @@ function composeHTML(): string {
       : price > me!.player.money
         ? 'Nicht genug Geld'
         : '';
-  const mine = ensureMyPresets().filter((p) => p.mode === b.mode);
+  const mine = ensureMyPresets().filter((p) => presetFits(p, b.mode, b.gauge));
   const mineList = mine.length
     ? `<ul class="preset-list">${mine
         .map(
@@ -1839,7 +1915,7 @@ function composeHTML(): string {
       ${reason && ids.length ? `<span class="warn">${reason}</span>` : ''}
     </div>
     <h2>Vorlage wählen oder Fahrzeuge anhängen</h2>
-    ${catalogHTML(b.mode)}
+    ${catalogHTML(b.mode, b.gauge)}
     <h2>Schnellauswahl</h2>
     ${savePresetHTML(ok)}
     ${mineList}`;
@@ -1966,19 +2042,20 @@ function basesHTML(): string {
     .map((b) => {
       const chosen = buyChoice.get(b.id);
       // fertige Züge (wenige je Verkehrsart) und die eigene Schnellauswahl
-      const options = presets.filter((p) => p.mode === b.mode && p.shop);
-      const mine = ensureMyPresets().filter((p) => p.mode === b.mode);
+      const options = presets.filter((p) => p.shop && presetFits(p, b.mode, b.gauge));
+      const mine = ensureMyPresets().filter((p) => presetFits(p, b.mode, b.gauge));
       const option = (value: string, p: { name: string; units: string[] }) => {
         const ok = presetUnlocked(p);
         const us = p.units.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
         const dir = us.length ? `${trainDir(us).key === 'both' ? '↔' : '→'} ` : '';
-        return `<option value="${value}" ${ok ? '' : 'disabled'} ${value === chosen ? 'selected' : ''}>${ok ? '' : '🔒 '}${dir}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
+        const power = powerInfo(us);
+        return `<option value="${value}" ${ok ? '' : 'disabled'} ${value === chosen ? 'selected' : ''} ${power ? `title="${esc(power.title)}"` : ''}>${ok ? '' : '🔒 '}${dir}${power ? `${power.icon} ` : ''}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
       };
       const full = b.used >= b.slots;
       const open =baseOpen.get(b.id) ?? m.bases.length === 1;
       return `<li class="vehicle base-item">
           <details data-base-details="${b.id}" ${open ? 'open' : ''}>
-            <summary><b>${esc(b.station_name)}</b> <span class="muted">${esc(MODE_LABEL[b.mode] ?? b.mode)} · Klasse ${b.size_class}
+            <summary><b>${esc(b.station_name)}</b> <span class="muted">${esc(baseModeLabel(b))} · Klasse ${b.size_class}
               · Stellplätze ${b.used}/${b.slots}</span></summary>
             <div>Stellplätze: <b>${b.used}/${b.slots}</b> belegt
               <button class="link" data-slot="${b.id}" ${b.slot_price > m.player.money ? 'disabled' : ''}>+1 Stellplatz für ${eur(b.slot_price)}</button></div>
@@ -2244,11 +2321,51 @@ function planningHTML(): string {
     <p class="muted">Haken = Zug hält. Der Zuglauf endet am letzten Halt. ✂ = ab hier neu planen.</p>
     <ul class="stops">${stops}</ul>
     <p>Länge bis zum letzten Halt: <b>${km(result ? graph.length(result.steps) : 0)}</b></p>
+    ${result ? powerHTML(result.steps) : ''}
     ${saveForm}
     <div class="row">
       <button data-undo ${planner.canUndo() ? '' : 'disabled'}>Rückgängig</button>
       <button data-cancel>Abbrechen</button>
     </div>`;
+}
+
+/**
+ * Fahrdraht entlang eines Fahrwegs: Warnung, wenn Abschnitte ohne Fahrdraht oder mit einem anderen
+ * Stromsystem nur mit bestimmten Fahrzeugen befahrbar sind (Regeln wie game.Train.Check im Server).
+ */
+function powerHTML(steps: { path: number }[]): string {
+  const ps = steps.map((s) => graph.paths.get(s.path)).filter((p): p is NonNullable<typeof p> => !!p);
+  if (!ps.length || ps.some((p) => p.power === '?')) return ''; // Netz ohne Fahrdraht-Angaben geladen
+  const tram = ps[0].railway === 'tram';
+  const own = tram || ps[0].railway === 'narrow_gauge' ? 'dc' : 'ac'; // übliches Stromsystem der Verkehrsart
+  let none = 0, other = 0, ok = 0, unknown = 0, run = 0, longest = 0;
+  for (const p of ps) {
+    const fits = p.power === '' || p.power.split(';').includes(own); // unbekannt zählt (wie im Server) als passend
+    if (p.power === 'n') none += p.length;
+    else if (!fits) other += p.length;
+    else if (p.power === '') unknown += p.length;
+    else ok += p.length;
+    run = fits ? 0 : run + p.length;
+    longest = Math.max(longest, run);
+  }
+  if (!none && !other) {
+    if (!ok) return '';
+    return unknown
+      ? `<p class="muted">⚡ ${km(ok)} unter Fahrdraht, ${km(unknown)} ohne Angabe</p>`
+      : '<p class="muted">⚡ durchgehend unter Fahrdraht</p>';
+  }
+  if (!ok && !other) {
+    return tram
+      ? `<p class="warn">⚡ ohne Fahrdraht – nur Zweikraft- oder Akku-Straßenbahnen (Akku bis ${km(longest)} am Stück nötig)</p>`
+      : '<p class="muted">⚡ Strecke ohne Fahrdraht – Diesel-, Dampf-, Zweikraft- oder Akkufahrzeuge</p>';
+  }
+  const parts: string[] = [];
+  if (none) parts.push(`${km(none)} ohne Fahrdraht`);
+  if (other) parts.push(`${km(other)} mit ${own === 'dc' ? 'Bahnstrom (Wechselstrom)' : 'Gleichstrom der Straßen-/Stadtbahn'}`);
+  const who = other && !none
+    ? tram ? 'nur Zweisystem-, Zweikraft- oder Akkufahrzeuge' : 'nur Zweisystem-, Diesel-, Zweikraft- oder Akkufahrzeuge'
+    : tram ? 'nur Zweikraft- oder Akku-Straßenbahnen' : 'reine Elektrofahrzeuge fahren hier nicht – Diesel, Zweikraft oder Akku';
+  return `<p class="warn">⚡ ${parts.join(', ')}: ${who} (längstes Stück ${km(longest)})</p>`;
 }
 
 function bindPanel() {

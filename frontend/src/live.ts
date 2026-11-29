@@ -185,6 +185,26 @@ export class LiveTrains {
     return pointAt(p.line, p.cum, distanceAt(p.run.profile.points, t));
   }
 
+  /**
+   * Fahrtzustand jetzt: Geschwindigkeit (km/h, Spielwelt) und nächster Halt mit Ankunft bzw. –
+   * wenn der Zug gerade dort hält – Abfahrt in Echtzeit-Sekunden. null = nicht (mehr) unterwegs.
+   */
+  motion(runId: number): TrainMotion | null {
+    const p = this.prepared.get(runId);
+    if (!p) return null;
+    const prof = p.run.profile;
+    const t = this.gameElapsed(p.run);
+    if (t >= prof.duration) return null;
+    const d = distanceAt(prof.points, Math.max(0, t));
+    const kmh = t < 0 || p.run.broken_since ? 0 : speedAt(prof.points, t) * 3.6;
+    const i = prof.halts.findIndex((h) => h.d > d + 1 || h.dep > t);
+    if (i < 0) return { kmh, halt: -1, stopped: false, inReal: 0 };
+    const h = prof.halts[i];
+    const stopped = t >= h.arr && t < h.dep && i < prof.halts.length - 1;
+    const inReal = Math.max(0, ((stopped ? h.dep : h.arr) - t) / this.gameSpeed);
+    return { kmh, halt: i, stopped, inReal };
+  }
+
   positions(): TrainPosition[] {
     const out: TrainPosition[] = [];
     for (const p of this.prepared.values()) {
@@ -198,6 +218,28 @@ export class LiveTrains {
     }
     return out;
   }
+}
+
+export interface TrainMotion {
+  kmh: number;
+  halt: number; // Index in run.halt_names, -1 = keiner mehr
+  stopped: boolean; // hält gerade an diesem Halt
+  inReal: number; // Echtzeit-Sekunden bis zur Ankunft dort (bzw. bis zur Abfahrt, wenn stopped)
+}
+
+/** Geschwindigkeit (m/s) zur Spielzeit t: Steigung zwischen den umgebenden Stützpunkten. */
+function speedAt(points: { d: number; t: number }[], t: number): number {
+  let lo = 0;
+  let hi = points.length - 1;
+  if (hi < 1 || t <= points[0].t || t >= points[hi].t) return 0;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid].t <= t) lo = mid;
+    else hi = mid;
+  }
+  const a = points[lo];
+  const b = points[hi];
+  return b.t > a.t ? Math.max(0, (b.d - a.d) / (b.t - a.t)) : 0;
 }
 
 /** Zurückgelegte Strecke zur Spielzeit t (lineare Interpolation zwischen Stützpunkten). */
