@@ -5,7 +5,17 @@ sobald etwas neu entschieden oder umgesetzt ist.
 
 **Status:** ✅ umgesetzt · 🟡 entschieden, noch nicht umgesetzt · ❓ offen / Idee
 
-Arbeitstitel: *Trainsimulator* (Name und Domain stehen noch aus).
+Name: **RailTakt** (Nov. 2026; vorher Arbeitstitel *Trainsimulator*). Geprüft: keine bestehende Nutzung als
+Firma, Spiel oder App gefunden; Domains `railtakt.de`, `.com`, `.eu`, `.game` (auch `rail-takt.*`) ohne
+DNS-Einträge, also vermutlich frei – noch registrieren. Markenrecherche (DPMA, EUIPO) steht aus.
+Im Code (Go-Modul, Repository, npm-Paket) bleibt der technische Name `trainsimulator`.
+Logo: **Kreuzungsbahnhof** – ein eingleisiges Gleis teilt sich in zwei und läuft wieder zusammen, auf
+jedem Gleis ein Zug (weiß und orange): die Begegnung, die man im Takt plant. Dunkelblauer Grund (#1e3a8a),
+Akzent Orange (#f97316); Schriftzug „Rail“ dunkelblau (auf dunklem Grund weiß), „Takt“ fett orange.
+Dateien in `web/` und `frontend/public/`: `icon.svg`, `favicon.svg` (dickere Striche für kleine Größen),
+`logo.svg` / `logo-dark.svg` (mit Schriftzug), PNG `favicon-32.png`, `apple-touch-icon.png` (180 px),
+`icon-512.png`. Verworfen: Gleiskreis als Zifferblatt (zu nah an Ein/Aus-Symbol) und Lok-Silhouetten
+(als reiner Umriss nicht eindeutig als Bahn lesbar).
 
 ---
 

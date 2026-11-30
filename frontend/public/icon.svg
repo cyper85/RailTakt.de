@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><title>RailTakt</title>
+  <!-- Kreuzungsbahnhof: zwei Züge begegnen sich im Takt -->
+  <rect width="64" height="64" rx="13" fill="#1e3a8a"/>
+  <path d="M2 32 H10 C17 32 18 21 25 21 H39 C46 21 47 32 54 32 H62" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+  <path d="M10 32 C17 32 18 43 25 43 H39 C46 43 47 32 54 32" stroke="#f97316" stroke-width="4.5" fill="none"/>
+  <rect x="25.0" y="16.5" width="14" height="9" rx="3" fill="#fff" stroke="#1e3a8a" stroke-width="1.6"/>
+  <rect x="25.0" y="38.5" width="14" height="9" rx="3" fill="#f97316" stroke="#1e3a8a" stroke-width="1.6"/>
+</svg>

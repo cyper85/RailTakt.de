@@ -1,4 +1,4 @@
-# Trainsimulator
+# RailTakt
 
 Browserspiel auf dem echten Gleisnetz aus OpenStreetMap. Spieler planen Zugläufe auf einem
 gemeinsamen, öffentlichen Netz (Eisenbahn und Straßenbahn). Testgebiet: Thüringen.
