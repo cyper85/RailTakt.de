@@ -117,12 +117,8 @@ func (e *economy) operations(ctx context.Context) error {
 			reserved[r.ID] = true
 		}
 		gone := func(by int) bool { return (by > 0 && !running[by]) || (by < 0 && !reserved[-by]) }
-		nowGame := game.GameTime(now)
-		for _, a := range active {
-			if a.run.BrokenSince == nil && staleWaitPending(a, nowGame, gone) {
-				relaxWaits(g, []*activeRun{a}, now)
-				replan = true
-			}
+		if relaxStale(g, active, now, gone) {
+			replan = true
 		}
 	}
 	for _, a := range active {
@@ -433,6 +429,30 @@ func blockadeVictim(involved []*activeRun) *activeRun {
 		}
 	}
 	return victim
+}
+
+// relaxStale nimmt die Wartehalte der Fahrten zurück, deren Grund weg ist (gone) – und in einer Kette
+// auch die Wartehalte auf diese Fahrten: Fällt bei einem Zug eine Wartezeit weg, fährt er früher; wer
+// auf ihn wartete, wartete sonst auf seine alte, spätere Planung (z. B. ein Zug steht in Arnstadt vor
+// dem eingleisigen Abschnitt, obwohl der Gegenzug längst durch ist). Die anschließende Neuplanung setzt
+// nur die Wartehalte neu, die noch nötig sind. Liefert, ob etwas zurückgenommen wurde.
+func relaxStale(g *network.Graph, active []*activeRun, now time.Time, gone func(by int) bool) bool {
+	nowGame := game.GameTime(now)
+	relaxed := map[int]bool{}
+	reason := func(by int) bool { return relaxed[by] || gone(by) }
+	for {
+		changed := false
+		for _, a := range active {
+			if relaxed[a.run.ID] || a.run.BrokenSince != nil || !staleWaitPending(a, nowGame, reason) {
+				continue
+			}
+			relaxWaits(g, []*activeRun{a}, now)
+			relaxed[a.run.ID], changed = true, true
+		}
+		if !changed {
+			return len(relaxed) > 0
+		}
+	}
 }
 
 // staleWaitPending: Hat die Fahrt einen Wartehalt, der noch nicht abgewartet ist, dessen Grund aber

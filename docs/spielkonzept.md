@@ -903,6 +903,11 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
     nächsten Takt neu geplant (vorher wartete z. B. ein entstörter Zug fast 2 Stunden auf einen längst
     angekommenen RE). Beim Entstören gilt der Zug sofort als fahrbereit – vorher übersprang das Aufräumen
     ausgerechnet ihn.
+    **Kette (30. 11. 2026, `relaxStale`):** Wird so ein Zug neu geplant, fährt er meist früher. Wartehalte
+    anderer Züge, die auf ihn warten, beruhten auf seiner alten, späteren Planung – sie werden mit
+    zurückgenommen (und deren Wartende ebenso), die Neuplanung setzt nur das Nötige neu. Vorher stand z. B.
+    ein RS1 in Arnstadt noch 6 Minuten vor dem eingleisigen Abschnitt nach Stadtilm, obwohl der Gegenzug
+    schon in Neudietendorf war.
   - **Nach dem Serverstart** werden Wartehalte einmal zurückgenommen und neu geplant (räumt Gestapeltes
     auf). Mehrere Wartehalte an derselben Stelle zählen dabei nacheinander (vorher galten sie fälschlich
     alle als schon abgewartet).

@@ -196,3 +196,28 @@ func TestHeadingTurn(t *testing.T) {
 		t.Error("gleiche Richtung als gewendet erkannt")
 	}
 }
+
+// Kette: Zug 1 wartet auf Fahrt 7 (angekommen), Zug 2 wartet auf Zug 1. Fällt die Wartezeit von Zug 1
+// weg, fährt er früher – dann ist auch die Wartezeit von Zug 2 (auf die alte Planung von Zug 1)
+// überholt und wird zurückgenommen; ein dritter Zug ohne Bezug bleibt, wie er ist.
+func TestRelaxStaleChain(t *testing.T) {
+	g := lineNet(true)
+	now := time.Now()
+	nowGame := game.GameTime(now)
+	first := testRun(t, g, 1, routeEW1, nowGame-100, []game.Wait{{D: 200, Seconds: 1800, By: 7}})
+	second := testRun(t, g, 2, routeWE, nowGame-100, []game.Wait{{D: 4000, Seconds: 2400, By: 1}})
+	other := testRun(t, g, 3, routeWE, nowGame-100, []game.Wait{{D: 4000, Seconds: 900, By: 9}})
+	gone := func(by int) bool { return by == 7 }
+	if !relaxStale(g, []*activeRun{first, second, other}, now, gone) {
+		t.Fatal("nichts zurückgenommen")
+	}
+	if waitSum(first.run.Waits) >= 1800 {
+		t.Errorf("Zug 1 wartet weiter auf die angekommene Fahrt: %+v", first.run.Waits)
+	}
+	if waitSum(second.run.Waits) >= 2400 {
+		t.Errorf("Zug 2 wartet weiter auf die alte Planung von Zug 1: %+v", second.run.Waits)
+	}
+	if waitSum(other.run.Waits) != 900 {
+		t.Errorf("unbeteiligter Zug verändert: %+v", other.run.Waits)
+	}
+}
