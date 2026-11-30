@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS game.route (
 ALTER TABLE game.route ADD COLUMN IF NOT EXISTS any_track jsonb NOT NULL DEFAULT '[]';
 -- Durchfahrten durch Bahnhofsbereiche mit beliebigem Gleis (Einfahrtspositionen), siehe network.Route.AnyPass
 ALTER TABLE game.route ADD COLUMN IF NOT EXISTS any_pass jsonb NOT NULL DEFAULT '[]';
+-- Betriebshalte (Positionen, auch in halts enthalten), siehe network.Route.OpHalts
+ALTER TABLE game.route ADD COLUMN IF NOT EXISTS op_halts jsonb NOT NULL DEFAULT '[]';
 
 -- Spieler (vorerst nur mit Namen, ohne Passwort)
 CREATE TABLE IF NOT EXISTS game.player (
@@ -318,6 +320,7 @@ CREATE TABLE IF NOT EXISTS game.demand_event (
 -- Taktplanung: planmäßige Wartezeiten je Umlauf ([{r, route, k, s}]) und an der Fahrt ([{k, s}])
 ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS holds jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS holds jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS op_halts jsonb NOT NULL DEFAULT '[]';
 
 -- Takttrassen (Ausbaustufe B): Reservierung je Taktfahrt (Slot) und Zuglauf im Umlauf
 CREATE TABLE IF NOT EXISTS game.reservation (

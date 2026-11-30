@@ -2,6 +2,7 @@ package game
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"trainsimulator/internal/network"
@@ -125,7 +126,10 @@ func TrackFee(g *network.Graph, r network.Route, t Train) Fee {
 	}
 	fee := Fee{Track: Euro(km * TrainFactor(t))}
 	stations := 0.0
-	for _, st := range g.HaltStations(r) {
+	for i, st := range g.HaltStations(r) {
+		if slices.Contains(r.OpHalts, r.Halts[i]) {
+			continue // Betriebshalt: kein Stationsentgelt
+		}
 		class := 7
 		if st != nil {
 			class = max(1, min(7, st.Class))

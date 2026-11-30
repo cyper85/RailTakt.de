@@ -228,3 +228,31 @@ func TestEndFlipped(t *testing.T) {
 		t.Error("umgedreht begonnen, zwei Richtungswechsel – bleibt umgedreht")
 	}
 }
+
+// Betriebshalt: Der Zug hält an, aber ohne Haltezeit – kürzer als ein normaler Halt, länger als
+// die Durchfahrt.
+func TestOpHaltNoDwell(t *testing.T) {
+	g := lineGraph("contact_line", true)
+	rb := train(t, "rb_et")
+	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}, Halts: []int{0, 1, 2}}
+	halt := Compute(g, r, rb, nil).Duration
+	r.OpHalts = []int{1}
+	op := Compute(g, r, rb, nil).Duration
+	through := Compute(g, network.Route{Steps: r.Steps, Halts: []int{0, 2}}, rb, nil).Duration
+	if math.Abs(halt-op-rb.Dwell()) > 1 || op <= through {
+		t.Errorf("Halt %.0f s, Betriebshalt %.0f s, Durchfahrt %.0f s – erwartet Halt − Haltezeit = Betriebshalt > Durchfahrt", halt, op, through)
+	}
+}
+
+// Betriebshalt an einem Knoten (meist die Ausfahrweiche des Überholgleises): Der Zug hält davor,
+// die Spitze mindestens opHaltClear vor dem Knoten – die Weiche bleibt frei.
+func TestOpHaltBeforeSwitch(t *testing.T) {
+	g := lineGraph("contact_line", true)
+	rb := train(t, "rb_et")
+	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}, Halts: []int{0, 1, 2}, OpHalts: []int{1}}
+	prof := Compute(g, r, rb, nil)
+	head := prof.Halts[1].D + rb.Length()/2
+	if head > 10000-opHaltClear+1 || head < 9000 {
+		t.Errorf("Zugspitze am Betriebshalt bei %.0f m, erwartet höchstens %.0f (Knoten bei 10000)", head, 10000-opHaltClear)
+	}
+}

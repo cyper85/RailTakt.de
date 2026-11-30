@@ -121,6 +121,10 @@ func Compute(g *network.Graph, r network.Route, t Train, revs []Reversal) Profil
 	return ComputeWithWaits(g, r, t, revs, nil)
 }
 
+// opHaltClear: Am Betriebshalt steht die Zugspitze so weit vor dem Knoten (meist der Ausfahrweiche des
+// Überholgleises) – mehr als der Sicherheitsabstand an Weichen (railFouling).
+const opHaltClear = 50.0
+
 // stopInfo: was an einer Zellgrenze passiert, an der der Zug steht.
 type stopInfo struct {
 	halt    bool
@@ -129,6 +133,7 @@ type stopInfo struct {
 	wait    float64
 	by      int
 	hold    float64 // planmäßige Wartezeit am Halt
+	op      bool    // Betriebshalt: ohne Haltezeit
 }
 
 // ComputeWithWaits rechnet den Fahrtverlauf mit zusätzlichen Wartehalten.
@@ -188,13 +193,29 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 		}
 		return stops[ci]
 	}
+	// haltCell: Zellgrenze, an der der Zug für den Halt an Position h steht. Am Betriebshalt liegt der
+	// Knoten meist an der Ausfahrweiche (Überholgleis ohne Zwischenknoten): Dort hält der Zug davor, die
+	// Spitze opHaltClear vor dem Knoten – so bleibt die Weiche frei (höchstens bis zum Anfang des Gleises).
+	haltCell := func(h int) int {
+		ci := stepStart[h]
+		if h == 0 || !slices.Contains(r.OpHalts, h) {
+			return ci
+		}
+		x := bound[ci] - opHaltClear - t.Length()/2 + off
+		k := sort.SearchFloat64s(bound, x)
+		if k > 0 && (k >= len(bound) || bound[k] > x) {
+			k-- // abrunden: lieber etwas weiter vor der Weiche
+		}
+		return max(stepStart[h-1], 1, min(ci, k))
+	}
 	for _, h := range r.Halts {
-		s := at(stepStart[h])
+		s := at(haltCell(h))
 		s.halt, s.haltPos = true, h
+		s.op = slices.Contains(r.OpHalts, h) // Betriebshalt: anhalten, aber keine Haltezeit
 	}
 	for _, h := range r.Holds { // planmäßige Wartezeit (nicht am Start und Ziel)
 		if h.K > 0 && h.K < len(r.Halts)-1 && h.S > 0 {
-			at(stepStart[r.Halts[h.K]]).hold += h.S
+			at(haltCell(r.Halts[h.K])).hold += h.S
 		}
 	}
 	for i := range revs {
@@ -234,7 +255,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 			// Aufenthalt am Stopp: Haltezeit, Wenden, Warten
 			s := stops[idx[k]]
 			wait := 0.0
-			if s.halt {
+			if s.halt && !s.op {
 				wait += t.Dwell()
 			}
 			if s.rev != nil {

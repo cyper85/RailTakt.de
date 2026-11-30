@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -123,10 +124,13 @@ func (g *Graph) StationAt(node int64) *Station {
 }
 
 // HaltStations liefert die Stationen aller Halte eines Zuglaufs (nil, wo unbekannt).
+// Betriebshalte haben keine Station (kein Fahrgast- und Güterwechsel).
 func (g *Graph) HaltStations(r Route) []*Station {
 	out := make([]*Station, len(r.Halts))
 	for i, pos := range r.Halts {
-		out[i] = g.StationAt(g.NodeAt(r, pos))
+		if !slices.Contains(r.OpHalts, pos) {
+			out[i] = g.StationAt(g.NodeAt(r, pos))
+		}
 	}
 	return out
 }

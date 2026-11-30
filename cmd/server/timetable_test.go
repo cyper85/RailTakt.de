@@ -38,13 +38,14 @@ func TestRouteVisits(t *testing.T) {
 	}
 }
 
-// Kreuzungshalt: Bahnhofsbereich mit mindestens zwei Haltepositionen.
+// Kreuzungshalt: Bahnhofsbereich mit mindestens zwei Haltepositionen – oder mit einem Überholgleis
+// ohne Bahnsteig (zwei Weichen; dort hält der Zug mit einem Betriebshalt).
 func TestCanPass(t *testing.T) {
 	if g := lineNet(true); !canPass(g, g.ZoneOf(3)) {
 		t.Error("zwei Bahnsteiggleise – sollte Kreuzungshalt sein")
 	}
-	if g := lineNet(false); canPass(g, g.ZoneOf(3)) {
-		t.Error("nur ein Bahnsteiggleis – kein Kreuzungshalt")
+	if g := lineNet(false); !canPass(g, g.ZoneOf(3)) {
+		t.Error("ein Bahnsteiggleis und ein Überholgleis – sollte Kreuzungsstelle sein")
 	}
 	if canPass(lineNet(true), nil) {
 		t.Error("Haltepunkt ohne Bahnhofsbereich – kein Kreuzungshalt")

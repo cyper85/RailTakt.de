@@ -88,6 +88,7 @@ export interface RouteData {
   halts: number[];
   any_track?: number[];
   any_pass?: number[]; // Durchfahrten mit beliebigem Gleis (Einfahrtspositionen)
+  op_halts?: number[]; // Betriebshalte (Positionen, auch in halts): ohne Fahrgastwechsel, nur zum Warten
 }
 
 export interface SavedRoute {
@@ -110,7 +111,7 @@ export const saveRoute = (name: string, route: RouteData) => post<SavedRoute>('/
 export const replaceRoute = (id: number, name: string, route: RouteData) =>
   request<SavedRoute>(`/api/routes/${id}`, { method: 'PUT', body: JSON.stringify({ name, route }) });
 export const deleteRoute = (id: number) => request<void>(`/api/routes/${id}`, { method: 'DELETE' });
-export const updateRoute = (id: number, change: { name?: string; halts?: number[] }) =>
+export const updateRoute = (id: number, change: { name?: string; halts?: number[]; op_halts?: number[] }) =>
   request<SavedRoute>(`/api/routes/${id}`, { method: 'PATCH', body: JSON.stringify(change) });
 
 // ── Spieler, Basen, Fahrzeuge, Fahrten ───────────────────────────────────────

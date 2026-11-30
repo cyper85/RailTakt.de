@@ -166,7 +166,7 @@ function svgHTML(d: api.Timetable): string {
     const cls = s.pass ? ' pass' : weak ? ' weak' : '';
     parts.push(`<line class="tt-station${cls}" x1="${xx}" x2="${xx}" y1="${M.top}" y2="${H - M.bottom}"/>`);
     parts.push(
-      `<text class="tt-sname${cls}" transform="translate(${xx},${M.top - 6}) rotate(-50)">${s.pass ? '<title>Kreuzungshalt: mindestens zwei Bahnsteiggleise</title>' : ''}${esc(weak ? s.name.replace('Weichenbereich bei ', 'Weichen ') : s.name)}</text>`,
+      `<text class="tt-sname${cls}" transform="translate(${xx},${M.top - 6}) rotate(-50)">${s.pass ? '<title>Kreuzungsstelle: zwei Bahnsteiggleise oder ein Überholgleis (dort mit Betriebshalt)</title>' : ''}${esc(weak ? s.name.replace('Weichenbereich bei ', 'Weichen ') : s.name)}</text>`,
     );
   });
   // jetzt

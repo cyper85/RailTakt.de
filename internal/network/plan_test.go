@@ -316,7 +316,7 @@ func TestLegacyPlanMigration(t *testing.T) {
 func TestWithHalts(t *testing.T) {
 	g := stationGraph(0)
 	pass := Route{Steps: []Step{{1, 1}, {2, 1}, {3, 1}, {6, 1}}, Halts: []int{0, 4}} // Durchfahrt Gleis 1
-	plan, got, err := g.WithHalts(pass, []int{2})
+	plan, got, err := g.WithHalts(pass, []int{2}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestWithHalts(t *testing.T) {
 	if h := plan.Items[1].Halt; h == nil || h.Name != "Mitte" || h.TrackRef != "1" {
 		t.Errorf("Zonenhalt %+v", h)
 	}
-	_, back, err := g.WithHalts(got, nil)
+	_, back, err := g.WithHalts(got, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestWithHalts(t *testing.T) {
 		t.Errorf("ohne Halt: %+v", back)
 	}
 	// keine Halteposition an der Weiche
-	if _, _, err := g.WithHalts(pass, []int{1}); err == nil {
+	if _, _, err := g.WithHalts(pass, []int{1}, nil); err == nil {
 		t.Error("Halt an einer Weiche angenommen")
 	}
 }
@@ -343,7 +343,7 @@ func TestWithHalts(t *testing.T) {
 // (Testnetz 1: Bstadt vor und nach dem Wenden am Prellbock).
 func TestWithHaltsTwiceOnOpenLine(t *testing.T) {
 	g := testGraph(0, true)
-	_, got, err := g.WithHalts(testRoute(), []int{2})
+	_, got, err := g.WithHalts(testRoute(), []int{2}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,5 +381,47 @@ func TestZoneAnyPass(t *testing.T) {
 	bad := Route{Steps: route.Steps, Halts: route.Halts, AnyPass: []int{2}}
 	if g.Validate(bad) == nil {
 		t.Error("beliebiges Gleis an einer Stelle ohne Einfahrt in einen Bereich angenommen")
+	}
+}
+
+// Betriebshalt im Bahnhofsbereich: im Plan als eigene Angabe am Bereich (ohne Station), in der
+// Halteliste mit Namen „Betriebshalt …“; der Nachbau setzt ihn wieder; keine Station für Fahrgäste.
+func TestZoneOpHalt(t *testing.T) {
+	g := stationGraph(0)
+	route := Route{Steps: []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}, Halts: []int{0, 2, 4}, OpHalts: []int{2}}
+	if err := g.Validate(route); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := g.PlanFor(route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := plan.Items[1]; it.OpHalt == nil || it.Halt != nil {
+		t.Fatalf("Bereich im Plan %+v, erwartet Betriebshalt ohne Bahnsteighalt", it)
+	}
+	if hs := plan.Halts(); len(hs) != 3 || hs[1].Name != "Betriebshalt Mitte" {
+		t.Errorf("Halteliste %+v, erwartet „Betriebshalt Mitte“ in der Mitte", hs)
+	}
+	got, err := stationGraph(100).Resolve(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Halts, []int{0, 2, 4}) || !slices.Equal(got.OpHalts, []int{2}) {
+		t.Errorf("nachgebaut Halte %v, Betriebshalte %v", got.Halts, got.OpHalts)
+	}
+	if st := g.HaltStations(route); st[1] != nil {
+		t.Error("Betriebshalt hat eine Station (Fahrgastwechsel)")
+	}
+	// Nachträglich setzen und wieder entfernen (Bearbeiten), auch an der Weiche ist er nicht erlaubt
+	_, with, err := g.WithHalts(Route{Steps: route.Steps, Halts: []int{0, 4}}, nil, []int{2})
+	if err != nil || !slices.Equal(with.OpHalts, []int{2}) {
+		t.Fatalf("Betriebshalt setzen: %v, %+v", err, with)
+	}
+	_, without, err := g.WithHalts(with, nil, nil)
+	if err != nil || len(without.OpHalts) != 0 || !slices.Equal(without.Halts, []int{0, 4}) {
+		t.Errorf("Betriebshalt entfernen: %v, %+v", err, without)
+	}
+	if _, _, err := g.WithHalts(route, nil, []int{4}); err == nil {
+		t.Error("Betriebshalt am Ziel angenommen")
 	}
 }

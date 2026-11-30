@@ -81,7 +81,8 @@ func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
 			}
 			return res
 		}
-		nr := Route{Steps: append(slices.Clone(head), tail()...), Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), AnyPass: shift(r.AnyPass), Holds: r.Holds}
+		nr := Route{Steps: append(slices.Clone(head), tail()...), Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), AnyPass: shift(r.AnyPass),
+			OpHalts: shift(r.OpHalts), Holds: r.Holds}
 		if g.Validate(nr) == nil {
 			seen[node] = true
 			out = append(out, TrackVariant{Node: node, Route: nr})
@@ -144,6 +145,11 @@ func (g *Graph) passVariants(r Route, pos int) []TrackVariant {
 	if zp == nil || zp.exitStep < 0 || pos == 0 {
 		return out
 	}
+	for _, h := range r.OpHalts {
+		if h > pos && h <= zp.exitStep {
+			return out // Betriebshalt im Bereich: der Weg bleibt der geplante
+		}
+	}
 	planned := r.Steps[pos : zp.exitStep+1]
 	maxCost := g.pathCost(planned)*1.6 + 400
 	for _, alt := range g.ZoneRoutesTo(zp.zone, g.Continuations(r.Steps[pos-1]), r.Steps[zp.exitStep], maxCost, 6) {
@@ -162,7 +168,7 @@ func (g *Graph) passVariants(r Route, pos int) []TrackVariant {
 			return res
 		}
 		steps := append(append(slices.Clone(r.Steps[:pos]), alt...), r.Steps[zp.exitStep+1:]...)
-		nr := Route{Steps: steps, Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), AnyPass: shift(r.AnyPass), Holds: r.Holds}
+		nr := Route{Steps: steps, Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), AnyPass: shift(r.AnyPass), OpHalts: shift(r.OpHalts), Holds: r.Holds}
 		if g.Validate(nr) == nil {
 			out = append(out, TrackVariant{Route: nr})
 		}

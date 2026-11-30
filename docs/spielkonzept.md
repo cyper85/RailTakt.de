@@ -112,6 +112,21 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Weg selbst wählen** (in jedem Bahnhofsbereich, gedacht für große Bahnhöfe mit mehr als 4 Wegen):
   im Bereich Weiche für Weiche wie auf freier Strecke; an Haltepositionen „Hier halten“ oder Haken in
   der Liste; „zurück zur Auswahl“ kehrt zu Halt und Ausfahrt zurück.
+- ✅ **Betriebshalt** (1. 12. 2026, `Route.OpHalts`, rotes Achteck wie ein Stoppschild): im Fenster „Zuglauf
+  bearbeiten“ per Klick auf den Fahrweg in einem Bahnhofsbereich setzen (auch auf einem Überholgleis ohne
+  Bahnsteig), erneuter Klick entfernt ihn. Der Zug hält dort **ohne Fahrgast- und Güterwechsel, ohne
+  Stationsentgelt und ohne Haltezeit** – nur, um zu warten (Kreuzung, Überholung). Technisch ein Halt mit
+  Kennzeichen: Wartezeiten, Bildfahrplan und Trassenbuchung funktionieren wie an jedem Halt. Je Durchfahrt
+  eines Bereichs ein Halt (Bahnsteig- oder Betriebshalt), nie Start oder Ziel, nicht „Gleis egal“. Der
+  Fahrweg ändert sich nicht – deshalb auch bei Zugläufen in einem Umlauf erlaubt. Im Plan als `OpHalt` am
+  Bereich (übersteht den Neuimport), in der Halteliste als „Betriebshalt <Bereich>“.
+  Der Klick trifft das **Gleisstück** des Fahrwegs (ein Überholgleis hat meist keine Zwischenknoten); der
+  Halt gehört zum Knoten an seinem Ende – meist die Ausfahrweiche. Der Zug hält deshalb **davor**: Zugspitze
+  50 m vor dem Knoten (`opHaltClear`), höchstens bis zum Anfang des Gleisstücks – die Weiche bleibt frei.
+  Das Achteck steht in der Mitte des Gleisstücks.
+- ✅ **Kreuzungsstellen im Bildfahrplan:** ein Bahnhofsbereich mit zwei Bahnsteiggleisen **oder** mit
+  mindestens zwei Weichen (Überholgleis ohne Bahnsteig). Dort lassen sich Wartezeiten an Halten und
+  Betriebshalten ziehen. Vorher zählten nur Bereiche mit zwei Haltepositionen.
 - ✅ **Gewählter Weg übersteht den Neuimport:** Weicht der Weg durch einen Bereich vom kürzesten ab
   (bestimmtes Gleis, selbst gewählt), steht er Schritt für Schritt im Plan (`Item.Via`); lässt er sich
   nicht mehr nachfahren, gilt der kürzeste. Vorher wurde aus jeder Durchfahrt beim Nachbau

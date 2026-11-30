@@ -810,7 +810,8 @@ func byRouteID(routes []*store.RouteRecord) map[int]*store.RouteRecord {
 }
 
 // canPass: Können sich in diesem Bahnhofsbereich zwei Züge begegnen bzw. überholen? Ja, wenn er
-// mindestens zwei Haltepositionen hat (zwei Bahnsteiggleise).
+// mindestens zwei Haltepositionen hat (zwei Bahnsteiggleise) – oder zwei Weichen, also ein Gleis
+// neben dem durchgehenden (Überholgleis ohne Bahnsteig; dort mit einem Betriebshalt).
 var (
 	passMu    sync.Mutex
 	passCache = map[*network.Zone]bool{}
@@ -825,14 +826,18 @@ func canPass(g *network.Graph, z *network.Zone) bool {
 	if v, ok := passCache[z]; ok {
 		return v
 	}
-	n := 0
+	n, switches := 0, 0
 	for node := range z.Nodes {
 		if g.StopAt(node) != nil {
 			n++
 		}
+		if nd := g.Nodes[node]; nd != nil && (nd.Kind == "switch" || nd.Kind == "slip") {
+			switches++
+		}
 	}
-	passCache[z] = n >= 2
-	return n >= 2
+	ok := n >= 2 || switches >= 2
+	passCache[z] = ok
+	return ok
 }
 
 // doubleTrack: Ist der Abschnitt der Achse zwischen den Bahnhofsbereichen za (Position from) und zb

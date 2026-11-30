@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -227,8 +228,9 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			return
 		}
 		var req struct {
-			Name  *string `json:"name"`
-			Halts []int   `json:"halts"` // Positionen im Zuglauf; nil = Halte unverändert
+			Name    *string `json:"name"`
+			Halts   []int   `json:"halts"`    // Positionen im Zuglauf; nil = Halte unverändert
+			OpHalts []int   `json:"op_halts"` // Betriebshalte (Positionen); nil = unverändert
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			clientError(w, "ungültiges JSON: "+err.Error())
@@ -257,12 +259,24 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			}
 			rec.Name = name
 		}
-		if req.Halts != nil {
+		if req.Halts != nil || req.OpHalts != nil {
 			if rec.Status != "ok" || len(rec.Route.Steps) == 0 {
 				clientError(w, "Der Zuglauf passt nicht mehr zum Gleisnetz – Halte lassen sich erst nach einer Neuplanung ändern")
 				return
 			}
-			plan, route, err := g.WithHalts(rec.Route, req.Halts)
+			// Betriebshalte ändern den Fahrweg nicht – auch bei Zugläufen in einem Umlauf erlaubt.
+			halts, ops := req.Halts, req.OpHalts
+			if halts == nil {
+				for _, h := range rec.Route.Halts {
+					if !slices.Contains(rec.Route.OpHalts, h) {
+						halts = append(halts, h)
+					}
+				}
+			}
+			if ops == nil {
+				ops = rec.Route.OpHalts
+			}
+			plan, route, err := g.WithHalts(rec.Route, halts, ops)
 			if err != nil {
 				clientError(w, err.Error())
 				return
@@ -274,8 +288,9 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			serverError(w, err)
 			return
 		}
-		if req.Halts != nil {
+		if req.Halts != nil || req.OpHalts != nil {
 			go econ.routesChanged(context.Background()) // andere Verbindungen für das Fahrgastmodell
+			invalidatePlans(0)                          // Umlaufpläne mit diesem Zuglauf neu rechnen
 		}
 		setPlaces(g, rec)
 		writeJSON(w, http.StatusOK, rec)

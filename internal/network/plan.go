@@ -49,6 +49,8 @@ type Item struct {
 	// er vom kürzesten abweicht (Durchfahrt über ein bestimmtes Gleis, selbst gewählter Weg). Lässt er
 	// sich nach einem Import nicht mehr nachfahren, gilt wieder der kürzeste.
 	Via []PointRef `json:"via,omitempty"`
+	// OpHalt: Betriebshalt in diesem Bereich (Knoten auf dem Weg, auch ohne Bahnsteig).
+	OpHalt *PointRef `json:"op_halt,omitempty"`
 }
 
 // PointRef verweist auf einen Gleispunkt: OSM-Node-ID (falls von OSM, sonst 0) plus Koordinate.
@@ -81,8 +83,19 @@ func (p Plan) Halts() []HaltRef {
 		if it.Halt != nil {
 			out = append(out, *it.Halt)
 		}
+		if it.OpHalt != nil { // Betriebshalt: gehört zur Halteliste (Namen je Halt), ohne Station
+			out = append(out, HaltRef{Name: OpHaltName(it.Zone), Lon: it.OpHalt.Lon, Lat: it.OpHalt.Lat})
+		}
 	}
 	return out
+}
+
+// OpHaltName: Anzeigename eines Betriebshalts im Bahnhofsbereich zone.
+func OpHaltName(zone string) string {
+	if zone == "" {
+		return "Betriebshalt"
+	}
+	return "Betriebshalt " + zone
 }
 
 const (
@@ -140,6 +153,10 @@ func (g *Graph) PlanFor(r Route) (Plan, error) {
 	for _, h := range r.AnyPass {
 		anyPass[h] = true
 	}
+	opHalts := make(map[int]bool, len(r.OpHalts))
+	for _, h := range r.OpHalts {
+		opHalts[h] = true
+	}
 
 	passAt := make(map[int]zonePass) // Einfahrtsposition → Zonenabschnitt
 	for _, zp := range g.zonePasses(r) {
@@ -155,7 +172,10 @@ func (g *Graph) PlanFor(r Route) (Plan, error) {
 		if zp, ok := passAt[pos]; ok {
 			it := Item{Kind: "zone", Zone: zp.zone.Name}
 			for h := zp.from; h <= zp.to; h++ {
-				if halts[h] && !(zp.startHere && h == 0) {
+				switch {
+				case halts[h] && opHalts[h]:
+					it.OpHalt = g.nodeRef(g.NodeAt(r, h))
+				case halts[h] && !(zp.startHere && h == 0):
 					it.Halt = g.haltRef(g.NodeAt(r, h))
 					it.AnyTrack = anyTrack[h]
 				}
@@ -380,8 +400,15 @@ func (rb *routeBuilder) zoneDefault(z *Zone, starts []Step, it Item) (done bool,
 		return false, fmt.Errorf("%s: %s nicht mehr möglich", z.Name, what)
 	}
 
+	opIdx := -1
+	if it.OpHalt != nil {
+		if opIdx = rb.opHaltIndex(best.steps, *it.OpHalt); opIdx < 0 {
+			return false, fmt.Errorf("%s: Betriebshalt liegt nicht mehr auf dem Weg", z.Name)
+		}
+	}
 	base := len(rb.route.Steps)
 	rb.route.Steps = append(rb.route.Steps, best.steps...)
+	rb.addOpHalt(base, opIdx)
 	if it.Halt == nil && it.AnyTrack && it.Exit != nil && base > 0 {
 		rb.route.AnyPass = append(rb.route.AnyPass, base) // Durchfahrt auf beliebigem Gleis
 	}
@@ -466,6 +493,12 @@ func (rb *routeBuilder) zoneByVia(z *Zone, starts []Step, it Item) (done, ok boo
 			return false, false
 		}
 	}
+	opIdx := -1
+	if it.OpHalt != nil {
+		if opIdx = rb.opHaltIndex(steps, *it.OpHalt); opIdx < 0 {
+			return false, false
+		}
+	}
 	base := len(rb.route.Steps)
 	rb.route.Steps = append(rb.route.Steps, steps...)
 	if haltIdx >= 0 {
@@ -475,7 +508,27 @@ func (rb *routeBuilder) zoneByVia(z *Zone, starts []Step, it Item) (done, ok boo
 			rb.route.AnyTrack = append(rb.route.AnyTrack, pos)
 		}
 	}
+	rb.addOpHalt(base, opIdx)
 	return it.Exit == nil, true
+}
+
+// opHaltIndex: Index des Schritts, an dessen Ende der Betriebshalt liegt (-1 = nicht auf dem Weg).
+func (rb *routeBuilder) opHaltIndex(steps []Step, ref PointRef) int {
+	for i, st := range steps[:max(0, len(steps)-1)] { // nicht am Ausfahrtsschritt
+		if rb.g.nodeMatches(ref, rb.g.Exit(st)) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (rb *routeBuilder) addOpHalt(base, idx int) {
+	if idx < 0 {
+		return
+	}
+	pos := base + idx + 1
+	rb.route.Halts = append(rb.route.Halts, pos)
+	rb.route.OpHalts = append(rb.route.OpHalts, pos)
 }
 
 // haltTargets: in Frage kommende Haltepositionen (Knoten) in der Zone.

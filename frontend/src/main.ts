@@ -37,7 +37,8 @@ let me: Me | null = null;
 const buyChoice = new Map<number, string>();
 const baseOpen = new Map<number, boolean>();
 /** Zuglauf im Bearbeitenfenster: Name und Halt-Positionen (Entwurf bis zum Speichern). */
-let routeEdit: { id: number; name: string; halts: Set<number> } | null = null;
+// ops: Betriebshalte (Positionen) – auf der Karte am Fahrweg gesetzt (Achteck)
+let routeEdit: { id: number; name: string; halts: Set<number>; ops: Set<number> } | null = null;
 let units: UnitType[] = [];
 let presets: Preset[] = [];
 const catalog = new Map<string, UnitType>();
@@ -478,7 +479,7 @@ function addLayers() {
     tiles: [`${location.origin}/api/tiles/${encodeURIComponent(graph.version)}/{z}/{x}/{y}`],
     maxzoom: 14,
   });
-  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes']) {
+  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes', 'op-halts']) {
     map.addSource(id, { type: 'geojson', data: fc([]) });
   }
 
@@ -593,6 +594,12 @@ function addLayers() {
   // Fahrende Züge: eigene Zeichenfläche über der Karte (siehe overlay.ts)
   overlay = new TrainOverlay(map, live, catalog, unitImages, () => me?.player.id, followStep);
 
+  // Betriebshalte: rotes Achteck wie ein Stoppschild
+  map.addImage('op-halt', octagonImage(), { pixelRatio: 2 });
+  map.addLayer({
+    id: 'op-halts', type: 'symbol', source: 'op-halts',
+    layout: { 'icon-image': 'op-halt', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+  });
   map.on('click', onMapClick);
   for (const id of ['stops', 'freight-stops', 'candidates', 'zone-halts']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
@@ -607,6 +614,118 @@ function addLayers() {
   });
 }
 
+/** Achteck in Rot mit weißem Rand (angelehnt an das Stoppschild) als Kartensymbol. */
+function octagonImage(): ImageData {
+  const size = 36;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  const r = size / 2 - 2;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = Math.PI / 8 + (i * Math.PI) / 4;
+    const x = size / 2 + r * Math.cos(a);
+    const y = size / 2 + r * Math.sin(a);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#dc2626';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(size / 2 - 8, size / 2 - 2.5, 16, 5); // Balken: „Halt“
+  return ctx.getImageData(0, 0, size, size);
+}
+
+/** Position im gespeicherten Fahrweg → Knoten (0 = Start). */
+function routeNode(steps: Step[], pos: number): number {
+  return pos === 0 ? graph.entry(steps[0]) : graph.exit(steps[pos - 1]);
+}
+
+/** Abstand eines Bildschirmpunkts zu einer Linie (Pixel). */
+function pxToLine(pt: { x: number; y: number }, line: LngLat[]): number {
+  let best = Infinity;
+  const ps = line.map((c) => map.project(c as [number, number]));
+  for (let i = 1; i < ps.length; i++) {
+    const a = ps[i - 1];
+    const b = ps[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2)) : 0;
+    best = Math.min(best, Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy)));
+  }
+  return best;
+}
+
+/** Wo das Achteck eines Betriebshalts an Position pos steht: Mitte des Gleisstücks davor (der Zug hält
+ *  dort vor dem Knoten, meist der Ausfahrweiche des Überholgleises). */
+function opHaltCoord(steps: Step[], pos: number): LngLat {
+  const line = graph.line([steps[pos - 1]]);
+  return pointAlong(line, 0.5);
+}
+
+/** Punkt bei Anteil f der Länge einer Linie. */
+function pointAlong(line: LngLat[], f: number): LngLat {
+  const seg: number[] = [];
+  let total = 0;
+  for (let i = 1; i < line.length; i++) {
+    const k = Math.cos((line[i][1] * Math.PI) / 180);
+    const d = Math.hypot((line[i][0] - line[i - 1][0]) * k, line[i][1] - line[i - 1][1]);
+    seg.push(d);
+    total += d;
+  }
+  let rest = total * f;
+  for (let i = 1; i < line.length; i++) {
+    if (seg[i - 1] >= rest && seg[i - 1] > 0) {
+      const t = rest / seg[i - 1];
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+    }
+    rest -= seg[i - 1];
+  }
+  return line[line.length - 1];
+}
+
+/**
+ * Bearbeiten eines Zuglaufs: Klick auf den Fahrweg in einem Bahnhofsbereich setzt dort einen
+ * Betriebshalt (bzw. entfernt ihn). Getroffen wird das Gleisstück des Fahrwegs (z. B. das Überholgleis);
+ * der Halt liegt an seinem Ende – der Zug hält davor, die Weiche bleibt frei. Nicht am Start oder Ziel.
+ * true = Klick verarbeitet.
+ */
+function toggleOpHaltAt(e: MapMouseEvent): boolean {
+  const ed = routeEdit;
+  const r = ed ? saved.find((s) => s.id === ed.id) : undefined;
+  if (!ed || !r || r.status !== 'ok' || !r.route.steps.length) return false;
+  const steps = r.route.steps;
+  let best = -1;
+  let bestPx = 14;
+  for (let pos = 1; pos < steps.length; pos++) {
+    const node = routeNode(steps, pos);
+    const zone = graph.zoneOf(node);
+    // Gleisstück im Bereich (oder in den Bereich hinein), an dessen Ende der Halt läge
+    if (!zone || !(zone.paths.has(steps[pos - 1].path) || zone.nodes.has(graph.entry(steps[pos - 1])))) continue;
+    const px = pxToLine(e.point, graph.line([steps[pos - 1]]));
+    if (px < bestPx) {
+      best = pos;
+      bestPx = px;
+    }
+  }
+  if (best < 0) return false;
+  if (ed.ops.has(best)) ed.ops.delete(best);
+  else {
+    // je Durchfahrt eines Bereichs nur ein Halt: andere Betriebshalte im selben Bereich ersetzen
+    const zone = graph.zoneOf(routeNode(steps, best))!;
+    for (const o of [...ed.ops]) if (graph.zoneOf(routeNode(steps, o))?.id === zone.id) ed.ops.delete(o);
+    ed.ops.add(best);
+    ed.halts.delete(best);
+  }
+  render();
+  return true;
+}
+
 // ── Interaktion auf der Karte ────────────────────────────────────────────────
 
 function onMapClick(e: MapMouseEvent) {
@@ -617,6 +736,7 @@ function onMapClick(e: MapMouseEvent) {
   ];
   const train = overlay.hitTest(e.point.x, e.point.y);
   if (train !== null) return showTrainPopup(train, e.lngLat);
+  if (tab === 'routes' && routeEdit && !planner.started && toggleOpHaltAt(e)) return;
 
   if (pickingBase || tab !== 'routes' || !me) {
     // Außerhalb der Planung: Bahnhofsinfo (Größe, Wartende, Preis einer Basis) bzw. Güterkunde
@@ -1034,6 +1154,9 @@ function renderMap() {
   // Gewählter Zuglauf (lila) nur im Reiter Zugläufe und nicht beim Planen eines neuen
   const shown = tab === 'routes' && !planner.started ? saved.find((r) => r.id === shownRoute) : undefined;
   setData('saved', shown && shown.route.steps.length ? [lineFeature(graph.line(shown.route.steps))] : []);
+  // Betriebshalte des gezeigten Zuglaufs (beim Bearbeiten die gerade gewählten)
+  const ops = shown ? (routeEdit?.id === shown.id ? [...routeEdit.ops] : (shown.route.op_halts ?? [])) : [];
+  setData('op-halts', shown && shown.route.steps.length ? ops.map((p) => pointFeature(opHaltCoord(shown.route.steps, p))) : []);
 
   if (!planner.started || !view) {
     for (const id of ['route', 'candidates', 'zone-halts', 'halts', 'tip']) setData(id, []);
@@ -2181,7 +2304,13 @@ function routeEditHTML(): string {
         ? `<p class="muted">Alle Haltestellen auf dem Fahrweg (km ab Start). Der Weg bleibt gleich; in Bahnhofsbereichen ist je Durchfahrt
             ein Halt möglich. Änderungen gelten ab der nächsten Abfahrt.</p>
            <p class="muted"><span data-redit-count>${e.halts.size}</span> von ${stops.length} Haltestellen gewählt.</p>
-           <div class="redit-stops">${rows}</div>`
+           <div class="redit-stops">${rows}</div>
+           <h2>Betriebshalte</h2>
+           <p class="muted">Klicke auf der Karte auf den Fahrweg in einem Bahnhofsbereich – auch auf ein Überholgleis ohne Bahnsteig –,
+             um dort einen Betriebshalt (rotes Achteck) zu setzen; noch ein Klick entfernt ihn. Der Zug hält dort ohne
+             Fahrgastwechsel, ohne Stationsentgelt und ohne Haltezeit – zum Warten auf einen Gegenzug. Die Wartezeit
+             ziehst du im Bildfahrplan. Der Fahrweg ändert sich nicht – das geht auch bei Zugläufen in einem Umlauf.</p>
+           ${opHaltsListHTML(r.route.steps, e.ops)}`
         : '<p class="warn">Der Zuglauf passt nicht mehr zum Gleisnetz – Halte lassen sich erst nach einer Neuplanung ändern.</p>'
     }
     <div class="row">
@@ -2190,9 +2319,32 @@ function routeEditHTML(): string {
     </div>`;
 }
 
+/** Liste der gesetzten Betriebshalte (Bereich und km ab Start) mit „entfernen“. */
+function opHaltsListHTML(steps: Step[], ops: Set<number>): string {
+  if (!ops.size) return '<p class="muted">Noch keine Betriebshalte.</p>';
+  let dist = 0;
+  const kmAt = new Map<number, number>();
+  for (let pos = 1; pos <= steps.length; pos++) {
+    dist += graph.path(steps[pos - 1].path).length;
+    kmAt.set(pos, dist / 1000);
+  }
+  return `<div class="redit-stops">${[...ops]
+    .sort((a, b) => a - b)
+    .map((pos) => {
+      const zone = graph.zoneOf(routeNode(steps, pos));
+      const stop = graph.stopAt(routeNode(steps, pos));
+      const where = stop ? `${esc(stop.station)}${stop.trackRef ? ` Gl. ${esc(stop.trackRef)}` : ''}` : 'Gleis ohne Bahnsteig';
+      return `<div class="inline-row"><span class="redit-km">${(kmAt.get(pos) ?? 0).toFixed(1).replace('.', ',')}</span>
+        🛑 Betriebshalt ${esc(zone?.name ?? '')} <span class="muted">· ${where}</span>
+        <button class="link" data-redit-op-del="${pos}">entfernen</button></div>`;
+    })
+    .join('')}</div>`;
+}
+
 function openRouteEdit(id: number | null) {
   const r = id === null ? undefined : saved.find((s) => s.id === id);
-  routeEdit = r ? { id: r.id, name: r.name, halts: new Set(r.route.halts) } : null;
+  const ops = new Set(r?.route.op_halts ?? []);
+  routeEdit = r ? { id: r.id, name: r.name, halts: new Set(r.route.halts.filter((h) => !ops.has(h))), ops } : null;
   if (r) {
     shownRoute = r.id;
     if (r.route.steps.length) fitTo(graph.line(r.route.steps));
@@ -2205,11 +2357,14 @@ async function onSaveRouteEdit() {
   if (!e) return;
   const r = saved.find((s) => s.id === e.id);
   const name = dialog.querySelector<HTMLInputElement>('[data-redit-name]')?.value.trim() ?? e.name;
-  const change: { name?: string; halts?: number[] } = {};
+  const change: { name?: string; halts?: number[]; op_halts?: number[] } = {};
   if (r && name !== r.name) change.name = name;
+  const oldOps = r?.route.op_halts ?? [];
   const halts = [...e.halts].sort((a, b) => a - b);
-  if (r && r.status === 'ok' && halts.join() !== r.route.halts.join()) change.halts = halts;
-  if (!change.name && !change.halts) {
+  if (r && r.status === 'ok' && halts.join() !== r.route.halts.filter((h) => !oldOps.includes(h)).join()) change.halts = halts;
+  const ops = [...e.ops].sort((a, b) => a - b);
+  if (r && r.status === 'ok' && ops.join() !== [...oldOps].sort((a, b) => a - b).join()) change.op_halts = ops;
+  if (!change.name && !change.halts && !change.op_halts) {
     openRouteEdit(null);
     return;
   }
@@ -2793,6 +2948,12 @@ function bindPanel() {
   });
   on('[data-delete]', (el) => void onDeleteRoute(Number(el.dataset.delete)));
   on('[data-route-edit]', (el) => openRouteEdit(Number(el.dataset.routeEdit)));
+  dialog.querySelectorAll<HTMLElement>('[data-redit-op-del]').forEach((el) =>
+    el.addEventListener('click', () => {
+      routeEdit?.ops.delete(Number(el.dataset.reditOpDel));
+      render();
+    }),
+  );
   const replan = (id: number, locked: boolean) => {
     const r = saved.find((s) => s.id === id);
     if (!r?.route.steps.length) return;

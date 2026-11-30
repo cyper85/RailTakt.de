@@ -22,6 +22,10 @@ type Step struct {
 // nicht fest ist: Der Betrieb darf jedes Bahnsteiggleis derselben Station wählen.
 // Steps enthält dann den Weg über das bei der Planung vorgeschlagene Gleis.
 //
+// OpHalts: Betriebshalte – Halte (auch in Halts enthalten) ohne Fahrgast- und Güterwechsel, ohne
+// Stationsentgelt und ohne Haltezeit, nur zum Warten (Kreuzung, Überholung). Nur in Bahnhofsbereichen,
+// auch an Gleisen ohne Bahnsteig (Überholgleis); nie Start oder Ziel.
+//
 // AnyPass enthält die Einfahrtspositionen von Durchfahrten durch einen Bahnhofsbereich (ohne Halt),
 // bei denen das Gleis nicht fest ist: Der Betrieb nimmt das freie (Überholgleis oder Bahnsteiggleis).
 //
@@ -32,6 +36,7 @@ type Route struct {
 	Halts    []int  `json:"halts"`
 	AnyTrack []int  `json:"any_track,omitempty"`
 	AnyPass  []int  `json:"any_pass,omitempty"`
+	OpHalts  []int  `json:"op_halts,omitempty"`
 	Holds    []Hold `json:"holds,omitempty"`
 }
 
@@ -191,13 +196,24 @@ func (g *Graph) Validate(r Route) error {
 		if pos < 0 || pos > len(r.Steps) {
 			return fmt.Errorf("Halt an ungültiger Position %d", pos)
 		}
-		if g.StopAt(g.NodeAt(r, pos)) == nil {
+		if g.StopAt(g.NodeAt(r, pos)) == nil && !slices.Contains(r.OpHalts, pos) {
 			return fmt.Errorf("Halt an Position %d liegt nicht an einer Halteposition", pos)
 		}
 	}
 	for _, pos := range r.AnyTrack {
 		if !slices.Contains(r.Halts, pos) || g.ZoneOf(g.NodeAt(r, pos)) == nil {
 			return fmt.Errorf("„beliebiges Gleis“ an Position %d ist kein Halt in einem Bahnhofsbereich", pos)
+		}
+	}
+	for _, pos := range r.OpHalts {
+		if !slices.Contains(r.Halts, pos) || pos == 0 || pos == len(r.Steps) {
+			return fmt.Errorf("Betriebshalt an Position %d ist kein Halt unterwegs", pos)
+		}
+		if g.ZoneOf(g.NodeAt(r, pos)) == nil {
+			return fmt.Errorf("Betriebshalt an Position %d liegt nicht in einem Bahnhofsbereich", pos)
+		}
+		if slices.Contains(r.AnyTrack, pos) {
+			return fmt.Errorf("Betriebshalt an Position %d kann nicht „Gleis egal“ sein", pos)
 		}
 	}
 	for _, pos := range r.AnyPass {
