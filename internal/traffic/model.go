@@ -33,6 +33,9 @@ type Station struct {
 	Residents  float64
 	Jobs       float64
 	Leisure    float64
+	// Linked: Stationen, die eine Verbindung ohne Spielerzüge anbindet (Standseilbahn) – sie gehören
+	// zum selben Umsteigeknoten wie Nachbarbahnhöfe (die Fahrzeit der Bergbahn ist nicht eingerechnet).
+	Linked []string
 }
 
 // Parameter – an einer Stelle, damit man sie beim Abstimmen findet.
@@ -218,6 +221,17 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 						parent[find(i)] = find(j)
 					}
 				}
+			}
+		}
+	}
+	index := make(map[string]int, len(list))
+	for i, n := range list {
+		index[n.Key] = i
+	}
+	for i, n := range list {
+		for _, k := range n.Linked {
+			if j, ok := index[k]; ok {
+				parent[find(i)] = find(j)
 			}
 		}
 	}

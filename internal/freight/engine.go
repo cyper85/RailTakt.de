@@ -49,13 +49,25 @@ var (
 	HubMinKm         = 5.0         // … und mindestens so weit vom Ladeort entfernt ist
 	HubDelay         = 1800.0      // s Spielzeit Umschlag, bis die Ladung weiter kann
 	HubKeep          = 2 * 86400.0 // s Spielzeit: so lange wartet umgeschlagene Ladung höchstens
+	TransferDelay    = 3600.0      // s Spielzeit Umladen zwischen zwei Spurweiten
+	TransferFee      = 40.0        // Euro je Wagen fürs Umladen (zieht der Abschnitt bis zur Umladestelle ab)
+	LiftDelay        = 1800.0      // s Spielzeit: Wagen auf der Güterbühne einer Standseilbahn
 )
 
 // Arten von Kunden.
 const (
-	KindGateway = "gateway" // Übergabepunkt: Quelle und Senke für alles außerhalb des Spielgebiets
-	KindHub     = "hub"     // Umschlagplatz: abgelieferte Ladung geht von dort weiter zum Ziel
+	KindGateway  = "gateway"  // Übergabepunkt: Quelle und Senke für alles außerhalb des Spielgebiets
+	KindHub      = "hub"      // Umschlagplatz: abgelieferte Ladung geht von dort weiter zum Ziel
+	KindTransfer = "transfer" // Umladestelle zwischen zwei Spurweiten (Gleisnetzen), siehe Link
 )
+
+// Link: Von einer Umladestelle kommt Ladung auf die Station Key im Güternetz Net (dieselbe Station
+// mit Gleisen zweier Spurweiten oder ein Nachbarbahnhof der anderen Spurweite).
+type Link struct {
+	Key  string
+	Net  int
+	Lift bool // Standseilbahn mit Güterbühne: der Wagen fährt mit – kürzer und ohne Umladegebühr
+}
 
 // Customer ist ein Güterkunde aus Sicht des Modells.
 type Customer struct {
@@ -67,6 +79,11 @@ type Customer struct {
 	Kind      string   // "" (Kunde), KindGateway oder KindHub
 	OutsideKm float64  // Übergabepunkt: Weg außerhalb des Spielgebiets (für den Zuschlag)
 	Goods     []string // Übergabepunkt: Waren (leer = alle)
+	// Nets: Güternetze, an denen der Kunde liegt (leer = unbekannt, gilt als überall erreichbar).
+	// Ziele gibt es nur im selben Netz oder in einem, das über Umladestellen erreichbar ist.
+	Nets []int
+	// Links: Umladestelle (auch an einem Umschlagplatz möglich) – wohin die Ladung umgeladen wird.
+	Links []Link
 }
 
 // capacity: Wagen je Tag, die ein Kunde je Ware höchstens versendet bzw. gewichtet empfängt.
@@ -93,6 +110,8 @@ func (c *Customer) cat() *Category {
 		return &Category{ID: "uebergabe", Label: "Übergabepunkt", Produces: goods, Consumes: goods}
 	case KindHub:
 		return &Category{ID: "umschlag", Label: "Umschlagplatz"}
+	case KindTransfer:
+		return &Category{ID: "umladen", Label: "Umladestelle (Spurwechsel)"}
 	}
 	if cat := CategoryByID(c.Category); cat != nil {
 		return cat
@@ -122,6 +141,7 @@ type Engine struct {
 	from      map[string][]*relation // Quelle → Relationen
 	rels      map[relKey]*relation
 	stock     map[string][]*batch // Umschlagplatz → umgeschlagene Ladung
+	group     map[int]int         // Güternetz → Verbund (über Umladestellen verbundene Netze)
 }
 
 func NewEngine() *Engine {
@@ -136,6 +156,68 @@ func Kilometers(lon1, lat1, lon2, lat2 float64) float64 {
 	dla, dlo := la2-la1, (lon2-lon1)*math.Pi/180
 	h := math.Sin(dla/2)*math.Sin(dla/2) + math.Cos(la1)*math.Cos(la2)*math.Sin(dlo/2)*math.Sin(dlo/2)
 	return 2 * r * math.Asin(math.Sqrt(h))
+}
+
+// reachable: Liegen beide Kunden im selben Güternetz oder in Netzen, die Umladestellen verbinden?
+// Ohne Netzangabe gilt ein Kunde als erreichbar (Tests, ältere Aufrufer).
+func (e *Engine) reachable(a, b *Customer) bool {
+	if len(a.Nets) == 0 || len(b.Nets) == 0 {
+		return true
+	}
+	for _, x := range a.Nets {
+		for _, y := range b.Nets {
+			if e.groupOf(x) == e.groupOf(y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (e *Engine) groupOf(net int) int {
+	if g, ok := e.group[net]; ok {
+		return g
+	}
+	return net
+}
+
+// onNet: Liegt der Kunde am Güternetz net (unbekannt = ja)?
+func onNet(c *Customer, net int) bool {
+	return net == 0 || len(c.Nets) == 0 || slices.Contains(c.Nets, net)
+}
+
+// buildGroups verbindet die Güternetze über die Umladestellen zu Verbünden.
+func buildGroups(list []*Customer) map[int]int {
+	parent := map[int]int{}
+	var find func(int) int
+	find = func(x int) int {
+		if _, ok := parent[x]; !ok {
+			parent[x] = x
+		}
+		for parent[x] != x {
+			parent[x] = parent[parent[x]]
+			x = parent[x]
+		}
+		return x
+	}
+	union := func(a, b int) {
+		if ra, rb := find(a), find(b); ra != rb {
+			parent[max(ra, rb)] = min(ra, rb)
+		}
+	}
+	for _, c := range list {
+		for _, n := range c.Nets {
+			find(n)
+			for _, l := range c.Links {
+				union(n, l.Net)
+			}
+		}
+	}
+	out := map[int]int{}
+	for n := range parent {
+		out[n] = find(n)
+	}
+	return out
 }
 
 // distanceFactor: Kurze Wege fährt man mit dem Lkw, sehr lange werden seltener.
@@ -157,6 +239,7 @@ func (e *Engine) SetCustomers(now float64, customers []Customer) {
 		list = append(list, c)
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key })
+	e.group = buildGroups(list)
 	consumers := map[string][]*Customer{}
 	for _, c := range list {
 		for _, g := range c.cat().Consumes {
@@ -201,7 +284,7 @@ func (e *Engine) SetCustomers(now float64, customers []Customer) {
 			var cands, gws []cand // Ziele im Gebiet bzw. Übergabepunkte (eigene Plätze)
 			far := slices.Contains(TransitGoods, gid)
 			for _, d := range consumers[gid] {
-				if d == a || (a.Kind == KindGateway && d.Kind == KindGateway) { // Transit: siehe unten
+				if d == a || (a.Kind == KindGateway && d.Kind == KindGateway) || !e.reachable(a, d) { // Transit: siehe unten
 					continue
 				}
 				km := Kilometers(a.Lon, a.Lat, d.Lon, d.Lat)
@@ -269,7 +352,7 @@ func (e *Engine) SetCustomers(now float64, customers []Customer) {
 			}
 			var dests []*Customer
 			for _, d := range consumers[gid] {
-				if d != a && d.Kind == KindGateway && Kilometers(a.Lon, a.Lat, d.Lon, d.Lat) >= TransitMinKm {
+				if d != a && d.Kind == KindGateway && e.reachable(a, d) && Kilometers(a.Lon, a.Lat, d.Lon, d.Lat) >= TransitMinKm {
 					dests = append(dests, d)
 				}
 			}
@@ -347,6 +430,7 @@ type batch struct {
 	From, To, Good string
 	N              int
 	Ready, Expire  float64 // ab wann sie weiter können, bis wann sie warten
+	Net            int     // Güternetz, auf dem sie weiterfährt (0 = jedes, z. B. am Umschlagplatz)
 }
 
 // HaltInput beschreibt einen Halt einer Fahrt.
@@ -356,6 +440,7 @@ type HaltInput struct {
 	Index    int
 	Load     []Lot
 	Capacity map[string]int // Güterwagen je Ladegattung
+	Net      int            // Güternetz, auf dem der Zug fährt (0 = unbekannt)
 }
 
 // HaltResult ist das Ergebnis eines Halts.
@@ -406,6 +491,60 @@ func (e *Engine) hubFor(here *Customer, to string, later map[string]bool) string
 	return best
 }
 
+// transferFor: die Umladestelle unter den späteren Halten, über die eine Ladung aus dem Netz net zum
+// Ziel to kommt (ein Link in ein anderes Netz desselben Verbunds) – die mit dem kürzesten Rest; "" = keine.
+func (e *Engine) transferFor(net int, to string, later map[string]bool) string {
+	dest := e.customers[to]
+	if dest == nil {
+		return ""
+	}
+	best, bestKm := "", math.Inf(1)
+	for k := range later {
+		c := e.customers[k]
+		if c == nil || !onNet(c, net) {
+			continue
+		}
+		if l, ok := e.linkTo(c, net, dest); ok {
+			far := e.customers[l.Key]
+			if far == nil {
+				continue
+			}
+			rest := Kilometers(far.Lon, far.Lat, dest.Lon, dest.Lat)
+			if rest < bestKm || (rest == bestKm && k < best) {
+				best, bestKm = k, rest
+			}
+		}
+	}
+	return best
+}
+
+// linkTo: der Link der Umladestelle c aus dem Netz net in ein anderes Netz, über das dest erreichbar
+// ist – bevorzugt direkt in ein Netz des Ziels.
+func (e *Engine) linkTo(c *Customer, net int, dest *Customer) (Link, bool) {
+	var found Link
+	ok := false
+	for _, l := range c.Links {
+		if l.Net == net || e.groupOf(l.Net) != e.groupOf(destGroupNet(dest, l.Net)) {
+			continue
+		}
+		if slices.Contains(dest.Nets, l.Net) {
+			return l, true
+		}
+		if !ok {
+			found, ok = l, true
+		}
+	}
+	return found, ok
+}
+
+// destGroupNet: ein Netz des Ziels (für den Verbundvergleich) – möglichst net selbst.
+func destGroupNet(dest *Customer, net int) int {
+	if len(dest.Nets) == 0 || slices.Contains(dest.Nets, net) {
+		return net
+	}
+	return dest.Nets[0]
+}
+
 // Halt: Entladen (und Abrechnen), am Umschlagplatz Umschlagen, dann Beladen.
 func (e *Engine) Halt(in HaltInput) HaltResult {
 	e.mu.Lock()
@@ -422,11 +561,26 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 		case key != "" && l.To == key: // am Ziel
 			res.Unloaded += l.N
 			res.Revenue += e.legPay(l, here)
+		case key != "" && l.Via == key && here != nil && len(here.Links) > 0 && e.customers[l.To] != nil && !onNet(e.customers[l.To], in.Net):
+			// umladen auf die andere Spurweite: weiter ab der Station des Links
+			lk, ok := e.linkTo(here, in.Net, e.customers[l.To])
+			if !ok {
+				load = append(load, l)
+				continue
+			}
+			delay, fee := TransferDelay, TransferFee
+			if lk.Lift {
+				delay, fee = LiftDelay, 0
+			}
+			res.Unloaded += l.N
+			res.Revenue += math.Max(0, e.legPay(l, here)-fee*float64(l.N))
+			e.stock[lk.Key] = append(e.stock[lk.Key], &batch{From: l.From, To: l.To, Good: l.Good, N: l.N,
+				Ready: in.Now + delay, Expire: in.Now + delay + HubKeep, Net: lk.Net})
 		case key != "" && l.Via == key && here != nil && here.Kind == KindHub: // umschlagen
 			res.Unloaded += l.N
 			res.Revenue += e.legPay(l, here)
 			e.stock[key] = append(e.stock[key], &batch{From: l.From, To: l.To, Good: l.Good, N: l.N,
-				Ready: in.Now + HubDelay, Expire: in.Now + HubDelay + HubKeep})
+				Ready: in.Now + HubDelay, Expire: in.Now + HubDelay + HubKeep, Net: in.Net})
 		default:
 			load = append(load, l)
 		}
@@ -466,6 +620,11 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 	}
 	var cands []*cand
 	route := func(to string) (via string, ok bool) {
+		dest := e.customers[to]
+		if dest != nil && !onNet(dest, in.Net) { // anderes Netz: nur über eine Umladestelle
+			via = e.transferFor(in.Net, to, later)
+			return via, via != ""
+		}
 		if later[to] {
 			return "", true
 		}
@@ -489,7 +648,7 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 	e.dropExpired(key, in.Now)
 	for _, b := range e.stock[key] {
 		g := GoodByID(b.Good)
-		if g == nil || b.Ready > in.Now || free[g.Cargo] <= 0 {
+		if g == nil || b.Ready > in.Now || free[g.Cargo] <= 0 || (b.Net != 0 && in.Net != 0 && b.Net != in.Net) {
 			continue
 		}
 		if via, ok := route(b.To); ok {
@@ -714,6 +873,7 @@ type SnapBatch struct {
 	N      int     `json:"n"`
 	Ready  float64 `json:"r"`
 	Expire float64 `json:"e"`
+	Net    int     `json:"net,omitempty"`
 }
 
 type SnapRel struct {
@@ -743,7 +903,7 @@ func (e *Engine) Snapshot() Snapshot {
 	})
 	for hub, list := range e.stock {
 		for _, b := range list {
-			s.Stock = append(s.Stock, SnapBatch{hub, b.From, b.To, b.Good, b.N, b.Ready, b.Expire})
+			s.Stock = append(s.Stock, SnapBatch{hub, b.From, b.To, b.Good, b.N, b.Ready, b.Expire, b.Net})
 		}
 	}
 	sort.Slice(s.Stock, func(i, j int) bool {
@@ -765,6 +925,6 @@ func (e *Engine) Restore(s Snapshot) {
 		e.rels[k] = &relation{key: k, W: r.W, T: r.T, served: r.Served, servT: r.ServT}
 	}
 	for _, b := range s.Stock {
-		e.stock[b.Hub] = append(e.stock[b.Hub], &batch{From: b.From, To: b.To, Good: b.Good, N: b.N, Ready: b.Ready, Expire: b.Expire})
+		e.stock[b.Hub] = append(e.stock[b.Hub], &batch{From: b.From, To: b.To, Good: b.Good, N: b.N, Ready: b.Ready, Expire: b.Expire, Net: b.Net})
 	}
 }

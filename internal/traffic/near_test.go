@@ -45,3 +45,19 @@ func TestForEachNearSamePairs(t *testing.T) {
 		}
 	}
 }
+
+// Standseilbahn: verbundene Stationen bilden einen Umsteigeknoten, auch weit auseinander.
+func TestLinkedStationsShareTransferNode(t *testing.T) {
+	stations := []Station{
+		{Key: "tal", Mode: "rail", Lon: 11.0, Lat: 50.60, Linked: []string{"berg"}},
+		{Key: "berg", Mode: "rail", Lon: 11.02, Lat: 50.61},
+		{Key: "fern", Mode: "rail", Lon: 11.2, Lat: 50.7},
+	}
+	nodes, _ := buildNodes(stations)
+	if nodes["tal"].cluster != nodes["berg"].cluster {
+		t.Error("Tal- und Bergstation sind kein gemeinsamer Umsteigeknoten")
+	}
+	if nodes["tal"].cluster == nodes["fern"].cluster {
+		t.Error("unverbundene Station im selben Umsteigeknoten")
+	}
+}

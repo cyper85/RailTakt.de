@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"trainsimulator/internal/geo"
 	"trainsimulator/internal/network"
@@ -29,8 +30,26 @@ func DefaultOptions() Options {
 	}
 }
 
-// trackTypes sind die railway-Werte, die wir als befahrbares Gleis importieren.
-var trackTypes = map[string]bool{"rail": true, "light_rail": true, "tram": true, "narrow_gauge": true}
+// trackTypes sind die railway-Werte, die wir als Gleis importieren. Standseilbahnen (funicular) sind
+// für Züge nicht befahrbar (keine Übergänge, keine Haltepositionen) – sie erscheinen auf der Karte und
+// verbinden ihre Tal- und Bergstation für Fahrgäste und Güter (Oberweißbacher Bergbahn).
+var trackTypes = map[string]bool{"rail": true, "light_rail": true, "tram": true, "narrow_gauge": true, "funicular": true}
+
+// isTrackWay: Way, den wir als Gleis importieren. Bei Standseilbahnen nur öffentliche Bahnen –
+// keine privaten Anlagen, Schlittenbahnen oder Schrägaufzüge für Fußgänger.
+func isTrackWay(w *osmdata.Way) bool {
+	t := w.Tags
+	if !trackTypes[t["railway"]] || t["area"] == "yes" || len(w.NodeIDs) < 2 {
+		return false
+	}
+	if t["railway"] == "funicular" {
+		lift := strings.Contains(strings.ToLower(t["description"]+" "+t["name"]), "schrägaufzug")
+		if t["access"] == "private" || t["access"] == "no" || t["funicular"] == "sledge" || lift {
+			return false
+		}
+	}
+	return true
+}
 
 // halfEdge ist ein Gleisabschnitt von einem Knoten aus gesehen.
 type halfEdge struct {
@@ -49,6 +68,8 @@ type builder struct {
 	tracks        []*osmdata.Way
 	onTrack       map[int64]bool   // Node liegt auf einem Gleis
 	onTram        map[int64]bool   // Node liegt auf einem Straßenbahngleis
+	onFunicular   map[int64]bool   // Node liegt auf einer Standseilbahn …
+	onTrain       map[int64]bool   // … bzw. auf einem Gleis für Züge
 	trackDegree   map[int64]int    // Anzahl Gleisstücke am Node (vor dem Einfügen von Haltepositionen)
 	trackType     map[int64]string // Gleisart (railway=…) am Node
 	adj           map[int64][]halfEdge
@@ -72,6 +93,8 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 		},
 		onTrack:      make(map[int64]bool),
 		onTram:       make(map[int64]bool),
+		onFunicular:  make(map[int64]bool),
+		onTrain:      make(map[int64]bool),
 		trackDegree:  make(map[int64]int),
 		trackType:    make(map[int64]string),
 		adj:          make(map[int64][]halfEdge),
@@ -125,7 +148,7 @@ func (b *builder) selectTracks() {
 
 	for _, id := range ids {
 		w := b.data.Ways[id]
-		if !trackTypes[w.Tags["railway"]] || w.Tags["area"] == "yes" || len(w.NodeIDs) < 2 {
+		if !isTrackWay(w) {
 			continue
 		}
 		complete := true
@@ -152,6 +175,14 @@ func (b *builder) selectTracks() {
 				b.trackDegree[n] += 2
 			}
 			b.onTrack[n] = true
+			if w.Tags["railway"] == "funicular" {
+				b.onFunicular[n] = true
+			} else {
+				b.onTrain[n] = true
+			}
+			if w.Tags["railway"] == "funicular" && b.trackType[n] != "" {
+				continue // Knoten auch an einem Zuggleis: dessen Art zählt
+			}
 			b.trackType[n] = w.Tags["railway"]
 			if w.Tags["railway"] == "tram" {
 				b.onTram[n] = true
@@ -351,9 +382,13 @@ func (b *builder) endBearing(pe PathEnd) float64 {
 func (b *builder) buildTransitions() {
 	for _, id := range sortedKeys(b.ends) {
 		node := b.net.Nodes[id]
-		ends := b.ends[id]
 		if node.Kind == KindEnd {
 			continue // Prellbock/Gleisende: kein Durchfahren
+		}
+		// Standseilbahnen: keine Übergänge – Züge fahren dort nicht (siehe trackTypes)
+		ends := slices.DeleteFunc(slices.Clone(b.ends[id]), func(pe PathEnd) bool { return b.path(pe.Path).Attrs.Railway == "funicular" })
+		if len(ends) == 0 {
+			continue // nur Standseilbahn
 		}
 		bearings := make([]float64, len(ends))
 		for i, pe := range ends {

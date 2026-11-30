@@ -21,6 +21,7 @@ const RAILWAY_COLORS: Record<string, string> = {
   light_rail: '#7c3aed',
   tram: '#f87171',
   narrow_gauge: '#b45309',
+  funicular: '#0f766e', // Standseilbahn (gestrichelt, nicht befahrbar)
 };
 const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur' };
 
@@ -483,12 +484,23 @@ function addLayers() {
 
   const railColor = ['match', ['get', 'railway'], ...Object.entries(RAILWAY_COLORS).flat(), '#000'] as any;
   map.addLayer({
-    id: 'net-service', type: 'line', source: 'network', 'source-layer': 'paths', filter: ['!=', ['get', 'service'], ''],
+    id: 'net-service', type: 'line', source: 'network', 'source-layer': 'paths',
+    filter: ['all', ['!=', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular']],
     paint: { 'line-color': railColor, 'line-opacity': 0.35, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.5, 16, 2] },
   });
   map.addLayer({
-    id: 'net-main', type: 'line', source: 'network', 'source-layer': 'paths', filter: ['==', ['get', 'service'], ''],
+    id: 'net-main', type: 'line', source: 'network', 'source-layer': 'paths',
+    filter: ['all', ['==', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular']],
     paint: { 'line-color': railColor, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 3] },
+  });
+  // Standseilbahn (z. B. Oberweißbacher Bergbahn): gestrichelt – Züge fahren dort nicht, sie verbindet
+  // aber Tal- und Bergstation für Fahrgäste und Güterwagen.
+  map.addLayer({
+    id: 'net-funicular', type: 'line', source: 'network', 'source-layer': 'paths', filter: ['==', ['get', 'railway'], 'funicular'],
+    paint: {
+      'line-color': RAILWAY_COLORS.funicular, 'line-opacity': 0.9, 'line-dasharray': [2, 1.2],
+      'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.5, 16, 4],
+    },
   });
   map.addLayer({
     id: 'saved', type: 'line', source: 'saved', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -539,11 +551,11 @@ function addLayers() {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3, 16, 7],
     },
   });
-  // Übergabepunkte (violett) und Umschlagplätze (türkis) des Güterverkehrs – schon von weitem sichtbar
+  // Übergabepunkte (violett), Umschlagplätze (türkis) und Umladestellen zwischen Spurweiten (braun) – schon von weitem sichtbar
   map.addLayer({
     id: 'freight-nodes', type: 'circle', source: 'freight-nodes', minzoom: 6,
     paint: {
-      'circle-color': ['match', ['get', 'kind'], 'gateway', '#7c3aed', '#0d9488'],
+      'circle-color': ['match', ['get', 'kind'], 'gateway', '#7c3aed', 'transfer', '#b45309', '#0d9488'],
       'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 14, 10],
     },

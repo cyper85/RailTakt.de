@@ -82,6 +82,7 @@ type Graph struct {
 	nodeEnds    map[int64][]End    // Pfad-Enden je Knoten
 	stopsByNode map[int64]*Stop
 	zoneOfNode  map[int64]*Zone
+	fnets       freightNets // Güternetze (freightnet.go), beim ersten Gebrauch berechnet
 	blocksOnce  sync.Once
 	blocks      map[int]BlockRef
 	blockInfo   map[int]BlockInfo

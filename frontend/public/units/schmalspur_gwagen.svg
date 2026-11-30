@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 25" width="90" height="25">
+  <title>Schmalspur-Güterwagen, gedeckt – Draufsicht (1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="88" height="23" fill="#7c2d12" rx="2" stroke="#431407" stroke-width="1.5"/>
+  <path d="M3 12.5 H87" stroke="#9a3412" stroke-width="2"/>
+  <rect x="38" y="3" width="14" height="19" fill="#9a3412" rx="1"/>
+</svg>

@@ -544,7 +544,7 @@ export interface FreightCustomer {
   lon: number;
   lat: number;
   stops: number[];
-  kind?: 'gateway' | 'hub'; // Übergabepunkt bzw. Umschlagplatz
+  kind?: 'gateway' | 'hub' | 'transfer'; // Übergabepunkt, Umschlagplatz bzw. Umladestelle (Spurwechsel)
 }
 export const loadFreightCustomers = () => request<FreightCustomer[]>('/api/freight/customers');
 

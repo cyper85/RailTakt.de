@@ -17,6 +17,18 @@ type NodeDef struct {
 	Goods     []string // Übergabepunkt: Waren (leer = alle)
 }
 
+// TransferDef ergänzt die automatisch erkannten Umladestellen (cmd/server: freightTransfers): zwei
+// Bahnhöfe verschiedener Spurweite, zwischen denen umgeladen wird, auch wenn sie weiter als 300 m
+// auseinander liegen. Lage: ungefähr, beide Bahnhöfe im Umkreis von 3 km.
+type TransferDef struct {
+	Station, Partner string
+	Lon, Lat         float64
+}
+
+// Transfers: gepflegte Umladestellen (bisher keine nötig – die automatische Erkennung findet
+// Nordhausen Nord – Nordhausen, Quedlinburg, Benndorf – Klostermannsfeld u. a.).
+var Transfers = []TransferDef{}
+
 // Nodes ist die gepflegte Liste (Entwurf Nov. 2026 – zum Durchsehen).
 var Nodes = []NodeDef{
 	// Übergabepunkte – Norden

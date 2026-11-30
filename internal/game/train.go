@@ -349,6 +349,7 @@ var couplingRules = map[string]struct {
 	"rs1":     {MaxPowered: 5},
 	"vt209":   {MaxPowered: 2},
 	"br641":   {MaxPowered: 3},
+	"br479":   {MaxPowered: 2}, // Flachstrecke Oberweißbach: einzeln oder als Zweierverband
 }
 
 // checkCoupling: Fahrzeuge einer Kupplungsfamilie passen nur untereinander zusammen.

@@ -123,7 +123,9 @@ func (b *builder) wayElement(w *osmdata.Way) *element {
 // resolveStations bildet Stationen und bestimmt deren Haltepositionen über die
 // Fallback-Kette: OSM-Halteposition → Bahnsteig → Bahnhofspunkt.
 func (b *builder) resolveStations() {
-	index := newSegIndex(b.proj, b.data.Nodes, b.tracks)
+	// Haltepositionen nur an Gleisen für Züge, nicht an Standseilbahnen
+	trainTracks := slices.DeleteFunc(slices.Clone(b.tracks), func(w *osmdata.Way) bool { return w.Tags["railway"] == "funicular" })
+	index := newSegIndex(b.proj, b.data.Nodes, trainTracks)
 
 	// Alle relevanten Objekte einsammeln.
 	stopNodes := make(map[int64]bool)        // OSM-Haltepositionen auf dem Gleis
@@ -132,7 +134,7 @@ func (b *builder) resolveStations() {
 	for _, id := range sortedKeys(b.data.Nodes) {
 		n := b.data.Nodes[id]
 		switch {
-		case b.onTrack[id] && isStopPositionTags(n.Tags):
+		case b.onTrain[id] && isStopPositionTags(n.Tags):
 			stopNodes[id] = true
 		case isStationTags(n.Tags):
 			stationEls[fmt.Sprintf("node/%d", id)] = b.nodeElement(n)
@@ -540,6 +542,9 @@ func (b *builder) nodeAtHit(h hit) (int64, *pendingInsert) {
 func (b *builder) addStop(st *Station, nodeID int64, source, ref, name, osmType string, osmID int64) {
 	if b.stopNodes[nodeID] {
 		return // dieselbe Stelle wurde schon von einer anderen Quelle belegt
+	}
+	if b.onFunicular[nodeID] && !b.onTrain[nodeID] {
+		return // an Standseilbahnen keine Haltepositionen (Züge fahren dort nicht)
 	}
 	b.stopNodes[nodeID] = true
 	b.onTrack[nodeID] = true

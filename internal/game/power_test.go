@@ -74,3 +74,22 @@ func TestBatteryRange(t *testing.T) {
 		t.Errorf("Diesel: Reichweite %v, erwartet unbegrenzt", km)
 	}
 }
+
+// BR 479.2 (Flachstrecke Oberweißbach): Eisenbahn-Triebwagen mit 600 V Gleichstrom.
+func TestBR479DirectCurrent(t *testing.T) {
+	tr, err := NewTrain([]string{"br479", "br479"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flach := powerGraph("contact_line", "600", 2500)
+	flach.Paths[1].Voltage = "600"
+	if _, err := tr.Check(flach, routeAC); err != nil {
+		t.Errorf("479 unter 600 V: %v", err)
+	}
+	if _, err := tr.Check(powerGraph("contact_line", "15000", 2500), routeAC); err == nil {
+		t.Error("479 unter 15 kV Bahnstrom zugelassen")
+	}
+	if _, err := NewTrain([]string{"br479", "br479", "br479"}, ""); err == nil {
+		t.Error("drei 479 gekuppelt – höchstens Zweierverband")
+	}
+}

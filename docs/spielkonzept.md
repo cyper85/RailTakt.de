@@ -39,6 +39,17 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Erlaubte **Übergänge** je Knoten (keine Spitzkehren; an Kreuzungen läuft der OSM-Way durch).
 - ✅ **Abstell-, Rangier- und Anschlussgleise** sind befahrbar, bekommen aber keine erzeugten
   Haltepositionen.
+- ✅ **Standseilbahnen** (Nov. 2026, `railway=funicular`, z. B. Oberweißbacher Bergbahn Obstfelderschmiede –
+  Lichtenhain): importiert und auf der Karte gestrichelt (türkis), im Inspektor als „Standseilbahn“. Für
+  Züge nicht befahrbar (keine Übergänge, keine Haltepositionen, keine Basen). Ausgelassen: private
+  Anlagen, Schlittenbahnen, Schrägaufzüge für Fußgänger. Sie **verbinden ihre Tal- und Bergstation**
+  (`network.FunicularLinks`: nächste Fahrgaststation bis 300 m am jeweiligen Ende):
+  - Fahrgäste: beide Stationen bilden einen Umsteigeknoten wie Nachbarbahnhöfe (Fahrzeit der Bergbahn
+    nicht eingerechnet) – so ist die Flachstrecke Lichtenhain–Cursdorf an die Schwarzatalbahn angebunden.
+  - Güter: wie eine Umladestelle (9c), aber ohne Spurwechsel – der Wagen fährt auf der Güterbühne mit:
+    30 Spielminuten, keine Umladegebühr; nur wenn die beiden Stationen in verschiedenen Güternetzen liegen.
+  - Später (Deutschland-Netz): Zahnradbahnen (`rack=*`) sind normale Gleise – dort sollten nur
+    Zahnradfahrzeuge fahren dürfen.
 - ✅ **Haltepositionen** über eine Fallback-Kette: OSM-`stop_position` → Bahnsteig auf angrenzende
   Gleise projiziert → Bahnhofspunkt auf nahe Streckengleise (gleiche Gleisart).
   Sonderfälle: Bus-`stop_area`s, falsch getaggte Bussteige, Duplikate gleichen Namens, benachbarte
@@ -345,6 +356,10 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   (Zweirichtung), Stadler Tina (Einrichtung, seit 2026 in Gera), Stadler Tango (Stadtbahn,
   Zweirichtung, Doppeltraktion), Alstom Citadis (Zweirichtung), Alstom Flexity Classic XXL
   (Einrichtung). Werte nach Wikipedia; was dort fehlt (Citadis, Flexity, Tango-Plätze), geschätzt.
+- ✅ **DR-Baureihe 479.2** (Nov. 2026, Freischaltung Historische Züge, 9.000 €): elektrische Triebwagen der
+  Flachstrecke Lichtenhain – Cursdorf der Oberweißbacher Bergbahn (Neubauten 1982/84, RAW Berlin-Schöneweide;
+  11,6 m, 19,5 t, 2 × 60 kW, 50 km/h, 24 + 84 Plätze). Eisenbahn, aber **600 V Gleichstrom** (`Systems: "dc"`) –
+  fährt nur unter Gleichstrom-Fahrdraht, also auf der Flachstrecke. Einzeln oder im Zweierverband.
 - ✅ **Schmalspur (Nov. 2026):** Einsteiger ist das **„Fischstäbchen“ HSB 187 011/013** (Talbot 1955 für
   die Kreis Altenaer Eisenbahn, seit 1996 im Harz; 16,2 m, 28,2 t, 206 kW, 50 km/h, 48 + 45 Plätze,
   Meterspur) – es ersetzt den allgemeinen Schmalspur-Triebwagen (gleiche ID, Bestand bleibt). An einer
@@ -595,7 +610,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Bildfahrplan | 20.000 € (nach Takt) | Zeit-Weg-Diagramm je Umlauf, Konflikte, Wartezeiten und Startminute per Ziehen (siehe 3) |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |
-  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, IV K, 99 4011) |
+  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, IV K, 99 4011), Triebwagen 479.2 |
   | Stadtbahn (Tram-Train) | 50.000 € | Combino Duo, Citylink, Karlsruher Zweisystemwagen, Akku-Citadis (setzt Elektrozüge voraus) |
   | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
   | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis ab 80 % Zustand abwärts gehen von selbst in die Werkstatt |
@@ -1059,6 +1074,27 @@ Chemie, Container und Autos teurer).
     Fenster des Umschlagplatzes die wartende Ladung (↻).
   - Start (29. 11. 2026): 2.841 Wagenladungen warten, davon 588 an Übergabepunkten; das GVZ Erfurt
     schickt Container Richtung Hamburg/Bremerhaven (996 €/Wagen) und Rotterdam.
+- ✅ **9c: Erreichbarkeit und Umladestellen zwischen Spurweiten** (30. 11. 2026):
+  - **Güternetze** (`network/freightnet.go`): zusammenhängende Gleisnetze je Spurklasse (Eisenbahn,
+    Stadtbahn, Schmalspur; ohne Straßenbahn und Feldbahn). Ein Dreischienengleis („1000;1435“) gehört zu
+    beiden Netzen – sonst wären HSB und DB-Netz über die Nordhäuser Gleise eins. Vorher wählte der
+    Güterverkehr Ziele nur nach Luftlinie, auch unerreichbare (Schmalspurkunden mit Zielen im DB-Netz).
+  - **Kunden** gibt es nur an „richtigen“ Netzen (mindestens 3 Fahrgast-Halte); Kunden an Feld- und
+    isolierten Werksbahnen fallen weg (443 Kunden). Relationen nur im selben Netz oder über Umladestellen.
+  - **Umladestellen automatisch erkannt** (`freightTransfers`, Pflicht für spätere große Karten): ein
+    Bahnhof mit Gleisen zweier Spurweiten (Quedlinburg, Meuselwitz, Regis-Breitingen) oder zwei
+    Nachbarbahnhöfe verschiedener Spurweite bis 300 m (Nordhausen Nord – Nordhausen, Benndorf –
+    Klostermannsfeld). Ergänzbar durch die gepflegte Liste `freight.Transfers` (bisher leer). Auf der
+    Karte braun.
+  - **Ablauf** wie am Umschlagplatz: Ladung für ein anderes Netz fährt „über“ die Umladestelle; der
+    Abschnitt bis dorthin wird bezahlt, **abzüglich 40 € je Wagen Umladegebühr**; nach **1 Spielstunde**
+    steht sie auf der anderen Seite (Nachbarbahnhof bzw. Gleise der anderen Spurweite) bereit – nur für
+    Züge im passenden Netz (die Abrechnung kennt das Netz des Zuges aus erstem Gleis und Spurweite).
+  - **Schmalspur-Güterverkehr** (Freischaltung Güterverkehr): Wagen ohne feste Spurweite – gedeckt
+    (Stückgut), offen (Schüttgut), Rungenwagen, Kesselwagen; Diesellok HSB 199 861–872 „Harzkamel“
+    (Meterspur, Werte teils geschätzt); Vorlage „Schmalspur-Güterzug“. Ein Schmalspurwagen zählt
+    vereinfacht als eine Wagenladung wie ein Regelspurwagen.
+  - Später denkbar: Roll- bzw. Rollbockwagen (Regelspurwagen auf der Schmalspur, wie früher in Nordhausen).
 - ❓ Offen: Ladezeit je Wagen (derzeit nur die normale Haltezeit), Abstimmung der Frachtpreise
   mit `cmd/econsim`.
 

@@ -197,6 +197,13 @@ func haltKeys(g *network.Graph, r network.Route) []string {
 
 func trafficStations(g *network.Graph) []traffic.Station {
 	out := make([]traffic.Station, 0, len(g.Stations))
+	linked := map[int][]string{} // Standseilbahn: Tal- und Bergstation bilden einen Umsteigeknoten
+	for _, l := range g.FunicularLinks() {
+		if a, b := g.Stations[l.A], g.Stations[l.B]; a != nil && b != nil {
+			linked[a.ID] = append(linked[a.ID], b.Key)
+			linked[b.ID] = append(linked[b.ID], a.Key)
+		}
+	}
 	for _, s := range g.Stations {
 		if s.Freight() {
 			continue // Güterkunden haben keine Fahrgäste
@@ -206,7 +213,8 @@ func trafficStations(g *network.Graph) []traffic.Station {
 			venues = append(venues, traffic.Venue{Key: v.Key, Name: v.Name, Kind: v.Kind, Visitors: v.Visitors})
 		}
 		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
-			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure, Venues: venues})
+			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure, Venues: venues,
+			Linked: linked[s.ID]})
 	}
 	return out
 }
@@ -214,13 +222,27 @@ func trafficStations(g *network.Graph) []traffic.Station {
 func freightCustomers(g *network.Graph) []freight.Customer {
 	var out []freight.Customer
 	for _, s := range g.Stations {
-		if s.Freight() && !s.Isolated { // ohne Gleisverbindung nicht erreichbar
-			out = append(out, freight.Customer{Key: s.Key, Name: s.Name, Category: s.FreightCat,
-				Lon: s.Lon, Lat: s.Lat, AreaHa: s.FreightAreaHa})
+		if !s.Freight() || s.Isolated { // ohne Gleisverbindung nicht erreichbar
+			continue
 		}
+		nets := usableNets(g, g.StationNets(s.ID))
+		if len(nets) == 0 { // Feld- oder Werksbahn ohne Anschluss an ein richtiges Netz
+			continue
+		}
+		out = append(out, freight.Customer{Key: s.Key, Name: s.Name, Category: s.FreightCat,
+			Lon: s.Lon, Lat: s.Lat, AreaHa: s.FreightAreaHa, Nets: nets})
 	}
+	transfers := freightTransfers(g)
 	for _, n := range freightNodes(g) { // Übergabepunkte und Umschlagplätze (9b)
-		out = append(out, nodeCustomer(n))
+		c := nodeCustomer(g, n)
+		if t := transfers[n.station.ID]; t != nil { // Umschlagplatz, an dem auch umgeladen wird
+			c.Links = t.Links
+			delete(transfers, n.station.ID)
+		}
+		out = append(out, c)
+	}
+	for _, t := range transfers { // Umladestellen zwischen zwei Spurweiten
+		out = append(out, *t)
 	}
 	return out
 }
@@ -254,6 +276,7 @@ func (e *economy) process(ctx context.Context) error {
 		}
 	}
 	sort.Slice(events, func(i, j int) bool { return events[i].at.Before(events[j].at) })
+	g, _ := e.cache.get(ctx) // Güternetz des Zuges (für Umladestellen); ohne Netz: unbekannt
 	for _, ev := range events {
 		r := ev.run
 		res := e.engine.Halt(traffic.HaltInput{
@@ -263,8 +286,12 @@ func (e *economy) process(ctx context.Context) error {
 		revenue := game.Euro(res.Revenue)
 		var cargo freight.HaltResult
 		if len(r.CargoCap) > 0 || len(r.Cargo) > 0 {
+			net := 0
+			if g != nil {
+				net = g.FreightNet(r.FirstPath, network.GaugeClass(r.Gauge))
+			}
 			cargo = e.cargo.Halt(freight.HaltInput{
-				Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Cargo, Capacity: r.CargoCap,
+				Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Cargo, Capacity: r.CargoCap, Net: net,
 			})
 			r.Cargo = cargo.Load
 		}

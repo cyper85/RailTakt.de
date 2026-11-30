@@ -105,6 +105,8 @@ type PendingRun struct {
 	Capacity    int
 	Cargo       []freight.Lot
 	CargoCap    map[string]int
+	FirstPath   int    // erstes Gleisstück des Zuglaufs (Güternetz des Zuges, siehe freight.HaltInput.Net)
+	Gauge       string // Spurweite des Zuges (bei Dreischienengleisen entscheidet sie das Netz)
 }
 
 // ListPendingRuns liefert alle Fahrten, deren Halte noch nicht alle abgerechnet sind.
@@ -114,7 +116,8 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 		       (SELECT coalesce(json_agg((h->>'arr')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(r.profile->'halts') WITH ORDINALITY AS t(h, i)),
 		       r.halts_done, r.load, r.capacity, r.cargo, r.cargo_capacity, coalesce(r.route_id, 0),
 		       (SELECT coalesce(json_agg((h->>'d')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(r.profile->'halts') WITH ORDINALITY AS t(h, i)),
-		       coalesce(r.halt_names, '[]'::jsonb), coalesce(v.composition, '[]'::jsonb)
+		       coalesce(r.halt_names, '[]'::jsonb), coalesce(v.composition, '[]'::jsonb),
+		       coalesce((r.steps->0->>'path')::int, 0), coalesce(v.gauge, '')
 		FROM game.run r JOIN game.vehicle v ON v.id = r.vehicle_id
 		WHERE r.halt_keys IS NOT NULL AND r.halts_done < jsonb_array_length(r.halt_keys)`)
 	if err != nil {
@@ -126,7 +129,7 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 		r := &PendingRun{}
 		var keys, arr, load, cargo, cargoCap, hd, names, comp []byte
 		if err := rows.Scan(&r.ID, &r.PlayerID, &r.RouteName, &r.DepartedAt, &keys, &arr, &r.HaltsDone, &load, &r.Capacity, &cargo, &cargoCap,
-			&r.RouteID, &hd, &names, &comp); err != nil {
+			&r.RouteID, &hd, &names, &comp, &r.FirstPath, &r.Gauge); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(keys, &r.HaltKeys, arr, &r.HaltArr, load, &r.Load, cargo, &r.Cargo, cargoCap, &r.CargoCap,

@@ -170,6 +170,13 @@ var baseUnits = []UnitType{
 	{ID: "autowagen", Name: "Autotransportwagen", Kind: KindCar, Mode: ModeRail,
 		MassT: 45, LengthM: 27, WidthM: 3.0, VmaxKmh: 120, Railways: railways, Gauge: "1435", Price: 8000, Image: "autowagen", Cargo: "auto"},
 
+	// DR/DB-Baureihe 479.2 (bis 1992: 279.2): elektrische Triebwagen der Flachstrecke Lichtenhain –
+	// Cursdorf (Oberweißbacher Bergbahn), Neubauten 1982/84 im RAW Berlin-Schöneweide; 600 V Gleichstrom,
+	// 11,6 m, 19,5 t, 2 × 60 kW, 50 km/h, 24 + 84 Plätze (Wikipedia). Einzeln oder zu zweit; Breite geschätzt.
+	{ID: "br479", Name: "DR-Baureihe 479.2 (Flachstrecke Oberweißbach)", Kind: KindMU, Mode: ModeRail, Traction: "electric",
+		Systems: "dc", Coupling: "br479", PowerKW: 120, MassT: 19.5, LengthM: 11.6, WidthM: 2.2, VmaxKmh: 50, Seats: 24, Standing: 84,
+		Price: 9000, Railways: railways, Gauge: "1435", Image: "br479"},
+
 	// Gothawagen (VEB Waggonbau Gotha, in Thüringen u. a. in Erfurt, Gera, Gotha, Jena, Nordhausen).
 	// Werte nach Wikipedia; wo dort nichts steht (Stehplätze T4-62/B4-62, Leistung T4-62), geschätzt.
 	// Einsteigerfahrzeug: T57, Zweirichtungs-Zweiachser – mit Beiwagen B57 nur über Wendeschleifen,
@@ -228,6 +235,19 @@ var baseUnits = []UnitType{
 		MassT: 12, LengthM: 11, WidthM: 2.5, VmaxKmh: 50, Seats: 40, Railways: narrowways, Standing: 10, Price: 4000, Image: "schmalspur_wagen"},
 	{ID: "schmalspur_packwagen", Name: "Schmalspur-Packwagen mit Bremserhaus", Kind: KindCar, Mode: ModeNarrowGauge,
 		MassT: 9, LengthM: 9.5, WidthM: 2.4, VmaxKmh: 50, Railways: narrowways, Price: 3000, Image: "schmalspur_packwagen"},
+	// Güterverkehr auf der Schmalspur (Freischaltung Güterverkehr): Diesellok HSB 199 861–872
+	// („Harzkamel“, umgebaute DR V 100 für Meterspur; Werte teils geschätzt) und Wagen ohne feste
+	// Spurweite. Ein Schmalspurwagen zählt wie ein Regelspurwagen als eine Wagenladung (vereinfacht).
+	{ID: "hsb_199_8", Name: "HSB 199 861–872 („Harzkamel“)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "diesel",
+		PowerKW: 880, MassT: 60, LengthM: 14.2, WidthM: 2.65, VmaxKmh: 50, Railways: narrowways, Gauge: "1000", Price: 20000, Image: "hsb_199_8"},
+	{ID: "schmalspur_gwagen", Name: "Schmalspur-Güterwagen, gedeckt", Kind: KindCar, Mode: ModeNarrowGauge,
+		MassT: 14, LengthM: 9, WidthM: 2.5, VmaxKmh: 50, Railways: narrowways, Price: 2500, Image: "schmalspur_gwagen", Cargo: "stueck"},
+	{ID: "schmalspur_owagen", Name: "Schmalspur-Güterwagen, offen", Kind: KindCar, Mode: ModeNarrowGauge,
+		MassT: 16, LengthM: 9, WidthM: 2.5, VmaxKmh: 50, Railways: narrowways, Price: 2200, Image: "schmalspur_owagen", Cargo: "schuett"},
+	{ID: "schmalspur_rungenwagen", Name: "Schmalspur-Rungenwagen", Kind: KindCar, Mode: ModeNarrowGauge,
+		MassT: 14, LengthM: 10, WidthM: 2.4, VmaxKmh: 50, Railways: narrowways, Price: 2200, Image: "schmalspur_rungenwagen", Cargo: "flach"},
+	{ID: "schmalspur_kesselwagen", Name: "Schmalspur-Kesselwagen", Kind: KindCar, Mode: ModeNarrowGauge,
+		MassT: 16, LengthM: 8.5, WidthM: 2.4, VmaxKmh: 50, Railways: narrowways, Price: 3000, Image: "schmalspur_kesselwagen", Cargo: "kessel"},
 }
 
 func UnitByID(id string) (UnitType, bool) {
@@ -279,6 +299,8 @@ var basePresets = []Preset{
 	{ID: "gueter_container", Name: "Containerzug", Mode: ModeRail, Units: append([]string{"e_lok_gueter"}, repeat("containerwagen", 20)...)},
 	{ID: "gueter_diesel", Name: "Güterzug (Diesel)", Mode: ModeRail, Shop: true,
 		Units: append(append([]string{"diesellok"}, repeat("kesselwagen", 6)...), repeat("schuettgutwagen", 6)...)},
+	{ID: "br479", Name: "DR-Baureihe 479.2 (Flachstrecke Oberweißbach)", Mode: ModeRail, Units: []string{"br479"}},
+	{ID: "br479_doppel", Name: "DR-Baureihe 479.2 im Zweierverband", Mode: ModeRail, Units: []string{"br479", "br479"}},
 	{ID: "dampf_sonderzug", Name: "Dampf-Sonderzug", Mode: ModeRail, Units: append([]string{"dampflok"}, repeat("reisezugwagen", 5)...)},
 	{ID: "t57", Name: "Gotha T57 (Einsteiger)", Mode: ModeTram, Shop: true, Units: []string{"t57"}},
 	{ID: "t57_b57", Name: "Gotha T57 mit Beiwagen", Mode: ModeTram, Units: []string{"t57", "b57"}},
@@ -298,6 +320,8 @@ var basePresets = []Preset{
 		Units: append([]string{"br99_77", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 4)...)},
 	{ID: "iv_k_zug", Name: "Sächsische IV K mit Personenzug (750 mm)", Mode: ModeNarrowGauge,
 		Units: append([]string{"iv_k", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 2)...)},
+	{ID: "schmalspur_gueterzug", Name: "Schmalspur-Güterzug (Harzkamel, Meterspur)", Mode: ModeNarrowGauge, Shop: true,
+		Units: append(append([]string{"hsb_199_8"}, repeat("schmalspur_owagen", 4)...), repeat("schmalspur_gwagen", 2)...)},
 	{ID: "ruegen_zug", Name: "99 4011 mit Personenzug (750 mm)", Mode: ModeNarrowGauge,
 		Units: append([]string{"rbb_99_4011", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 3)...)},
 }

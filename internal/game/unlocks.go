@@ -57,9 +57,11 @@ var unitUnlock = map[string]string{
 	"e_lok_fern":  UnlockExpress, "reisezugwagen": UnlockExpress,
 	"vectron_ac": UnlockExpress, "taurus": UnlockExpress, "rj_wagen": UnlockExpress, "rj_steuer": UnlockExpress,
 	"dampflok": UnlockHistoric, "schmalspur_dampf": UnlockHistoric,
-	"br99_73": UnlockHistoric, "br99_77": UnlockHistoric, "br99_23": UnlockHistoric, "iv_k": UnlockHistoric, "rbb_99_4011": UnlockHistoric,
+	"br479": UnlockHistoric, "br99_73": UnlockHistoric, "br99_77": UnlockHistoric, "br99_23": UnlockHistoric, "iv_k": UnlockHistoric, "rbb_99_4011": UnlockHistoric,
 	"e_lok_gueter": UnlockFreight, "containerwagen": UnlockFreight, "kesselwagen": UnlockFreight, "schuettgutwagen": UnlockFreight,
 	"silowagen": UnlockFreight, "rungenwagen": UnlockFreight, "schiebewandwagen": UnlockFreight, "autowagen": UnlockFreight,
+	"schmalspur_gwagen": UnlockFreight, "schmalspur_owagen": UnlockFreight, "schmalspur_rungenwagen": UnlockFreight,
+	"schmalspur_kesselwagen": UnlockFreight,
 }
 
 // UnitUnlock liefert die nötige Freischaltung eines Fahrzeugs ("" = keine).
