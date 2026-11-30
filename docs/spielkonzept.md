@@ -104,6 +104,18 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   rechts“, …). Früher wurden sie zusammengefasst – dann landete man u. U. auf dem Gegengleis, was
   mit der Trassenbuchung Gegenverkehr blockiert. Auch Ausfahrten, die gleich wieder in denselben
   Bereich führen (der Bereich umschließt ein Gleisstück), werden angeboten.
+- ✅ **Durchfahrt über ein bestimmtes Gleis** (30. 11. 2026, z. B. Bad Berka über das Überholgleis):
+  Führen bis zu 4 Wege durch den Bereich zur selben Ausfahrt (`Graph.zoneRoutesTo`, ohne bloße Umwege),
+  bietet der Planer je Gleis eine Option („über Gleis 2“, „über Gleis ohne Bahnsteig (Überholgleis)“) und
+  **„Gleis egal“**: Der Betrieb nimmt das freie Gleis (`Route.AnyPass` = Einfahrtsposition,
+  `network.passVariants`; wie beim Halt mit beliebigem Gleis bei der Abfahrt bzw. im Umlaufplan gewählt).
+- ✅ **Weg selbst wählen** (in jedem Bahnhofsbereich, gedacht für große Bahnhöfe mit mehr als 4 Wegen):
+  im Bereich Weiche für Weiche wie auf freier Strecke; an Haltepositionen „Hier halten“ oder Haken in
+  der Liste; „zurück zur Auswahl“ kehrt zu Halt und Ausfahrt zurück.
+- ✅ **Gewählter Weg übersteht den Neuimport:** Weicht der Weg durch einen Bereich vom kürzesten ab
+  (bestimmtes Gleis, selbst gewählt), steht er Schritt für Schritt im Plan (`Item.Via`); lässt er sich
+  nicht mehr nachfahren, gilt der kürzeste. Vorher wurde aus jeder Durchfahrt beim Nachbau
+  stillschweigend der kürzeste Weg.
 - ✅ **Keine Scheinentscheidungen:** Gibt es nur eine Möglichkeit – auf freier Strecke oder in einem
   Bahnhofsbereich mit nur einer Ausfahrt und ohne Halt –, fährt der Planer selbst weiter bis zur
   nächsten echten Entscheidung. „Rückgängig“ nimmt das zusammen mit dem eigenen Klick zurück.

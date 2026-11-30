@@ -211,22 +211,32 @@ func TestZoneAnyTrack(t *testing.T) {
 	}
 }
 
-// Durchfahrt: Im Plan steht nur die Ausfahrt; der Weg führt über das kürzere Gleis.
+// Durchfahrt: Im Plan steht die Ausfahrt; über das kürzere Gleis genügt das. Fährt der Zuglauf über
+// ein anderes Gleis (Überholgleis, selbst gewählter Weg), steht der Weg im Plan (Via) und bleibt auch
+// nach einem Neuimport erhalten – vorher wurde daraus stillschweigend der kürzeste.
 func TestZonePassThrough(t *testing.T) {
-	route := Route{Steps: []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}, Halts: []int{0, 4}}
-	plan, err := stationGraph(0).PlanFor(route)
+	short := Route{Steps: []Step{{1, 1}, {2, 1}, {3, 1}, {6, 1}}, Halts: []int{0, 4}}
+	plan, err := stationGraph(0).PlanFor(short)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it := plan.Items[1]; it.Kind != "zone" || it.Halt != nil || it.Exit == nil {
-		t.Fatalf("Durchfahrt als %+v", it)
+	if it := plan.Items[1]; it.Kind != "zone" || it.Halt != nil || it.Exit == nil || len(it.Via) != 0 {
+		t.Fatalf("Durchfahrt über den kürzesten Weg als %+v", it)
 	}
-	got, err := stationGraph(0).Resolve(plan)
+	other := Route{Steps: []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}, Halts: []int{0, 4}}
+	plan, err = stationGraph(0).PlanFor(other)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []Step{{1, 1}, {2, 1}, {3, 1}, {6, 1}}; !slices.Equal(got.Steps, want) {
-		t.Errorf("Weg %+v, erwartet %+v", got.Steps, want)
+	if len(plan.Items[1].Via) != 2 {
+		t.Fatalf("Weg über Gleis 2 nicht im Plan: %+v", plan.Items[1])
+	}
+	got, err := stationGraph(100).Resolve(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Step{{101, 1}, {104, 1}, {105, 1}, {106, 1}}; !slices.Equal(got.Steps, want) {
+		t.Errorf("Weg %+v, erwartet %+v (über Gleis 2)", got.Steps, want)
 	}
 }
 
@@ -339,5 +349,37 @@ func TestWithHaltsTwiceOnOpenLine(t *testing.T) {
 	}
 	if !slices.Equal(got.Halts, []int{0, 2, 4}) {
 		t.Errorf("Halte %v, erwartet [0 2 4]", got.Halts)
+	}
+}
+
+// Durchfahrt mit beliebigem Gleis: Der Betrieb kann über Gleis 1 oder Gleis 2 fahren; im Plan steht
+// das als Angabe am Bereich (ohne festen Weg), der Nachbau behält sie.
+func TestZoneAnyPass(t *testing.T) {
+	g := stationGraph(0)
+	route := Route{Steps: []Step{{1, 1}, {2, 1}, {3, 1}, {6, 1}}, Halts: []int{0, 4}, AnyPass: []int{1}}
+	if err := g.Validate(route); err != nil {
+		t.Fatal(err)
+	}
+	vs := g.TrackVariants(route, 1)
+	if len(vs) != 2 || !slices.Equal(vs[1].Route.Steps, []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}) {
+		t.Fatalf("Varianten %+v, erwartet die geplante und die über Gleis 2", vs)
+	}
+	plan, err := g.PlanFor(route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := plan.Items[1]; !it.AnyTrack || len(it.Via) != 0 {
+		t.Fatalf("Durchfahrt im Plan %+v, erwartet beliebiges Gleis ohne festen Weg", it)
+	}
+	got, err := stationGraph(100).Resolve(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.AnyPass, []int{1}) {
+		t.Errorf("nach dem Nachbau AnyPass %v, erwartet [1]", got.AnyPass)
+	}
+	bad := Route{Steps: route.Steps, Halts: route.Halts, AnyPass: []int{2}}
+	if g.Validate(bad) == nil {
+		t.Error("beliebiges Gleis an einer Stelle ohne Einfahrt in einen Bereich angenommen")
 	}
 }

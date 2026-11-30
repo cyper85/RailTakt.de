@@ -16,6 +16,9 @@ type TrackVariant struct {
 // TrackVariants: alle Varianten für den Halt an Position pos (muss in r.AnyTrack stehen).
 // Die geplante Variante ist immer die erste.
 func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
+	if len(r.Steps) > 0 && slices.Contains(r.AnyPass, pos) {
+		return g.passVariants(r, pos)
+	}
 	if len(r.Steps) == 0 || !slices.Contains(r.AnyTrack, pos) {
 		return nil
 	}
@@ -78,7 +81,7 @@ func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
 			}
 			return res
 		}
-		nr := Route{Steps: append(slices.Clone(head), tail()...), Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), Holds: r.Holds}
+		nr := Route{Steps: append(slices.Clone(head), tail()...), Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), AnyPass: shift(r.AnyPass), Holds: r.Holds}
 		if g.Validate(nr) == nil {
 			seen[node] = true
 			out = append(out, TrackVariant{Node: node, Route: nr})
@@ -120,6 +123,116 @@ func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
 		for exit, legB := range g.ZoneExits(z, g.DeparturesAfterHalt(legA[len(legA)-1])) {
 			if exit == r.Steps[exitStep] {
 				build(t, append(head, legB...), haltPos)
+			}
+		}
+	}
+	return out
+}
+
+// passVariants: Durchfahrt mit beliebigem Gleis (Einfahrt an Position pos, in r.AnyPass) – der
+// Zuglauf über jedes Gleis des Bereichs zur selben Ausfahrt (Überholgleis, Bahnsteiggleise).
+// Die geplante Variante ist die erste.
+func (g *Graph) passVariants(r Route, pos int) []TrackVariant {
+	out := []TrackVariant{{Route: r}}
+	var zp *zonePass
+	for _, p := range g.zonePasses(r) {
+		if p.from == pos {
+			zp = &p
+			break
+		}
+	}
+	if zp == nil || zp.exitStep < 0 || pos == 0 {
+		return out
+	}
+	planned := r.Steps[pos : zp.exitStep+1]
+	maxCost := g.pathCost(planned)*1.6 + 400
+	for _, alt := range g.ZoneRoutesTo(zp.zone, g.Continuations(r.Steps[pos-1]), r.Steps[zp.exitStep], maxCost, 6) {
+		if slices.Equal(alt, planned) {
+			continue
+		}
+		delta := len(alt) - len(planned)
+		shift := func(list []int) []int {
+			var res []int
+			for _, h := range list {
+				if h > pos {
+					h += delta
+				}
+				res = append(res, h)
+			}
+			return res
+		}
+		steps := append(append(slices.Clone(r.Steps[:pos]), alt...), r.Steps[zp.exitStep+1:]...)
+		nr := Route{Steps: steps, Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), AnyPass: shift(r.AnyPass), Holds: r.Holds}
+		if g.Validate(nr) == nil {
+			out = append(out, TrackVariant{Route: nr})
+		}
+	}
+	return out
+}
+
+// ZoneRoutesTo: alle sinnvollen Wege durch den Bereich zur Ausfahrt exit (inklusive Ausfahrtsschritt),
+// höchstens maxCost lang, jedes Gleis höchstens einmal, ohne bloße Umwege über die Gleise eines
+// kürzeren Weges; höchstens limit Wege, der kürzeste zuerst (wie zoneRoutesTo im Frontend).
+func (g *Graph) ZoneRoutesTo(z *Zone, starts []Step, exit Step, maxCost float64, limit int) [][]Step {
+	var found [][]Step
+	var path []Step
+	seen := map[Step]bool{}
+	budget := 20000
+	var dfs func(s Step, cost float64)
+	dfs = func(s Step, cost float64) {
+		budget--
+		if len(found) > limit*3 || budget < 0 || cost > maxCost || seen[s] {
+			return
+		}
+		path = append(path, s)
+		seen[s] = true
+		if s == exit {
+			found = append(found, slices.Clone(path))
+		} else if z.Paths[s.Path] {
+			for _, n := range g.Continuations(s) {
+				dfs(n, cost+g.cost(n))
+			}
+		}
+		path = path[:len(path)-1]
+		delete(seen, s)
+	}
+	for _, s := range starts {
+		dfs(s, g.cost(s))
+	}
+	slices.SortStableFunc(found, func(a, b []Step) int {
+		ca, cb := g.pathCost(a), g.pathCost(b)
+		switch {
+		case ca < cb:
+			return -1
+		case ca > cb:
+			return 1
+		}
+		return 0
+	})
+	var out [][]Step
+	for _, p := range found {
+		ids := map[int]bool{}
+		for _, s := range p {
+			ids[s.Path] = true
+		}
+		detour := false
+		for _, q := range out {
+			all := true
+			for _, s := range q {
+				if !ids[s.Path] {
+					all = false
+					break
+				}
+			}
+			if all {
+				detour = true
+				break
+			}
+		}
+		if !detour {
+			out = append(out, p)
+			if len(out) == limit {
+				break
 			}
 		}
 	}

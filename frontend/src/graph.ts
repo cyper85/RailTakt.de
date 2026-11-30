@@ -268,6 +268,43 @@ export class Graph {
     return [...res.values()].map((path) => ({ exit: path[path.length - 1], path }));
   }
 
+  /**
+   * Alle sinnvollen Wege durch den Bereich zur Ausfahrt exit (inklusive Ausfahrtsschritt): jeder Weg
+   * höchstens maxCost lang, jedes Gleis höchstens einmal, und kein Weg, der nur ein Umweg über
+   * dieselben Gleise eines anderen ist. Höchstens limit+1 Wege (mehr braucht der Aufrufer nicht zu
+   * wissen). Für die Wahl „über welches Gleis“ beim Durchfahren.
+   */
+  zoneRoutesTo(z: Zone, starts: Step[], exit: Step, maxCost: number, limit = 4): Step[][] {
+    const found: Step[][] = [];
+    const exitKey = stepKey(exit);
+    const path: Step[] = [];
+    const seen = new Set<string>();
+    let budget = 20000; // Schutz vor großen Bereichen
+    const dfs = (s: Step, cost: number) => {
+      if (found.length > limit * 3 || --budget < 0 || cost > maxCost) return;
+      const k = stepKey(s);
+      if (seen.has(k)) return;
+      path.push(s);
+      seen.add(k);
+      if (k === exitKey) found.push([...path]);
+      else if (z.paths.has(s.path)) for (const n of this.continuations(s)) dfs(n, cost + this.cost(n));
+      path.pop();
+      seen.delete(k);
+    };
+    for (const s of starts) dfs(s, this.cost(s));
+    // Umwege aussortieren: Wege, deren Gleise alle schon in einem kürzeren Weg vorkommen, und doppelte
+    const sig = (p: Step[]) => new Set(p.map((s) => s.path));
+    found.sort((a, b) => this.pathCost(a) - this.pathCost(b));
+    const out: Step[][] = [];
+    for (const p of found) {
+      const ps = sig(p);
+      if (out.some((q) => [...sig(q)].every((id) => ps.has(id)))) continue;
+      out.push(p);
+      if (out.length > limit) break;
+    }
+    return out;
+  }
+
   /** Kürzester Weg zu jeder erreichbaren Halteposition (Schlüssel: Knoten). */
   zoneHalts(z: Zone, starts: Step[]): Map<number, Step[]> {
     const res = this.zoneSearch(starts, (s) =>

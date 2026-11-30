@@ -166,7 +166,7 @@ func chooseTracks(g *network.Graph, recs []*store.RouteRecord, t game.Train) []*
 			preferEnd = g.NodeAt(next, 0)
 		}
 		last := r.Halts[len(r.Halts)-1]
-		positions := slices.Clone(r.AnyTrack)
+		positions := append(slices.Clone(r.AnyTrack), r.AnyPass...) // Halte und Durchfahrten mit beliebigem Gleis
 		slices.Sort(positions)
 		slices.Reverse(positions) // vom Ziel her, damit die früheren Positionen gelten
 		for _, pos := range positions {

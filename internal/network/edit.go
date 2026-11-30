@@ -37,6 +37,7 @@ func (g *Graph) WithHalts(r Route, halts []int) (Plan, Route, error) {
 			edited.AnyTrack = append(edited.AnyTrack, h)
 		}
 	}
+	edited.AnyPass = r.AnyPass // wird zur Durchfahrt mit Halt, gilt es dort nicht mehr (PlanFor)
 
 	plan, err := g.PlanFor(edited)
 	if err != nil {

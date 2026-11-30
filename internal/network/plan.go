@@ -45,6 +45,10 @@ type Item struct {
 	AnyTrack bool      `json:"any_track,omitempty"`
 	Exit     *PointRef `json:"exit,omitempty"`
 	Zone     string    `json:"zone,omitempty"` // nur zur Information
+	// Via: Weg durch den Bahnhofsbereich Schritt für Schritt (erster Gleispunkt je Schritt) – nur, wenn
+	// er vom kürzesten abweicht (Durchfahrt über ein bestimmtes Gleis, selbst gewählter Weg). Lässt er
+	// sich nach einem Import nicht mehr nachfahren, gilt wieder der kürzeste.
+	Via []PointRef `json:"via,omitempty"`
 }
 
 // PointRef verweist auf einen Gleispunkt: OSM-Node-ID (falls von OSM, sonst 0) plus Koordinate.
@@ -132,6 +136,10 @@ func (g *Graph) PlanFor(r Route) (Plan, error) {
 	for _, h := range r.AnyTrack {
 		anyTrack[h] = true
 	}
+	anyPass := make(map[int]bool, len(r.AnyPass))
+	for _, h := range r.AnyPass {
+		anyPass[h] = true
+	}
 
 	passAt := make(map[int]zonePass) // Einfahrtsposition → Zonenabschnitt
 	for _, zp := range g.zonePasses(r) {
@@ -155,6 +163,10 @@ func (g *Graph) PlanFor(r Route) (Plan, error) {
 			if zp.exitStep >= 0 {
 				it.Exit = g.firstPoint(r.Steps[zp.exitStep])
 			}
+			if it.Halt == nil && anyPass[zp.from] {
+				it.AnyTrack = true // Durchfahrt auf beliebigem Gleis
+			}
+			it.Via = g.zoneVia(r, zp, it)
 			plan.Items = append(plan.Items, it)
 			if zp.exitStep < 0 {
 				break
@@ -300,10 +312,20 @@ func (rb *routeBuilder) finish(idx, n int) (Route, error) {
 // starts sind die möglichen ersten Schritte (nach der Einfahrt bzw. ab dem Start).
 // done = true, wenn der Zuglauf in der Zone endet.
 func (rb *routeBuilder) zone(z *Zone, starts []Step, it Item) (done bool, err error) {
-	g := rb.g
 	if it.Kind != "zone" {
 		return false, fmt.Errorf("Bahnhofsbereich %s erreicht, aber keine Angaben dafür im Plan", z.Name)
 	}
+	if len(it.Via) > 0 {
+		if done, ok := rb.zoneByVia(z, starts, it); ok {
+			return done, nil
+		}
+	}
+	return rb.zoneDefault(z, starts, it)
+}
+
+// zoneDefault: der kürzeste Weg durch den Bereich (zum Halt, dann zur Ausfahrt).
+func (rb *routeBuilder) zoneDefault(z *Zone, starts []Step, it Item) (done bool, err error) {
+	g := rb.g
 	exitOK := func(s Step) bool { return it.Exit != nil && g.pointMatches(*it.Exit, g.firstPoint(s)) }
 
 	type candidate struct {
@@ -360,6 +382,9 @@ func (rb *routeBuilder) zone(z *Zone, starts []Step, it Item) (done bool, err er
 
 	base := len(rb.route.Steps)
 	rb.route.Steps = append(rb.route.Steps, best.steps...)
+	if it.Halt == nil && it.AnyTrack && it.Exit != nil && base > 0 {
+		rb.route.AnyPass = append(rb.route.AnyPass, base) // Durchfahrt auf beliebigem Gleis
+	}
 	if best.haltIdx >= 0 {
 		pos := base + best.haltIdx + 1
 		rb.route.Halts = append(rb.route.Halts, pos)
@@ -368,6 +393,89 @@ func (rb *routeBuilder) zone(z *Zone, starts []Step, it Item) (done bool, err er
 		}
 	}
 	return it.Exit == nil, nil
+}
+
+// zoneVia: der Weg durch den Bereich als Gleispunkte – nil, wenn der Nachbau ohnehin denselben
+// (kürzesten) Weg fände.
+func (g *Graph) zoneVia(r Route, zp zonePass, it Item) []PointRef {
+	if it.AnyTrack {
+		return nil // Gleis egal: welches Gleis, entscheidet ohnehin der Betrieb
+	}
+	var starts []Step
+	if zp.from == 0 {
+		starts = g.Departures(g.NodeAt(r, 0))
+	} else {
+		starts = g.Continuations(r.Steps[zp.from-1])
+	}
+	end := len(r.Steps)
+	if zp.exitStep >= 0 {
+		end = zp.exitStep
+	}
+	inside := r.Steps[zp.from:end]
+	rb := &routeBuilder{g: g}
+	if _, err := rb.zoneDefault(g.ZoneOf(g.NodeAt(r, zp.from)), starts, it); err == nil {
+		want := r.Steps[zp.from:min(end+1, len(r.Steps))]
+		if slices.Equal(rb.route.Steps, want) {
+			return nil
+		}
+	}
+	via := make([]PointRef, len(inside))
+	for i, st := range inside {
+		via[i] = *g.firstPoint(st)
+	}
+	return via
+}
+
+// zoneByVia folgt dem gespeicherten Weg (Item.Via) Schritt für Schritt; ok = false, wenn das nicht mehr geht.
+func (rb *routeBuilder) zoneByVia(z *Zone, starts []Step, it Item) (done, ok bool) {
+	g := rb.g
+	var steps []Step
+	opts := starts
+	for _, v := range it.Via {
+		st, found := g.matchStep(opts, v)
+		if !found {
+			return false, false
+		}
+		steps = append(steps, st)
+		node := g.Exit(st)
+		opts = g.Continuations(st)
+		if g.CanReverse(node) {
+			opts = append(opts, Step{Path: st.Path, Dir: -st.Dir})
+		}
+	}
+	if it.Exit != nil {
+		st, found := g.matchStep(opts, *it.Exit)
+		if !found {
+			return false, false
+		}
+		steps = append(steps, st)
+	}
+	haltIdx := -1
+	if it.Halt != nil {
+		targets, err := rb.haltTargets(z, it)
+		if err != nil {
+			return false, false
+		}
+		for i, st := range steps {
+			if slices.Contains(targets, g.Exit(st)) {
+				haltIdx = i
+				break
+			}
+		}
+		if haltIdx < 0 {
+			return false, false
+		}
+	}
+	base := len(rb.route.Steps)
+	rb.route.Steps = append(rb.route.Steps, steps...)
+	if haltIdx >= 0 {
+		pos := base + haltIdx + 1
+		rb.route.Halts = append(rb.route.Halts, pos)
+		if it.AnyTrack {
+			rb.route.AnyTrack = append(rb.route.AnyTrack, pos)
+		}
+	}
+	return it.Exit == nil, true
 }
 
 // haltTargets: in Frage kommende Haltepositionen (Knoten) in der Zone.

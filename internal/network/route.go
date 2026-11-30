@@ -22,12 +22,16 @@ type Step struct {
 // nicht fest ist: Der Betrieb darf jedes Bahnsteiggleis derselben Station wählen.
 // Steps enthält dann den Weg über das bei der Planung vorgeschlagene Gleis.
 //
+// AnyPass enthält die Einfahrtspositionen von Durchfahrten durch einen Bahnhofsbereich (ohne Halt),
+// bei denen das Gleis nicht fest ist: Der Betrieb nimmt das freie (Überholgleis oder Bahnsteiggleis).
+//
 // Holds sind planmäßige Wartezeiten (Taktplanung im Umlauf): Der Zug steht an einem Halt
 // länger als die Haltezeit. Sie gehören zum Fahrplan, nicht zur Trassenbuchung.
 type Route struct {
 	Steps    []Step `json:"steps"`
 	Halts    []int  `json:"halts"`
 	AnyTrack []int  `json:"any_track,omitempty"`
+	AnyPass  []int  `json:"any_pass,omitempty"`
 	Holds    []Hold `json:"holds,omitempty"`
 }
 
@@ -194,6 +198,17 @@ func (g *Graph) Validate(r Route) error {
 	for _, pos := range r.AnyTrack {
 		if !slices.Contains(r.Halts, pos) || g.ZoneOf(g.NodeAt(r, pos)) == nil {
 			return fmt.Errorf("„beliebiges Gleis“ an Position %d ist kein Halt in einem Bahnhofsbereich", pos)
+		}
+	}
+	for _, pos := range r.AnyPass {
+		ok := false
+		for _, zp := range g.zonePasses(r) {
+			if zp.from == pos && pos > 0 && zp.exitStep >= 0 {
+				ok = true
+			}
+		}
+		if !ok {
+			return fmt.Errorf("„Gleis egal“ beim Durchfahren an Position %d ist keine Einfahrt in einen Bahnhofsbereich", pos)
 		}
 	}
 

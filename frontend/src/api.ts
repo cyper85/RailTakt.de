@@ -87,6 +87,7 @@ export interface RouteData {
   steps: Step[];
   halts: number[];
   any_track?: number[];
+  any_pass?: number[]; // Durchfahrten mit beliebigem Gleis (Einfahrtspositionen)
 }
 
 export interface SavedRoute {

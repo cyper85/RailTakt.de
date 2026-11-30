@@ -2253,7 +2253,7 @@ function lineButton(c: LineChoice, i: number): string {
     .find((n) => n);
   return `<button class="option" data-option="${i}">
       <span class="swatch" style="${swatchStyle(i)}"></span>
-      <span>${name ? `<b>${esc(name)}</b><br>` : ''}${c.side ? `<b>${esc(c.side)}</b><br>` : ''}<span class="muted">${via}${until}, ${km(graph.length(c.preview))}</span></span>
+      <span>${name ? `<b>${esc(name)}</b><br>` : ''}${c.side ? `<b>${esc(c.side)}</b><br>` : ''}${c.track ? `${esc(c.track)}<br>` : ''}<span class="muted">${via}${until}, ${km(graph.length(c.preview))}</span></span>
     </button>`;
 }
 
@@ -2269,7 +2269,19 @@ function haltButton(h: HaltChoice, i: number): string {
 function decisionHTML(v: View): string {
   const lines = v.lines.map(lineButton).join('');
   const deadEnd = '<p class="warn">Hier geht es nicht weiter. Mache den letzten Schritt rückgängig.</p>';
+  // Weg im Bahnhofsbereich selbst wählen (Weiche für Weiche) – in großen Bahnhöfen der Weg zu einem
+  // bestimmten Gleis beim Durchfahren
+  const manual = (many: boolean) =>
+    `<p class="muted">${many ? 'Mehrere Gleise führen zur Ausfahrt – angeboten ist der kürzeste Weg. ' : ''}<button class="link" data-manual="1"
+      title="Im Bahnhofsbereich an jeder Weiche selbst entscheiden (wie auf freier Strecke)">Weg selbst wählen</button></p>`;
   switch (v.mode) {
+    case 'manual':
+      return `
+        <p>Weg durch <b>${esc(v.zone.name)}</b> selbst wählen – an jeder Weiche${v.stop ? `; hier: ${esc(v.stop.station)}${v.stop.trackRef ? `, Gleis ${esc(v.stop.trackRef)}` : ''}` : ''}</p>
+        ${v.stop && !planner.halts.has(planner.steps.length) && planner.steps.length > 0 ? '<button class="option" data-halt-here><span class="swatch rev">■</span><span>Hier halten</span></button>' : ''}
+        ${v.lines.length ? `<p class="muted">Fortsetzung wählen – hier oder auf der Karte:</p>${lines}` : '<p class="muted">Gleisende erreicht.</p>'}
+        ${v.canReverse ? '<button class="option" data-reverse><span class="swatch rev">⟲</span><span>Hier wenden</span></button>' : ''}
+        <p class="muted"><button class="link" data-manual="0">zurück zur Auswahl von Halt und Ausfahrt</button></p>`;
     case 'open':
       if (!v.lines.length && !v.canReverse) return deadEnd;
       return `
@@ -2280,14 +2292,16 @@ function decisionHTML(v: View): string {
       return `
         <p>Einfahrt in den Bahnhofsbereich <b>${esc(v.zone.name)}</b></p>
         ${v.halts.length ? `<p class="muted">Halten an (oder grünen Punkt auf der Karte anklicken):</p>${v.halts.map(haltButton).join('')}` : ''}
-        ${v.lines.length ? `<p class="muted">Oder ohne Halt durchfahren – Ausfahrt:</p>${lines}` : ''}`;
+        ${v.lines.length ? `<p class="muted">Oder ohne Halt durchfahren – Ausfahrt:</p>${lines}` : ''}
+        ${manual(v.many)}`;
     case 'zoneHalt':
       return `
         <p>Halt in <b>${esc(v.stop.station)}</b>${v.stop.trackRef ? `, Gleis ${esc(v.stop.trackRef)}` : ''}${planner.anyTrack.has(planner.steps.length) ? ' <span class="muted">(beliebiges Gleis)</span>' : ''}</p>
-        ${v.lines.length ? `<p class="muted">Ausfahrt wählen – oder speichern, um hier zu enden:</p>${lines}` : '<p class="muted">Keine Ausfahrt erreichbar – speichern, um hier zu enden.</p>'}`;
+        ${v.lines.length ? `<p class="muted">Ausfahrt wählen – oder speichern, um hier zu enden:</p>${lines}` : '<p class="muted">Keine Ausfahrt erreichbar – speichern, um hier zu enden.</p>'}
+        ${manual(v.many)}`;
     case 'zoneStart':
       if (!v.lines.length) return deadEnd;
-      return `<p class="muted">Ausfahrt aus <b>${esc(v.zone.name)}</b> wählen:</p>${lines}`;
+      return `<p class="muted">Ausfahrt aus <b>${esc(v.zone.name)}</b> wählen:</p>${lines}${manual(v.many)}`;
   }
 }
 
@@ -2748,6 +2762,14 @@ function bindPanel() {
   on('[data-halt-choice]', (el) => chooseHalt(Number(el.dataset.haltChoice)));
   on('[data-reverse]', () => {
     planner.reverse();
+    afterChange();
+  });
+  on('[data-manual]', (el) => {
+    planner.setManual(el.dataset.manual === '1');
+    afterChange();
+  });
+  on('[data-halt-here]', () => {
+    planner.toggleHalt(planner.steps.length);
     afterChange();
   });
   on('[data-turn]', (el) => {

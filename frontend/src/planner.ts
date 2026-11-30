@@ -6,6 +6,7 @@ interface Snapshot {
   steps: Step[];
   halts: number[];
   anyTrack: number[];
+  anyPass: number[];
 }
 
 export interface StopAlong {
@@ -19,7 +20,13 @@ export interface LineChoice {
   append: Step[];
   preview: Step[];
   side?: string; // führen mehrere Gleise in dieselbe Richtung: welches (in Fahrtrichtung), z. B. „rechtes Gleis“
+  track?: string; // Durchfahrt durch einen Bahnhofsbereich: über welches Gleis, z. B. „über Gleis 2“
+  anyPass?: boolean; // Durchfahrt mit beliebigem Gleis: der Betrieb nimmt das freie
 }
+
+/** Bis zu so vielen Wegen je Ausfahrt bietet der Planer die Gleiswahl beim Durchfahren direkt an;
+ *  bei mehr (große Bahnhöfe) gibt es „Weg selbst wählen“ (Weiche für Weiche). */
+export const MAX_TRACK_CHOICES = 4;
 
 /** Halt in einem Bahnhofsbereich. */
 export interface HaltChoice {
@@ -31,9 +38,11 @@ export interface HaltChoice {
 /** Was an der Spitze des Zuglaufs gerade zu entscheiden ist. */
 export type View =
   | { mode: 'open'; lines: LineChoice[]; canReverse: boolean }
-  | { mode: 'zoneEntry'; zone: Zone; lines: LineChoice[]; halts: HaltChoice[] }
-  | { mode: 'zoneHalt'; zone: Zone; lines: LineChoice[]; stop: StopInfo }
-  | { mode: 'zoneStart'; zone: Zone; lines: LineChoice[] };
+  | { mode: 'zoneEntry'; zone: Zone; lines: LineChoice[]; halts: HaltChoice[]; many: boolean }
+  | { mode: 'zoneHalt'; zone: Zone; lines: LineChoice[]; stop: StopInfo; many: boolean }
+  | { mode: 'zoneStart'; zone: Zone; lines: LineChoice[]; many: boolean }
+  // Weg im Bahnhofsbereich selbst wählen: Weiche für Weiche wie auf freier Strecke
+  | { mode: 'manual'; zone: Zone; lines: LineChoice[]; canReverse: boolean; stop?: StopInfo };
 
 const MAX_AUTO_STEPS = 5000;
 const PREVIEW_LENGTH = 30000;
@@ -42,7 +51,13 @@ export class Planner {
   steps: Step[] = [];
   halts = new Set<number>();
   anyTrack = new Set<number>();
+  /** Einfahrtspositionen von Durchfahrten mit beliebigem Gleis (siehe network.Route.AnyPass). */
+  anyPass = new Set<number>();
   startNode: number | null = null;
+  /** Bahnhofsbereich, in dem der Spieler den Weg gerade selbst wählt (Weiche für Weiche). */
+  manualZone: number | null = null;
+  /** Bereiche, durch die der Weg selbst gewählt wurde (dort zeigt die Liste alle Halte zum Ankreuzen). */
+  manualZones = new Set<number>();
   /** Gespeicherter Zuglauf, der gerade nachbearbeitet wird (null = Neuplanung). */
   editing: { id: number; name: string; locked: boolean } | null = null; // locked: steckt im Umlauf, nur als Variante speicherbar
   private history: Snapshot[] = [];
@@ -70,10 +85,20 @@ export class Planner {
     const g = this.graph;
     const tip = this.steps.at(-1);
 
+    // Weg im Bahnhofsbereich selbst wählen: solange die Spitze im Bereich steht
+    const tipNode = tip ? g.exit(tip) : this.startNode;
+    const here = g.zoneOf(tipNode);
+    if (this.manualZone !== null && here?.id === this.manualZone) {
+      const lines = (tip ? g.continuations(tip) : g.departures(this.startNode)).map((s) => this.stepChoice(s));
+      return { mode: 'manual', zone: here, lines, canReverse: !!tip && g.canReverse(tipNode), stop: g.stopAt(tipNode) };
+    }
+    if (this.manualZone !== null) this.manualZone = null; // Bereich verlassen
+
     if (!tip) {
       const zone = g.zoneOf(this.startNode);
       if (zone) {
-        return { mode: 'zoneStart', zone, lines: this.exitChoices(zone, g.departures(this.startNode)) };
+        const ex = this.exitChoices(zone, g.departures(this.startNode));
+        return { mode: 'zoneStart', zone, lines: ex.lines, many: ex.many };
       }
       return { mode: 'open', lines: g.departures(this.startNode).map((s) => this.stepChoice(s)), canReverse: false };
     }
@@ -82,11 +107,13 @@ export class Planner {
     const zone = g.zoneOf(node);
     if (zone && zone.paths.has(tip.path)) {
       // Innerhalb einer Zone steht die Spitze nur nach "Halt wählen" – also am Halt.
-      return { mode: 'zoneHalt', zone, stop: g.stopAt(node)!, lines: this.exitChoices(zone, g.departuresAfterHalt(tip)) };
+      const ex = this.exitChoices(zone, g.departuresAfterHalt(tip));
+      return { mode: 'zoneHalt', zone, stop: g.stopAt(node)!, lines: ex.lines, many: ex.many };
     }
     if (zone) {
       const starts = g.continuations(tip);
-      return { mode: 'zoneEntry', zone, lines: this.exitChoices(zone, starts), halts: this.haltChoices(zone, starts) };
+      const ex = this.exitChoices(zone, starts, true);
+      return { mode: 'zoneEntry', zone, lines: ex.lines, halts: this.haltChoices(zone, starts), many: ex.many };
     }
     return {
       mode: 'open',
@@ -104,8 +131,10 @@ export class Planner {
    *  Gleise einer zweigleisigen Strecke –, wird angegeben, welches rechts bzw. links liegt; das
    *  rechte steht vorn. Früher wurden sie zusammengefasst, dann landete man aber u. U. auf dem
    *  Gegengleis (die Trassenbuchung unterscheidet die Richtung). */
-  private exitChoices(zone: Zone, starts: Step[]): LineChoice[] {
+  /** pass: Durchfahrt ohne Halt (dann gibt es auch „Gleis egal“). */
+  private exitChoices(zone: Zone, starts: Step[], pass = false): { lines: LineChoice[]; many: boolean } {
     const g = this.graph;
+    let many = false;
     type Opt = { choice: LineChoice; cost: number; deadEnd: boolean; dest: string; rank?: number };
     const best = new Map<string, Opt>();
     for (const { path } of g.zoneExits(zone, starts)) {
@@ -150,7 +179,7 @@ export class Planner {
       });
     }
     const sideRank = (o: Opt) => o.rank ?? 0;
-    return opts
+    const sorted = opts
       .sort(
         (a, b) =>
           Number(a.deadEnd) - Number(b.deadEnd) ||
@@ -159,6 +188,53 @@ export class Planner {
           sideRank(a) - sideRank(b),
       )
       .map((x) => x.choice);
+    // Gleiswahl beim Durchfahren: führen mehrere Gleise des Bereichs zur selben Ausfahrt (Überholgleis,
+    // Bahnsteiggleise), je Gleis eine Option – bei zu vielen nur der kürzeste Weg (dann „Weg selbst wählen“).
+    const out: LineChoice[] = [];
+    for (const c of sorted) {
+      const exit = c.append[c.append.length - 1];
+      const maxCost = g.pathCost(c.append) * 1.6 + 400;
+      const routes = g.zoneRoutesTo(zone, starts, exit, maxCost, MAX_TRACK_CHOICES);
+      if (routes.length < 2) {
+        out.push(c);
+        continue;
+      }
+      if (routes.length > MAX_TRACK_CHOICES) {
+        many = true;
+        out.push(c);
+        continue;
+      }
+      const tail = c.preview.slice(c.append.length);
+      if (pass) {
+        // Gleis egal: geplant ist der kürzeste Weg, der Betrieb nimmt das freie Gleis
+        out.push({ append: routes[0], preview: [...routes[0], ...tail], side: c.side, track: 'Gleis egal – der Betrieb nimmt das freie', anyPass: true });
+      }
+      const labels = routes.map((r) => this.trackLabel(zone, r));
+      routes.forEach((r, i) => {
+        const dup = labels.filter((l) => l === labels[i]).length > 1;
+        out.push({ append: r, preview: [...r, ...tail], side: c.side, track: dup ? `${labels[i]} (${i + 1})` : labels[i] });
+      });
+    }
+    return { lines: out, many };
+  }
+
+  /** „über Gleis 2“ bzw. „über Gleis ohne Bahnsteig“: Halteposition(en), die der Weg im Bereich passiert. */
+  private trackLabel(zone: Zone, route: Step[]): string {
+    const tracks: string[] = [];
+    for (const s of route) {
+      const node = this.graph.exit(s);
+      const stop = zone.nodes.has(node) ? this.graph.stopAt(node) : undefined;
+      if (stop) tracks.push(stop.trackRef ? `Gleis ${stop.trackRef}` : stop.station);
+    }
+    return tracks.length ? `über ${[...new Set(tracks)].join(', ')}` : 'über Gleis ohne Bahnsteig (Überholgleis)';
+  }
+
+  /** Weg im Bahnhofsbereich selbst wählen (an jeder Weiche) – bzw. zurück zur Auswahl. */
+  setManual(on: boolean) {
+    const v = this.view();
+    if (!v || !('zone' in v)) return;
+    this.manualZone = on ? v.zone.id : null;
+    if (on) this.manualZones.add(v.zone.id);
   }
 
   private haltChoices(zone: Zone, starts: Step[]): HaltChoice[] {
@@ -195,19 +271,23 @@ export class Planner {
     this.steps = [];
     this.halts = new Set();
     this.anyTrack = new Set();
+    this.anyPass = new Set();
     this.startNode = null;
     this.editing = null;
     this.history = [];
+    this.manualZone = null;
+    this.manualZones = new Set();
   }
 
   /** Gespeicherten Zuglauf zum Nachbearbeiten laden. */
-  load(id: number, name: string, locked: boolean, route: { steps: Step[]; halts: number[]; any_track?: number[] }) {
+  load(id: number, name: string, locked: boolean, route: { steps: Step[]; halts: number[]; any_track?: number[]; any_pass?: number[] }) {
     if (!route.steps.length) return;
     this.reset();
     this.startNode = this.graph.entry(route.steps[0]);
     this.steps = [...route.steps];
     this.halts = new Set([0, ...route.halts]);
     this.anyTrack = new Set(route.any_track ?? []);
+    this.anyPass = new Set(route.any_pass ?? []);
     this.editing = { id, name, locked };
   }
 
@@ -218,6 +298,7 @@ export class Planner {
     this.steps = this.steps.slice(0, pos);
     this.halts = new Set([...this.halts].filter((h) => h <= pos));
     this.anyTrack = new Set([...this.anyTrack].filter((h) => h <= pos));
+    this.anyPass = new Set([...this.anyPass].filter((h) => h < pos));
     if (pos > 0) this.halts.add(pos);
     this.autoAdvance();
   }
@@ -225,6 +306,7 @@ export class Planner {
   /** Farbige Option wählen (Weiche auf freier Strecke oder Ausfahrt aus einer Zone). */
   chooseLine(choice: LineChoice) {
     this.snapshot();
+    if (choice.anyPass) this.anyPass.add(this.steps.length);
     this.steps.push(...choice.append);
     this.autoAdvance();
   }
@@ -254,6 +336,7 @@ export class Planner {
     this.steps = this.steps.slice(0, pos);
     this.halts = new Set([...this.halts].filter((h) => h <= pos));
     this.anyTrack = new Set([...this.anyTrack].filter((h) => h <= pos));
+    this.anyPass = new Set([...this.anyPass].filter((h) => h < pos));
     this.halts.add(pos); // zum Wenden muss der Zug ohnehin halten
     this.steps.push({ path: back.path, dir: back.dir === 1 ? -1 : 1 });
     this.autoAdvance();
@@ -298,6 +381,7 @@ export class Planner {
     this.steps = s.steps;
     this.halts = new Set(s.halts);
     this.anyTrack = new Set(s.anyTrack);
+    this.anyPass = new Set(s.anyPass);
   }
 
   /** Fährt weiter, solange es nur eine Möglichkeit gibt – auf freier Strecke und durch
@@ -325,7 +409,11 @@ export class Planner {
     let cur = from;
     let length = 0;
     for (let i = 0; i < MAX_AUTO_STEPS && length < maxLength; i++) {
-      if (this.graph.entersZone(cur)) break; // im Bahnhofsbereich entscheidet der Spieler
+      // im Bahnhofsbereich entscheidet der Spieler – im eigenen Weichenmodus an jeder Weiche und an
+      // jeder Halteposition (dort kann er halten)
+      const zone = this.graph.entersZone(cur) ?? this.graph.zoneOf(this.graph.exit(cur));
+      if (zone && zone.id !== this.manualZone) break;
+      if (zone && this.graph.stopAt(this.graph.exit(cur))) break;
       const opts = this.graph.continuations(cur);
       if (opts.length !== 1 || seen.has(stepKey(opts[0]))) break;
       cur = opts[0];
@@ -344,22 +432,28 @@ export class Planner {
     for (let pos = 0; pos <= this.steps.length; pos++) {
       const node = this.nodeAt(pos);
       const stop = this.graph.stopAt(node);
-      const inZone = this.graph.zoneOf(node) !== undefined;
-      if (stop && (!inZone || this.halts.has(pos))) out.push({ pos, stop, inZone });
+      const zone = this.graph.zoneOf(node);
+      const inZone = zone !== undefined;
+      if (stop && (!inZone || this.halts.has(pos) || this.manualZones.has(zone.id))) out.push({ pos, stop, inZone });
     }
     return out;
   }
 
   /** Zuglauf zum Speichern: endet am letzten Halt. */
-  result(): { steps: Step[]; halts: number[]; any_track: number[] } | null {
+  result(): { steps: Step[]; halts: number[]; any_track: number[]; any_pass: number[] } | null {
     const halts = [...this.halts].sort((a, b) => a - b);
     const last = halts.at(-1) ?? 0;
     if (last === 0) return null;
-    return { steps: this.steps.slice(0, last), halts, any_track: [...this.anyTrack].sort((a, b) => a - b) };
+    return {
+      steps: this.steps.slice(0, last),
+      halts,
+      any_track: [...this.anyTrack].sort((a, b) => a - b),
+      any_pass: [...this.anyPass].filter((h) => h < last).sort((a, b) => a - b),
+    };
   }
 
   private snapshot() {
-    this.history.push({ steps: [...this.steps], halts: [...this.halts], anyTrack: [...this.anyTrack] });
+    this.history.push({ steps: [...this.steps], halts: [...this.halts], anyTrack: [...this.anyTrack], anyPass: [...this.anyPass] });
   }
 }
 

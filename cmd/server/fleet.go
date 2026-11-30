@@ -1316,7 +1316,7 @@ func planTracks(ctx context.Context, db store.Querier, g *network.Graph, v *stor
 		return cur, err
 	}
 	last := r.Halts[len(r.Halts)-1]
-	positions := slices.Clone(r.AnyTrack)
+	positions := append(slices.Clone(r.AnyTrack), r.AnyPass...) // Halte und Durchfahrten mit beliebigem Gleis
 	slices.Sort(positions)
 	slices.Reverse(positions)
 	for _, pos := range positions {

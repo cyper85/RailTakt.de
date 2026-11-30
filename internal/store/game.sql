@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS game.route (
 
 -- Ergänzungen (idempotent, damit bestehende Datenbanken nachziehen)
 ALTER TABLE game.route ADD COLUMN IF NOT EXISTS any_track jsonb NOT NULL DEFAULT '[]';
+-- Durchfahrten durch Bahnhofsbereiche mit beliebigem Gleis (Einfahrtspositionen), siehe network.Route.AnyPass
+ALTER TABLE game.route ADD COLUMN IF NOT EXISTS any_pass jsonb NOT NULL DEFAULT '[]';
 
 -- Spieler (vorerst nur mit Namen, ohne Passwort)
 CREATE TABLE IF NOT EXISTS game.player (
