@@ -1270,8 +1270,15 @@ das Verhalten bleibt gleich (Tests sichern es ab).
     und Fahrgäste/Wartende nach Ziel. Das Zug-Popup (Live-Daten) bleibt in main.ts, nutzt aber die Vorlage.
   - Verworfen: eine gemeinsame Klasse für Kartenfenster – Bildfahrplan (eigener Editor), Nachrichten
     (einklappbar) und Güterströme teilen kaum mehr als Anlegen und Ein-/Ausblenden.
-- 🟡 Schritt 3: Server-Handler aufteilen (`registerFleetAPI` 794 Zeilen u. a.), Helfer für Spieler,
-  JSON und eigene Datensätze.
+- ✅ **Schritt 3 – Server-Handler** (`cmd/server`):
+  - `fleet.go` (1.360 Zeilen) nach Themen aufgeteilt: `player.go` (Anmelden, Katalog, eigener Stand,
+    Kontoauszug), `stations.go`, `bases.go`, `vehicles.go`, `runs.go` (Losschicken, Live-Karte, Entstören,
+    Trassenplanung beim Start), `dev.go`; `registerFleetAPI` ruft nur noch die Teil-Registrierungen auf.
+  - `httpx.go`: alle HTTP-Helfer an einer Stelle (JSON, Fehler, Transaktion, angemeldeter Spieler) und neu
+    `withPlayer` (Handler nur für Angemeldete – ersetzt 32× „requirePlayer + return“), `pathID` (15×),
+    `ownVehicle` (Fahrzeug des Spielers, sonst „nicht gefunden“) und `devMode`.
+  - Gesamtumfang bleibt etwa gleich (die Aufteilung kostet Kopfzeilen), die Handler sind aber nach Thema
+    auffindbar und ohne Wiederholungen.
 - 🟡 Schritt 4: Vitest für Planer und Graph; Netz-Inspektor in den Vite-Build (keine Kopie der Grundkarte).
 
 ## 12. Fahrplan der Entwicklung

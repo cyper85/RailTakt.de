@@ -46,11 +46,7 @@ type statPoint struct {
 }
 
 func registerStatsAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
-	mux.HandleFunc("GET /api/statistics", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("GET /api/statistics", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		ctx := r.Context()
 		days := r.URL.Query().Get("range") == "days"
 		now := statHour(time.Now())
@@ -169,7 +165,7 @@ func registerStatsAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			"series": points, "routes": nonNilSlice(routes), "top_stations": firstN(top, 10), "bottom_stations": firstN(bottom, 10),
 			"hints": statHints(routes, stations, days), "satisfaction": sat, "sat_top": satTop, "sat_bottom": satBottom,
 		})
-	})
+	}))
 }
 
 // mergeSeries: lückenlose Reihe von first bis last, Zuglauf-Werte und Kontoauszug zusammen.

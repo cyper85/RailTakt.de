@@ -39,11 +39,7 @@ var intervalBounds = map[string][2]int{game.ModeRail: {60, 1440}, game.ModeNarro
 
 func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
 	// Freischaltungen mit Stand des Spielers
-	mux.HandleFunc("GET /api/unlocks", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("GET /api/unlocks", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		prog, err := store.LoadProgress(r.Context(), pool, p.ID)
 		if err != nil {
 			serverError(w, err)
@@ -61,13 +57,9 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			list = append(list, out{u, prog.Has(u.ID), can, why})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"passengers": math.Floor(prog.Passengers), "unlocks": list})
-	})
+	}))
 
-	mux.HandleFunc("POST /api/unlocks/{id}", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("POST /api/unlocks/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		id := r.PathValue("id")
 		err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			prog, err := store.LoadProgress(r.Context(), tx, p.ID)
@@ -88,13 +80,9 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 
-	mux.HandleFunc("GET /api/schedules", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("GET /api/schedules", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		list, err := store.ListSchedules(r.Context(), pool, p.ID)
 		if err != nil {
 			serverError(w, err)
@@ -110,7 +98,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			res = append(res, out{s, nextDeparture(s, now)})
 		}
 		writeJSON(w, http.StatusOK, res)
-	})
+	}))
 
 	// Umlauf anlegen (POST) bzw. ändern (PUT): Zugläufe, die sich zu einem Kreis schließen,
 	// Takt, Fahrzeuge.
@@ -192,9 +180,9 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			mode := ""
 			var trains []game.Train
 			for _, vid := range req.Vehicles {
-				v, err := store.GetVehicle(r.Context(), tx, vid)
-				if err != nil || v.PlayerID != p.ID {
-					return userErr("Fahrzeug nicht gefunden")
+				v, err := ownVehicle(r.Context(), tx, p.ID, vid)
+				if err != nil {
+					return err
 				}
 				if sid, name, _ := store.ScheduleOf(r.Context(), tx, vid); sid != 0 && sid != id {
 					return userErr("%s fährt schon im Umlauf „%s“", v.Name, name)
@@ -253,11 +241,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		writeJSON(w, http.StatusOK, s)
 	}
 	// Umlaufzeit für das Formular (Hinweis, wie viele Züge der Takt braucht)
-	mux.HandleFunc("POST /api/schedules/check", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("POST /api/schedules/check", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req struct {
 			Routes   []int `json:"routes"`
 			Vehicles []int `json:"vehicles"`
@@ -274,8 +258,8 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		old := scheduleByID(r.Context(), pool, p.ID, req.ID, req.Routes)
 		var trains []game.Train
 		for _, vid := range req.Vehicles {
-			v, err := store.GetVehicle(r.Context(), pool, vid)
-			if err != nil || v.PlayerID != p.ID {
+			v, err := ownVehicle(r.Context(), pool, p.ID, vid)
+			if err != nil {
 				continue
 			}
 			if t, err := trainOf(v); err == nil {
@@ -292,7 +276,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			}
 		}
 		writeJSON(w, http.StatusOK, out)
-	})
+	}))
 	mux.HandleFunc("POST /api/schedules", func(w http.ResponseWriter, r *http.Request) { saveSchedule(w, r, 0) })
 	mux.HandleFunc("PUT /api/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.Atoi(r.PathValue("id"))
@@ -303,18 +287,14 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		saveSchedule(w, r, id)
 	})
 
-	mux.HandleFunc("PATCH /api/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("PATCH /api/schedules/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req struct {
 			Active bool `json:"active"`
 		}
 		if !decode(w, r, &req) {
 			return
 		}
-		id, _ := strconv.Atoi(r.PathValue("id"))
+		id := pathID(r)
 		list, err := store.ListSchedules(r.Context(), pool, p.ID)
 		if err != nil {
 			serverError(w, err)
@@ -346,14 +326,10 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			}
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 
-	mux.HandleFunc("DELETE /api/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
-		id, _ := strconv.Atoi(r.PathValue("id"))
+	mux.HandleFunc("DELETE /api/schedules/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
+		id := pathID(r)
 		invalidatePlans(id)
 		if scheduleByID(r.Context(), pool, p.ID, id, nil) != nil {
 			bookMu.Lock()
@@ -374,7 +350,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 }
 
 // checkCycle: Die Zugläufe müssen aneinander anschließen und zum Start zurückführen.

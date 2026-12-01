@@ -1,0 +1,541 @@
+// Fahrten: losschicken, Live-Karte und Status, entstören, Fahrgäste an Bord;
+// Planung einer Fahrt (Trasse, Gebühr, Wenden und Schieben am Start).
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"math/rand/v2"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/game"
+	"trainsimulator/internal/network"
+	"trainsimulator/internal/store"
+)
+
+func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy) {
+
+	// Fahrgäste einer Fahrt nach Ziel.
+	mux.HandleFunc("GET /api/runs/{id}/load", func(w http.ResponseWriter, r *http.Request) {
+		id := pathID(r)
+		load, capacity, err := store.RunLoad(r.Context(), pool, id)
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		total := 0.0
+		for _, g := range load {
+			total += g.N
+		}
+		cargo, cargoCap, err := store.RunCargo(r.Context(), pool, id)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"on_board": round1(total), "capacity": capacity, "by_destination": econ.engine.LoadByDestination(load),
+			"cargo": cargoView(econ.cargo, cargo), "cargo_capacity": cargoCap,
+		})
+	})
+
+	// Losschicken: Fahrzeug fährt jetzt auf einem gespeicherten Zuglauf los. Die
+	// Trassengebühr wird vorher bezahlt.
+	mux.HandleFunc("POST /api/runs", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
+		var req struct {
+			VehicleID int `json:"vehicle_id"`
+			RouteID   int `json:"route_id"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if sid, name, _ := store.ScheduleOf(r.Context(), pool, req.VehicleID); sid != 0 {
+			clientError(w, "Der Zug fährt im Umlauf „"+name+"“ – erst dort herausnehmen")
+			return
+		}
+		bookMu.Lock()
+		defer bookMu.Unlock()
+		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, 0, nil, nil, nil)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, run)
+	}))
+
+	// Alle laufenden Fahrten aller Spieler – für die Live-Karte.
+	mux.HandleFunc("GET /api/runs", func(w http.ResponseWriter, r *http.Request) {
+		if err := store.SettleRuns(r.Context(), pool); err != nil {
+			serverError(w, err)
+			return
+		}
+		runs, err := store.ListActiveRuns(r.Context(), pool)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		// Fahrten aus einem älteren Import lassen sich nicht mehr zeichnen (Pfad-IDs
+		// stimmen nicht) – sie laufen weiter, erscheinen aber nicht auf der Karte.
+		out := []*store.Run{}
+		for _, run := range runs {
+			if len(run.Composition) == 0 { // Zug aus der Zeit vor der Zugbildung
+				run.Composition = game.LegacyComposition(run.VehicleType)
+			}
+			run.OnBoard, run.Passengers = round1(run.OnBoard), round1(run.Passengers)
+			if run.BrokenSince != nil {
+				run.FixPrice = game.FixPrice(run.Composition)
+			}
+			if run.NetworkVersion == g.Version {
+				out = append(out, run)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"runs": out, "server_time": time.Now(), "game_speed": game.GameSpeed, "game_time": gameNow(),
+		})
+	})
+
+	// Schneller Status aller laufenden Fahrten (Besetzung, Störung, Ankunft) – die Live-Karte
+	// fragt ihn alle paar Sekunden ab; den vollen Fahrtverlauf holt sie nur bei Änderungen.
+	mux.HandleFunc("GET /api/runs/status", func(w http.ResponseWriter, r *http.Request) {
+		list, err := store.ListRunStatus(r.Context(), pool)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		type out struct {
+			store.RunStatus
+			FixPrice int64 `json:"fix_price,omitempty"`
+		}
+		res := make([]out, 0, len(list))
+		for _, s := range list {
+			o := out{RunStatus: s}
+			o.OnBoard = round1(s.OnBoard)
+			if s.BrokenSince != nil {
+				o.FixPrice = game.FixPrice(s.Composition)
+			}
+			res = append(res, o)
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	// Entstören: Der liegengebliebene Zug fährt gegen Bezahlung sofort weiter.
+	mux.HandleFunc("POST /api/runs/{id}/fix", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
+		id := pathID(r)
+		bookMu.Lock()
+		defer bookMu.Unlock()
+		runs, err := store.ListActiveRuns(r.Context(), pool)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		var run *store.Run
+		for _, x := range runs {
+			if x.ID == id && x.PlayerID == p.ID {
+				run = x
+			}
+		}
+		if run == nil || run.BrokenSince == nil {
+			clientError(w, "Hier gibt es nichts zu entstören")
+			return
+		}
+		comp := run.Composition
+		if len(comp) == 0 {
+			comp = game.LegacyComposition(run.VehicleType)
+		}
+		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
+			return charge(r.Context(), tx, p.ID, game.FixPrice(comp), "repair", "Entstören "+run.VehicleName, &run.ID)
+		})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if err := econ.fixRun(r.Context(), id); err != nil {
+			serverError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+}
+
+// bookMu: Buchungen nacheinander – sonst könnten zwei gleichzeitige Abfahrten dieselbe
+// freie Trasse bekommen.
+var bookMu sync.Mutex
+
+// plan prüft, ob ein Zug einen Zuglauf fahren kann, und bucht die Trasse gegen die laufenden
+// Fahrten (Wartezeiten, spätere Abfahrt) – Ergebnis samt Gebühr.
+func plan(g *network.Graph, route network.Route, train game.Train, booked []game.Occupation, feeFactor float64) (game.Booking, game.Fee, error) {
+	revs, err := train.Check(g, route) // Gleisart, Spurweite, Fahrdraht, Wenden
+	if err != nil {
+		return game.Booking{}, game.Fee{}, err
+	}
+	b, err := game.Book(g, route, train, revs, gameNow(), booked)
+	if err != nil {
+		return game.Booking{}, game.Fee{}, err
+	}
+	return b, scaledFee(game.TrackFee(g, route, train), feeFactor), nil
+}
+
+// bookedOccupations: Belegungen aller laufenden Fahrten und reservierten Takttrassen auf dem aktuellen Netz.
+func bookedOccupations(ctx context.Context, db store.Querier, g *network.Graph) ([]game.Occupation, error) {
+	runs, err := store.ListActiveRuns(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	var out []game.Occupation
+	for _, run := range runs {
+		if run.NetworkVersion != g.Version {
+			continue
+		}
+		comp := run.Composition
+		if len(comp) == 0 {
+			comp = game.LegacyComposition(run.VehicleType)
+		}
+		train, err := game.NewTrain(comp, "")
+		if err != nil {
+			continue
+		}
+		var prof game.Profile
+		if err := json.Unmarshal(run.Profile, &prof); err != nil {
+			continue
+		}
+		out = append(out, game.Occupy(g, run.Route, prof, train.Length(), game.GameTime(run.DepartedAt),
+			train.Mode() == game.ModeTram, run.ID)...)
+	}
+	// Takttrassen (Reservierungen) sind ebenfalls belegt
+	reserved, err := reservedOccupations(ctx, db, g)
+	return append(out, reserved...), err
+}
+
+// placeOf liefert den Ort (Bahnhof bzw. Bahnhofsbereich) einer gespeicherten Halteposition.
+func placeOf(g *network.Graph, h network.HaltRef) string {
+	node, ok := g.FindStop(h)
+	if !ok {
+		return "unbekannt:" + h.Name
+	}
+	return g.PlaceOf(node)
+}
+
+// dispatchRun schickt ein Fahrzeug auf einem Zuglauf los: prüfen, Trasse buchen, Gebühr
+// bezahlen, Störung auswürfeln. Der Aufrufer hält bookMu.
+func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, preferEnd int64, fixed *network.Route, res *store.Reservation, own *slotRef) (*store.Run, error) {
+	if err := store.SettleRuns(ctx, pool); err != nil {
+		return nil, err
+	}
+	g, routes, err := loadRoutes(ctx, pool, cache, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	var route *store.RouteRecord
+	for _, rec := range routes {
+		if rec.ID == routeID {
+			route = rec
+		}
+	}
+	booked, err := bookedOccupations(ctx, pool, g)
+	if err != nil {
+		return nil, err
+	}
+	if own != nil {
+		// Die Takttrassen der eigenen Taktfahrt (auch der weiteren Zugläufe) sind kein Hindernis
+		booked = withoutReservations(booked, ownSlotIDs(ctx, pool, *own))
+	}
+	var run *store.Run
+	err = inTx(ctx, pool, func(tx pgx.Tx) error {
+		if route == nil {
+			return userErr("Zuglauf nicht gefunden")
+		}
+		if route.Status != "ok" {
+			return userErr("Zuglauf muss erst geprüft werden: %s", route.Problem)
+		}
+		v, err := ownVehicle(ctx, tx, p.ID, vehicleID)
+		if err != nil {
+			return err
+		}
+		if v.Location == nil {
+			return userErr("%s ist gerade unterwegs", v.Name)
+		}
+		if v.Broken {
+			return userErr("%s ist defekt und muss erst an einer Basis repariert werden", v.Name)
+		}
+		if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
+			return userErr("%s ist noch %.0f min in der Werkstatt", v.Name, math.Ceil(time.Until(*v.RepairUntil).Minutes()))
+		}
+		train, err := trainOf(v)
+		if err != nil {
+			return userErr("%s: %v", v.Name, err)
+		}
+		start := g.NodeAt(route.Route, 0)
+		if placeOf(g, *v.Location) != g.PlaceOf(start) {
+			return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
+		}
+		factors, err := playerFeeFactors(ctx, tx, p)
+		if err != nil {
+			return err
+		}
+		// Gleiswahl („beliebiges Gleis“), Schiebefahrt ab dem Start und Buchung
+		var t tracked
+		rt := route.Route
+		if res != nil || fixed != nil {
+			// Umlauf: der beim Speichern geplante Weg (Gleise gewählt, Wartezeiten) bzw. genau die
+			// reservierte Takttrasse – zur Laufzeit wird nichts mehr probiert.
+			if res != nil {
+				rt = res.Route
+			} else {
+				rt = *fixed
+				if here, ok := g.FindStop(*v.Location); ok && slices.Contains(rt.AnyTrack, 0) {
+					for _, tv := range g.TrackVariants(rt, 0) { // Start auf beliebigem Gleis: wo er steht
+						if tv.Node == here {
+							rt = tv.Route
+						}
+					}
+				}
+			}
+			train.PushStart = startPush(ctx, tx, g, v, train, rt)
+			train.Flipped = startFlip(ctx, tx, g, v, train, rt) // Wendezug: Steuerwagen vorn?
+			var b game.Booking
+			var fee game.Fee
+			b, fee, err = plan(g, rt, train, booked, factors.Total)
+			t = tracked{route: rt, train: train, booking: b, fee: fee}
+		} else {
+			t, err = planTracks(ctx, tx, g, v, train, rt, booked, factors.Total, preferEnd)
+		}
+		if err != nil {
+			return userError{err.Error()}
+		}
+		train, booking, fee, rr := t.train, t.booking, t.fee, t.route
+		prof := booking.Profile
+		profJSON, _ := json.Marshal(prof)
+		last := rr.Halts[len(rr.Halts)-1]
+		endNode := g.NodeAt(rr, last)
+		endRef, _ := g.HaltRefAt(endNode)
+		names := make([]string, len(route.Halts))
+		for i, h := range route.Halts {
+			names[i] = h.Name
+		}
+		// Muss der Zug auf eine freie Trasse warten, fährt er später ab.
+		now := time.Now().Add(time.Duration(booking.Delay / game.GameSpeed * float64(time.Second)))
+		realDuration := time.Duration(math.Ceil(prof.Duration/game.GameSpeed)) * time.Second
+		run = &store.Run{
+			VehicleID: v.ID, PlayerID: p.ID, PlayerName: p.Name, VehicleName: v.Name, VehicleType: v.Type,
+			Composition: train.IDs(),
+			RouteID:     &route.ID, RouteName: route.Name, Route: rr, HaltNames: names,
+			Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
+			EndStop: endRef, EndName: g.StopAt(endNode).Name,
+			Fee: fee.Total, Capacity: train.Capacity(), HaltKeys: haltKeys(g, rr),
+			Waits: booking.Waits, CargoCap: train.CargoCapacity(),
+			PushStart: train.PushStart,
+		}
+		// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt.
+		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
+		if d, ok := game.DrawBreakdown(v.Condition, prof.Length, rng); ok {
+			run.BreakdownD = &d
+		}
+		wear := prof.Length / 1000 * train.WearPerKm()
+		if err := store.SetCondition(ctx, tx, v.ID, math.Max(0, v.Condition-wear)); err != nil {
+			return err
+		}
+		if err := store.InsertRun(ctx, tx, run); err != nil {
+			return err
+		}
+		if res != nil {
+			if err := store.SetReservationStatus(ctx, tx, res.ID, "used", &run.ID); err != nil {
+				return err
+			}
+		}
+		st := store.RouteStat{PlayerID: p.ID, RouteID: route.ID, Hour: statHour(now), RouteName: route.Name, Runs: 1,
+			Fees: fee.Total, DelayS: booking.TotalWait()}
+		if train.Starter() {
+			st.StarterRuns = 1
+		}
+		if err := store.AddRouteStat(ctx, tx, st); err != nil {
+			return err
+		}
+		if err := charge(ctx, tx, p.ID, fee.Total, "fee", "Trassengebühr "+route.Name, &run.ID); err != nil {
+			return err
+		}
+		if err := bookRunInfra(ctx, tx, g, rr, train, p.ID, fee.Total, route.Name, now); err != nil {
+			return err
+		}
+		return store.SetVehicleLocation(ctx, tx, v.ID, nil, "")
+	})
+	return run, err
+}
+
+// arrivalState: Wie steht der Zug da? Ankunftsrichtung und ob er geschoben ankam (Lok hinten) –
+// aus seiner letzten Fahrt. ok = false: unbekannt (noch keine Fahrt, Netz neu importiert, Zug
+// seitdem versetzt) – dann gilt „Lok vorn“.
+func arrivalState(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train) (network.Step, bool, bool) {
+	arrival, endPush, _, ok := lastRunEnd(ctx, db, g, v, train)
+	if !ok {
+		return network.Step{}, false, false
+	}
+	if node, found := g.FindStop(*v.Location); !found || node != g.Exit(arrival) {
+		return network.Step{}, false, false
+	}
+	return arrival, endPush, true
+}
+
+// lastRunEnd: Wie endete die letzte Fahrt des Zuges? Ankunftsschritt, geschoben (Lok hinten) und
+// umgedreht (Führerstand an beiden Enden, Steuerwagen vorn). ok = false: unbekannt.
+func lastRunEnd(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train) (arrival network.Step, endPush, endFlip, ok bool) {
+	r, push, flip, version, found, err := store.LastRunOf(ctx, db, v.ID)
+	if err != nil || !found || version != g.Version || len(r.Halts) == 0 || v.Location == nil {
+		return network.Step{}, false, false, false
+	}
+	last := r.Halts[len(r.Halts)-1]
+	if last < 1 || last > len(r.Steps) {
+		return network.Step{}, false, false, false
+	}
+	train.PushStart, train.Flipped = push, flip
+	revs, err := train.Check(g, r)
+	if err != nil {
+		return network.Step{}, false, false, false
+	}
+	return r.Steps[last-1], train.EndPushing(revs), train.EndFlipped(revs), true
+}
+
+// startFlip: Beginnt ein Zug mit Führerstand an beiden Enden umgedreht (Steuerwagen vorn)? Wie er
+// die letzte Fahrt beendet hat – und noch einmal umgedreht, wenn er im selben Bahnhof in die
+// Gegenrichtung abfährt (auch von einem anderen Gleis). Nur für die Darstellung.
+func startFlip(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train, r network.Route) bool {
+	if !train.CabBothEnds() || len(r.Steps) == 0 {
+		return false
+	}
+	arrival, _, endFlip, ok := lastRunEnd(ctx, db, g, v, train)
+	if !ok {
+		return false
+	}
+	if g.PlaceOf(g.Exit(arrival)) != g.PlaceOf(g.Entry(r.Steps[0])) {
+		return endFlip // anderswo weiter (z. B. über die Abstellung): bleibt, wie er ankam
+	}
+	ax, ay := heading(g, arrival, true)
+	dx, dy := heading(g, r.Steps[0], false)
+	return endFlip != (ax*dx+ay*dy < 0) // Gegenrichtung: gewendet
+}
+
+// heading: Fahrtrichtung (Vektor, Ost/Nord) am Ende bzw. am Anfang eines Schritts.
+func heading(g *network.Graph, s network.Step, atEnd bool) (float64, float64) {
+	c := g.Paths[s.Path].Coords
+	if len(c) < 2 {
+		return 0, 0
+	}
+	a, b := c[0], c[1] // Anfang in Pfadrichtung
+	if atEnd == (s.Dir > 0) {
+		a, b = c[len(c)-2], c[len(c)-1] // Ende in Pfadrichtung
+	}
+	if s.Dir < 0 {
+		a, b = b, a
+	}
+	k := math.Cos(a[1] * math.Pi / 180)
+	return (b[0] - a[0]) * k, b[1] - a[1]
+}
+
+// startPush: Beginnt der Zuglauf geschoben? Kam der Zug geschoben an und fährt weiter in dieselbe
+// Richtung, schiebt er weiter; wendet er am Start, zieht er (oder schiebt, wenn er gezogen kam und
+// nicht umsetzen kann – game.Train.Turn).
+func startPush(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train, r network.Route) bool {
+	arrival, endPush, ok := arrivalState(ctx, db, g, v, train)
+	if !ok || len(r.Steps) == 0 || g.Entry(r.Steps[0]) != g.Exit(arrival) {
+		return false
+	}
+	if first := r.Steps[0]; first.Path == arrival.Path && first.Dir == -arrival.Dir {
+		rev, err := train.Turn(g, g.Exit(arrival), endPush, nil)
+		return err == nil && rev.PushAfter
+	}
+	return endPush
+}
+
+// tracked: Zuglauf mit gewählten Gleisen, dazu Zug (Schiebefahrt ab Start), Buchung und Gebühr.
+type tracked struct {
+	route   network.Route
+	train   game.Train
+	booking game.Booking
+	fee     game.Fee
+}
+
+// preferEndBonus: So viel früher (Spielsekunden) zählt die Ankunft auf dem Gleis, auf dem der
+// nächste Zuglauf des Umlaufs beginnt – dort wendet der Zug ohne Umweg über die Abstellung.
+const preferEndBonus = 600.0
+
+// planTracks: „beliebiges Gleis“ im Betrieb (network.TrackVariants).
+//   - Start: das Gleis, auf dem der Zug steht.
+//   - Übrige Halte (vom letzten zurück, damit die früheren Positionen gelten): die Variante mit der
+//     frühesten Ankunft; preferEnd (Knoten, 0 = keiner) bekommt am Ziel preferEndBonus.
+func planTracks(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train,
+	r network.Route, booked []game.Occupation, feeFactor float64, preferEnd int64) (tracked, error) {
+	if v.Location != nil {
+		if here, ok := g.FindStop(*v.Location); ok {
+			for _, tv := range g.TrackVariants(r, 0) {
+				if tv.Node == here {
+					r = tv.Route
+				}
+			}
+		}
+	}
+	train.PushStart = startPush(ctx, db, g, v, train, r) // z. B. aus einem Anschlussgleis
+	train.Flipped = startFlip(ctx, db, g, v, train, r)   // Wendezug: Steuerwagen vorn?
+	try := func(r network.Route) (tracked, error) {
+		b, fee, err := plan(g, r, train, booked, feeFactor)
+		return tracked{route: r, train: train, booking: b, fee: fee}, err
+	}
+	cur, err := try(r)
+	if len(r.Halts) == 0 {
+		return cur, err
+	}
+	last := r.Halts[len(r.Halts)-1]
+	positions := append(slices.Clone(r.AnyTrack), r.AnyPass...) // Halte und Durchfahrten mit beliebigem Gleis
+	slices.Sort(positions)
+	slices.Reverse(positions)
+	for _, pos := range positions {
+		if pos == 0 {
+			continue
+		}
+		var best *tracked
+		bestScore := 0.0
+		for i, tv := range g.TrackVariants(cur.route, pos) {
+			t, e := cur, err
+			if i > 0 {
+				t, e = try(tv.Route)
+			}
+			if e != nil {
+				continue
+			}
+			score := t.booking.Delay + t.booking.Profile.Duration
+			if pos == last && preferEnd != 0 && tv.Node == preferEnd {
+				score -= preferEndBonus
+			}
+			if best == nil || score < bestScore-0.5 { // bei Gleichstand das geplante Gleis
+				best, bestScore = &t, score
+			}
+		}
+		if best != nil {
+			cur, err = *best, nil
+		}
+	}
+	return cur, err
+}
+
+// offWireJSON: unbegrenzte Reichweite als -1 (JSON kennt kein Unendlich).
+func offWireJSON(km float64) float64 {
+	if math.IsInf(km, 1) {
+		return -1
+	}
+	return km
+}

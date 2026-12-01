@@ -230,16 +230,12 @@ func axisSegments(visits []ttVisit, onAxis []bool) [][]ttVisit {
 }
 
 func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
-	mux.HandleFunc("GET /api/schedules/{id}/graph", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("GET /api/schedules/{id}/graph", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		if err := requireTimetable(r.Context(), pool, p.ID); err != nil {
 			writeErr(w, err)
 			return
 		}
-		id, _ := strconv.Atoi(r.PathValue("id"))
+		id := pathID(r)
 		axisIdx, _ := strconv.Atoi(r.URL.Query().Get("route"))
 		ctx := r.Context()
 		g, routes, err := loadRoutes(ctx, pool, cache, p.ID)
@@ -655,15 +651,11 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 			"now":      now, "from": from, "to": to,
 			"trains": nonNilSlice(trains),
 		})
-	})
+	}))
 
 	// Startminute des Takts verschieben (Bildfahrplan: Anfasser am Start) – keine Wartezeit, der ganze
 	// Takt fährt früher bzw. später. Wie beim Bearbeiten wird nichts nachgeholt.
-	mux.HandleFunc("PUT /api/schedules/{id}/offset", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("PUT /api/schedules/{id}/offset", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		if err := requireTimetable(r.Context(), pool, p.ID); err != nil {
 			writeErr(w, err)
 			return
@@ -674,7 +666,7 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 		if !decode(w, r, &req) {
 			return
 		}
-		id, _ := strconv.Atoi(r.PathValue("id"))
+		id := pathID(r)
 		bookMu.Lock()
 		defer bookMu.Unlock()
 		s := scheduleByID(r.Context(), pool, p.ID, id, nil)
@@ -693,19 +685,15 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]int{"offset_min": s.OffsetMin})
-	})
+	}))
 
 	// Planmäßige Wartezeit eines Umlaufs setzen (s = 0 entfernt sie).
-	mux.HandleFunc("PUT /api/schedules/{id}/holds", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("PUT /api/schedules/{id}/holds", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req ttHold
 		if !decode(w, r, &req) {
 			return
 		}
-		id, _ := strconv.Atoi(r.PathValue("id"))
+		id := pathID(r)
 		ctx := r.Context()
 		err := setHold(ctx, pool, cache, p.ID, id, req)
 		if err != nil {
@@ -713,7 +701,7 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 }
 
 // maxHold: längste planmäßige Wartezeit an einem Halt (Spielsekunden).

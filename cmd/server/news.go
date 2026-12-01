@@ -286,23 +286,15 @@ func (e *economy) demandEvent(ctx context.Context, rng *rand.Rand, hour int64, n
 // ── API ──────────────────────────────────────────────────────────────────────
 
 func registerNewsAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
-	mux.HandleFunc("GET /api/news", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("GET /api/news", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		list, err := store.ListNews(r.Context(), pool, p.ID, 40)
 		if err != nil {
 			serverError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, list)
-	})
-	mux.HandleFunc("GET /api/infra", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	}))
+	mux.HandleFunc("GET /api/infra", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		ctx := r.Context()
 		now := time.Now()
 		hour := statHour(now)
@@ -347,5 +339,5 @@ func registerNewsAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			"event_fee_until": inf.EventFeeUntil, "event_price_until": inf.EventPriceUntil,
 			"series": series, "bucket": bucket, "first": from / bucket, "now": hour / bucket,
 		})
-	})
+	}))
 }

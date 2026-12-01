@@ -1,0 +1,97 @@
+// Stationen: Bahnhofsinfo an einer Halteposition und Wartende je Station.
+
+package main
+
+import (
+	"math"
+	"net/http"
+	"strconv"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"trainsimulator/internal/game"
+	"trainsimulator/internal/store"
+	"trainsimulator/internal/traffic"
+)
+
+func registerStationAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy) {
+
+	// Station an einer Halteposition: Größe, Preis einer Basis, wartende Fahrgäste.
+	mux.HandleFunc("GET /api/stations/at/{node}", func(w http.ResponseWriter, r *http.Request) {
+		node, _ := strconv.ParseInt(r.PathValue("node"), 10, 64)
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		st := g.StationAt(node)
+		if st == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if st.Freight() {
+			info, _ := econ.cargo.InfoAt(st.Key, gameNow())
+			writeJSON(w, http.StatusOK, map[string]any{"name": st.Name, "freight": info})
+			return
+		}
+		railway, _ := g.RailwayAt(node)
+		mode := game.ModeOfRailway(railway)
+		out := map[string]any{
+			"name": st.Name, "mode": mode, "size_class": st.Class,
+			"residents": math.Round(st.Residents), "jobs": math.Round(st.Jobs), "leisure": math.Round(st.Leisure),
+			"base_price": game.BasePrice(st.Class, mode), "waiting": econ.engine.WaitingAt(st.Key, gameNow()),
+			"bus": map[string]any{"feeders": math.Round(st.BusFeeders), "lines": st.BusLines, "source": st.BusSource,
+				"bonus": traffic.BusBonus(st.Class, st.BusFeeders)},
+		}
+		if info, ok := econ.cargo.InfoAt(st.Key, gameNow()); ok { // Übergabepunkt bzw. Umschlagplatz
+			out["freight"] = info
+		}
+		if p, err := currentPlayer(r, pool); err == nil {
+			bases, err := store.ListBases(r.Context(), pool, p.ID)
+			if err != nil {
+				serverError(w, err)
+				return
+			}
+			place := g.PlaceOf(node)
+			has := false
+			for _, b := range bases {
+				if b.Mode == mode && placeOf(g, b.Stop) == place {
+					has = true
+				}
+			}
+			out["has_base"] = has
+			out["free_start"] = len(bases) == 0 && st.Class >= game.StartBaseClass
+			out["first_base"] = len(bases) == 0
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+
+	// Wartende je Station – für die Anzeige auf der Karte (an der ersten Halteposition).
+	mux.HandleFunc("GET /api/waiting", func(w http.ResponseWriter, r *http.Request) {
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		totals := econ.engine.WaitingTotals(gameNow(), 1)
+		type out struct {
+			Name string  `json:"name"`
+			Lon  float64 `json:"lon"`
+			Lat  float64 `json:"lat"`
+			N    float64 `json:"n"`
+		}
+		res := []out{}
+		seen := map[int]bool{}
+		for _, s := range g.Stops {
+			st := g.Stations[s.Station]
+			if st == nil || seen[st.ID] {
+				continue
+			}
+			if n, ok := totals[st.Key]; ok {
+				seen[st.ID] = true
+				res = append(res, out{st.Name, s.Lon, s.Lat, math.Round(n)})
+			}
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+}

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -115,11 +114,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 
 	// Fahrweg neu speichern (Bearbeiten im Planer) – nur, solange der Zuglauf in keinem Umlauf steckt.
 	// Eine Variante ist dagegen ein neuer Zuglauf (POST).
-	mux.HandleFunc("PUT /api/routes/{id}", func(w http.ResponseWriter, r *http.Request) {
-		player, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("PUT /api/routes/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, player *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			clientError(w, "ungültige ID")
@@ -173,13 +168,9 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		go econ.routesChanged(context.Background())
 		setPlaces(g, rec)
 		writeJSON(w, http.StatusOK, rec)
-	})
+	}))
 
-	mux.HandleFunc("POST /api/routes", func(w http.ResponseWriter, r *http.Request) {
-		player, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("POST /api/routes", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, player *store.Player) {
 		var req struct {
 			Name  string        `json:"name"`
 			Route network.Route `json:"route"`
@@ -214,14 +205,10 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		go econ.routesChanged(context.Background()) // neue Verbindungen für das Fahrgastmodell
 		setPlaces(g, rec)
 		writeJSON(w, http.StatusCreated, rec)
-	})
+	}))
 
 	// Bearbeiten: Name ändern und/oder Halte auf dem bestehenden Fahrweg ein- und ausschalten.
-	mux.HandleFunc("PATCH /api/routes/{id}", func(w http.ResponseWriter, r *http.Request) {
-		player, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("PATCH /api/routes/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, player *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			clientError(w, "ungültige ID")
@@ -294,13 +281,9 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		}
 		setPlaces(g, rec)
 		writeJSON(w, http.StatusOK, rec)
-	})
+	}))
 
-	mux.HandleFunc("DELETE /api/routes/{id}", func(w http.ResponseWriter, r *http.Request) {
-		player, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("DELETE /api/routes/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, player *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			clientError(w, "ungültige ID")
@@ -316,7 +299,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			go econ.routesChanged(context.Background())
 			w.WriteHeader(http.StatusNoContent)
 		}
-	})
+	}))
 }
 
 // setPlaces: Bahnhof bzw. Bereich von Start und Ziel (zum Verketten im Umlauf).
@@ -359,26 +342,6 @@ func resolve(g *network.Graph, rec *store.RouteRecord) {
 		rec.Status = "review"
 		rec.Problem = "Länge hat sich nach dem Neuimport um mehr als 5 % geändert"
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Printf("JSON schreiben: %v", err)
-	}
-}
-
-func clientError(w http.ResponseWriter, msg string) {
-	writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
-}
-
-func serverError(w http.ResponseWriter, err error) {
-	log.Printf("Fehler: %v", err)
-	if errors.Is(err, context.Canceled) {
-		return
-	}
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "interner Fehler"})
 }
 
 func nonNilSlice[T any](s []T) []T {

@@ -29,24 +29,16 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		writeJSON(w, http.StatusOK, map[string]any{"mode": t.Mode(), "name": game.TrainName(t.IDs())})
 	})
 
-	mux.HandleFunc("GET /api/presets/mine", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("GET /api/presets/mine", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		list, err := store.ListPlayerPresets(r.Context(), pool, p.ID)
 		if err != nil {
 			serverError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, list)
-	})
+	}))
 
-	mux.HandleFunc("POST /api/presets/mine", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("POST /api/presets/mine", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req struct {
 			Name  string   `json:"name"`
 			Units []string `json:"units"`
@@ -83,13 +75,9 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			return
 		}
 		writeJSON(w, http.StatusCreated, preset)
-	})
+	}))
 
-	mux.HandleFunc("DELETE /api/presets/mine/{id}", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("DELETE /api/presets/mine/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			clientError(w, "ungültige ID")
@@ -104,5 +92,5 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		default:
 			w.WriteHeader(http.StatusNoContent)
 		}
-	})
+	}))
 }

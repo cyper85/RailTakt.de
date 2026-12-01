@@ -14,11 +14,7 @@ import (
 
 // Nutzerkonto: Übersicht und Löschen. (Anmeldung über OAuth kommt später hierher.)
 func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
-	mux.HandleFunc("GET /api/account", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("GET /api/account", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		stats, err := store.LoadAccountStats(r.Context(), pool, p.ID)
 		if err != nil {
 			serverError(w, err)
@@ -26,14 +22,10 @@ func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 		}
 		stats.Passengers = math.Floor(stats.Passengers)
 		writeJSON(w, http.StatusOK, map[string]any{"player": p, "stats": stats})
-	})
+	}))
 
 	// Konto löschen – zur Sicherheit muss der Spielername mitgeschickt werden.
-	mux.HandleFunc("DELETE /api/account", func(w http.ResponseWriter, r *http.Request) {
-		p, ok := requirePlayer(w, r, pool)
-		if !ok {
-			return
-		}
+	mux.HandleFunc("DELETE /api/account", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req struct {
 			Confirm string `json:"confirm"`
 		}
@@ -54,5 +46,5 @@ func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 		}
 		go econ.routesChanged(context.Background()) // seine Zugläufe erzeugen keine Fahrgäste mehr
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 }
