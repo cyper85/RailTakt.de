@@ -267,3 +267,37 @@ func pathTo(net *Network, a, b int64) int {
 	}
 	return -1
 }
+
+// Weiche, deren Abzweig stillgelegt ist: das Gleis wird nicht importiert, die Weiche ist aber richtig
+// erfasst – keine Auffälligkeit. Fehlt der Abzweig ganz, bleibt die Meldung.
+func TestSwitchWithDisusedBranch(t *testing.T) {
+	switchIssues := func(branch ...string) int {
+		td := newTestData()
+		td.node(1, 10.99, 51.0)
+		td.node(2, 11.00, 51.0, "railway", "switch")
+		td.node(3, 11.01, 51.0)
+		td.node(4, 11.01, 51.0012)
+		td.way(10, []int64{1, 2, 3}, "railway", "rail")
+		if len(branch) > 0 {
+			td.way(11, []int64{2, 4}, branch...)
+		}
+		n := 0
+		for _, is := range build(t, td).Issues {
+			if is.Kind == "switch_degree" {
+				n++
+			}
+		}
+		return n
+	}
+	for _, tags := range [][]string{{"railway", "disused"}, {"disused:railway", "rail"}, {"railway", "abandoned"}, {"railway", "construction"}} {
+		if got := switchIssues(tags...); got != 0 {
+			t.Errorf("Abzweig %v: %d Meldungen „Weiche mit nur … Gleisstück“, erwartet keine", tags, got)
+		}
+	}
+	if got := switchIssues(); got != 1 {
+		t.Errorf("ohne Abzweig: %d Meldungen, erwartet 1", got)
+	}
+	if got := switchIssues("highway", "track"); got != 1 {
+		t.Errorf("Feldweg statt Gleis: %d Meldungen, erwartet 1", got)
+	}
+}

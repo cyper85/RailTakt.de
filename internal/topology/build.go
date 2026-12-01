@@ -51,6 +51,29 @@ func isTrackWay(w *osmdata.Way) bool {
 	return true
 }
 
+// inactiveTrackTypes: Gleise, die nicht befahren werden, aber in der Örtlichkeit (noch) liegen bzw.
+// entstehen. Sie werden nicht importiert, zählen aber an Weichen mit – eine Weiche, deren Abzweig
+// stillgelegt ist, ist in OSM richtig erfasst und keine Auffälligkeit.
+var inactiveTrackTypes = map[string]bool{"disused": true, "abandoned": true, "construction": true, "preserved": true}
+
+// isInactiveTrackWay: stillgelegtes, abgebautes oder im Bau befindliches Gleis – als railway=disused
+// o. Ä. oder mit Lebenszyklus-Präfix (disused:railway=rail).
+func isInactiveTrackWay(w *osmdata.Way) bool {
+	t := w.Tags
+	if t["area"] == "yes" || len(w.NodeIDs) < 2 {
+		return false
+	}
+	if inactiveTrackTypes[t["railway"]] {
+		return true
+	}
+	for _, p := range []string{"disused", "abandoned", "construction"} {
+		if trackTypes[t[p+":railway"]] {
+			return true
+		}
+	}
+	return false
+}
+
 // halfEdge ist ein Gleisabschnitt von einem Knoten aus gesehen.
 type halfEdge struct {
 	to      int64
@@ -71,6 +94,7 @@ type builder struct {
 	onFunicular   map[int64]bool   // Node liegt auf einer Standseilbahn …
 	onTrain       map[int64]bool   // … bzw. auf einem Gleis für Züge
 	trackDegree   map[int64]int    // Anzahl Gleisstücke am Node (vor dem Einfügen von Haltepositionen)
+	inactiveDeg   map[int64]int    // stillgelegte/abgebaute/im Bau befindliche Gleisstücke am Node (nicht importiert)
 	trackType     map[int64]string // Gleisart (railway=…) am Node
 	adj           map[int64][]halfEdge
 	stopNodes     map[int64]bool
@@ -96,6 +120,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 		onFunicular:  make(map[int64]bool),
 		onTrain:      make(map[int64]bool),
 		trackDegree:  make(map[int64]int),
+		inactiveDeg:  make(map[int64]int),
 		trackType:    make(map[int64]string),
 		adj:          make(map[int64][]halfEdge),
 		stopNodes:    make(map[int64]bool),
@@ -149,6 +174,15 @@ func (b *builder) selectTracks() {
 	for _, id := range ids {
 		w := b.data.Ways[id]
 		if !isTrackWay(w) {
+			if isInactiveTrackWay(w) {
+				for i, n := range w.NodeIDs {
+					if i == 0 || i == len(w.NodeIDs)-1 {
+						b.inactiveDeg[n]++
+					} else {
+						b.inactiveDeg[n] += 2
+					}
+				}
+			}
 			continue
 		}
 		complete := true
@@ -258,7 +292,7 @@ func (b *builder) classifyNodes() {
 			kind = KindJoint
 		}
 
-		if tags["railway"] == "switch" && deg < 3 {
+		if tags["railway"] == "switch" && deg+b.inactiveDeg[id] < 3 {
 			b.issue("switch_degree", fmt.Sprintf(
 				"Weiche mit nur %d befahrbarem Gleisstück – abzweigendes Gleis vermutlich stillgelegt/abgebaut", deg),
 				"node", id, p)

@@ -39,6 +39,13 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Erlaubte **Übergänge** je Knoten (keine Spitzkehren; an Kreuzungen läuft der OSM-Way durch).
 - ✅ **Abstell-, Rangier- und Anschlussgleise** sind befahrbar, bekommen aber keine erzeugten
   Haltepositionen.
+- ✅ **Stillgelegte, aufgelassene und im Bau befindliche Gleise** (`railway=disused|abandoned|construction|preserved`
+  bzw. `disused:railway=*` usw.) kommen mit durch den osmium-Filter, werden aber nicht als Gleis importiert.
+  Sie zählen nur an Weichen mit: Eine Weiche, deren Abzweig stillgelegt ist, ist in OSM richtig erfasst und
+  keine Auffälligkeit `switch_degree` mehr (Dez. 2026: 716 → 82 Meldungen; bei den übrigen fehlt der Abzweig
+  in OSM ganz oder trägt einen anderen Tag – noch nicht einzeln geprüft).
+- ✅ Netz-Inspektor: Nur OSM-IDs sind Links (`osm_id`, `node_id`, `from_node`/`to_node`, `id` nur bei Knoten) –
+  die eigene Nummer einer Auffälligkeit, eines Pfads oder einer Station führte sonst auf einen fremden OSM-Punkt.
 - ✅ **Standseilbahnen** (Nov. 2026, `railway=funicular`, z. B. Oberweißbacher Bergbahn Obstfelderschmiede –
   Lichtenhain): importiert und auf der Karte gestrichelt (türkis), im Inspektor als „Standseilbahn“. Für
   Züge nicht befahrbar (keine Übergänge, keine Haltepositionen, keine Basen). Ausgelassen: private
@@ -1279,7 +1286,14 @@ das Verhalten bleibt gleich (Tests sichern es ab).
     `ownVehicle` (Fahrzeug des Spielers, sonst „nicht gefunden“) und `devMode`.
   - Gesamtumfang bleibt etwa gleich (die Aufteilung kostet Kopfzeilen), die Handler sind aber nach Thema
     auffindbar und ohne Wiederholungen.
-- 🟡 Schritt 4: Vitest für Planer und Graph; Netz-Inspektor in den Vite-Build (keine Kopie der Grundkarte).
+- ✅ **Schritt 4 – Tests und Inspektor:**
+  - Vitest (`npm test` im Frontend): kleines Testnetz (`testnet.ts`: freie Strecke mit Abstellgleis,
+    Bahnhofsbereich mit zwei Bahnsteiggleisen, Gleisende) und 16 Tests für Graph (Übergänge, Wenden,
+    Kosten der Nebengleise, Ein-/Ausfahrt, Wege und Halte im Bereich) und Planer (Weichenwahl, Halt- und
+    Gleiswahl, „Gleis egal“, Wenden, Rückgängig, Neuplanen ab Position, Laden eines Zuglaufs).
+  - Netz-Inspektor als zweite Seite im Vite-Build (`/play/inspector/`, TypeScript): nutzt Grundkarte,
+    `esc` und MapLibre des Spiels – die Kopie `basemap.js` und MapLibre vom CDN entfallen. Die alte Adresse
+    `/inspector/` leitet weiter. Seine Farben bleiben bewusst kräftiger als im Spiel (Diagnosewerkzeug).
 
 ## 12. Fahrplan der Entwicklung
 

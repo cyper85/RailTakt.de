@@ -23,6 +23,8 @@ BBOX=9.59,50.02,12.94,51.83
 echo "==> Filtere Bahnobjekte aus $IN"
 osmium tags-filter "$IN" \
   nwr/railway=rail,light_rail,tram,narrow_gauge,funicular \
+  w/railway=disused,abandoned,construction,preserved \
+  w/disused:railway w/abandoned:railway w/construction:railway \
   n/railway=switch,railway_crossing,buffer_stop,signal,stop,tram_stop,halt,station \
   nwr/railway=station,halt,platform \
   nwr/public_transport=stop_position,platform,station \
