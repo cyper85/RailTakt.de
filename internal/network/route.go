@@ -40,6 +40,20 @@ type Route struct {
 	Holds    []Hold `json:"holds,omitempty"`
 }
 
+// remap: derselbe Zuglauf mit anderen Schritten (z. B. über ein anderes Gleis); alle Positionsangaben –
+// Halte, beliebiges Gleis, Durchfahrten, Betriebshalte – rechnet f um. Neue Positionsfelder hier ergänzen.
+func (r Route) remap(steps []Step, f func(pos int) int) Route {
+	conv := func(list []int) []int {
+		var out []int
+		for _, h := range list {
+			out = append(out, f(h))
+		}
+		return out
+	}
+	return Route{Steps: steps, Halts: conv(r.Halts), AnyTrack: conv(r.AnyTrack), AnyPass: conv(r.AnyPass),
+		OpHalts: conv(r.OpHalts), Holds: r.Holds}
+}
+
 // Hold: planmäßige Wartezeit am Halt Nummer K (Index in Halts, nicht Start und Ziel).
 type Hold struct {
 	K int     `json:"k"`

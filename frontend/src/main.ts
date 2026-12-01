@@ -4,26 +4,29 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 
 import * as api from './api';
-import type { LedgerEntry, Me, Preset, Quote, SavedRoute, StationInfo, UnitType, Vehicle } from './api';
-import { Graph, type LngLat, type Step, type StopInfo } from './graph';
-import { directional, LiveTrains, placeUnits } from './live';
+import type { LedgerEntry, Me, Quote, SavedRoute, StationInfo, UnitType, Vehicle } from './api';
+import { Graph, type LngLat, type Step } from './graph';
+import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
 import { openTimetable } from './timetable';
 import { infraHTML, newsHTML } from './infra';
+import { dialogHead, duration, esc, eur, km, num } from './format';
+import { OWN } from './colors';
+import { delegate, on, onEvent, stopAt } from './actions';
+import { app } from './app';
+import { opHaltCoord, type RouteEdit, routeEditHTML, toggleOpHaltAt } from './route-edit';
+import { addLayers } from './map-layers';
+import { bindFlowButton, freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
+import {
+  applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, goods, MODE_LABEL, powerInfo, presetFits, presetPrice,
+  presets, presetUnlocked, setCatalog, specHTML, stripHTML, trainDir, units, unitURL,
+} from './catalog-ui';
 
 // Farben der Planer-Optionen: rot, blau, grün, orange, violett, türkis, rosa, senf, braun, hellgrün.
 // Ab der 11. Option wiederholen sie sich gestrichelt (siehe optionStyle).
 const OPTION_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#ea580c', '#7c3aed', '#0891b2', '#f472b6', '#ca8a04', '#92400e', '#84cc16'];
-const RAILWAY_COLORS: Record<string, string> = {
-  rail: '#4b5563',
-  light_rail: '#7c3aed',
-  tram: '#f87171',
-  narrow_gauge: '#b45309',
-  funicular: '#0f766e', // Standseilbahn (gestrichelt, nicht befahrbar)
-};
-const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur' };
 
 type Tab = 'fleet' | 'bases' | 'routes' | 'takt' | 'stats' | 'account';
 
@@ -38,20 +41,7 @@ const buyChoice = new Map<number, string>();
 const baseOpen = new Map<number, boolean>();
 /** Zuglauf im Bearbeitenfenster: Name und Halt-Positionen (Entwurf bis zum Speichern). */
 // ops: Betriebshalte (Positionen) – auf der Karte am Fahrweg gesetzt (Achteck)
-let routeEdit: { id: number; name: string; halts: Set<number>; ops: Set<number> } | null = null;
-let units: UnitType[] = [];
-let presets: Preset[] = [];
-const catalog = new Map<string, UnitType>();
-const goods = new Map<string, api.Good>();
-// Warenfilter der Karte: Versender (grün) und Empfänger (pink – blau sind die eigenen Züge) hervorheben
-let freightList: api.FreightCustomer[] = [];
-let freightGood: string | null = (() => {
-  try {
-    return localStorage.getItem('trainsim.freightGood');
-  } catch {
-    return null;
-  }
-})();
+let routeEdit: RouteEdit | null = null;
 // Zug im Umbau (vehicleId) bzw. neuer Zug im Editor an einer Basis (baseId, vehicleId = 0)
 let editing: { vehicleId: number; units: string[]; baseId?: number } | null = null;
 let myPresets: api.PlayerPreset[] | null = null; // eigene Schnellauswahl (null = neu laden)
@@ -203,7 +193,7 @@ function renderDialogContent() {
   }
   if (tab === 'routes' && me && routeEdit) {
     dialog.hidden = false;
-    dialog.innerHTML = routeEditHTML();
+    dialog.innerHTML = routeEditHTML(routeEdit, saved.find((s) => s.id === routeEdit!.id));
     return;
   }
   const v = tab === 'fleet' && me ? me.vehicles.find((x) => x.id === detailVehicle) : undefined;
@@ -225,8 +215,7 @@ function openAccount(open: boolean) {
 }
 
 function accountPageHTML(): string {
-  const head = `<div class="dialog-head"><div><b>Nutzerkonto</b></div>
-      <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
+  const head = dialogHead('Nutzerkonto');
   if (!account) {
     void api.loadAccount().then((a) => {
       account = a;
@@ -275,6 +264,7 @@ const map = new maplibregl.Map({
   // Hintergrundkarte kommt nach dem Laden dazu (basemap.ts), darüber die Spielebenen
   style: { version: 8, sources: {}, layers: [] },
 });
+Object.assign(app, { map, goods, setData, fitTo, render, unlocked: (id?: string) => unlocked(id) });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 
@@ -283,13 +273,13 @@ map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve))])
   .then(async () => {
     await addBasemap(map);
-    addLayers();
+    setupMap();
+    registerActions();
+    delegate(content);
+    delegate(dialog);
     const cat = await api.loadUnits();
-    units = cat.units;
-    presets = cat.presets;
+    setCatalog(cat);
     resaleShare = cat.resale_share ?? resaleShare;
-    for (const u of units) catalog.set(u.id, u);
-    for (const g of cat.goods ?? []) goods.set(g.id, g);
     await loadUnitImages();
     if (api.storedPlayerId() !== null) await refreshMe().catch(() => api.setPlayer(null));
     await refreshRuns();
@@ -308,7 +298,7 @@ Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve)
 
 async function loadNetworkData() {
   const net = await api.loadNetwork();
-  graph = new Graph(net.stops, net.graph);
+  graph = app.graph = new Graph(net.stops, net.graph);
   planner = new Planner(graph);
   live = new LiveTrains(graph);
 }
@@ -351,9 +341,8 @@ async function refreshRuns() {
   // Geometrie der fahrenden Züge vorher laden (der Zug fährt die echte Linie, nicht die Gerade)
   await graph.ensureGeometry(res.runs.flatMap((r) => r.route.steps));
   live.update(res.runs, res.server_time, res.game_speed);
-  if (freight) freightList = freight;
   if (freight && overlay) {
-    renderFreightFilter();
+    setFreightList(freight);
     setData(
       'freight-nodes',
       !unlocked('freight')
@@ -479,170 +468,15 @@ async function poll() {
   }
 }
 
-function addLayers() {
-  const fc = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features });
+/** Kartenebenen anlegen, Zug-Overlay und Warenfilter dazu, Ereignisse binden. */
+function setupMap() {
+  addLayers(map, graph.version);
+  // Fahrende Züge: eigene Zeichenfläche über der Karte (siehe overlay.ts)
+  overlay = app.overlay = new TrainOverlay(map, live, catalog, unitImages, () => me?.player.id, followStep);
 
-  // Kartennetz als Vektorkacheln vom Server (Ebenen „paths“ und „stops“): Die Karte lädt nur, was
-  // sichtbar ist (vorher das ganze Netz als GeoJSON – MapLibre hielt dafür viel Speicher).
-  map.addSource('network', {
-    type: 'vector',
-    tiles: [`${location.origin}/api/tiles/${encodeURIComponent(graph.version)}/{z}/{x}/{y}`],
-    maxzoom: 14,
-  });
-  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes', 'op-halts', 'freight-filter', 'freight-flows', 'freight-flow-pts']) {
-    map.addSource(id, { type: 'geojson', data: fc([]) });
-  }
-
-  const railColor = ['match', ['get', 'railway'], ...Object.entries(RAILWAY_COLORS).flat(), '#000'] as any;
-  map.addLayer({
-    id: 'net-service', type: 'line', source: 'network', 'source-layer': 'paths',
-    filter: ['all', ['!=', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular']],
-    paint: { 'line-color': railColor, 'line-opacity': 0.35, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.5, 16, 2] },
-  });
-  map.addLayer({
-    id: 'net-main', type: 'line', source: 'network', 'source-layer': 'paths',
-    filter: ['all', ['==', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular']],
-    paint: { 'line-color': railColor, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 3] },
-  });
-  // Standseilbahn (z. B. Oberweißbacher Bergbahn): gestrichelt – Züge fahren dort nicht, sie verbindet
-  // aber Tal- und Bergstation für Fahrgäste und Güterwagen.
-  map.addLayer({
-    id: 'net-funicular', type: 'line', source: 'network', 'source-layer': 'paths', filter: ['==', ['get', 'railway'], 'funicular'],
-    paint: {
-      'line-color': RAILWAY_COLORS.funicular, 'line-opacity': 0.9, 'line-dasharray': [2, 1.2],
-      'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.5, 16, 4],
-    },
-  });
-  map.addLayer({
-    id: 'saved', type: 'line', source: 'saved', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#9333ea', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 8], 'line-opacity': 0.75 },
-  });
-  map.addLayer({
-    id: 'candidates', type: 'line', source: 'candidates', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: {
-      'line-color': ['get', 'color'],
-      'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 10, 6],
-      'line-opacity': 0.85,
-    },
-  });
-  // Hervorgehobene Option noch einmal obendrauf – sonst liegt sie u. U. unter anderen Optionen,
-  // die dasselbe Gleis nutzen (z. B. in einer Schleife).
-  map.addLayer({
-    id: 'candidates-top', type: 'line', source: 'candidates', filter: ['==', ['get', 'option'], -1],
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': ['get', 'color'], 'line-width': 10, 'line-opacity': 1 },
-  });
-  // Ab der 11. Option wiederholen sich die Farben – diese Optionen sind gestrichelt (weiße Lücken
-  // über der Farbe). Die Strichelung lässt sich nicht je Feature steuern, deshalb eine eigene Ebene.
-  const dash = { 'line-color': '#ffffff', 'line-width': 3, 'line-dasharray': [1.2, 1.2] };
-  map.addLayer(
-    {
-      id: 'candidates-dash', type: 'line', source: 'candidates', filter: ['==', ['get', 'dashed'], true],
-      layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: dash,
-    },
-    'candidates-top', // unter der hervorgehobenen Option
-  );
-  map.addLayer({
-    id: 'candidates-top-dash', type: 'line', source: 'candidates', filter: ['==', ['get', 'option'], -1],
-    layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: dash,
-  });
+  map.addControl(new FreightFilterControl(), 'top-right');
   map.on('mousemove', 'candidates', (e) => highlightOption(e.features?.[0]?.properties?.option ?? null));
   map.on('mouseleave', 'candidates', () => highlightOption(null));
-  map.addLayer({
-    // Bereits gewählter Weg: dunkel und schmaler als die Optionen – keine Optionsfarbe, damit man
-    // bei Rundläufen (der Weg liegt neben/unter den Optionen) die Vorschläge gut erkennt.
-    id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#0f172a', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 16, 4] },
-  }, 'candidates'); // unter den Optionen
-  // Ladestellen der Güterkunden: braune Quadrate-Optik (kräftiger Rand), etwas später sichtbar
-  map.addLayer({
-    id: 'freight-stops', type: 'circle', source: 'network', 'source-layer': 'stops', minzoom: 11, filter: ['==', ['get', 'freight'], true],
-    paint: {
-      'circle-color': '#fde68a', 'circle-stroke-color': '#92400e', 'circle-stroke-width': 2,
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3, 16, 7],
-    },
-  });
-  // Übergabepunkte (violett), Umschlagplätze (türkis) und Umladestellen zwischen Spurweiten (braun) – schon von weitem sichtbar
-  map.addLayer({
-    id: 'freight-nodes', type: 'circle', source: 'freight-nodes', minzoom: 6,
-    paint: {
-      'circle-color': ['match', ['get', 'kind'], 'gateway', '#7c3aed', 'transfer', '#b45309', '#0d9488'],
-      'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4, 14, 10],
-    },
-  });
-  map.addLayer({
-    id: 'stops', type: 'circle', source: 'network', 'source-layer': 'stops', minzoom: 10, filter: ['!=', ['get', 'freight'], true],
-    paint: {
-      'circle-color': '#fff', 'circle-stroke-color': '#111827', 'circle-stroke-width': 1.5,
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 6],
-    },
-  });
-  // Eigene Basen: orange, größer und schon bei kleinem Maßstab sichtbar.
-  map.addLayer({
-    id: 'base-stops', type: 'circle', source: 'base-stops', minzoom: 7,
-    paint: {
-      'circle-color': '#f59e0b', 'circle-stroke-color': '#7c2d12', 'circle-stroke-width': 2,
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 5, 12, 6, 16, 9],
-    },
-  });
-  map.addLayer({
-    id: 'zone-halts', type: 'circle', source: 'zone-halts',
-    paint: {
-      'circle-color': '#fff', 'circle-stroke-color': '#16a34a', 'circle-stroke-width': 3,
-      'circle-radius': ['case', ['boolean', ['feature-state', 'hover'], false], 10, 7],
-    },
-  });
-  map.addLayer({
-    id: 'halts', type: 'circle', source: 'halts',
-    paint: { 'circle-color': '#1d4ed8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2, 'circle-radius': 7 },
-  });
-  map.addLayer({
-    id: 'tip', type: 'circle', source: 'tip',
-    paint: { 'circle-color': '#fbbf24', 'circle-stroke-color': '#111827', 'circle-stroke-width': 2, 'circle-radius': 8 },
-  });
-  // Fahrende Züge: eigene Zeichenfläche über der Karte (siehe overlay.ts)
-  overlay = new TrainOverlay(map, live, catalog, unitImages, () => me?.player.id, followStep);
-
-  // Betriebshalte: rotes Achteck wie ein Stoppschild
-  map.addImage('op-halt', octagonImage(), { pixelRatio: 2 });
-  map.addLayer({
-    id: 'op-halts', type: 'symbol', source: 'op-halts',
-    layout: { 'icon-image': 'op-halt', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
-  });
-  // Warenfilter: Versender und Empfänger der gewählten Ware (über den übrigen Güterkunden)
-  map.addLayer({
-    id: 'freight-filter', type: 'circle', source: 'freight-filter', minzoom: 6,
-    paint: {
-      'circle-color': ['match', ['get', 'role'], 'recv', '#db2777', '#16a34a'],
-      'circle-stroke-color': ['match', ['get', 'role'], 'both', '#db2777', '#111827'],
-      'circle-stroke-width': ['match', ['get', 'role'], 'both', 3, 1.5],
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 5, 11, 7, 16, 10],
-    },
-  });
-  map.addControl(new FreightFilterControl(), 'top-right');
-  // Güterströme eines Kunden: Luftlinien zu Abnehmern (grün) und von Lieferanten (pink), über Umlade- und
-  // Umschlagstellen; bediente Relationen durchgezogen, unbediente gestrichelt; Breite nach Angebot.
-  const flowColor = ['match', ['get', 'dir'], 'in', '#db2777', '#16a34a'] as any;
-  const flowWidth = ['interpolate', ['linear'], ['get', 'per_day'], 0, 1.5, 10, 3, 50, 6] as any;
-  map.addLayer({
-    id: 'freight-flows', type: 'line', source: 'freight-flows', filter: ['==', ['get', 'served'], true],
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': flowColor, 'line-width': flowWidth, 'line-opacity': 0.85 },
-  });
-  map.addLayer({
-    id: 'freight-flows-open', type: 'line', source: 'freight-flows', filter: ['==', ['get', 'served'], false],
-    layout: { 'line-join': 'round' },
-    paint: { 'line-color': flowColor, 'line-width': flowWidth, 'line-opacity': 0.75, 'line-dasharray': [2, 1.5] },
-  });
-  map.addLayer({
-    id: 'freight-flow-pts', type: 'circle', source: 'freight-flow-pts',
-    paint: {
-      'circle-color': ['match', ['get', 'kind'], 'self', '#111827', 'transfer', '#b45309', 'hub', '#0d9488', 'gateway', '#7c3aed', 'out', '#16a34a', 'in', '#db2777', '#6b7280'],
-      'circle-radius': ['match', ['get', 'kind'], 'self', 8, 'transfer', 6, 'hub', 6, 5],
-      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
-    },
-  });
   map.on('click', onMapClick);
   for (const id of ['stops', 'freight-stops', 'candidates', 'zone-halts']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
@@ -657,192 +491,6 @@ function addLayers() {
   });
 }
 
-/**
- * Warenfilter: Ist eine Ware gewählt, werden ihre Versender grün, Empfänger pink (beides: grün mit pinkem
- * Rand) markiert, die übrigen Güterkunden blass; die Etiketten zeigen die wartenden Wagen dieser Ware.
- */
-function renderFreightFilter() {
-  const on = unlocked('freight');
-  const good = on ? freightGood : null;
-  const roleOf = (c: api.FreightCustomer) => {
-    const send = c.produces.includes(good!);
-    const recv = c.consumes.includes(good!);
-    return send && recv ? 'both' : send ? 'send' : recv ? 'recv' : null;
-  };
-  setData(
-    'freight-filter',
-    good
-      ? freightList.flatMap((c) => {
-          const role = roleOf(c);
-          return role ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { role } }] : [];
-        })
-      : [],
-  );
-  if (map.getLayer('freight-stops')) {
-    map.setPaintProperty('freight-stops', 'circle-opacity', good ? 0.25 : 1);
-    map.setPaintProperty('freight-stops', 'circle-stroke-opacity', good ? 0.25 : 1);
-  }
-  if (overlay) {
-    overlay.freight = !on
-      ? []
-      : good
-        ? freightList.filter((c) => (c.waiting_goods?.[good] ?? 0) >= 1).map((c) => ({ coord: [c.lon, c.lat] as LngLat, n: c.waiting_goods![good] }))
-        : freightList.filter((c) => c.waiting >= 1).map((c) => ({ coord: [c.lon, c.lat] as LngLat, n: c.waiting }));
-    map.triggerRepaint();
-  }
-  freightControl?.update();
-}
-
-let freightControl: FreightFilterControl | null = null;
-
-/** Auswahl „Ware“ oben rechts auf der Karte (nur mit freigeschaltetem Güterverkehr). */
-class FreightFilterControl implements maplibregl.IControl {
-  private el = document.createElement('div');
-  onAdd(): HTMLElement {
-    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group freight-filter';
-    freightControl = this;
-    this.update();
-    return this.el;
-  }
-  onRemove() {
-    this.el.remove();
-    freightControl = null;
-  }
-  update() {
-    const show = unlocked('freight') && goods.size > 0;
-    this.el.hidden = !show;
-    if (!show) return;
-    const list = [...goods.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    this.el.innerHTML = `<label title="Versender (grün) und Empfänger (pink) einer Ware auf der Karte zeigen">Ware
-      <select data-freight-good><option value="">– alle Güterkunden –</option>${list
-        .map((g) => `<option value="${esc(g.id)}" ${g.id === freightGood ? 'selected' : ''}>${esc(g.name)}</option>`)
-        .join('')}</select></label>
-      ${freightGood ? '<div class="legend"><span class="dot send"></span>versendet <span class="dot recv"></span>empfängt <span class="dot both"></span>beides</div>' : ''}`;
-    this.el.querySelector<HTMLSelectElement>('[data-freight-good]')!.addEventListener('change', (ev) => {
-      freightGood = (ev.target as HTMLSelectElement).value || null;
-      try {
-        if (freightGood) localStorage.setItem('trainsim.freightGood', freightGood);
-        else localStorage.removeItem('trainsim.freightGood');
-      } catch {
-        /* ohne Speicher: nur für diese Sitzung */
-      }
-      renderFreightFilter();
-    });
-  }
-}
-
-/** Achteck in Rot mit weißem Rand (angelehnt an das Stoppschild) als Kartensymbol. */
-function octagonImage(): ImageData {
-  const size = 36;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d')!;
-  const r = size / 2 - 2;
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const a = Math.PI / 8 + (i * Math.PI) / 4;
-    const x = size / 2 + r * Math.cos(a);
-    const y = size / 2 + r * Math.sin(a);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = '#dc2626';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#ffffff';
-  ctx.stroke();
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(size / 2 - 8, size / 2 - 2.5, 16, 5); // Balken: „Halt“
-  return ctx.getImageData(0, 0, size, size);
-}
-
-/** Position im gespeicherten Fahrweg → Knoten (0 = Start). */
-function routeNode(steps: Step[], pos: number): number {
-  return pos === 0 ? graph.entry(steps[0]) : graph.exit(steps[pos - 1]);
-}
-
-/** Abstand eines Bildschirmpunkts zu einer Linie (Pixel). */
-function pxToLine(pt: { x: number; y: number }, line: LngLat[]): number {
-  let best = Infinity;
-  const ps = line.map((c) => map.project(c as [number, number]));
-  for (let i = 1; i < ps.length; i++) {
-    const a = ps[i - 1];
-    const b = ps[i];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len2 = dx * dx + dy * dy;
-    const t = len2 ? Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2)) : 0;
-    best = Math.min(best, Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy)));
-  }
-  return best;
-}
-
-/** Wo das Achteck eines Betriebshalts an Position pos steht: Mitte des Gleisstücks davor (der Zug hält
- *  dort vor dem Knoten, meist der Ausfahrweiche des Überholgleises). */
-function opHaltCoord(steps: Step[], pos: number): LngLat {
-  const line = graph.line([steps[pos - 1]]);
-  return pointAlong(line, 0.5);
-}
-
-/** Punkt bei Anteil f der Länge einer Linie. */
-function pointAlong(line: LngLat[], f: number): LngLat {
-  const seg: number[] = [];
-  let total = 0;
-  for (let i = 1; i < line.length; i++) {
-    const k = Math.cos((line[i][1] * Math.PI) / 180);
-    const d = Math.hypot((line[i][0] - line[i - 1][0]) * k, line[i][1] - line[i - 1][1]);
-    seg.push(d);
-    total += d;
-  }
-  let rest = total * f;
-  for (let i = 1; i < line.length; i++) {
-    if (seg[i - 1] >= rest && seg[i - 1] > 0) {
-      const t = rest / seg[i - 1];
-      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
-    }
-    rest -= seg[i - 1];
-  }
-  return line[line.length - 1];
-}
-
-/**
- * Bearbeiten eines Zuglaufs: Klick auf den Fahrweg in einem Bahnhofsbereich setzt dort einen
- * Betriebshalt (bzw. entfernt ihn). Getroffen wird das Gleisstück des Fahrwegs (z. B. das Überholgleis);
- * der Halt liegt an seinem Ende – der Zug hält davor, die Weiche bleibt frei. Nicht am Start oder Ziel.
- * true = Klick verarbeitet.
- */
-function toggleOpHaltAt(e: MapMouseEvent): boolean {
-  const ed = routeEdit;
-  const r = ed ? saved.find((s) => s.id === ed.id) : undefined;
-  if (!ed || !r || r.status !== 'ok' || !r.route.steps.length) return false;
-  const steps = r.route.steps;
-  let best = -1;
-  let bestPx = 14;
-  for (let pos = 1; pos < steps.length; pos++) {
-    const node = routeNode(steps, pos);
-    const zone = graph.zoneOf(node);
-    // Gleisstück im Bereich (oder in den Bereich hinein), an dessen Ende der Halt läge
-    if (!zone || !(zone.paths.has(steps[pos - 1].path) || zone.nodes.has(graph.entry(steps[pos - 1])))) continue;
-    const px = pxToLine(e.point, graph.line([steps[pos - 1]]));
-    if (px < bestPx) {
-      best = pos;
-      bestPx = px;
-    }
-  }
-  if (best < 0) return false;
-  if (ed.ops.has(best)) ed.ops.delete(best);
-  else {
-    // je Durchfahrt eines Bereichs nur ein Halt: andere Betriebshalte im selben Bereich ersetzen
-    const zone = graph.zoneOf(routeNode(steps, best))!;
-    for (const o of [...ed.ops]) if (graph.zoneOf(routeNode(steps, o))?.id === zone.id) ed.ops.delete(o);
-    ed.ops.add(best);
-    ed.halts.delete(best);
-  }
-  render();
-  return true;
-}
-
 // ── Interaktion auf der Karte ────────────────────────────────────────────────
 
 function onMapClick(e: MapMouseEvent) {
@@ -853,7 +501,10 @@ function onMapClick(e: MapMouseEvent) {
   ];
   const train = overlay.hitTest(e.point.x, e.point.y);
   if (train !== null) return showTrainPopup(train, e.lngLat);
-  if (tab === 'routes' && routeEdit && !planner.started && toggleOpHaltAt(e)) return;
+  if (tab === 'routes' && routeEdit && !planner.started) {
+    const ed = routeEdit;
+    if (toggleOpHaltAt(ed, saved.find((s) => s.id === ed.id), e.point)) return render();
+  }
 
   if (pickingBase || tab !== 'routes' || !me) {
     // Außerhalb der Planung: Bahnhofsinfo (Größe, Wartende, Preis einer Basis) bzw. Güterkunde
@@ -908,30 +559,6 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
 
 const SIZE_LABEL = ['', 'sehr groß', 'groß', 'größer', 'mittel', 'kleiner', 'klein', 'sehr klein'];
 
-/** Güterkunde: was er versendet (Chargen je Ziel) und was er empfängt. */
-function freightPopupHTML(f: api.FreightInfo): string {
-  const names = (ids: string[]) => ids.map((id) => esc(goods.get(id)?.name ?? id)).join(', ');
-  const offers = f.offers.length
-    ? `<table class="offers"><tr><th>Ware → Ziel</th><th title="wartende Wagenladungen">wartet</th><th title="Angebot je Spieltag (Obergrenze)">je Tag</th><th title="Fracht je Wagen">€/Wg</th></tr>
-        ${f.offers
-          .map(
-            (o) => `<tr><td>${esc(o.good_name)} → ${esc(o.to_name)} <span class="muted">${o.km} km, ${esc(api.CARGO_LABEL[o.cargo] ?? o.cargo)}</span></td>
-              <td><b>${Math.floor(o.wagons)}</b></td><td>${o.transfer ? '<span class="muted" title="umgeschlagen – wartet hier auf die Weiterfahrt">↻</span>' : `${o.per_day.toFixed(1)} <span class="muted">(${o.max.toFixed(1)})</span>`}</td><td>${num(o.pay)}</td></tr>`,
-          )
-          .join('')}</table>
-       <div class="muted">Wagenladungen verfallen nach etwa einem Spieltag. Wer eine Relation regelmäßig bedient,
-         bekommt mehr angeboten – bis zur Obergrenze in Klammern.</div>`
-    : f.produces.length
-      ? '<div class="muted">Kein Empfänger für diese Ware in Reichweite.</div>'
-      : '';
-  const flows = f.produces.length || f.consumes.length
-    ? `<div class="row"><button class="link" data-flows="${esc(f.key)}">${flowKey === f.key ? 'Güterströme ausblenden' : '⇄ Güterströme zeigen'}</button></div>`
-    : '';
-  return `<div class="popup"><b>${esc(f.name)}</b> <span class="muted">${esc(f.label)}${f.category === 'uebergabe' || f.category === 'umschlag' ? '' : ' · Ladestelle'}</span><br>
-    ${f.produces.length ? `versendet: <b>${names(f.produces)}</b><br>` : ''}
-    ${f.consumes.length ? `empfängt: <b>${names(f.consumes)}</b><br>` : ''}
-    ${offers}${flows}</div>`;
-}
 
 /** Nachfragefaktoren einer Station: Takt-Versorgung, Anbindung und Bus-Zubringer (Bonus), Kapazität (Abzug). */
 /** Takt-Stufen je Verkehrsart (wie taktCurve im Server). */
@@ -1043,83 +670,6 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
   bindFlowButton(popup);
 }
 
-// ── Güterströme eines Kunden ─────────────────────────────────────────────────
-
-let flowKey: string | null = null; // Kunde, dessen Güterströme gerade gezeigt werden
-
-function bindFlowButton(popup: maplibregl.Popup) {
-  const btn = popup.getElement().querySelector<HTMLElement>('[data-flows]');
-  btn?.addEventListener('click', () => {
-    const key = btn.dataset.flows!;
-    popup.remove();
-    void showFlows(flowKey === key ? null : key);
-  });
-}
-
-/** Güterströme zeigen (key) bzw. ausblenden (null): Linien vom Versender über Umlade- und Umschlagstellen
- *  zum Empfänger, die beteiligten Punkte, und eine Übersicht im Kartenrand. */
-async function showFlows(key: string | null) {
-  flowKey = key;
-  if (!key) {
-    setData('freight-flows', []);
-    setData('freight-flow-pts', []);
-    flowPanel.hidden = true;
-    return;
-  }
-  let res: { out: api.Flow[]; in: api.Flow[] };
-  try {
-    res = await api.loadFlows(key);
-  } catch {
-    flowKey = null;
-    return;
-  }
-  const lines: GeoJSON.Feature[] = [];
-  const pts = new Map<string, GeoJSON.Feature>();
-  const point = (p: api.FlowPoint, kind: string) => {
-    if (!pts.has(p.key) || kind === 'self')
-      pts.set(p.key, { type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { kind, name: p.name } });
-  };
-  for (const [dir, list] of [['out', res.out], ['in', res.in]] as const) {
-    for (const f of list) {
-      const path = [f.from, ...(f.via ?? []), f.to];
-      lines.push({
-        type: 'Feature',
-        geometry: { type: 'LineString', coordinates: path.map((p) => [p.lon, p.lat]) },
-        properties: { dir, served: f.served, per_day: f.per_day },
-      });
-      const other = dir === 'out' ? f.to : f.from;
-      point(other, other.kind ?? dir);
-      for (const v of f.via ?? []) point(v, v.kind ?? 'hub');
-    }
-  }
-  const self = res.out[0]?.from ?? res.in[0]?.to;
-  if (self) point(self, 'self');
-  setData('freight-flows', lines);
-  setData('freight-flow-pts', [...pts.values()]);
-  const row = (f: api.Flow, dir: 'out' | 'in') => {
-    const other = dir === 'out' ? f.to : f.from;
-    const via = f.via?.length ? ` <span class="muted">über ${f.via.map((v) => esc(v.name)).join(', ')}</span>` : '';
-    return `<li class="${dir}"><span class="flow-mark ${f.served ? 'served' : ''}"></span>${esc(f.good_name)} ${dir === 'out' ? '→' : '←'} ${esc(other.name)}${via}
-      <span class="muted">· ${f.per_day.toFixed(1)}/Tag${f.waiting ? ` · ${f.waiting} wartet` : ''}${f.served ? ' · bedient' : ''}</span></li>`;
-  };
-  flowPanel.innerHTML = `<div class="dialog-head"><b>Güterströme ${esc(self?.name ?? '')}</b>
-      <button class="icon" data-flows-close title="Ausblenden">✕</button></div>
-    <p class="muted">Grün: versendet · Pink: empfängt · durchgezogen = bedient, gestrichelt = noch nicht · Breite = Angebot je Tag.
-      Braun = Umladestelle (Spurwechsel), türkis = Umschlagplatz mit wartender Ladung.</p>
-    <ul class="flow-list">${res.out.map((f) => row(f, 'out')).join('')}${res.in.map((f) => row(f, 'in')).join('')}</ul>`;
-  flowPanel.hidden = false;
-  flowPanel.querySelector('[data-flows-close]')?.addEventListener('click', () => void showFlows(null));
-  const all = [...pts.values()].map((p) => (p.geometry as GeoJSON.Point).coordinates as LngLat);
-  if (all.length > 1) fitTo(all);
-}
-
-const flowPanel = (() => {
-  const el = document.createElement('aside');
-  el.id = 'flows';
-  el.hidden = true;
-  document.body.appendChild(el);
-  return el;
-})();
 
 // ── Verfolgen-Kamera ─────────────────────────────────────────────────────────
 // Der verfolgte Zug bleibt in der Mitte des sichtbaren Bereichs (neben dem Panel),
@@ -1612,7 +1162,6 @@ function accountHTML(): string {
 
 /** Ist die Freischaltung vorhanden? (leer = braucht keine) */
 const unlocked = (id?: string) => !id || !!me?.progress.unlocked.includes(id);
-const presetUnlocked = (p: { units: string[] }) => p.units.every((id) => unlocked(catalog.get(id)?.unlock));
 
 function unlocksHTML(): string {
   if (!unlocks) {
@@ -1694,12 +1243,11 @@ function taktHTML(): string {
 function scheduleDialogHTML(): string {
   const m = me!;
   const s = typeof schedView === 'number' ? schedules?.find((x) => x.id === schedView) : undefined;
-  const close = '<button class="icon" data-dialog-close title="Schließen">✕</button>';
   if (schedView === 'new' || (s && schedEditing)) {
-    return `<div class="dialog-head"><div><b>${s ? `„${esc(s.name)}“ bearbeiten` : 'Neuer Umlauf'}</b></div>${close}</div>
+    return `${dialogHead(s ? `„${esc(s.name)}“ bearbeiten` : 'Neuer Umlauf')}
       ${scheduleFormHTML(s)}`;
   }
-  if (!s) return `<div class="dialog-head"><div><b>Umlauf</b></div>${close}</div><p class="muted">Nicht gefunden.</p>`;
+  if (!s) return `${dialogHead('Umlauf')}<p class="muted">Nicht gefunden.</p>`;
   const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? `Zuglauf ${id}`;
   const trains = s.vehicles
     .map((sv) => {
@@ -1711,8 +1259,7 @@ function scheduleDialogHTML(): string {
       return `<li><b>${esc(v.name)}</b><br><span class="muted">${where} · als Nächstes „${esc(next)}“</span></li>`;
     })
     .join('');
-  return `<div class="dialog-head"><div><b>${esc(s.name)}</b><br>
-      <span class="muted">alle ${s.interval_min} min ab Minute ${s.offset_min}${operatingText(s.hour_from, s.hour_to, s.days)}</span></div>${close}</div>
+  return `${dialogHead(esc(s.name), `alle ${s.interval_min} min ab Minute ${s.offset_min}${operatingText(s.hour_from, s.hour_to, s.days)}`)}
     <div>${s.active ? `nächste Abfahrt <b>${s.next >= 0 ? clockAt(s.next) : '–'}</b>` : '<span class="warn">angehalten</span>'}</div>
     <div class="row">
       ${unlocked('timetable') ? `<button data-sched-graph="${s.id}" title="Zeit-Weg-Diagramm: alle Züge auf der Strecke, planmäßige Wartezeiten">Bildfahrplan</button>` : ''}
@@ -1801,75 +1348,6 @@ function compatible(v: Vehicle, r: SavedRoute): boolean {
   return r.route.steps.every((s) => kinds.every((u) => u?.railways.includes(graph.path(s.path).railway)));
 }
 
-const unitURL = (image: string) => `${import.meta.env.BASE_URL}units/${image}.svg`;
-
-/**
- * Zug als Bildleiste (Draufsichten, maßstäblich) – wie auf der Karte: Die Spitze (erstes Fahrzeug) ist
- * rechts, jedes Bild zeigt mit seiner rechten Seite in Fahrtrichtung. Steuerwagen und Tender in der
- * hinteren Zughälfte sind gespiegelt (Führerstand außen). Vorher lag die Spitze links, und bei
- * Triebzügen zeigten die Führerstände nach innen.
- */
-function stripHTML(ids: string[], editable = false, scale = 3): string {
-  const units = ids.map((id) => catalog.get(id));
-  const parts: string[] = [];
-  for (let i = units.length - 1; i >= 0; i--) {
-    const u = units[i];
-    if (!u) continue;
-    // Teile eines Gelenkwagens ohne Abstand: Links steht jetzt das nachfolgende Teil
-    const next = units[i + 1];
-    const joined = next && (next.part === 'mitte' || next.part === 'ende') ? 'margin-right:-2px;' : '';
-    const flip = !u.part && directional(u) && i > 0 && i >= units.length / 2 ? 'transform:scaleX(-1);' : '';
-    const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="${editable ? '' : joined}${flip}width:${(u.length_m * scale).toFixed(0)}px">`;
-    if (!editable) {
-      parts.push(img);
-      continue;
-    }
-    parts.push(`<span class="unit" style="${joined}">${img}<span class="unit-tools">
-          <button class="icon" data-unit-move="${i}:1" title="nach hinten">◀</button>
-          <button class="icon" data-unit-move="${i}:-1" title="nach vorne">▶</button>
-          <button class="icon" data-unit-remove="${i}" title="abhängen">✕</button></span></span>`);
-  }
-  return `<div class="strip" title="Fahrtrichtung →">${parts.join('')}</div>`;
-}
-
-/** Kennzahlen eines Zuges – im Editor aus dem Katalog gerechnet, sonst vom Server. */
-function specHTML(ids: string[]): string {
-  const us = ids.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
-  if (!us.length) return '';
-  const length = us.reduce((s, u) => s + u.length_m, 0);
-  const vmax = Math.min(...us.map((u) => u.vmax_kmh));
-  const seats = us.reduce((s, u) => s + (u.seats ?? 0), 0);
-  const standing = us.reduce((s, u) => s + (u.standing ?? 0), 0);
-  const price = us.reduce((s, u) => s + u.price, 0);
-  const power = us.reduce((s, u) => s + (u.power_kw ?? 0), 0);
-  const mass = us.reduce((s, u) => s + u.mass_t, 0);
-  const powered = us.filter((u) => u.kind === 'loco' || u.kind === 'mu');
-  const electric = powered.length > 0 && powered.every((u) => u.traction === 'electric');
-  const battery = powered.length > 0 && powered.every((u) => u.traction === 'electric' || u.traction === 'battery') && !electric;
-  const range = Math.min(...powered.filter((u) => u.traction === 'battery').map((u) => u.battery_km ?? 0));
-  const d = trainDir(us);
-  const facts = [
-    `${length.toFixed(0)} m`,
-    `${vmax} km/h`,
-    `${(power / mass).toFixed(1)} kW/t`,
-    seats ? `${seats} Sitz-${standing ? ` + ${standing} Steh` : ''}plätze` : '',
-    cargoFacts(us),
-    `Neupreis ${eur(price * 100)}`,
-    electric ? 'braucht Fahrdraht' : '',
-    battery ? `Akku: höchstens ${range} km am Stück ohne Fahrdraht` : '',
-    powered.some((u) => u.traction === 'dual') ? 'Zweikraft: fährt auch ohne Fahrdraht' : '',
-    powered.length && powered.every((u) => u.systems?.includes(';')) ? 'Zweisystem: Straßenbahn- und Bahnstrom' : '',
-    powered.length ? '' : '⚠ ohne Antrieb',
-  ].filter(Boolean);
-  const hint =
-    d.key === 'both'
-      ? 'Führerstand an beiden Zugenden – wendet überall, wo das Gleis es erlaubt'
-      : us[0].mode === 'tram'
-        ? 'Kein Führerstand am Zugende – wendet nur in Wendeschleifen (oder hinten einen Zweirichtungswagen anhängen)'
-        : 'Ohne Führerstand am Zugende: wenden durch Umsetzen der Lok (nur im Bahnhofsbereich) oder geschoben als Rangierfahrt – höchstens 25 km/h und 3 km, nur auf Nebengleisen und in Bahnhöfen (z. B. in ein Anschlussgleis)';
-  return `<div class="spec">${dirBadge(d.key, d.label, hint)} ${powerBadge(us)} <span class="muted">${facts.join(' · ')}</span></div>`;
-}
-
 /** Zugliste: eine kompakte Zeile je Zug (feste Höhe, Werte ändern sich nur im Text).
  *  Ein Klick öffnet die Detailansicht im eigenen Fenster. */
 function fleetHTML(): string {
@@ -1920,8 +1398,7 @@ function motionText(run: api.Run): string {
 /** Detailansicht eines Zuges (im eigenen Fenster). */
 function vehicleDetailHTML(v: Vehicle): string {
   const run = live.runs.find((r) => r.vehicle_id === v.id);
-  const head = `<div class="dialog-head"><div><b>${esc(v.name)}</b><br><span class="muted">${esc(v.spec?.summary ?? '')}</span></div>
-      <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
+  const head = dialogHead(esc(v.name), esc(v.spec?.summary ?? ''));
   if (!v.place) {
     return `${head}${stripHTML(v.composition)}
       <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
@@ -2012,196 +1489,6 @@ function trainCheck(ids: string[]): string | null | 'loading' {
 
 // ── Fahrzeugkatalog im Editor: filterbare Liste statt Dropdown ─────────────────
 // Filter bleiben beim Neuzeichnen erhalten (und gelten für Umbau und Kauf gleichermaßen).
-const catFilter = { q: '', dir: '', maker: '', onlyOpen: false };
-const MAKERS = ['Gotha', 'Tatra', 'Stadler', 'Alstom', 'Bombardier', 'Siemens', 'Hitachi', 'Talgo', 'ÖBB'];
-const makerOf = (name: string) => MAKERS.find((m) => name.startsWith(m)) ?? MAKERS.find((m) => name.includes(m)) ?? 'Sonstige';
-
-/** Fahrtrichtung einer Einheit: both = Zweirichtung, one = Einrichtung, part = ohne Führerstand. */
-function unitDir(u: UnitType): { key: 'both' | 'one' | 'part'; label: string; title: string } {
-  if (u.kind === 'car') {
-    return { key: 'part', label: u.mode === 'tram' ? 'Beiwagen' : 'Wagen', title: 'ohne Führerstand und Antrieb' };
-  }
-  if (u.part === 'kopf') return { key: 'part', label: 'Kopfteil', title: 'vorderes Teil eines Gelenkfahrzeugs, mit Führerstand – dahinter Mittelteile und ein Endteil' };
-  if (u.part === 'mitte') return { key: 'part', label: 'Mittelteil', title: 'zwischen Kopf- und Endteil' };
-  if (u.part === 'ende') {
-    return u.cab_ends
-      ? { key: 'one', label: 'Endteil → Einrichtung', title: 'ohne Führerstand: mehr Sitzplätze, günstiger – das Fahrzeug wendet nur in Wendeschleifen' }
-      : { key: 'both', label: 'Endteil ↔ Zweirichtung', title: 'mit Führerstand: wendet überall, kostet aber Sitzplätze und mehr Geld' };
-  }
-  if (u.kind === 'control') return { key: 'both', label: 'Steuerwagen', title: 'Führerstand für den Wendezug' };
-  if (u.kind === 'loco') return { key: 'both', label: 'Lok', title: 'Führerstände an beiden Enden' };
-  if (u.cab_ends === 'none') return { key: 'part', label: 'Teil ohne Führerstand', title: 'z. B. hintere Hälfte eines Gelenkwagens' };
-  if (u.cab_ends === 'front') return { key: 'one', label: '→ Einrichtung', title: 'nur vorn ein Führerstand – wendet allein nur in Wendeschleifen' };
-  return { key: 'both', label: '↔ Zweirichtung', title: 'Führerstände an beiden Enden – wendet überall, wo das Gleis es erlaubt' };
-}
-
-/** Fahrtrichtung eines ganzen Zuges. */
-function trainDir(us: UnitType[]): { key: 'both' | 'one'; label: string } {
-  const cab = us.length > 0 && us[0].kind !== 'car' && us[0].cab_ends !== 'none' && us[us.length - 1].kind !== 'car' && !us[us.length - 1].cab_ends;
-  if (us[0]?.mode === 'tram') return cab ? { key: 'both', label: '↔ wendefähig' } : { key: 'one', label: '→ nur Wendeschleifen' };
-  return cab ? { key: 'both', label: '↔ Wendezug' } : { key: 'one', label: '→ Lok setzt um oder schiebt' };
-}
-
-const dirBadge = (key: string, label: string, title = '') =>
-  `<span class="badge dir-${key}" ${title ? `title="${esc(title)}"` : ''}>${esc(label)}</span>`;
-
-/**
- * Kleines Symbol: braucht der Zug (bzw. das Fahrzeug) Fahrdraht? ⚡ = nur unter Fahrdraht, 🔋 = Akku
- * (begrenzt ohne Fahrdraht), ⚡⛽ = Zweikraft, ⛽ = Diesel, ♨ = Dampf. Wagen ohne Antrieb: nichts.
- * Regel wie game.Train.OffWireKm: ein Diesel-/Dampf-/Zweikraftantrieb genügt für Strecken ohne Fahrdraht.
- */
-function powerBadge(us: UnitType[]): string {
-  const p = powerInfo(us);
-  return p ? `<span class="badge power" title="${esc(p.title)}">${p.icon}</span>` : '';
-}
-
-function powerInfo(us: UnitType[]): { icon: string; title: string } | null {
-  const powered = us.filter((u) => u.kind === 'loco' || u.kind === 'mu');
-  if (!powered.length) return null;
-  const tr = new Set(powered.map((u) => u.traction ?? ''));
-  const two = powered.every((u) => u.systems?.includes(';')) ? ' (Zweisystem: Straßenbahn- und Bahnstrom)' : '';
-  let icon: string, title: string;
-  if (tr.has('dual')) [icon, title] = ['⚡⛽', 'Zweikraft: unter Fahrdraht elektrisch, sonst Diesel – fährt überall'];
-  else if (tr.has('diesel') && tr.size === 1) [icon, title] = ['⛽', 'Diesel – braucht keinen Fahrdraht'];
-  else if (tr.has('steam') && tr.size === 1) [icon, title] = ['♨', 'Dampf – braucht keinen Fahrdraht'];
-  else if (tr.has('diesel') || tr.has('steam')) [icon, title] = ['⛽', 'mit Diesel- bzw. Dampfantrieb – braucht keinen Fahrdraht'];
-  else if (tr.has('battery')) {
-    const km = Math.min(...powered.filter((u) => u.traction === 'battery').map((u) => u.battery_km ?? 0));
-    [icon, title] = ['🔋', `Akku – höchstens ${km} km am Stück ohne Fahrdraht${two}`];
-  } else [icon, title] = ['⚡', `braucht Fahrdraht${two}`];
-  return { icon, title };
-}
-
-/** Antrieb in Worten (nur, wo er für die Strecke zählt: Zweikraft, Akku, Zweisystem, Stadtbahn). */
-function tractionFact(u: UnitType): string {
-  const parts: string[] = [];
-  if (u.traction === 'dual') parts.push('Zweikraft (Fahrdraht + Diesel)');
-  if (u.traction === 'battery') parts.push(`Akku${u.battery_km ? ` bis ${u.battery_km} km ohne Fahrdraht` : ''}`);
-  if (u.systems?.includes(';')) parts.push('Zweisystem (Straßenbahn- und Bahnstrom)');
-  if (u.mode === 'tram' && u.railways.includes('rail')) parts.push('auch auf Eisenbahngleisen');
-  return parts.join(', ');
-}
-
-function unitFacts(u: UnitType): string {
-  return [
-    `${u.length_m} m`,
-    `${u.vmax_kmh} km/h`,
-    tractionFact(u),
-    u.seats || u.standing ? `${u.seats ?? 0} + ${u.standing ?? 0} Plätze` : '',
-    u.cargo ? cargoFacts([u]) : '',
-    eur(u.price * 100),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
-/** Verkehrsart einer Basis, bei Schmalspur mit Spurklasse (Meterspur / 750 mm). */
-function baseModeLabel(b: api.Base): string {
-  const m = MODE_LABEL[b.mode] ?? b.mode;
-  if (b.mode !== 'narrow_gauge') return m;
-  const c = gaugeClass(b.gauge);
-  return c === 'meter' ? `${m} (Meterspur)` : c === 'schmal' ? `${m} (750 mm)` : m;
-}
-
-/** Spurklasse wie network.GaugeClass im Server: Regelspur (auch Breitspur), Meterspur, Schmalspur (750 mm), Feldbahn. */
-function gaugeClass(gauge: string | undefined): string {
-  const mm = parseInt((gauge ?? '').split(';')[0], 10);
-  if (!(mm > 0)) return '';
-  return mm >= 1350 ? 'regel' : mm >= 900 ? 'meter' : mm >= 700 ? 'schmal' : 'feld';
-}
-
-/** Passt ein Fahrzeug zur Spurweite (Basis bzw. Zug)? Ohne feste Spurweite passt es immer. */
-function fitsGauge(u: UnitType, gauge: string | undefined): boolean {
-  const a = gaugeClass(u.gauge), b = gaugeClass(gauge);
-  return !a || !b || a === b;
-}
-
-/** Passt eine Vorlage zu Verkehrsart und Spurweite? */
-function presetFits(p: { mode: string; units: string[] }, mode: string | undefined, gauge: string | undefined): boolean {
-  return p.mode === mode && p.units.every((id) => { const u = catalog.get(id); return !u || fitsGauge(u, gauge); });
-}
-
-/** Katalog: Vorlagen (fertige Züge) und einzelne Fahrzeuge, filterbar – gemeinsam für Umbau und Kauf. */
-function catalogHTML(mode: string | undefined, gauge?: string): string {
-  const list = units.filter((u) => u.mode === mode && fitsGauge(u, gauge));
-  const tpl = presets.filter((p) => presetFits(p, mode, gauge));
-  const makers = [...new Set([...list.map((u) => makerOf(u.name))])];
-  const unitRows = list
-    .map((u) => {
-      const d = unitDir(u);
-      const open = unlocked(u.unlock);
-      const w = Math.min(110, u.length_m * 3);
-      return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(u.name.toLowerCase())}" data-dir="${d.key}"
-          data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}">
-        <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="width:${w.toFixed(0)}px"></span>
-        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}
-          <br><span class="muted">${unitFacts(u)}</span></span>
-        <span class="cat-add">${open
-          ? `<button class="icon" data-add="front" data-add-id="${u.id}" title="vorne anhängen">◀ +</button>
-             <button class="icon" data-add="back" data-add-id="${u.id}" title="hinten anhängen">+ ▶</button>`
-          : '<span class="muted">gesperrt</span>'}</span>
-      </li>`;
-    })
-    .join('');
-  const tplRows = tpl
-    .map((p) => {
-      const us = p.units.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
-      if (!us.length) return '';
-      const d = trainDir(us);
-      const open = presetUnlocked(p);
-      const seats = us.reduce((s, u) => s + (u.seats ?? 0), 0);
-      const standing = us.reduce((s, u) => s + (u.standing ?? 0), 0);
-      const length = us.reduce((s, u) => s + u.length_m, 0);
-      return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(p.name.toLowerCase())}" data-dir="${d.key}"
-          data-maker="${makerOf(us[0].name)}" data-avail="${open ? 1 : 0}">
-        <span class="cat-img">${stripHTML(p.units, false, Math.min(3, 108 / length))}</span>
-        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)} ${powerBadge(us)}
-          <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${seats} + ${standing} Plätze · ` : ''}${eur(presetPrice(p))}</span></span>
-        <span class="cat-add">${open ? `<button data-preset-use="${p.id}">übernehmen</button>` : '<span class="muted">gesperrt</span>'}</span>
-      </li>`;
-    })
-    .join('');
-  const opt = (v: string, label: string, cur: string) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
-  return `<div class="catalog">
-      <div class="cat-filter">
-        <input type="search" data-cat-q placeholder="Suchen …" value="${esc(catFilter.q)}">
-        <select data-cat-dir>${opt('', 'alle Richtungen', catFilter.dir)}${opt('both', '↔ Zweirichtung', catFilter.dir)}${opt('one', '→ Einrichtung', catFilter.dir)}${opt('part', 'Wagen & Teile', catFilter.dir)}</select>
-        ${makers.length > 1 ? `<select data-cat-maker>${opt('', 'alle Hersteller', catFilter.maker)}${makers.map((m) => opt(m, m, catFilter.maker)).join('')}</select>` : ''}
-        <label class="muted"><input type="checkbox" data-cat-open ${catFilter.onlyOpen ? 'checked' : ''}> nur verfügbare</label>
-      </div>
-      <div class="cat-scroll" data-keep-scroll="catalog">
-        ${tplRows ? `<div class="cat-head">Vorlagen – ganzer Zug</div><ul class="cat-list">${tplRows}</ul>` : ''}
-        <div class="cat-head">Einzelne Fahrzeuge</div><ul class="cat-list">${unitRows}</ul>
-        <p class="muted cat-empty" hidden>Nichts gefunden – Filter anpassen.</p>
-      </div>
-    </div>`;
-}
-
-/** Filter auf die Katalogzeilen anwenden (ohne neu zu zeichnen – das Suchfeld behält den Fokus). */
-function applyCatalogFilter() {
-  const rows = dialog.querySelectorAll<HTMLElement>('[data-cat]');
-  const q = catFilter.q.trim().toLowerCase();
-  let shown = 0;
-  rows.forEach((el) => {
-    const ok =
-      (!q || el.dataset.search!.includes(q)) &&
-      (!catFilter.dir || el.dataset.dir === catFilter.dir) &&
-      (!catFilter.maker || el.dataset.maker === catFilter.maker) &&
-      (!catFilter.onlyOpen || el.dataset.avail === '1');
-    el.hidden = !ok;
-    if (ok) shown++;
-  });
-  dialog.querySelectorAll<HTMLElement>('.cat-list').forEach((ul) => {
-    const head = ul.previousElementSibling as HTMLElement | null;
-    const any = [...ul.children].some((li) => !(li as HTMLElement).hidden);
-    ul.hidden = !any;
-    if (head?.classList.contains('cat-head')) head.hidden = !any;
-  });
-  const empty = dialog.querySelector<HTMLElement>('.cat-empty');
-  if (empty) empty.hidden = shown > 0 || rows.length === 0;
-}
-
-/** „Als Schnellauswahl speichern“ für die Zusammenstellung im Editor. */
 function savePresetHTML(ok: boolean): string {
   return `<div class="row">
       <input data-preset-name placeholder="Name für die Schnellauswahl" maxlength="60">
@@ -2214,8 +1501,7 @@ function savePresetHTML(ok: boolean): string {
 function composeHTML(): string {
   const e = editing!;
   const b = me!.bases.find((x) => x.id === e.baseId);
-  const head = `<div class="dialog-head"><div><b>Zug zusammenstellen</b>${b ? `<br><span class="muted">Basis ${esc(b.station_name)} · ${esc(baseModeLabel(b))}</span>` : ''}</div>
-      <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
+  const head = dialogHead('Zug zusammenstellen', b && `Basis ${esc(b.station_name)} · ${esc(baseModeLabel(b))}`);
   if (!b) return `${head}<p class="muted">Basis nicht gefunden.</p>`;
   const ids = e.units;
   const check = trainCheck(ids);
@@ -2364,7 +1650,7 @@ function dispatchHTML(v: Vehicle): string {
           : q === 'loading' ? '<br><span class="muted">Gebühr wird berechnet …</span>' : '';
         const blocked = !!quote?.error || (!!quote && quote.fee.total > me!.player.money);
         return `<button class="option" data-go="${v.id}:${r.id}" ${blocked ? 'disabled' : ''}>
-          <span class="swatch" style="background:#1d4ed8"></span>
+          <span class="swatch" style="background:${OWN}"></span>
           <span><b>${esc(r.name)}</b><br><span class="muted">${esc(r.halts[0]?.name ?? '?')} → ${esc(r.halts.at(-1)?.name ?? '?')} · ${r.halts.length} Halte · ${km(r.length_m)}</span>${cost}</span>
         </button>`;
       })
@@ -2463,84 +1749,6 @@ function routesHTML(): string {
 }
 
 /** Haltestellen auf dem Fahrweg eines Zuglaufs: Position, Haltestelle, Kilometer ab Start, Bereich. */
-function stopsOnRoute(steps: Step[]): { pos: number; stop: StopInfo; km: number; zone?: string }[] {
-  const out: { pos: number; stop: StopInfo; km: number; zone?: string }[] = [];
-  let dist = 0;
-  for (let pos = 0; pos <= steps.length; pos++) {
-    const node = pos === 0 ? graph.entry(steps[0]) : graph.exit(steps[pos - 1]);
-    if (pos > 0) dist += graph.path(steps[pos - 1].path).length;
-    const stop = graph.stopAt(node);
-    if (stop) out.push({ pos, stop, km: dist / 1000, zone: graph.zoneOf(node)?.name });
-  }
-  return out;
-}
-
-/** Seitenfenster „Zuglauf bearbeiten“: Name und Halte auf dem bestehenden Fahrweg. */
-function routeEditHTML(): string {
-  const e = routeEdit!;
-  const r = saved.find((s) => s.id === e.id);
-  const head = `<div class="dialog-head"><div><b>Zuglauf bearbeiten</b></div>
-      <button class="icon" data-dialog-close title="Schließen">✕</button></div>`;
-  if (!r) return `${head}<p class="muted">Nicht gefunden.</p>`;
-  const ok = r.status === 'ok' && r.route.steps.length > 0;
-  const stops = ok ? stopsOnRoute(r.route.steps) : [];
-  const last = r.route.steps.length;
-  const rows = stops
-    .map(({ pos, stop, km: d, zone }) => {
-      const fixed = pos === 0 || pos === last;
-      const track = stop.trackRef ? ` <span class="muted">Gl. ${esc(stop.trackRef)}</span>` : '';
-      const where = zone && zone !== stop.station ? ` <span class="muted">· ${esc(zone)}</span>` : '';
-      return `<label class="check inline-row ${fixed ? 'muted' : ''}">
-          <input type="checkbox" data-redit-halt="${pos}" ${e.halts.has(pos) ? 'checked' : ''} ${fixed ? 'disabled' : ''}>
-          <span class="redit-km">${d.toFixed(1).replace('.', ',')}</span> ${esc(stop.station)}${track}${where}${fixed ? ' <span class="muted">(Start/Ziel)</span>' : ''}
-        </label>`;
-    })
-    .join('');
-  return `${head}
-    <label class="check">Name <input data-redit-name value="${esc(e.name)}"></label>
-    <h2>Halte</h2>
-    ${
-      ok
-        ? `<p class="muted">Alle Haltestellen auf dem Fahrweg (km ab Start). Der Weg bleibt gleich; in Bahnhofsbereichen ist je Durchfahrt
-            ein Halt möglich. Änderungen gelten ab der nächsten Abfahrt.</p>
-           <p class="muted"><span data-redit-count>${e.halts.size}</span> von ${stops.length} Haltestellen gewählt.</p>
-           <div class="redit-stops">${rows}</div>
-           <h2>Betriebshalte</h2>
-           <p class="muted">Klicke auf der Karte auf den Fahrweg in einem Bahnhofsbereich – auch auf ein Überholgleis ohne Bahnsteig –,
-             um dort einen Betriebshalt (rotes Achteck) zu setzen; noch ein Klick entfernt ihn. Der Zug hält dort ohne
-             Fahrgastwechsel, ohne Stationsentgelt und ohne Haltezeit – zum Warten auf einen Gegenzug. Die Wartezeit
-             ziehst du im Bildfahrplan. Der Fahrweg ändert sich nicht – das geht auch bei Zugläufen in einem Umlauf.</p>
-           ${opHaltsListHTML(r.route.steps, e.ops)}`
-        : '<p class="warn">Der Zuglauf passt nicht mehr zum Gleisnetz – Halte lassen sich erst nach einer Neuplanung ändern.</p>'
-    }
-    <div class="row">
-      <button data-redit-save>Speichern</button>
-      <button data-dialog-close>Abbrechen</button>
-    </div>`;
-}
-
-/** Liste der gesetzten Betriebshalte (Bereich und km ab Start) mit „entfernen“. */
-function opHaltsListHTML(steps: Step[], ops: Set<number>): string {
-  if (!ops.size) return '<p class="muted">Noch keine Betriebshalte.</p>';
-  let dist = 0;
-  const kmAt = new Map<number, number>();
-  for (let pos = 1; pos <= steps.length; pos++) {
-    dist += graph.path(steps[pos - 1].path).length;
-    kmAt.set(pos, dist / 1000);
-  }
-  return `<div class="redit-stops">${[...ops]
-    .sort((a, b) => a - b)
-    .map((pos) => {
-      const zone = graph.zoneOf(routeNode(steps, pos));
-      const stop = graph.stopAt(routeNode(steps, pos));
-      const where = stop ? `${esc(stop.station)}${stop.trackRef ? ` Gl. ${esc(stop.trackRef)}` : ''}` : 'Gleis ohne Bahnsteig';
-      return `<div class="inline-row"><span class="redit-km">${(kmAt.get(pos) ?? 0).toFixed(1).replace('.', ',')}</span>
-        🛑 Betriebshalt ${esc(zone?.name ?? '')} <span class="muted">· ${where}</span>
-        <button class="link" data-redit-op-del="${pos}">entfernen</button></div>`;
-    })
-    .join('')}</div>`;
-}
-
 function openRouteEdit(id: number | null) {
   const r = id === null ? undefined : saved.find((s) => s.id === id);
   const ops = new Set(r?.route.op_halts ?? []);
@@ -2749,9 +1957,8 @@ function powerHTML(steps: { path: number }[]): string {
   return `<p class="warn">⚡ ${parts.join(', ')}: ${who} (längstes Stück ${km(longest)})</p>`;
 }
 
-function bindPanel() {
-  const on = (sel: string, fn: (el: HTMLElement) => void) =>
-    qa(sel).forEach((el) => el.addEventListener('click', () => fn(el)));
+/** Handler für Panel und Fenster – einmal beim Start (siehe actions.ts). */
+function registerActions() {
   const afterChange = () => {
     render();
     followTip();
@@ -2759,7 +1966,7 @@ function bindPanel() {
   const selected = (attr: string, id: string) =>
     content.querySelector<HTMLSelectElement>(`[${attr}="${id}"]`)?.value ?? '';
 
-  content.querySelector<HTMLFormElement>('#login')?.addEventListener('submit', (e) => {
+  onEvent('submit', '#login', (_, e) => {
     e.preventDefault();
     void onLogin(String(new FormData(e.target as HTMLFormElement).get('name') ?? '').trim());
   });
@@ -2784,12 +1991,10 @@ function bindPanel() {
     ensureStats(true);
     render();
   });
-  qa<HTMLInputElement>('[data-delete-confirm]').forEach((input) =>
-    input.addEventListener('input', () => {
-      const btn = dialog.querySelector<HTMLButtonElement>('[data-account-delete]');
-      if (btn) btn.disabled = input.value.trim() !== me?.player.name;
-    }),
-  );
+  onEvent('input', '[data-delete-confirm]', (el) => {
+    const btn = dialog.querySelector<HTMLButtonElement>('[data-account-delete]');
+    if (btn) btn.disabled = (el as HTMLInputElement).value.trim() !== me?.player.name;
+  });
   on('[data-account-delete]', async () => {
     const name = dialog.querySelector<HTMLInputElement>('[data-delete-confirm]')?.value.trim() ?? '';
     if (!me || name !== me.player.name || !confirm('Konto wirklich endgültig löschen?')) return;
@@ -2847,7 +2052,6 @@ function bindPanel() {
     loadShown = loadShown === id ? null : id;
     render();
   });
-  qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
   on('[data-follow]', (el) => {
     const id = Number(el.dataset.follow);
     if (followRun === id) stopFollow();
@@ -2884,24 +2088,22 @@ function bindPanel() {
     render();
   });
   // Katalogfilter: nur ein- und ausblenden, nicht neu zeichnen
-  const catInput = dialog.querySelector<HTMLInputElement>('[data-cat-q]');
-  catInput?.addEventListener('input', () => {
-    catFilter.q = catInput.value;
+  onEvent('input', '[data-cat-q]', (el) => {
+    catFilter.q = (el as HTMLInputElement).value;
     applyCatalogFilter();
   });
-  dialog.querySelector<HTMLSelectElement>('[data-cat-dir]')?.addEventListener('change', (e) => {
-    catFilter.dir = (e.target as HTMLSelectElement).value;
+  onEvent('change', '[data-cat-dir]', (el) => {
+    catFilter.dir = (el as HTMLSelectElement).value;
     applyCatalogFilter();
   });
-  dialog.querySelector<HTMLSelectElement>('[data-cat-maker]')?.addEventListener('change', (e) => {
-    catFilter.maker = (e.target as HTMLSelectElement).value;
+  onEvent('change', '[data-cat-maker]', (el) => {
+    catFilter.maker = (el as HTMLSelectElement).value;
     applyCatalogFilter();
   });
-  dialog.querySelector<HTMLInputElement>('[data-cat-open]')?.addEventListener('change', (e) => {
-    catFilter.onlyOpen = (e.target as HTMLInputElement).checked;
+  onEvent('change', '[data-cat-open]', (el) => {
+    catFilter.onlyOpen = (el as HTMLInputElement).checked;
     applyCatalogFilter();
   });
-  applyCatalogFilter();
   on('[data-edit-save]', (el) => {
     const units = editing!.units;
     editing = null;
@@ -2998,12 +2200,8 @@ function bindPanel() {
     }, 'Umlauf gelöscht.');
   });
   // Hinweis zur Zahl der Züge aktuell halten
-  const schedForm = qa<HTMLFormElement>('#schedule')[0];
-  if (schedForm) {
-    schedForm.addEventListener('input', () => void updateCycleHint());
-    void updateCycleHint();
-  }
-  schedForm?.addEventListener('submit', (e) => {
+  onEvent('input', '#schedule', () => void updateCycleHint());
+  onEvent('submit', '#schedule', (_, e) => {
     e.preventDefault();
     readDraftForm();
     const req = {
@@ -3052,12 +2250,7 @@ function bindPanel() {
   });
 
   // Basen
-  qa<HTMLSelectElement>('[data-buy-preset]').forEach((el) =>
-    el.addEventListener('change', () => buyChoice.set(Number(el.dataset.buyPreset), el.value)),
-  );
-  qa<HTMLDetailsElement>('[data-base-details]').forEach((el) =>
-    el.addEventListener('toggle', () => baseOpen.set(Number(el.dataset.baseDetails), el.open)),
-  );
+  onEvent('change', '[data-buy-preset]', (el) => buyChoice.set(Number(el.dataset.buyPreset), (el as HTMLSelectElement).value));
   on('[data-buy]', (el) => {
     const id = el.dataset.buy!;
     const value = selected('data-buy-preset', id);
@@ -3148,12 +2341,10 @@ function bindPanel() {
   });
   on('[data-delete]', (el) => void onDeleteRoute(Number(el.dataset.delete)));
   on('[data-route-edit]', (el) => openRouteEdit(Number(el.dataset.routeEdit)));
-  dialog.querySelectorAll<HTMLElement>('[data-redit-op-del]').forEach((el) =>
-    el.addEventListener('click', () => {
-      routeEdit?.ops.delete(Number(el.dataset.reditOpDel));
-      render();
-    }),
-  );
+  on('[data-redit-op-del]', (el) => {
+    routeEdit?.ops.delete(Number(el.dataset.reditOpDel));
+    render();
+  });
   const replan = (id: number, locked: boolean) => {
     const r = saved.find((s) => s.id === id);
     if (!r?.route.steps.length) return;
@@ -3185,30 +2376,40 @@ function bindPanel() {
     render();
   });
   on('[data-redit-save]', () => void onSaveRouteEdit());
-  qa<HTMLInputElement>('[data-redit-halt]').forEach((el) =>
-    el.addEventListener('change', () => {
-      if (!routeEdit) return;
-      const pos = Number(el.dataset.reditHalt);
-      if (el.checked) routeEdit.halts.add(pos);
-      else routeEdit.halts.delete(pos);
-      const n = dialog.querySelector('[data-redit-count]');
-      if (n) n.textContent = String(routeEdit.halts.size);
-    }),
-  );
-  qa<HTMLInputElement>('[data-redit-name]').forEach((el) =>
-    el.addEventListener('input', () => {
-      if (routeEdit) routeEdit.name = el.value;
-    }),
-  );
-  content.querySelectorAll<HTMLInputElement>('[data-halt]').forEach((el) =>
-    el.addEventListener('change', () => {
-      planner.toggleHalt(Number(el.dataset.halt));
-      render();
-    }),
-  );
+  onEvent('change', '[data-redit-halt]', (el) => {
+    if (!routeEdit) return;
+    const pos = Number(el.dataset.reditHalt);
+    if ((el as HTMLInputElement).checked) routeEdit.halts.add(pos);
+    else routeEdit.halts.delete(pos);
+    const n = dialog.querySelector('[data-redit-count]');
+    if (n) n.textContent = String(routeEdit.halts.size);
+  });
+  onEvent('input', '[data-redit-name]', (el) => {
+    if (routeEdit) routeEdit.name = (el as HTMLInputElement).value;
+  });
+  onEvent('change', '[data-halt]', (el) => {
+    planner.toggleHalt(Number(el.dataset.halt));
+    render();
+  });
   // Klick auf "Löschen" soll nicht zusätzlich die Anzeige umschalten.
-  content.querySelectorAll('[data-delete], [data-route-edit], [data-route-replan], [data-route-variant], [data-goto-sched]').forEach((el) => el.addEventListener('click', (e) => e.stopPropagation()));
+  stopAt('[data-delete], [data-route-edit], [data-route-replan], [data-route-variant], [data-goto-sched]');
 
+  onEvent('submit', '#save', (_, e) => {
+    e.preventDefault();
+    const name = new FormData(e.target as HTMLFormElement).get('name');
+    const by = (e as SubmitEvent).submitter as HTMLButtonElement | null;
+    void onSave(String(name ?? ''), by?.value === 'variant');
+  });
+}
+
+/** Nach dem Neuzeichnen: was nicht über die Ereignisverteilung geht (Nachladen, toggle, mouseenter). */
+function bindPanel() {
+  qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
+  applyCatalogFilter();
+  if (qa('#schedule').length) void updateCycleHint();
+  qa<HTMLDetailsElement>('[data-base-details]').forEach((el) =>
+    el.addEventListener('toggle', () => baseOpen.set(Number(el.dataset.baseDetails), el.open)),
+  );
   // Option in der Liste auf der Karte hervorheben, solange die Maus darüber ist.
   const hover = (sel: string, source: string, attr: string) =>
     content.querySelectorAll<HTMLElement>(sel).forEach((el) => {
@@ -3224,13 +2425,6 @@ function bindPanel() {
     });
   hover('[data-option]', 'candidates', 'option');
   hover('[data-halt-choice]', 'zone-halts', 'haltChoice');
-
-  content.querySelector<HTMLFormElement>('#save')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = new FormData(e.target as HTMLFormElement).get('name');
-    const by = (e as SubmitEvent).submitter as HTMLButtonElement | null;
-    void onSave(String(name ?? ''), by?.value === 'variant');
-  });
 }
 
 function fitTo(coords: LngLat[]) {
@@ -3244,14 +2438,7 @@ function messageHTML(): string {
   return `<p class="${message.error ? 'error' : 'ok'}">${esc(message.text)}</p>`;
 }
 
-const km = (m: number) => `${(m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km`;
-const duration = (s: number) => (s < 60 ? `${Math.ceil(s)} s` : `${Math.floor(s / 60)} min ${String(Math.floor(s % 60)).padStart(2, '0')} s`);
 const unique = <T,>(a: T[]) => [...new Set(a)];
-const eur = (cents: number) => (cents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
-const num = (n: number) => Math.round(n).toLocaleString('de-DE');
-const presetPrice = (p: { units: string[] }) => p.units.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100;
-const esc = (s: string) =>
-  s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 
 // Esc schließt das Detailfenster
@@ -3265,16 +2452,6 @@ document.addEventListener('keydown', (e) => {
 });
 
 /** Güterwagen einer Zusammenstellung, z. B. „6× Silowagen, 4× Rungenwagen“. */
-function cargoFacts(us: UnitType[]): string {
-  const by = new Map<string, number>();
-  for (const u of us) if (u.cargo) by.set(u.cargo, (by.get(u.cargo) ?? 0) + 1);
-  if (!by.size) return '';
-  const what = [...by].map(([c, n]) => {
-    const loads = [...goods.values()].filter((g) => g.cargo === c).map((g) => g.name);
-    return `${n}× ${api.CARGO_LABEL[c] ?? c}${loads.length ? ` (${loads.join(', ')})` : ''}`;
-  });
-  return `Güterwagen: ${what.join(', ')}`;
-}
 
 /** Güterkunden erst zeigen, wenn der Güterverkehr freigeschaltet ist. */
 function syncFreightVisibility() {

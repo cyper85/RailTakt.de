@@ -3,6 +3,8 @@ package network
 import (
 	"slices"
 	"sync"
+
+	"trainsimulator/internal/uf"
 )
 
 // Güternetze: zusammenhängende Gleisnetze einer Spurklasse, auf denen ein Zug durchfahren kann –
@@ -88,19 +90,10 @@ func (g *Graph) buildFreightNets() {
 		unknown = rest
 	}
 
-	parent := map[netKey]netKey{}
-	var find func(netKey) netKey
-	find = func(x netKey) netKey {
-		for parent[x] != x {
-			parent[x] = parent[parent[x]]
-			x = parent[x]
-		}
-		return x
-	}
+	sets := uf.NewOrdered(lessKey)
 	for id, cs := range classes {
 		for _, c := range cs {
-			k := netKey{id, c}
-			parent[k] = k
+			sets.Add(netKey{id, c})
 		}
 	}
 	for a, bs := range g.trans {
@@ -109,22 +102,11 @@ func (g *Graph) buildFreightNets() {
 				if !slices.Contains(classes[b.Path], c) {
 					continue
 				}
-				ra, rb := find(netKey{a.Path, c}), find(netKey{b.Path, c})
-				if ra == rb {
-					continue
-				}
-				if lessKey(ra, rb) {
-					parent[rb] = ra
-				} else {
-					parent[ra] = rb
-				}
+				sets.Union(netKey{a.Path, c}, netKey{b.Path, c})
 			}
 		}
 	}
-	keys := make([]netKey, 0, len(parent))
-	for k := range parent {
-		keys = append(keys, k)
-	}
+	keys := sets.Elements()
 	slices.SortFunc(keys, func(a, b netKey) int {
 		switch {
 		case lessKey(a, b):
@@ -137,7 +119,7 @@ func (g *Graph) buildFreightNets() {
 	f.ofPath, f.byKey, f.class, f.stops = map[int][]int{}, map[netKey]int{}, map[int]string{}, map[int]int{}
 	ids := map[netKey]int{} // Wurzel → fortlaufende Netznummer (stabil: nach kleinstem Gleisstück)
 	for _, k := range keys {
-		root := find(k)
+		root := sets.Find(k)
 		n, ok := ids[root]
 		if !ok {
 			n = len(ids) + 1

@@ -612,6 +612,4 @@ func (g *Graph) findStop(h HaltRef) (int64, bool) {
 	return best.Node, true
 }
 
-func dist(lon1, lat1, lon2, lat2 float64) float64 {
-	return geo.Distance(geo.Point{Lon: lon1, Lat: lat1}, geo.Point{Lon: lon2, Lat: lat2})
-}
+func dist(lon1, lat1, lon2, lat2 float64) float64 { return geo.Meters(lon1, lat1, lon2, lat2) }

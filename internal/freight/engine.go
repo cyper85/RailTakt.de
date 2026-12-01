@@ -21,6 +21,10 @@ import (
 	"slices"
 	"sort"
 	"sync"
+
+	"trainsimulator/internal/geo"
+
+	"trainsimulator/internal/uf"
 )
 
 // Parameter – an einer Stelle, damit man sie beim Abstimmen findet.
@@ -151,11 +155,7 @@ func NewEngine() *Engine {
 
 // Kilometers: Luftlinie zwischen zwei Punkten.
 func Kilometers(lon1, lat1, lon2, lat2 float64) float64 {
-	const r = 6371.0
-	la1, la2 := lat1*math.Pi/180, lat2*math.Pi/180
-	dla, dlo := la2-la1, (lon2-lon1)*math.Pi/180
-	h := math.Sin(dla/2)*math.Sin(dla/2) + math.Cos(la1)*math.Cos(la2)*math.Sin(dlo/2)*math.Sin(dlo/2)
-	return 2 * r * math.Asin(math.Sqrt(h))
+	return geo.Meters(lon1, lat1, lon2, lat2) / 1000
 }
 
 // reachable: Liegen beide Kunden im selben Güternetz oder in Netzen, die Umladestellen verbinden?
@@ -188,34 +188,18 @@ func onNet(c *Customer, net int) bool {
 
 // buildGroups verbindet die Güternetze über die Umladestellen zu Verbünden.
 func buildGroups(list []*Customer) map[int]int {
-	parent := map[int]int{}
-	var find func(int) int
-	find = func(x int) int {
-		if _, ok := parent[x]; !ok {
-			parent[x] = x
-		}
-		for parent[x] != x {
-			parent[x] = parent[parent[x]]
-			x = parent[x]
-		}
-		return x
-	}
-	union := func(a, b int) {
-		if ra, rb := find(a), find(b); ra != rb {
-			parent[max(ra, rb)] = min(ra, rb)
-		}
-	}
+	sets := uf.NewOrdered(func(a, b int) bool { return a < b })
 	for _, c := range list {
 		for _, n := range c.Nets {
-			find(n)
+			sets.Add(n)
 			for _, l := range c.Links {
-				union(n, l.Net)
+				sets.Union(n, l.Net)
 			}
 		}
 	}
 	out := map[int]int{}
-	for n := range parent {
-		out[n] = find(n)
+	for _, n := range sets.Elements() {
+		out[n] = sets.Find(n)
 	}
 	return out
 }

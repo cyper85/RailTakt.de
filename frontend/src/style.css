@@ -127,7 +127,7 @@ li.vehicle-row.active { background: #eff6ff; box-shadow: inset 3px 0 0 var(--acc
   box-shadow: 0 2px 10px rgba(0, 0, 0, .12); z-index: 2;
 }
 #dialog[hidden] { display: none; }
-#dialog .dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+.dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
 #dialog .row { flex-wrap: wrap; }
 @media (max-width: 640px) {
   #dialog { left: 10px; right: 10px; width: auto; top: auto; bottom: 10px; max-height: 60%; }
@@ -369,9 +369,6 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 .freight-filter select { margin-left: 4px; font-size: 12.5px; max-width: 150px; }
 .freight-filter .legend { margin-top: 4px; color: #4b5563; display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
 .freight-filter .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 4px; }
-.freight-filter .dot.send { background: #16a34a; }
-.freight-filter .dot.recv { background: #db2777; }
-.freight-filter .dot.both { background: #16a34a; box-shadow: 0 0 0 2px #db2777; }
 
 /* Güterströme eines Kunden (unten links über der Karte) */
 #flows { position: absolute; bottom: 24px; left: 360px; z-index: 5; width: 360px; max-height: 40vh; overflow-y: auto;
@@ -381,6 +378,4 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 #flows .flow-list li { padding: 3px 0; border-top: 1px solid #f3f4f6; }
 #flows .flow-mark { display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 3px dashed; }
 #flows .flow-mark.served { border-top-style: solid; }
-#flows li.out .flow-mark { border-color: #16a34a; }
-#flows li.in .flow-mark { border-color: #db2777; }
 @media (max-width: 640px) { #flows { left: 8px; right: 8px; width: auto; bottom: 8px; } }

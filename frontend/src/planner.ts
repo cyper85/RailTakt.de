@@ -1,4 +1,5 @@
 import { stepKey, type Graph, type LngLat, type Step, type StopInfo, type Zone } from './graph';
+import { pointAfter } from './geo';
 
 /** Zustand eines Zuglaufs in Planung. Positionen wie im Backend:
  *  0 = Startknoten, i = Knoten am Ende von steps[i-1]. */
@@ -457,18 +458,3 @@ export class Planner {
   }
 }
 
-/** Punkt nach d Metern entlang einer Linie (oder ihr Ende). */
-function pointAfter(line: LngLat[], d: number): LngLat {
-  let rest = d;
-  for (let i = 1; i < line.length; i++) {
-    const [a, b] = [line[i - 1], line[i]];
-    const k = Math.cos((a[1] * Math.PI) / 180);
-    const len = Math.hypot((b[0] - a[0]) * k, b[1] - a[1]) * 111320;
-    if (len >= rest && len > 0) {
-      const f = rest / len;
-      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-    }
-    rest -= len;
-  }
-  return line[line.length - 1];
-}

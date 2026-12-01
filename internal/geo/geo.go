@@ -26,6 +26,11 @@ func Distance(a, b Point) float64 {
 	return 2 * earthRadius * math.Asin(math.Sqrt(h))
 }
 
+// Meters: Entfernung zwischen zwei Koordinaten (Grad) in Metern – für Aufrufer ohne Point.
+func Meters(lon1, lat1, lon2, lat2 float64) float64 {
+	return Distance(Point{Lon: lon1, Lat: lat1}, Point{Lon: lon2, Lat: lat2})
+}
+
 // Bearing liefert die Richtung von a nach b in Grad (0 = Nord, 90 = Ost).
 func Bearing(a, b Point) float64 {
 	midLat := rad((a.Lat + b.Lat) / 2)

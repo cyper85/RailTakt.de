@@ -60,8 +60,8 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 				if cat == nil {
 					cat = freight.CategoryByID(freight.Generic)
 				}
-				c = &customer{Key: st.Key, Name: st.Name, Label: cat.Label, Produces: nonNilStrings(cat.Produces),
-					Consumes: nonNilStrings(cat.Consumes), Waiting: math.Floor(waiting[st.Key]), Lon: s.Lon, Lat: s.Lat}
+				c = &customer{Key: st.Key, Name: st.Name, Label: cat.Label, Produces: nonNilSlice(cat.Produces),
+					Consumes: nonNilSlice(cat.Consumes), Waiting: math.Floor(waiting[st.Key]), Lon: s.Lon, Lat: s.Lat}
 				byStation[st.ID] = c
 			}
 			c.Stops = append(c.Stops, s.Node)
@@ -81,8 +81,8 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 		for _, n := range freightNodes(g) {
 			cu := nodeCustomer(g, n)
 			info, _ := econ.cargo.InfoAt(cu.Key, gameNow())
-			c := &customer{Key: cu.Key, Name: cu.Name, Label: info.Label, Produces: nonNilStrings(info.Produces),
-				Consumes: nonNilStrings(info.Consumes), Waiting: math.Floor(waiting[cu.Key]), Lon: n.station.Lon, Lat: n.station.Lat, Kind: cu.Kind}
+			c := &customer{Key: cu.Key, Name: cu.Name, Label: info.Label, Produces: nonNilSlice(info.Produces),
+				Consumes: nonNilSlice(info.Consumes), Waiting: math.Floor(waiting[cu.Key]), Lon: n.station.Lon, Lat: n.station.Lat, Kind: cu.Kind}
 			for _, s := range g.Stops {
 				if s.Station == n.station.ID {
 					if len(c.Stops) == 0 {
@@ -141,13 +141,6 @@ func cargoView(e *freight.Engine, lots []freight.Lot) []cargoLine {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].N > out[j].N })
 	return out
-}
-
-func nonNilStrings(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
 }
 
 // freightNode: Übergabepunkt bzw. Umschlagplatz aus der gepflegten Liste, aufgelöst auf einen Bahnhof.

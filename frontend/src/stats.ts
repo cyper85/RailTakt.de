@@ -1,4 +1,5 @@
 import type { SatisfactionInfo, StatHint, StatPoint, StatRoute, StationSat, StatStation, Statistics } from './api';
+import { dialogHead, esc, eur, eurShort, num, numShort, pct } from './format';
 
 // Statistikseite: Verlauf (Fahrgäste, Güterwagen, Einnahmen/Ausgaben), Zugläufe, Stationen und
 // Engpass-Hinweise. Diagramme als schlichte SVGs; Farben aus der Referenzpalette (dataviz):
@@ -9,19 +10,6 @@ const RED = '#ec4647';
 const ORANGE = '#f47230';
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const num = (n: number) => Math.round(n).toLocaleString('de-DE');
-const eur = (cents: number) => (Math.round(cents / 100)).toLocaleString('de-DE') + ' €';
-const pct = (x: number) => `${Math.round(x * 100)} %`;
-/** Kurz für Achsen: „850 €“, „91 T€“, „2,1 Mio €“. */
-const eurShort = (cents: number) => {
-  const e = cents / 100;
-  if (Math.abs(e) >= 1e6) return `${(e / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Mio €`;
-  if (Math.abs(e) >= 1e4) return `${Math.round(e / 1000).toLocaleString('de-DE')} T€`;
-  return `${Math.round(e).toLocaleString('de-DE')} €`;
-};
-/** Kurz für Achsen: „12.092“ → „12 T“. */
-const numShort = (n: number) => (n >= 1e4 ? `${Math.round(n / 1000).toLocaleString('de-DE')} T` : num(n));
 const mins = (s: number) => (s < 60 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
 
 /** Beschriftung eines Zeitabschnitts: „Mo 14 Uhr“ bzw. „Mo (Tag 3)“. */
@@ -245,8 +233,7 @@ export function statsDialogHTML(st: Statistics): string {
   const span = st.range === 'hours' ? 'in den letzten 24 Spielstunden' : 'in den letzten 7 Spieltagen';
   const per = st.range === 'hours' ? 'je Spielstunde' : 'je Spieltag';
   const wagons = st.series.some((p) => p.wagons > 0);
-  return `<div class="dialog-head"><div><b>Statistik</b><br><span class="muted">Verlauf ${st.range === 'hours' ? 'der letzten 48 Spielstunden' : 'der letzten 30 Spieltage'}, Tabellen ${span}</span></div>
-      <button class="icon" data-dialog-close title="Schließen">✕</button></div>
+  return `${dialogHead('Statistik', `Verlauf ${st.range === 'hours' ? 'der letzten 48 Spielstunden' : 'der letzten 30 Spieltage'}, Tabellen ${span}`)}
     <div class="stats">
       <h2>Fahrgäste ${per}</h2>
       ${barChart(st, st.series.map((p) => p.boarded), BLUE, num, 'Fahrgäste')}

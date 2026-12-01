@@ -1,5 +1,6 @@
 import type { Profile, Run, RunStatus, UnitType } from './api';
 import type { Graph, LngLat, Step } from './graph';
+import { cumulative, pointAt } from './geo';
 
 // Live-Positionen fahrender Züge. Der Server liefert je Fahrt den Fahrtverlauf
 // (Stützpunkte: nach d Metern bei t Spielsekunden); der Browser rechnet daraus
@@ -37,14 +38,6 @@ export interface TrainPosition {
   gameElapsed: number;
 }
 
-const R = 6371008.8;
-const rad = (d: number) => (d * Math.PI) / 180;
-function distance(a: LngLat, b: LngLat): number {
-  const dLat = rad(b[1] - a[1]);
-  const dLon = rad(b[0] - a[0]);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
 
 export class LiveTrains {
   private prepared = new Map<number, Prepared>();
@@ -258,25 +251,7 @@ function distanceAt(points: { d: number; t: number }[], t: number): number {
   return b.t === a.t ? a.d : a.d + ((b.d - a.d) * (t - a.t)) / (b.t - a.t);
 }
 
-function cumulative(line: LngLat[]): number[] {
-  const cum = [0];
-  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + distance(line[i - 1], line[i]));
-  return cum;
-}
 
-function pointAt(line: LngLat[], cum: number[], d: number): LngLat {
-  let lo = 0;
-  let hi = cum.length - 1;
-  if (d >= cum[hi]) return line[hi];
-  if (d <= 0) return line[0];
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (cum[mid] <= d) lo = mid;
-    else hi = mid;
-  }
-  const f = cum[hi] === cum[lo] ? 0 : (d - cum[lo]) / (cum[hi] - cum[lo]);
-  return [line[lo][0] + f * (line[hi][0] - line[lo][0]), line[lo][1] + f * (line[hi][1] - line[lo][1])];
-}
 
 // ── Draufsicht: einzelne Fahrzeuge entlang des Gleises ───────────────────────
 

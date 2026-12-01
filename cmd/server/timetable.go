@@ -813,8 +813,9 @@ func byRouteID(routes []*store.RouteRecord) map[int]*store.RouteRecord {
 // mindestens zwei Haltepositionen hat (zwei Bahnsteiggleise) – oder zwei Weichen, also ein Gleis
 // neben dem durchgehenden (Überholgleis ohne Bahnsteig; dort mit einem Betriebshalt).
 var (
-	passMu    sync.Mutex
-	passCache = map[*network.Zone]bool{}
+	passMu      sync.Mutex
+	passVersion string // Importstand des Caches – bei neuem Netz geleert (sonst wüchse er mit jedem Import)
+	passCache   = map[int]bool{}
 )
 
 func canPass(g *network.Graph, z *network.Zone) bool {
@@ -823,7 +824,10 @@ func canPass(g *network.Graph, z *network.Zone) bool {
 	}
 	passMu.Lock()
 	defer passMu.Unlock()
-	if v, ok := passCache[z]; ok {
+	if passVersion != g.Version {
+		passVersion, passCache = g.Version, map[int]bool{}
+	}
+	if v, ok := passCache[z.ID]; ok {
 		return v
 	}
 	n, switches := 0, 0
@@ -836,7 +840,7 @@ func canPass(g *network.Graph, z *network.Zone) bool {
 		}
 	}
 	ok := n >= 2 || switches >= 2
-	passCache[z] = ok
+	passCache[z.ID] = ok
 	return ok
 }
 

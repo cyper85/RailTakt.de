@@ -1,0 +1,44 @@
+// Geometrie auf WGS84-Koordinaten [lon, lat] (wie internal/geo im Server).
+import type { LngLat } from './graph';
+
+const R = 6371008.8; // mittlerer Erdradius in Metern
+const rad = (d: number) => (d * Math.PI) / 180;
+
+/** Entfernung zweier Punkte in Metern (Haversine). */
+export function distance(a: LngLat, b: LngLat): number {
+  const dLat = rad(b[1] - a[1]);
+  const dLon = rad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Entfernung ab Linienanfang bis zu jedem Punkt der Linie (m). */
+export function cumulative(line: LngLat[]): number[] {
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + distance(line[i - 1], line[i]));
+  return cum;
+}
+
+/** Punkt nach d Metern entlang der Linie (cum aus cumulative; davor der Anfang, dahinter das Ende). */
+export function pointAt(line: LngLat[], cum: number[], d: number): LngLat {
+  let lo = 0;
+  let hi = cum.length - 1;
+  if (d >= cum[hi]) return line[hi];
+  if (d <= 0) return line[0];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] <= d) lo = mid;
+    else hi = mid;
+  }
+  const f = cum[hi] === cum[lo] ? 0 : (d - cum[lo]) / (cum[hi] - cum[lo]);
+  return [line[lo][0] + f * (line[hi][0] - line[lo][0]), line[lo][1] + f * (line[hi][1] - line[lo][1])];
+}
+
+/** Punkt nach d Metern entlang der Linie (ohne vorberechnete Abstände). */
+export const pointAfter = (line: LngLat[], d: number): LngLat => pointAt(line, cumulative(line), d);
+
+/** Punkt bei Anteil f (0…1) der Linienlänge. */
+export function pointAlong(line: LngLat[], f: number): LngLat {
+  const cum = cumulative(line);
+  return pointAt(line, cum, cum[cum.length - 1] * f);
+}

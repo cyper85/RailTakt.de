@@ -1,8 +1,9 @@
 package network
 
 import (
-	"math"
 	"slices"
+
+	"trainsimulator/internal/uf"
 )
 
 // Standseilbahnen (railway=funicular, z. B. Oberweißbacher Bergbahn) befahren Züge nicht. Sie
@@ -21,18 +22,8 @@ type FunicularLink struct {
 // FunicularLinks liefert die Stationspaare an den Enden jeder Standseilbahn (zusammenhängende
 // Standseilbahn-Gleise; an jedem Ende die nächste Fahrgaststation im Umkreis).
 func (g *Graph) FunicularLinks() []FunicularLink {
-	parent := map[int64]int64{}
-	var find func(int64) int64
-	find = func(x int64) int64 {
-		if _, ok := parent[x]; !ok {
-			parent[x] = x
-		}
-		for parent[x] != x {
-			parent[x] = parent[parent[x]]
-			x = parent[x]
-		}
-		return x
-	}
+	sets := uf.New[int64]()
+	find := sets.Find
 	degree := map[int64]int{}
 	name := map[int64]string{}
 	var ids []int
@@ -44,7 +35,7 @@ func (g *Graph) FunicularLinks() []FunicularLink {
 	slices.Sort(ids)
 	for _, id := range ids {
 		p := g.Paths[id]
-		parent[find(p.From)] = find(p.To)
+		sets.Union(p.From, p.To)
 		degree[p.From]++
 		degree[p.To]++
 	}
@@ -99,18 +90,9 @@ func (g *Graph) nearestStation(node int64) int {
 		if st == nil || st.Freight() {
 			continue
 		}
-		if d := haversineM(n.Lon, n.Lat, s.Lon, s.Lat); d <= bestM {
+		if d := dist(n.Lon, n.Lat, s.Lon, s.Lat); d <= bestM {
 			best, bestM = s.Station, d
 		}
 	}
 	return best
-}
-
-// haversineM: Entfernung zweier Punkte in Metern.
-func haversineM(lon1, lat1, lon2, lat2 float64) float64 {
-	const r = 6371008.8
-	la1, la2 := lat1*math.Pi/180, lat2*math.Pi/180
-	dla, dlo := la2-la1, (lon2-lon1)*math.Pi/180
-	h := math.Sin(dla/2)*math.Sin(dla/2) + math.Cos(la1)*math.Cos(la2)*math.Sin(dlo/2)*math.Sin(dlo/2)
-	return 2 * r * math.Asin(math.Sqrt(h))
 }

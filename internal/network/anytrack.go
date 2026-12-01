@@ -67,22 +67,15 @@ func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
 			oldHead = exitStep + 1
 		}
 		delta := len(head) - oldHead
-		shift := func(list []int) []int {
-			var res []int
-			for _, h := range list {
-				switch {
-				case h == pos:
-					res = append(res, haltPos)
-				case h < pos:
-					res = append(res, h)
-				default:
-					res = append(res, h+delta)
-				}
+		nr := r.remap(append(slices.Clone(head), tail()...), func(h int) int {
+			switch {
+			case h == pos:
+				return haltPos
+			case h < pos:
+				return h
 			}
-			return res
-		}
-		nr := Route{Steps: append(slices.Clone(head), tail()...), Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), AnyPass: shift(r.AnyPass),
-			OpHalts: shift(r.OpHalts), Holds: r.Holds}
+			return h + delta
+		})
 		if g.Validate(nr) == nil {
 			seen[node] = true
 			out = append(out, TrackVariant{Node: node, Route: nr})
@@ -157,18 +150,13 @@ func (g *Graph) passVariants(r Route, pos int) []TrackVariant {
 			continue
 		}
 		delta := len(alt) - len(planned)
-		shift := func(list []int) []int {
-			var res []int
-			for _, h := range list {
-				if h > pos {
-					h += delta
-				}
-				res = append(res, h)
-			}
-			return res
-		}
 		steps := append(append(slices.Clone(r.Steps[:pos]), alt...), r.Steps[zp.exitStep+1:]...)
-		nr := Route{Steps: steps, Halts: shift(r.Halts), AnyTrack: shift(r.AnyTrack), AnyPass: shift(r.AnyPass), OpHalts: shift(r.OpHalts), Holds: r.Holds}
+		nr := r.remap(steps, func(h int) int {
+			if h > pos {
+				return h + delta
+			}
+			return h
+		})
 		if g.Validate(nr) == nil {
 			out = append(out, TrackVariant{Route: nr})
 		}

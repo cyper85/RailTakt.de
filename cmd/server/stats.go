@@ -166,7 +166,7 @@ func registerStatsAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"range": map[bool]string{true: "days", false: "hours"}[days], "now": now / bucket, "bucket": bucket,
-			"series": points, "routes": nonNilRoutes(routes), "top_stations": firstN(top, 10), "bottom_stations": firstN(bottom, 10),
+			"series": points, "routes": nonNilSlice(routes), "top_stations": firstN(top, 10), "bottom_stations": firstN(bottom, 10),
 			"hints": statHints(routes, stations, days), "satisfaction": sat, "sat_top": satTop, "sat_bottom": satBottom,
 		})
 	})
@@ -273,11 +273,4 @@ func firstN(s []statStation, n int) []statStation {
 		return []statStation{}
 	}
 	return s
-}
-
-func nonNilRoutes(r []statRoute) []statRoute {
-	if r == nil {
-		return []statRoute{}
-	}
-	return r
 }

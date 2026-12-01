@@ -2,6 +2,7 @@ import type maplibregl from 'maplibre-gl';
 import type { UnitType } from './api';
 import type { LngLat } from './graph';
 import { placeUnits, type LiveTrains } from './live';
+import { FREIGHT, OTHER, OWN } from './colors';
 
 // Fahrende Züge werden auf einer eigenen Zeichenfläche über der Karte gezeichnet – in jedem
 // Bild, mit der aktuellen Kartenansicht. (Über GeoJSON-Quellen der Karte ginge jede
@@ -90,7 +91,7 @@ export class TrainOverlay {
       for (const fl of map.getZoom() >= 12 ? this.freight : []) {
         const s = px(fl.coord);
         if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
-        this.badge(s.x + 8, s.y - 16, `▣ ${fl.n} Wg`, '#fef3c7', '#92400e');
+        this.badge(s.x + 8, s.y - 16, `▣ ${fl.n} Wg`, FREIGHT.badgeBg, FREIGHT.customerEdge);
       }
     }
     // Besetzung der Züge (über den Zügen, nach dem Zeichnen)
@@ -105,7 +106,7 @@ export class TrainOverlay {
         if (!labels) continue;
         const wagons = Object.values(p.run.cargo_capacity ?? {}).reduce((a, n) => a + n, 0);
         if (!p.run.capacity && wagons) {
-          this.badge(s.x + 10, s.y + 10, `${p.run.wagons}/${wagons} Wg`, '#fef3c7', '#92400e');
+          this.badge(s.x + 10, s.y + 10, `${p.run.wagons}/${wagons} Wg`, FREIGHT.badgeBg, FREIGHT.customerEdge);
           continue;
         }
         if (!p.run.capacity) continue;
@@ -121,7 +122,7 @@ export class TrainOverlay {
         if (s.x < -20 || s.y < -20 || s.x > w + 20 || s.y > h + 20) continue;
         ctx.beginPath();
         ctx.arc(s.x, s.y, r, 0, 2 * Math.PI);
-        ctx.fillStyle = p.run.player_id === own ? '#1d4ed8' : '#6b7280';
+        ctx.fillStyle = p.run.player_id === own ? OWN : OTHER;
         ctx.fill();
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = '#fff';

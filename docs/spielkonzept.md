@@ -1239,6 +1239,38 @@ Flächen, Güterkunden und Busse; das Spiel blieb unberührt).
   Netz zeichnet das Spiel selbst. Ist der Server nicht erreichbar, nimmt das Frontend die bisherige
   entsättigte Rasterkarte.
 
+## 11b. Aufräumen und Vereinheitlichen (Dezember 2026)
+
+Bestandsaufnahme: rund 22.700 Zeilen Go, 6.900 Zeilen TypeScript, 4.300 Zeilen Tests. Vorgehen in Schritten,
+das Verhalten bleibt gleich (Tests sichern es ab).
+
+- ✅ **Schritt 1 – gemeinsame Hilfsfunktionen:**
+  - Entfernungen überall über `internal/geo` (`geo.Meters`); vorher vier eigene Haversine-Varianten.
+  - Union-Find als ein Paket `internal/uf` (Regel „a unter b“ oder „kleinere Wurzel gewinnt“, damit
+    Netznummern gleich bleiben); vorher fünf eigene Umsetzungen.
+  - `Route.remap`: neue Schritte und alle Positionsangaben (Halte, beliebiges Gleis, Durchfahrten,
+    Betriebshalte) an einer Stelle umgerechnet – vorher musste jedes neue Feld an mehreren Stellen
+    nachgetragen werden.
+  - Kreuzungs-Cache (`canPass`) nach Importstand und Bereichsnummer statt Zeiger (wuchs mit jedem Import).
+  - Frontend: `format.ts` (esc, Geld, Zahlen, km, Restzeit) und `geo.ts` (Entfernung, Punkt entlang einer
+    Linie) statt Kopien in mehreren Dateien; `colors.ts` als Farbpalette für Kartenebenen und Legenden.
+  - **Geld überall in ganzen Euro** (vorher zeigte die Statusleiste Cent, Statistik und Finanzen nicht).
+- 🟡 **Schritt 2 – `main.ts` aufteilen** (3.480 → 2.660 Zeilen, Verhalten per Rauchtest verglichen):
+  - ✅ `app.ts`: gemeinsamer Kontext (Karte, Gleisnetz, Overlay, Waren, `setData`, `render` …), damit die
+    Module main.ts nicht importieren müssen.
+  - ✅ `freight-ui.ts` (Warenfilter, Kunden-Popup, Güterströme), `catalog-ui.ts` (Fahrzeugkatalog,
+    Bildleisten, Antriebs- und Richtungssymbole, Katalogfilter), `map-layers.ts` (alle Kartenebenen),
+    `route-edit.ts` (Zuglauf bearbeiten, Betriebshalte, Treffertest auf dem Fahrweg).
+  - ✅ `actions.ts`: zentrale Ereignisverteilung statt `bindPanel` – Handler einmal beim Start registriert
+    (Klick, Eingabe, Auswahl, Absenden), ein Listener je Wurzel (Panel, Fenster); nach dem Neuzeichnen wird
+    nur noch gebunden, was nicht nach oben durchreicht (`toggle`, `mouseenter`).
+  - ✅ `dialogHead()` für alle Fensterköpfe (vorher acht Kopien), Stil gilt auch außerhalb des Seitenfensters.
+  - 🟡 offen: Popups (Zug, Station) als eigenes Modul mit gemeinsamer Vorlage, gemeinsame Klasse für
+    Kartenfenster (Güterströme, Bildfahrplan, Nachrichten).
+- 🟡 Schritt 3: Server-Handler aufteilen (`registerFleetAPI` 794 Zeilen u. a.), Helfer für Spieler,
+  JSON und eigene Datensätze.
+- 🟡 Schritt 4: Vitest für Planer und Graph; Netz-Inspektor in den Vite-Build (keine Kopie der Grundkarte).
+
 ## 12. Fahrplan der Entwicklung
 
 | Phase | Inhalt | Status |

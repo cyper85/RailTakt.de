@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"trainsimulator/internal/geo"
+
+	"trainsimulator/internal/uf"
 )
 
 // Zone ist ein Vorfeld bzw. Bahnhofsbereich: eine Gruppe dicht beieinanderliegender
@@ -62,21 +64,14 @@ func isZoneBreakingService(service string) bool {
 
 // buildZones erkennt die Vorfeld-Zonen.
 func (b *builder) buildZones() {
-	// Union-Find über Weichenknoten: parent zeigt auf den Repräsentanten der Gruppe.
-	parent := make(map[int64]int64)
-	var find func(int64) int64
-	find = func(x int64) int64 {
-		if parent[x] != x {
-			parent[x] = find(parent[x])
-		}
-		return parent[x]
-	}
-	union := func(a, c int64) { parent[find(a)] = find(c) }
+	// Union-Find über Weichenknoten: Weichen einer Zone bilden eine Gruppe.
+	sets := uf.New[int64]()
+	find, union := sets.Find, sets.Union
 
 	switchNodes := []int64{}
 	for _, id := range sortedKeys(b.net.Nodes) {
 		if isSwitchLike(b.net.Nodes[id].Kind) {
-			parent[id] = id
+			sets.Add(id)
 			switchNodes = append(switchNodes, id)
 		}
 	}

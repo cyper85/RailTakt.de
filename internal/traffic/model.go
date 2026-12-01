@@ -19,6 +19,10 @@ package traffic
 import (
 	"math"
 	"sort"
+
+	"trainsimulator/internal/geo"
+
+	"trainsimulator/internal/uf"
 )
 
 // Station ist eine Station aus Sicht des Fahrgastmodells.
@@ -170,13 +174,7 @@ func (p *pair) ratePerSecond(t float64) float64 {
 }
 
 // Kilometers: Luftlinie zwischen zwei Stationen.
-func Kilometers(a, b *Station) float64 {
-	const r = 6371.0
-	la1, la2 := a.Lat*math.Pi/180, b.Lat*math.Pi/180
-	dla, dlo := la2-la1, (b.Lon-a.Lon)*math.Pi/180
-	h := math.Sin(dla/2)*math.Sin(dla/2) + math.Cos(la1)*math.Cos(la2)*math.Sin(dlo/2)*math.Sin(dlo/2)
-	return 2 * r * math.Asin(math.Sqrt(h))
-}
+func Kilometers(a, b *Station) float64 { return geo.Meters(a.Lon, a.Lat, b.Lon, b.Lat) / 1000 }
 
 // buildNodes legt die Stationen an: Umsteigeknoten und Normierung der Anziehung.
 func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
@@ -194,18 +192,8 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 	sort.Slice(list, func(i, j int) bool { return list[i].Key < list[j].Key }) // reproduzierbar
 
 	// Umsteigeknoten: Union-Find über nahe Stationen (Raster ~ 0,005° ≈ 350–550 m)
-	parent := make([]int, len(list))
-	for i := range parent {
-		parent[i] = i
-	}
-	var find func(int) int
-	find = func(i int) int {
-		for parent[i] != i {
-			parent[i] = parent[parent[i]]
-			i = parent[i]
-		}
-		return i
-	}
+	sets := uf.New[int]()
+	find := sets.Find
 	const cell = 0.005
 	grid := make(map[[2]int][]int)
 	for i, n := range list {
@@ -218,7 +206,7 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 			for dy := -1; dy <= 1; dy++ {
 				for _, j := range grid[[2]int{cx + dx, cy + dy}] {
 					if j > i && Kilometers(n.Station, list[j].Station)*1000 <= TransferRadius {
-						parent[find(i)] = find(j)
+						sets.Union(i, j)
 					}
 				}
 			}
@@ -231,7 +219,7 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 	for i, n := range list {
 		for _, k := range n.Linked {
 			if j, ok := index[k]; ok {
-				parent[find(i)] = find(j)
+				sets.Union(i, j)
 			}
 		}
 	}

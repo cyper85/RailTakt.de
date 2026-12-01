@@ -2,6 +2,7 @@
 // Zuglaufs, senkrecht die Zeit (nach unten). Jede Fahrt ist eine Linie; senkrecht = Aufenthalt.
 // An Halten des eigenen Umlaufs (Vorschau) lässt sich die planmäßige Wartezeit ziehen.
 import * as api from './api';
+import { esc } from './format';
 
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const SPANS = [2, 4, 8, 12]; // Stunden
@@ -32,8 +33,6 @@ const st = {
 let root: HTMLDivElement | null = null;
 let onClose: (() => void) | null = null;
 
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 function clock(t: number, day = false): string {
   const d = Math.floor(t / 86400);
