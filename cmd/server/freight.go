@@ -15,6 +15,7 @@ import (
 
 // Güterverkehr: Kunden für die Karte (Ladestellen mit Angebot).
 func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
+	registerFlowAPI(mux, econ)
 	mux.HandleFunc("GET /api/freight/customers", func(w http.ResponseWriter, r *http.Request) {
 		g, err := cache.get(r.Context())
 		if err != nil {
@@ -99,6 +100,18 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 		writeJSON(w, http.StatusOK, out)
+	})
+}
+
+// registerFlowAPI: Güterströme eines Kunden (Abnehmer, Lieferanten, Umlade- und Umschlagpunkte).
+func registerFlowAPI(mux *http.ServeMux, econ *economy) {
+	mux.HandleFunc("GET /api/freight/flows", func(w http.ResponseWriter, r *http.Request) {
+		out, in, ok := econ.cargo.Flows(r.URL.Query().Get("key"), gameNow())
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"out": nonNilSlice(out), "in": nonNilSlice(in)})
 	})
 }
 

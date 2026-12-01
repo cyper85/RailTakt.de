@@ -1126,9 +1126,13 @@ Chemie, Container und Autos teurer).
   Güterverkehr, gemerkt im Browser). Versender der Ware grün, Empfänger pink (blau sind die eigenen Züge),
   beides grün mit pinkem Rand; die übrigen Güterkunden blass; die Etiketten „▣ n Wg“ zeigen nur die
   wartenden Wagen dieser Ware (`/api/freight/customers`: `waiting_goods`, `Engine.WaitingByGood`).
-- ❓ **Später: Güterströme eines Kunden** – beim gewählten Industriehalt per Luftlinie seine Lieferanten und
-  Kunden, bediente Relationen andersfarbig/-artig, dazu Umschlag- und Umladestellen auf dem Weg, sodass je
-  Kunde ein kleines Netz seiner Güterströme entsteht.
+- ✅ **Güterströme eines Kunden** (1. 12. 2026, `Engine.Flows`, `GET /api/freight/flows?key=…`): im Popup
+  eines Güterkunden „⇄ Güterströme zeigen“. Luftlinien zu seinen Abnehmern (grün) und von seinen
+  Lieferanten (pink), bediente Relationen durchgezogen (zuletzt abgeholt), unbediente gestrichelt, Breite
+  nach Angebot je Tag. Die Linien knicken an Umladestellen (anderes Gleisnetz, zwingend; die Umladestelle
+  mit dem kürzesten Gesamtweg) und an Umschlagplätzen, an denen gerade Ladung dieser Relation wartet – so
+  entsteht je Kunde ein kleines Netz. Unten links eine Liste der Ströme (Ware, Gegenstelle, „über …“,
+  Angebot, Wartende); ✕ bzw. derselbe Knopf blendet sie aus.
 - ❓ Offen: Ladezeit je Wagen (derzeit nur die normale Haltezeit), Abstimmung der Frachtpreise
   mit `cmd/econsim`.
 

@@ -68,3 +68,34 @@ func TestTransferBetweenGauges(t *testing.T) {
 		t.Errorf("am Ziel: entladen %d, Fracht %.2f (erwartet %.2f)", res.Unloaded, res.Revenue, leg2)
 	}
 }
+
+// Güterströme: Der Steinbruch versendet ins Regelspurnetz – der Strom läuft über die Umladestelle
+// (beide Seiten); nach dem Abholen gilt er als bedient.
+func TestFlowsViaTransfer(t *testing.T) {
+	e := transferEngine()
+	out, in, ok := e.Flows("a", 0)
+	if !ok || len(in) != 0 {
+		t.Fatalf("Ströme: ok=%v, eingehend %d", ok, len(in))
+	}
+	var toD *Flow
+	for i := range out {
+		if out[i].To.Key == "d" {
+			toD = &out[i]
+		}
+	}
+	if toD == nil || len(toD.Via) != 2 || toD.Via[0].Key != "ts" || toD.Via[1].Key != "tr" || toD.Served {
+		t.Fatalf("Strom zum Betonwerk %+v, erwartet über ts → tr, unbedient", toD)
+	}
+	r := relOf(e, "a", "d", "kies")
+	r.W = 6
+	e.Halt(HaltInput{Now: 1000, Halts: []string{"a", "ts"}, Index: 0, Capacity: map[string]int{string(CargoBulk): 3}, Net: 2})
+	out, _, _ = e.Flows("a", 1100)
+	for _, f := range out {
+		if f.To.Key == "d" && !f.Served {
+			t.Error("Strom nach dem Abholen nicht als bedient markiert")
+		}
+	}
+	if _, in, _ := e.Flows("d", 1100); len(in) == 0 {
+		t.Error("Betonwerk ohne eingehenden Strom")
+	}
+}

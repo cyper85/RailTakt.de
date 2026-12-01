@@ -551,6 +551,28 @@ export interface FreightCustomer {
 }
 export const loadFreightCustomers = () => request<FreightCustomer[]>('/api/freight/customers');
 
+/** Güterströme eines Kunden: Punkt (Kunde, Umlade- oder Umschlagstelle). */
+export interface FlowPoint {
+  key: string;
+  name: string;
+  kind?: 'gateway' | 'hub' | 'transfer';
+  lon: number;
+  lat: number;
+}
+export interface Flow {
+  from: FlowPoint;
+  to: FlowPoint;
+  via?: FlowPoint[];
+  good: string;
+  good_name: string;
+  per_day: number;
+  max: number;
+  waiting: number;
+  served: boolean;
+}
+export const loadFlows = (key: string) =>
+  request<{ out: Flow[]; in: Flow[] }>(`/api/freight/flows?key=${encodeURIComponent(key)}`);
+
 export interface CargoLine {
   to: string;
   to_name: string;

@@ -489,7 +489,7 @@ function addLayers() {
     tiles: [`${location.origin}/api/tiles/${encodeURIComponent(graph.version)}/{z}/{x}/{y}`],
     maxzoom: 14,
   });
-  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes', 'op-halts', 'freight-filter']) {
+  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes', 'op-halts', 'freight-filter', 'freight-flows', 'freight-flow-pts']) {
     map.addSource(id, { type: 'geojson', data: fc([]) });
   }
 
@@ -621,6 +621,28 @@ function addLayers() {
     },
   });
   map.addControl(new FreightFilterControl(), 'top-right');
+  // Güterströme eines Kunden: Luftlinien zu Abnehmern (grün) und von Lieferanten (pink), über Umlade- und
+  // Umschlagstellen; bediente Relationen durchgezogen, unbediente gestrichelt; Breite nach Angebot.
+  const flowColor = ['match', ['get', 'dir'], 'in', '#db2777', '#16a34a'] as any;
+  const flowWidth = ['interpolate', ['linear'], ['get', 'per_day'], 0, 1.5, 10, 3, 50, 6] as any;
+  map.addLayer({
+    id: 'freight-flows', type: 'line', source: 'freight-flows', filter: ['==', ['get', 'served'], true],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': flowColor, 'line-width': flowWidth, 'line-opacity': 0.85 },
+  });
+  map.addLayer({
+    id: 'freight-flows-open', type: 'line', source: 'freight-flows', filter: ['==', ['get', 'served'], false],
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': flowColor, 'line-width': flowWidth, 'line-opacity': 0.75, 'line-dasharray': [2, 1.5] },
+  });
+  map.addLayer({
+    id: 'freight-flow-pts', type: 'circle', source: 'freight-flow-pts',
+    paint: {
+      'circle-color': ['match', ['get', 'kind'], 'self', '#111827', 'transfer', '#b45309', 'hub', '#0d9488', 'gateway', '#7c3aed', 'out', '#16a34a', 'in', '#db2777', '#6b7280'],
+      'circle-radius': ['match', ['get', 'kind'], 'self', 8, 'transfer', 6, 'hub', 6, 5],
+      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+    },
+  });
   map.on('click', onMapClick);
   for (const id of ['stops', 'freight-stops', 'candidates', 'zone-halts']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
@@ -902,10 +924,13 @@ function freightPopupHTML(f: api.FreightInfo): string {
     : f.produces.length
       ? '<div class="muted">Kein Empfänger für diese Ware in Reichweite.</div>'
       : '';
+  const flows = f.produces.length || f.consumes.length
+    ? `<div class="row"><button class="link" data-flows="${esc(f.key)}">${flowKey === f.key ? 'Güterströme ausblenden' : '⇄ Güterströme zeigen'}</button></div>`
+    : '';
   return `<div class="popup"><b>${esc(f.name)}</b> <span class="muted">${esc(f.label)}${f.category === 'uebergabe' || f.category === 'umschlag' ? '' : ' · Ladestelle'}</span><br>
     ${f.produces.length ? `versendet: <b>${names(f.produces)}</b><br>` : ''}
     ${f.consumes.length ? `empfängt: <b>${names(f.consumes)}</b><br>` : ''}
-    ${offers}</div>`;
+    ${offers}${flows}</div>`;
 }
 
 /** Nachfragefaktoren einer Station: Takt-Versorgung, Anbindung und Bus-Zubringer (Bonus), Kapazität (Abzug). */
@@ -974,7 +999,8 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
     return;
   }
   if (info.freight && !info.mode) {
-    new maplibregl.Popup({ maxWidth: '360px' }).setLngLat(at).setHTML(freightPopupHTML(info.freight)).addTo(map);
+    const p = new maplibregl.Popup({ maxWidth: '360px' }).setLngLat(at).setHTML(freightPopupHTML(info.freight)).addTo(map);
+    bindFlowButton(p);
     return;
   }
   const w = info.waiting;
@@ -1014,7 +1040,86 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
     popup.remove();
     void onCreateBase(node, info.name);
   });
+  bindFlowButton(popup);
 }
+
+// ── Güterströme eines Kunden ─────────────────────────────────────────────────
+
+let flowKey: string | null = null; // Kunde, dessen Güterströme gerade gezeigt werden
+
+function bindFlowButton(popup: maplibregl.Popup) {
+  const btn = popup.getElement().querySelector<HTMLElement>('[data-flows]');
+  btn?.addEventListener('click', () => {
+    const key = btn.dataset.flows!;
+    popup.remove();
+    void showFlows(flowKey === key ? null : key);
+  });
+}
+
+/** Güterströme zeigen (key) bzw. ausblenden (null): Linien vom Versender über Umlade- und Umschlagstellen
+ *  zum Empfänger, die beteiligten Punkte, und eine Übersicht im Kartenrand. */
+async function showFlows(key: string | null) {
+  flowKey = key;
+  if (!key) {
+    setData('freight-flows', []);
+    setData('freight-flow-pts', []);
+    flowPanel.hidden = true;
+    return;
+  }
+  let res: { out: api.Flow[]; in: api.Flow[] };
+  try {
+    res = await api.loadFlows(key);
+  } catch {
+    flowKey = null;
+    return;
+  }
+  const lines: GeoJSON.Feature[] = [];
+  const pts = new Map<string, GeoJSON.Feature>();
+  const point = (p: api.FlowPoint, kind: string) => {
+    if (!pts.has(p.key) || kind === 'self')
+      pts.set(p.key, { type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { kind, name: p.name } });
+  };
+  for (const [dir, list] of [['out', res.out], ['in', res.in]] as const) {
+    for (const f of list) {
+      const path = [f.from, ...(f.via ?? []), f.to];
+      lines.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: path.map((p) => [p.lon, p.lat]) },
+        properties: { dir, served: f.served, per_day: f.per_day },
+      });
+      const other = dir === 'out' ? f.to : f.from;
+      point(other, other.kind ?? dir);
+      for (const v of f.via ?? []) point(v, v.kind ?? 'hub');
+    }
+  }
+  const self = res.out[0]?.from ?? res.in[0]?.to;
+  if (self) point(self, 'self');
+  setData('freight-flows', lines);
+  setData('freight-flow-pts', [...pts.values()]);
+  const row = (f: api.Flow, dir: 'out' | 'in') => {
+    const other = dir === 'out' ? f.to : f.from;
+    const via = f.via?.length ? ` <span class="muted">über ${f.via.map((v) => esc(v.name)).join(', ')}</span>` : '';
+    return `<li class="${dir}"><span class="flow-mark ${f.served ? 'served' : ''}"></span>${esc(f.good_name)} ${dir === 'out' ? '→' : '←'} ${esc(other.name)}${via}
+      <span class="muted">· ${f.per_day.toFixed(1)}/Tag${f.waiting ? ` · ${f.waiting} wartet` : ''}${f.served ? ' · bedient' : ''}</span></li>`;
+  };
+  flowPanel.innerHTML = `<div class="dialog-head"><b>Güterströme ${esc(self?.name ?? '')}</b>
+      <button class="icon" data-flows-close title="Ausblenden">✕</button></div>
+    <p class="muted">Grün: versendet · Pink: empfängt · durchgezogen = bedient, gestrichelt = noch nicht · Breite = Angebot je Tag.
+      Braun = Umladestelle (Spurwechsel), türkis = Umschlagplatz mit wartender Ladung.</p>
+    <ul class="flow-list">${res.out.map((f) => row(f, 'out')).join('')}${res.in.map((f) => row(f, 'in')).join('')}</ul>`;
+  flowPanel.hidden = false;
+  flowPanel.querySelector('[data-flows-close]')?.addEventListener('click', () => void showFlows(null));
+  const all = [...pts.values()].map((p) => (p.geometry as GeoJSON.Point).coordinates as LngLat);
+  if (all.length > 1) fitTo(all);
+}
+
+const flowPanel = (() => {
+  const el = document.createElement('aside');
+  el.id = 'flows';
+  el.hidden = true;
+  document.body.appendChild(el);
+  return el;
+})();
 
 // ── Verfolgen-Kamera ─────────────────────────────────────────────────────────
 // Der verfolgte Zug bleibt in der Mitte des sichtbaren Bereichs (neben dem Panel),
