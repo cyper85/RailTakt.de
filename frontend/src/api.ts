@@ -547,6 +547,7 @@ export interface FreightCustomer {
   lat: number;
   stops: number[];
   kind?: 'gateway' | 'hub' | 'transfer'; // Übergabepunkt, Umschlagplatz bzw. Umladestelle (Spurwechsel)
+  waiting_goods?: Record<string, number>; // wartende Wagenladungen je Ware
 }
 export const loadFreightCustomers = () => request<FreightCustomer[]>('/api/freight/customers');
 

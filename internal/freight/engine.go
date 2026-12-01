@@ -840,6 +840,34 @@ func (e *Engine) WaitingTotals(now, min float64) map[string]float64 {
 	return out
 }
 
+// WaitingByGood: wartende Wagenladungen je Kunde und Ware (Relationen und umgeschlagene Ladung),
+// für den Warenfilter der Karte.
+func (e *Engine) WaitingByGood(now float64) map[string]map[string]float64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := map[string]map[string]float64{}
+	add := func(key, good string, n float64) {
+		if out[key] == nil {
+			out[key] = map[string]float64{}
+		}
+		out[key][good] += n
+	}
+	for key, rs := range e.from {
+		for _, r := range rs {
+			r.advance(now)
+			add(key, r.key.Good, r.W)
+		}
+	}
+	for key, list := range e.stock {
+		for _, b := range list {
+			if b.Expire > now {
+				add(key, b.Good, float64(b.N))
+			}
+		}
+	}
+	return out
+}
+
 // NameOf liefert den Namen eines Kunden (oder den Schlüssel).
 func (e *Engine) NameOf(key string) string {
 	e.mu.Lock()

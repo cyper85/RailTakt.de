@@ -22,6 +22,17 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 			return
 		}
 		waiting := econ.cargo.WaitingTotals(gameNow(), 0)
+		byGood := econ.cargo.WaitingByGood(gameNow())
+		// ganze Wagenladungen je Ware (nur ab einer), für den Warenfilter
+		goodsWaiting := func(key string) map[string]float64 {
+			out := map[string]float64{}
+			for g, n := range byGood[key] {
+				if n >= 1 {
+					out[g] = math.Floor(n)
+				}
+			}
+			return out
+		}
 		type customer struct {
 			Key      string   `json:"key"`
 			Name     string   `json:"name"`
@@ -33,6 +44,8 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 			Lat      float64  `json:"lat"`
 			Stops    []int64  `json:"stops"`
 			Kind     string   `json:"kind,omitempty"` // gateway (Übergabepunkt) | hub (Umschlagplatz)
+			// wartende Wagenladungen je Ware (Warenfilter der Karte)
+			WaitingGoods map[string]float64 `json:"waiting_goods,omitempty"`
 		}
 		byStation := map[int]*customer{}
 		for _, s := range g.Stops {
@@ -81,6 +94,7 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 		}
 		out := make([]*customer, 0, len(byStation))
 		for _, c := range byStation {
+			c.WaitingGoods = goodsWaiting(c.Key)
 			out = append(out, c)
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })

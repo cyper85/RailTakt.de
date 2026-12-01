@@ -1122,6 +1122,13 @@ Chemie, Container und Autos teurer).
     (Meterspur, Werte teils geschätzt); Vorlage „Schmalspur-Güterzug“. Ein Schmalspurwagen zählt
     vereinfacht als eine Wagenladung wie ein Regelspurwagen.
   - Später denkbar: Roll- bzw. Rollbockwagen (Regelspurwagen auf der Schmalspur, wie früher in Nordhausen).
+- ✅ **Warenfilter auf der Karte** (1. 12. 2026): Auswahl „Ware“ oben rechts (mit freigeschaltetem
+  Güterverkehr, gemerkt im Browser). Versender der Ware grün, Empfänger pink (blau sind die eigenen Züge),
+  beides grün mit pinkem Rand; die übrigen Güterkunden blass; die Etiketten „▣ n Wg“ zeigen nur die
+  wartenden Wagen dieser Ware (`/api/freight/customers`: `waiting_goods`, `Engine.WaitingByGood`).
+- ❓ **Später: Güterströme eines Kunden** – beim gewählten Industriehalt per Luftlinie seine Lieferanten und
+  Kunden, bediente Relationen andersfarbig/-artig, dazu Umschlag- und Umladestellen auf dem Weg, sodass je
+  Kunde ein kleines Netz seiner Güterströme entsteht.
 - ❓ Offen: Ladezeit je Wagen (derzeit nur die normale Haltezeit), Abstimmung der Frachtpreise
   mit `cmd/econsim`.
 

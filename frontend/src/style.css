@@ -362,3 +362,13 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 .tt-train.res { stroke-width: 1.6; stroke-dasharray: none; }
 .tt-train.own.res { stroke-width: 2; }
 #timetable .tt-legend i.res { border-top-width: 2px; }
+
+/* Warenfilter der Karte */
+.freight-filter { padding: 6px 8px; font-size: 12.5px; background: #fff; max-width: 220px; }
+.freight-filter[hidden] { display: none; }
+.freight-filter select { margin-left: 4px; font-size: 12.5px; max-width: 150px; }
+.freight-filter .legend { margin-top: 4px; color: #4b5563; display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.freight-filter .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 4px; }
+.freight-filter .dot.send { background: #16a34a; }
+.freight-filter .dot.recv { background: #db2777; }
+.freight-filter .dot.both { background: #16a34a; box-shadow: 0 0 0 2px #db2777; }

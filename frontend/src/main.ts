@@ -43,6 +43,15 @@ let units: UnitType[] = [];
 let presets: Preset[] = [];
 const catalog = new Map<string, UnitType>();
 const goods = new Map<string, api.Good>();
+// Warenfilter der Karte: Versender (grün) und Empfänger (pink – blau sind die eigenen Züge) hervorheben
+let freightList: api.FreightCustomer[] = [];
+let freightGood: string | null = (() => {
+  try {
+    return localStorage.getItem('trainsim.freightGood');
+  } catch {
+    return null;
+  }
+})();
 // Zug im Umbau (vehicleId) bzw. neuer Zug im Editor an einer Basis (baseId, vehicleId = 0)
 let editing: { vehicleId: number; units: string[]; baseId?: number } | null = null;
 let myPresets: api.PlayerPreset[] | null = null; // eigene Schnellauswahl (null = neu laden)
@@ -342,8 +351,9 @@ async function refreshRuns() {
   // Geometrie der fahrenden Züge vorher laden (der Zug fährt die echte Linie, nicht die Gerade)
   await graph.ensureGeometry(res.runs.flatMap((r) => r.route.steps));
   live.update(res.runs, res.server_time, res.game_speed);
+  if (freight) freightList = freight;
   if (freight && overlay) {
-    overlay.freight = !unlocked('freight') ? [] : freight.filter((c) => c.waiting >= 1).map((c) => ({ coord: [c.lon, c.lat] as LngLat, n: c.waiting }));
+    renderFreightFilter();
     setData(
       'freight-nodes',
       !unlocked('freight')
@@ -479,7 +489,7 @@ function addLayers() {
     tiles: [`${location.origin}/api/tiles/${encodeURIComponent(graph.version)}/{z}/{x}/{y}`],
     maxzoom: 14,
   });
-  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes', 'op-halts']) {
+  for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes', 'op-halts', 'freight-filter']) {
     map.addSource(id, { type: 'geojson', data: fc([]) });
   }
 
@@ -600,6 +610,17 @@ function addLayers() {
     id: 'op-halts', type: 'symbol', source: 'op-halts',
     layout: { 'icon-image': 'op-halt', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
   });
+  // Warenfilter: Versender und Empfänger der gewählten Ware (über den übrigen Güterkunden)
+  map.addLayer({
+    id: 'freight-filter', type: 'circle', source: 'freight-filter', minzoom: 6,
+    paint: {
+      'circle-color': ['match', ['get', 'role'], 'recv', '#db2777', '#16a34a'],
+      'circle-stroke-color': ['match', ['get', 'role'], 'both', '#db2777', '#111827'],
+      'circle-stroke-width': ['match', ['get', 'role'], 'both', 3, 1.5],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 5, 11, 7, 16, 10],
+    },
+  });
+  map.addControl(new FreightFilterControl(), 'top-right');
   map.on('click', onMapClick);
   for (const id of ['stops', 'freight-stops', 'candidates', 'zone-halts']) {
     map.on('mouseenter', id, () => (map.getCanvas().style.cursor = 'pointer'));
@@ -612,6 +633,80 @@ function addLayers() {
     if (hit !== overTrain) map.getCanvas().style.cursor = hit ? 'pointer' : '';
     overTrain = hit;
   });
+}
+
+/**
+ * Warenfilter: Ist eine Ware gewählt, werden ihre Versender grün, Empfänger pink (beides: grün mit pinkem
+ * Rand) markiert, die übrigen Güterkunden blass; die Etiketten zeigen die wartenden Wagen dieser Ware.
+ */
+function renderFreightFilter() {
+  const on = unlocked('freight');
+  const good = on ? freightGood : null;
+  const roleOf = (c: api.FreightCustomer) => {
+    const send = c.produces.includes(good!);
+    const recv = c.consumes.includes(good!);
+    return send && recv ? 'both' : send ? 'send' : recv ? 'recv' : null;
+  };
+  setData(
+    'freight-filter',
+    good
+      ? freightList.flatMap((c) => {
+          const role = roleOf(c);
+          return role ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { role } }] : [];
+        })
+      : [],
+  );
+  if (map.getLayer('freight-stops')) {
+    map.setPaintProperty('freight-stops', 'circle-opacity', good ? 0.25 : 1);
+    map.setPaintProperty('freight-stops', 'circle-stroke-opacity', good ? 0.25 : 1);
+  }
+  if (overlay) {
+    overlay.freight = !on
+      ? []
+      : good
+        ? freightList.filter((c) => (c.waiting_goods?.[good] ?? 0) >= 1).map((c) => ({ coord: [c.lon, c.lat] as LngLat, n: c.waiting_goods![good] }))
+        : freightList.filter((c) => c.waiting >= 1).map((c) => ({ coord: [c.lon, c.lat] as LngLat, n: c.waiting }));
+    map.triggerRepaint();
+  }
+  freightControl?.update();
+}
+
+let freightControl: FreightFilterControl | null = null;
+
+/** Auswahl „Ware“ oben rechts auf der Karte (nur mit freigeschaltetem Güterverkehr). */
+class FreightFilterControl implements maplibregl.IControl {
+  private el = document.createElement('div');
+  onAdd(): HTMLElement {
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group freight-filter';
+    freightControl = this;
+    this.update();
+    return this.el;
+  }
+  onRemove() {
+    this.el.remove();
+    freightControl = null;
+  }
+  update() {
+    const show = unlocked('freight') && goods.size > 0;
+    this.el.hidden = !show;
+    if (!show) return;
+    const list = [...goods.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    this.el.innerHTML = `<label title="Versender (grün) und Empfänger (pink) einer Ware auf der Karte zeigen">Ware
+      <select data-freight-good><option value="">– alle Güterkunden –</option>${list
+        .map((g) => `<option value="${esc(g.id)}" ${g.id === freightGood ? 'selected' : ''}>${esc(g.name)}</option>`)
+        .join('')}</select></label>
+      ${freightGood ? '<div class="legend"><span class="dot send"></span>versendet <span class="dot recv"></span>empfängt <span class="dot both"></span>beides</div>' : ''}`;
+    this.el.querySelector<HTMLSelectElement>('[data-freight-good]')!.addEventListener('change', (ev) => {
+      freightGood = (ev.target as HTMLSelectElement).value || null;
+      try {
+        if (freightGood) localStorage.setItem('trainsim.freightGood', freightGood);
+        else localStorage.removeItem('trainsim.freightGood');
+      } catch {
+        /* ohne Speicher: nur für diese Sitzung */
+      }
+      renderFreightFilter();
+    });
+  }
 }
 
 /** Achteck in Rot mit weißem Rand (angelehnt an das Stoppschild) als Kartensymbol. */
