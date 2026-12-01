@@ -485,6 +485,7 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
     '300px',
     `<div class="popup"><b>${esc(run.vehicle_name)}</b><br>
        <span class="muted">${esc(run.player_name)} · ${esc(run.route_name)}</span><br>
+       ${run.charter ? `<div class="excursion">🚂 Sonderzug: ${esc(run.charter)} (geschlossene Gesellschaft)</div>` : ''}
        <span data-motion-run="${run.id}">${motionText(run) || `Nächster Halt: ${esc(next)}`}</span><br>Ziel: ${esc(run.end_name)}, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span><br>
        ${waitingState(run) ? `<div class="warn">${esc(waitingState(run))}</div>` : ''}
        ${run.broken_since ? `<div class="error">⚠ Störung – der Zug steht${run.player_id === me?.player.id ? ' (entstören im Reiter Züge)' : ''}</div>` : ''}
@@ -977,6 +978,7 @@ function headerHTML(): string {
 const LEDGER_KIND: Record<string, string> = {
   base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr', reservation: 'Takttrasse',
   fares: 'Fahrgeld', freight: 'Fracht', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt', unlock: 'Freischaltung', event: 'Ereignis',
+  charter: 'Sonderzug', historic: 'Betriebszuschlag',
 };
 
 function accountHTML(): string {
@@ -1226,7 +1228,62 @@ function fleetHTML(): string {
         </li>`;
     })
     .join('');
-  return `<p class="muted">Zug anklicken für Details und Aktionen.</p><ul class="vehicle-list">${rows}</ul>`;
+  return `${chartersHTML()}<p class="muted">Zug anklicken für Details und Aktionen.</p><ul class="vehicle-list">${rows}</ul>`;
+}
+
+// ── Sonderzug-Aufträge (historische Züge, Stufe D) ───────────────────────────
+let charters: api.CharterList | null = null;
+let chartersAt = 0;
+
+function ensureCharters() {
+  if (charters && Date.now() - chartersAt < 30000) return;
+  chartersAt = Date.now();
+  void api
+    .loadCharters()
+    .then((c) => {
+      const changed = JSON.stringify(c.charters) !== JSON.stringify(charters?.charters);
+      charters = c;
+      if (changed && tab === 'fleet') render();
+    })
+    .catch(() => {});
+}
+
+const CHARTER_STATUS: Record<api.Charter['status'], string> = {
+  offered: 'Anfrage', accepted: 'angenommen', running: 'unterwegs', done: 'erledigt', late: 'mit Störung erledigt',
+  failed: 'geplatzt', expired: 'verfallen', declined: 'abgelehnt',
+};
+
+/** Aufträge im Reiter Züge: Anfragen zum Annehmen, angenommene mit Zeitfenster, Ergebnisse des letzten Spieltags. */
+function chartersHTML(): string {
+  ensureCharters();
+  const list = charters?.charters ?? [];
+  if (!list.length) return '';
+  const w = charters!.window;
+  const rows = list
+    .map((c) => {
+      const route = `${esc(c.from_name)} → ${esc(c.to_name)}`;
+      let detail = '';
+      let actions = '';
+      if (c.status === 'offered') {
+        detail = `Abfahrt ${clockAt(c.depart_at)} · Pauschale <b>${eur(c.fee)}</b> · annehmen bis ${clockAt(c.accept_by)}`;
+        actions = `<button data-charter="${c.id}" data-charter-accept="1">Annehmen</button>
+          <button class="link" data-charter="${c.id}" data-charter-accept="0">ablehnen</button>`;
+      } else if (c.status === 'accepted') {
+        detail = `Abfahrt in ${esc(c.from_name)} ${clockAt(c.depart_at)} (${Math.round(w.early / 60)} min früher bis ${Math.round(w.late / 60)} min später) –
+          schicke einen historischen Zug auf einem Zuglauf über ${esc(c.from_name)} nach ${esc(c.to_name)} los.
+          Pauschale ${eur(c.fee)}, bei Ausfall Vertragsstrafe ${eur(c.penalty)}.`;
+      } else if (c.status === 'running') {
+        detail = `Der Sonderzug ist unterwegs (geschlossene Gesellschaft) – Pauschale ${eur(c.fee)} bei Ankunft.`;
+      } else {
+        detail = c.paid > 0 ? `${eur(c.paid)} erhalten` : c.paid < 0 ? `Vertragsstrafe ${eur(-c.paid)}` : '';
+      }
+      const cls = c.status === 'failed' ? 'bad' : c.status === 'offered' || c.status === 'accepted' ? 'warn' : '';
+      return `<li class="charter"><div><b>🚂 ${esc(c.title)}</b> <span class="muted">${route}</span>
+          <span class="badge ${cls}">${CHARTER_STATUS[c.status]}</span></div>
+          <div class="muted">${detail}</div>${actions ? `<div class="row">${actions}</div>` : ''}</li>`;
+    })
+    .join('');
+  return `<h2>Sonderzug-Aufträge</h2><ul class="charter-list">${rows}</ul>`;
 }
 
 /** Fahrender Zug: aktuelle Geschwindigkeit und nächster Halt (mit Ankunft bzw. Abfahrt). */
@@ -1957,6 +2014,14 @@ function registerActions() {
   on('[data-edit-cancel]', () => {
     editing = null;
     render();
+  });
+  // Sonderzug-Auftrag annehmen bzw. ablehnen
+  on('[data-charter]', (el) => {
+    const accept = el.dataset.charterAccept === '1';
+    void act(async () => {
+      await api.answerCharter(Number(el.dataset.charter), accept);
+      charters = null; // neu laden
+    }, accept ? 'Auftrag angenommen – schicke den historischen Zug rechtzeitig los.' : 'Auftrag abgelehnt.');
   });
   on('[data-sell]', (el) => {
     const v = me?.vehicles.find((x) => x.id === Number(el.dataset.sell));

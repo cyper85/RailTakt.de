@@ -40,6 +40,8 @@ type Station struct {
 	// Linked: Stationen, die eine Verbindung ohne Spielerzüge anbindet (Standseilbahn) – sie gehören
 	// zum selben Umsteigeknoten wie Nachbarbahnhöfe (die Fahrzeit der Bergbahn ist nicht eingerechnet).
 	Linked []string
+	// Excursion: Ausflugsziel (Erlebnistarif, mehr Ausflügler), siehe excursion.go
+	Excursion bool
 }
 
 // Parameter – an einer Stelle, damit man sie beim Abstimmen findet.
@@ -155,6 +157,8 @@ type node struct {
 type pair struct {
 	from, to *node
 	daily    [numPurposes]float64 // Fahrten je Tag bei voller Versorgung
+	// Ausflügler je Tag bei vollem Angebot historischer Züge (excursion.go)
+	excursionDaily float64
 	// Veranstaltungen: Anreise zu Orten am Ziel bzw. Abreise von Orten am Start (siehe events.go)
 	eventTo, eventBack []eventPart
 }
@@ -254,6 +258,7 @@ func newPair(a, d *node) *pair {
 			pr.daily[p] = alpha[p] * origin(p, a.Station) * a.bus * attraction(p, d.Station) * d.bus * f / a.norm[p]
 		}
 	}
+	pr.excursionDaily = excursionDaily(pr.daily, d)
 	return pr
 }
 

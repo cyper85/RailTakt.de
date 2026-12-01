@@ -44,6 +44,7 @@ type Engine struct {
 	pools        map[string]map[poolKey]*pool
 	service      map[string]*service
 	relService   map[relKey]*service // direkte Abfahrten je Relation (Takt, siehe takt.go)
+	relHistoric  map[relKey]*service // davon mit historischen Zügen (Ausflügler, excursion.go)
 	satisfaction map[int]float64     // Nachfragefaktor je Spieler (Kundenzufriedenheit)
 	boost        map[string]float64  // Nachfrage-Ereignisse je Station (Stadtfest u. Ä.)
 	quality      map[string]*quality
@@ -53,7 +54,7 @@ func NewEngine() *Engine {
 	return &Engine{
 		nodes: map[string]*node{}, clusters: map[int][]*node{}, reach: map[string]map[string]*pair{},
 		pools: map[string]map[poolKey]*pool{}, quality: map[string]*quality{},
-		relService: map[relKey]*service{},
+		relService: map[relKey]*service{}, relHistoric: map[relKey]*service{},
 	}
 }
 
@@ -123,7 +124,7 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 		return
 	}
 	var pr *pair
-	if k.Level == 0 {
+	if k.Level == 0 || k.Level == excursionLevel {
 		pr = e.reach[k.From][k.To]
 	}
 	if pr == nil {
@@ -134,11 +135,19 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 	if t-p.T > 16*Tau { // lange nichts passiert: was vorher war, ist längst verfallen
 		p.W, p.T = 0, t-16*Tau
 	}
-	svc := e.demandFactor(k.From, t) * e.relLevel(k.From, k.To, t) * e.satFactor(k.From, k.To) * e.boostFactor(k.From, k.To)
+	excursion := k.Level == excursionLevel
+	level := e.relLevel(k.From, k.To, t)
+	if excursion {
+		level = e.historicLevel(k.From, k.To, t)
+	}
+	svc := e.demandFactor(k.From, t) * level * e.satFactor(k.From, k.To) * e.boostFactor(k.From, k.To)
 	for p.T < t {
 		end := math.Min(t, (math.Floor(p.T/3600)+1)*3600)
 		dt := end - p.T
 		r := pr.ratePerSecond(p.T) * svc
+		if excursion {
+			r = pr.excursionRatePerSecond(p.T) * svc
+		}
 		x := math.Exp(-dt / Tau)
 		p.W = p.W*x + r*Tau*(1-x)
 		p.T = end
@@ -153,6 +162,7 @@ type HaltInput struct {
 	Player   int      // Spieler des Zuges (Kundenzufriedenheit je Relation)
 	Load     []Group  // Fahrgäste im Zug vor dem Halt
 	Capacity int
+	Historic bool // historischer Zug: nimmt auch Ausflügler mit (excursion.go)
 }
 
 // HaltResult ist das Ergebnis eines Halts.
@@ -189,7 +199,7 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 	for _, g := range arrived {
 		res.Alighted += g.N
 		if from := e.nodes[g.From]; from != nil && here != nil {
-			res.Revenue += g.N * Fare(Kilometers(from.Station, here.Station))
+			res.Revenue += g.N * Fare(Kilometers(from.Station, here.Station)) * fareFactor(from, here, g.Level)
 		}
 	}
 
@@ -223,10 +233,18 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 			k poolKey
 			p *pool
 		}
+		if in.Historic { // Ausflügler-Pools anlegen, damit sie von nun an entstehen
+			for _, d := range dests {
+				k := poolKey{key, d, excursionLevel}
+				if e.reach[key][d] != nil && e.poolOf(k) == nil {
+					e.setPool(k, &pool{T: in.Now})
+				}
+			}
+		}
 		var cands []cand
 		waiting := 0.0
 		for k, p := range e.pools[key] {
-			if !later[k.To] {
+			if !later[k.To] || (k.Level == excursionLevel && !in.Historic) {
 				continue
 			}
 			e.advance(k, p, in.Now)
@@ -256,6 +274,9 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 		e.noteServed(key, dests, in.Now)
 		for _, d := range dests {
 			e.addRelDeparture(key, d, in.Now, in.Player)
+			if in.Historic {
+				e.addHistoricDeparture(key, d, in.Now)
+			}
 		}
 	}
 	res.Load = load
@@ -337,6 +358,9 @@ type Waiting struct {
 	Connect   Connectivity   `json:"connect"`          // Anbindung und Kapazität
 	Factor    float64        `json:"factor"`           // Nachfragefaktor gesamt (Versorgung × Bonus × Abzug)
 	Events    []EventInfo    `json:"events,omitempty"` // Veranstaltungen der nächsten 7 Tage
+	// Ausflugsverkehr (excursion.go): Ausflugsziel mit Erlebnistarif, wartende Ausflügler (in Total enthalten)
+	ExcursionTarget bool    `json:"excursion_target,omitempty"`
+	Excursionists   float64 `json:"excursionists,omitempty"`
 }
 
 type WaitingDest struct {
@@ -373,6 +397,12 @@ func (e *Engine) WaitingAt(key string, now float64) Waiting {
 		e.advance(k, p, now)
 		by[k.To] += p.W
 		w.Total += p.W
+		if k.Level == excursionLevel {
+			w.Excursionists += p.W
+		}
+	}
+	if n := e.nodes[key]; n != nil {
+		w.ExcursionTarget = n.Excursion
 	}
 	for dk, n := range by {
 		name := dk
@@ -392,6 +422,7 @@ func (e *Engine) WaitingAt(key string, now float64) Waiting {
 type Snapshot struct {
 	Pools     []SnapPool     `json:"pools"`
 	Relations []SnapRelation `json:"relations,omitempty"` // Takt je Relation (takt.go)
+	Historic  []SnapRelation `json:"historic,omitempty"`  // davon historische Züge (excursion.go)
 	Quality   []SnapQuality  `json:"quality,omitempty"`
 }
 
@@ -430,6 +461,13 @@ func (e *Engine) Snapshot(now float64) Snapshot {
 		}
 		s.Relations = append(s.Relations, SnapRelation{k.From, k.To, v.D, v.T, v.P})
 	}
+	for k, v := range e.relHistoric {
+		if v.D*math.Exp(-(now-v.T)/ServiceMemory) < 0.01 {
+			delete(e.relHistoric, k)
+			continue
+		}
+		s.Historic = append(s.Historic, SnapRelation{k.From, k.To, v.D, v.T, nil})
+	}
 	for k, q := range e.quality {
 		q.decay(now)
 		served := map[string]float64{}
@@ -456,6 +494,9 @@ func (e *Engine) Restore(s Snapshot) {
 	}
 	for _, v := range s.Relations {
 		e.relService[relKey{v.From, v.To}] = &service{D: v.D, T: v.T, P: v.P}
+	}
+	for _, v := range s.Historic {
+		e.relHistoric[relKey{v.From, v.To}] = &service{D: v.D, T: v.T}
 	}
 	for _, v := range s.Quality {
 		served := v.Served

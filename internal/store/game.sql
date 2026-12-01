@@ -348,3 +348,29 @@ CREATE TABLE IF NOT EXISTS game.reservation (
 CREATE INDEX IF NOT EXISTS reservation_open ON game.reservation (status) WHERE status = 'reserved';
 -- Taktfahrt, die ein Zug gerade fährt (für die Reservierungen seiner weiteren Zugläufe)
 ALTER TABLE game.schedule_vehicle ADD COLUMN IF NOT EXISTS slot bigint;
+
+-- Historische Züge (Dez. 2026): Fahrten je Zuglauf und Stunde – für das Ansehen (Bonus auf die Zufriedenheit).
+ALTER TABLE game.stat_route ADD COLUMN IF NOT EXISTS historic_runs int NOT NULL DEFAULT 0;
+
+-- Sonderzug-Aufträge (Dez. 2026, historische Züge Stufe D, siehe store/charters.go). Zeiten in Spielsekunden.
+CREATE TABLE IF NOT EXISTS game.charter (
+    id          serial PRIMARY KEY,
+    player_id   int NOT NULL REFERENCES game.player ON DELETE CASCADE,
+    title       text NOT NULL,                     -- Besteller
+    from_key    text NOT NULL,                     -- Stationsschlüssel Start …
+    to_key      text NOT NULL,                     -- … und Ziel
+    from_name   text NOT NULL,
+    to_name     text NOT NULL,
+    mode        text NOT NULL,
+    gauge       text NOT NULL DEFAULT '',
+    depart_at   double precision NOT NULL,         -- Abfahrt am Start
+    accept_by   double precision NOT NULL,         -- annehmen bis
+    fee         bigint NOT NULL,                   -- Pauschale (Cent)
+    penalty     bigint NOT NULL,                   -- Vertragsstrafe bei Ausfall (Cent)
+    status      text NOT NULL DEFAULT 'offered',   -- offered | accepted | running | done | late | failed | expired | declined
+    run_id      int REFERENCES game.run ON DELETE SET NULL,
+    to_index    int NOT NULL DEFAULT 0,            -- Halt der Fahrt am Ziel
+    paid        bigint NOT NULL DEFAULT 0,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS charter_player ON game.charter (player_id, status);

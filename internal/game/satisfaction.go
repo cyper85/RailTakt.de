@@ -16,6 +16,9 @@ import (
 //   - Fahrzeuge (15): Anteil der Fahrten mit Einsteiger-Material (Ferkeltaxi, T57/B57) – erst ab dem
 //     7. Spieltag des Spielers (vorher Schonfrist).
 //   - Komfort (20): Anteil Stehender an den Personenkilometern; 50 % → 0 Punkte.
+//
+// Dazu das Ansehen als reiner Bonus (TraditionBonus, historic.go): Fahrten mit historischen Zügen
+// bringen bis zu 5 Punkte obendrauf; ohne sie fehlt nichts.
 
 const (
 	SatisfactionHours = 72  // Spielstunden, über die gemessen wird
@@ -25,6 +28,7 @@ const (
 // ServiceInput: Messwerte eines Spielers (Summen über SatisfactionHours).
 type ServiceInput struct {
 	Runs, StarterRuns, Breakdowns int
+	HistoricRuns                  int // Fahrten mit historischen Zügen (Ansehen, nur Bonus)
 	Boarded, LeftBehind           float64
 	DelayS, PKM, CrowdPKM         float64
 	AgeDays                       float64 // Spieltage seit Spielbeginn des Spielers
@@ -43,6 +47,15 @@ type Satisfaction struct {
 	Factor float64   `json:"factor"` // Wirkung auf die Nachfrage
 	NoData bool      `json:"no_data,omitempty"`
 	Parts  []SatPart `json:"parts"`
+	// Bonus: Ansehen durch historische Züge („Traditionspflege“), schon in Score enthalten.
+	Bonus *SatBonus `json:"bonus,omitempty"`
+}
+
+// SatBonus: Pluspunkte außerhalb der gewichteten Teile.
+type SatBonus struct {
+	Label  string  `json:"label"`
+	Points float64 `json:"points"`
+	Detail string  `json:"detail"`
 }
 
 // SatisfactionFactor: Wirkung einer Zufriedenheit auf die Nachfrage.
@@ -104,6 +117,13 @@ func Rate(in ServiceInput) Satisfaction {
 		sum += p.Score * p.Weight
 		w += p.Weight
 	}
-	score := math.Round(sum/w*10) / 10
-	return Satisfaction{Score: score, Factor: SatisfactionFactor(score), Parts: parts}
+	score := sum / w
+	var bonus *SatBonus
+	if pts := TraditionBonus(in.HistoricRuns, in.Runs); pts > 0 {
+		bonus = &SatBonus{Label: "Traditionspflege", Points: pts,
+			Detail: fmt.Sprintf("%d von %d Fahrten mit historischen Zügen", in.HistoricRuns, in.Runs)}
+		score = math.Min(100, score+pts)
+	}
+	score = math.Round(score*10) / 10
+	return Satisfaction{Score: score, Factor: SatisfactionFactor(score), Parts: parts, Bonus: bonus}
 }

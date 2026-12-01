@@ -128,6 +128,7 @@ func main() {
 	registerFreightAPI(mux, cache, econ)
 	registerStatsAPI(mux, pool, cache)
 	registerNewsAPI(mux, pool)
+	registerCharterAPI(mux, pool)
 
 	// Der Netz-Inspektor ist Teil des Vite-Builds (web/play/inspector/); alte Adresse weiterleiten.
 	mux.Handle("GET /inspector/", http.RedirectHandler("/play/inspector/", http.StatusMovedPermanently))

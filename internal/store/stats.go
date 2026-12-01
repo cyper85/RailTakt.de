@@ -12,6 +12,7 @@ type RouteStat struct {
 	Hour               int64
 	RouteName          string
 	Runs, StarterRuns  int
+	HistoricRuns       int // Fahrten mit historischen Zügen (Ansehen)
 	Boarded, Alighted  float64
 	LeftBehind         float64
 	PKM, CKM, CrowdPKM float64
@@ -28,12 +29,13 @@ type RouteStat struct {
 func AddRouteStat(ctx context.Context, db Querier, s RouteStat) error {
 	_, err := db.Exec(ctx, `
 		INSERT INTO game.stat_route (player_id, route_id, hour, route_name, runs, starter_runs, boarded, alighted,
-		    left_behind, pkm, ckm, crowd_pkm, peak, peak_at, fares, freight, fees, wagons, delay_s, breakdowns)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+		    left_behind, pkm, ckm, crowd_pkm, peak, peak_at, fares, freight, fees, wagons, delay_s, breakdowns, historic_runs)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
 		ON CONFLICT (player_id, route_id, hour) DO UPDATE SET
 		    route_name = CASE WHEN excluded.route_name <> '' THEN excluded.route_name ELSE game.stat_route.route_name END,
 		    runs = game.stat_route.runs + excluded.runs,
 		    starter_runs = game.stat_route.starter_runs + excluded.starter_runs,
+		    historic_runs = game.stat_route.historic_runs + excluded.historic_runs,
 		    boarded = game.stat_route.boarded + excluded.boarded,
 		    alighted = game.stat_route.alighted + excluded.alighted,
 		    left_behind = game.stat_route.left_behind + excluded.left_behind,
@@ -49,7 +51,7 @@ func AddRouteStat(ctx context.Context, db Querier, s RouteStat) error {
 		    delay_s = game.stat_route.delay_s + excluded.delay_s,
 		    breakdowns = game.stat_route.breakdowns + excluded.breakdowns`,
 		s.PlayerID, s.RouteID, s.Hour, s.RouteName, s.Runs, s.StarterRuns, s.Boarded, s.Alighted,
-		s.LeftBehind, s.PKM, s.CKM, s.CrowdPKM, s.Peak, s.PeakAt, s.Fares, s.Freight, s.Fees, s.Wagons, s.DelayS, s.Breakdowns)
+		s.LeftBehind, s.PKM, s.CKM, s.CrowdPKM, s.Peak, s.PeakAt, s.Fares, s.Freight, s.Fees, s.Wagons, s.DelayS, s.Breakdowns, s.HistoricRuns)
 	return err
 }
 
@@ -152,23 +154,24 @@ func LedgerSeries(ctx context.Context, db Querier, playerID int, from, bucket in
 
 // RouteTotal: Summen eines Zuglaufs über einen Zeitraum.
 type RouteTotal struct {
-	RouteID     int     `json:"route_id"`
-	RouteName   string  `json:"route_name"`
-	Runs        int     `json:"runs"`
-	StarterRuns int     `json:"starter_runs"`
-	Boarded     float64 `json:"boarded"`
-	LeftBehind  float64 `json:"left_behind"`
-	PKM         float64 `json:"pkm"`
-	CKM         float64 `json:"ckm"`
-	CrowdPKM    float64 `json:"crowd_pkm"`
-	Peak        float64 `json:"peak"`
-	PeakAt      string  `json:"peak_at"`
-	Fares       int64   `json:"fares"`
-	Freight     int64   `json:"freight"`
-	Fees        int64   `json:"fees"`
-	Wagons      int     `json:"wagons"`
-	DelayS      float64 `json:"delay_s"`
-	Breakdowns  int     `json:"breakdowns"`
+	RouteID      int     `json:"route_id"`
+	RouteName    string  `json:"route_name"`
+	Runs         int     `json:"runs"`
+	StarterRuns  int     `json:"starter_runs"`
+	HistoricRuns int     `json:"historic_runs"`
+	Boarded      float64 `json:"boarded"`
+	LeftBehind   float64 `json:"left_behind"`
+	PKM          float64 `json:"pkm"`
+	CKM          float64 `json:"ckm"`
+	CrowdPKM     float64 `json:"crowd_pkm"`
+	Peak         float64 `json:"peak"`
+	PeakAt       string  `json:"peak_at"`
+	Fares        int64   `json:"fares"`
+	Freight      int64   `json:"freight"`
+	Fees         int64   `json:"fees"`
+	Wagons       int     `json:"wagons"`
+	DelayS       float64 `json:"delay_s"`
+	Breakdowns   int     `json:"breakdowns"`
 }
 
 // RouteTotals: je Zuglauf ab Spielstunde from (Peak: höchster Wert samt Abschnitt).
@@ -176,7 +179,7 @@ func RouteTotals(ctx context.Context, db Querier, playerID int, from int64) ([]R
 	rows, err := db.Query(ctx, `
 		SELECT route_id, max(route_name), sum(runs), sum(starter_runs), sum(boarded), sum(left_behind), sum(pkm), sum(ckm),
 		       sum(crowd_pkm), max(peak), coalesce((array_agg(peak_at ORDER BY peak DESC))[1], ''),
-		       sum(fares), sum(freight), sum(fees), sum(wagons), sum(delay_s), sum(breakdowns)
+		       sum(fares), sum(freight), sum(fees), sum(wagons), sum(delay_s), sum(breakdowns), sum(historic_runs)
 		FROM game.stat_route WHERE player_id = $1 AND hour >= $2 AND route_id <> 0
 		GROUP BY route_id`, playerID, from)
 	if err != nil {
@@ -187,7 +190,7 @@ func RouteTotals(ctx context.Context, db Querier, playerID int, from int64) ([]R
 	for rows.Next() {
 		var t RouteTotal
 		if err := rows.Scan(&t.RouteID, &t.RouteName, &t.Runs, &t.StarterRuns, &t.Boarded, &t.LeftBehind, &t.PKM, &t.CKM,
-			&t.CrowdPKM, &t.Peak, &t.PeakAt, &t.Fares, &t.Freight, &t.Fees, &t.Wagons, &t.DelayS, &t.Breakdowns); err != nil {
+			&t.CrowdPKM, &t.Peak, &t.PeakAt, &t.Fares, &t.Freight, &t.Fees, &t.Wagons, &t.DelayS, &t.Breakdowns, &t.HistoricRuns); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -241,6 +244,7 @@ func FirstStatHour(ctx context.Context, db Querier, playerID int) (int64, bool, 
 // Kundenzufriedenheit).
 type ServiceSums struct {
 	Runs, StarterRuns, Breakdowns int
+	HistoricRuns                  int
 	Boarded, LeftBehind           float64
 	DelayS, PKM, CrowdPKM         float64
 }
@@ -250,9 +254,9 @@ func ServiceTotals(ctx context.Context, db Querier, playerID int, from int64) (S
 	err := db.QueryRow(ctx, `
 		SELECT coalesce(sum(runs), 0), coalesce(sum(starter_runs), 0), coalesce(sum(breakdowns), 0),
 		       coalesce(sum(boarded), 0), coalesce(sum(left_behind), 0), coalesce(sum(delay_s), 0),
-		       coalesce(sum(pkm), 0), coalesce(sum(crowd_pkm), 0)
+		       coalesce(sum(pkm), 0), coalesce(sum(crowd_pkm), 0), coalesce(sum(historic_runs), 0)
 		FROM game.stat_route WHERE player_id = $1 AND hour >= $2`, playerID, from).
-		Scan(&s.Runs, &s.StarterRuns, &s.Breakdowns, &s.Boarded, &s.LeftBehind, &s.DelayS, &s.PKM, &s.CrowdPKM)
+		Scan(&s.Runs, &s.StarterRuns, &s.Breakdowns, &s.Boarded, &s.LeftBehind, &s.DelayS, &s.PKM, &s.CrowdPKM, &s.HistoricRuns)
 	return s, err
 }
 

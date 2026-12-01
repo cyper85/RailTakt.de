@@ -147,6 +147,7 @@ export interface UnitType {
   cab_ends?: string; // Führerstände: leer = beide Enden, front = Einrichtungsfahrzeug, none = keiner
   coupling?: string; // Kupplungsfamilie
   part?: 'kopf' | 'mitte' | 'ende'; // Teil eines Gelenkfahrzeugs
+  historic?: boolean; // historisches Fahrzeug (ein Zug nur aus solchen ist ein historischer Zug)
 }
 
 export interface Preset {
@@ -258,6 +259,7 @@ export interface Run {
   arrives_at: string;
   end_name: string;
   fee: number; // Cent
+  charter?: string; // Sonderzug-Auftrag: Besteller (geschlossene Gesellschaft)
   revenue: number; // Cent
   capacity: number;
   halts_done: number;
@@ -331,6 +333,8 @@ export interface StationInfo {
     by_destination: { key: string; name: string; n: number }[] | null;
     relations: { key: string; name: string; per_day: number; level: number; demand: number }[] | null; // Takt je Ziel
     events?: EventInfo[];
+    excursion_target?: boolean; // Ausflugsziel: Erlebnistarif für Fahrten von und hierher
+    excursionists?: number; // davon wartende Ausflügler (nur historische Züge)
   };
 }
 
@@ -426,6 +430,31 @@ export const createSchedule = (s: ScheduleRequest) =>
 export const setScheduleActive = (id: number, active: boolean) =>
   request<void>(`/api/schedules/${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
 export const deleteSchedule = (id: number) => request<void>(`/api/schedules/${id}`, { method: 'DELETE' });
+
+/** Sonderzug-Auftrag (historischer Zug von A nach B zu fester Zeit, geschlossene Gesellschaft). */
+export interface Charter {
+  id: number;
+  title: string; // Besteller
+  from_name: string;
+  to_name: string;
+  mode: string;
+  gauge: string;
+  depart_at: number; // Spielzeit (s)
+  accept_by: number;
+  fee: number; // Pauschale (Cent)
+  penalty: number; // Vertragsstrafe (Cent)
+  status: 'offered' | 'accepted' | 'running' | 'done' | 'late' | 'failed' | 'expired' | 'declined';
+  run_id?: number;
+  paid: number; // Cent (bei Ausfall negativ)
+}
+export interface CharterList {
+  charters: Charter[];
+  game_time: number;
+  window: { early: number; late: number }; // s Spielzeit
+}
+export const loadCharters = () => request<CharterList>('/api/charters');
+export const answerCharter = (id: number, accept: boolean) =>
+  request<void>(`/api/charters/${id}/${accept ? 'accept' : 'decline'}`, { method: 'POST' });
 
 export interface RunStatus {
   id: number;
@@ -681,6 +710,7 @@ export interface SatisfactionInfo {
   factor: number;
   no_data?: boolean;
   parts: SatPart[];
+  bonus?: { label: string; points: number; detail: string }; // Ansehen (historische Züge), schon in score enthalten
 }
 
 export interface StationSat {
@@ -732,7 +762,7 @@ export interface News {
   id: number;
   at: string;
   game_time: number;
-  kind: 'event' | 'fee' | 'state' | 'unlock' | 'size' | 'random';
+  kind: 'event' | 'fee' | 'state' | 'unlock' | 'size' | 'random' | 'charter';
   title: string;
   body: string;
   lon?: number;

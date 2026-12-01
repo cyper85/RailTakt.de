@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 30" width="200" height="30">
+  <title>D&amp;RGW K-36 (2-8-2, 3 ft) mit Tender – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="3" width="76" height="24" fill="#1c1917" rx="3" stroke="#0c0a09" stroke-width="1.2"/>
+  <rect x="5" y="6" width="68" height="18" fill="#292524" rx="2"/>
+  <rect x="79" y="1" width="30" height="28" fill="#3f3f46" rx="3" stroke="#111" stroke-width="1.2"/>
+  <rect x="83" y="4" width="8" height="22" fill="#a8a29e" rx="1"/>
+  <rect x="109" y="6" width="80" height="18" fill="#18181b" rx="9" stroke="#111" stroke-width="1"/>
+  <rect x="130" y="10" width="12" height="10" fill="#3f3f46" rx="5"/>
+  <circle cx="176" cy="15" r="5" fill="#09090b" stroke="#52525b" stroke-width="1.2"/>
+  <rect x="190" y="5" width="8" height="20" fill="#a16207"/>
+</svg>

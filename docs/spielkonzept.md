@@ -170,7 +170,8 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     austauschen.
   - Name und Halte (✎) bleiben auch im Umlauf änderbar.
 - 🟡 Die **Rückfahrt ist ein eigener Zuglauf** (bewusst so, siehe Abschnitt 5).
-- ❓ Manuelles Festlegen des Weges durch einen Bahnhofsbereich – vielleicht später.
+- ✅ Manuelles Festlegen des Weges durch einen Bahnhofsbereich: „Weg selbst wählen“ (Weiche für Weiche) und
+  bei der Durchfahrt die Wahl des Gleises bzw. „Gleis egal“ – siehe oben bei der Planung im Bahnhofsbereich.
 
 ## 4. Züge
 
@@ -644,20 +645,76 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Bildfahrplan | 20.000 € (nach Takt) | Zeit-Weg-Diagramm je Umlauf, Konflikte, Wartezeiten und Startminute per Ziehen (siehe 3) |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |
-  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, IV K, 99 4011), Triebwagen 479.2 |
+  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, 99.32 Molli, IV K, 99 4011), Triebwagen 479.2, Donnerbüchse; international: Selkirk, Krokodil, Flying Scotsman, K-36 mit ihren Wagen |
   | Stadtbahn (Tram-Train) | 50.000 € | Combino Duo, Citylink, Karlsruher Zweisystemwagen, Akku-Citadis (setzt Elektrozüge voraus) |
   | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
   | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis ab 80 % Zustand abwärts gehen von selbst in die Werkstatt |
 
   Frei ohne Freischaltung: Einsteigerfahrzeuge, Dieselloks (auch TRAXX P160 DE und Vectron Dual Mode), Dieseltriebwagen, Doppelstockwagen,
   Straßenbahn-Beiwagen, Schmalspur-Triebwagen (Fischstäbchen, HSB 187 016–019) und -Wagen.
-- ❓ Höherer Tarif für Schnellzüge, Aufschlag für historische Züge – noch offen.
+- ❓ Höherer Tarif für Schnellzüge – noch offen. (Historische Züge: siehe unten, Stufen A–D.)
 
 **Einnahmen**
 - ✅ **Fahrgeld** je Fahrgast und Teilstrecke: 2,50 € + 0,80 € je km **Luftlinie** (Umwege bringen
   nichts – Fahrgäste zahlen für ihr Ziel). Bezahlt wird beim Aussteigen, gutgeschrieben Halt für Halt.
 - 🟡 Waren entsprechend
-- 🟡 **Historische Züge / Sonderzüge** sind langsamer, bringen aber mehr Gewinn
+- 🟡 **Historische Züge, Ausflugsziele und Sonderzüge** (entschieden 1. 12. 2026) – langsamer, aber mehr Gewinn,
+  ohne den Alltagsverkehr zu verfälschen (die HSB ist größtenteils normaler Nahverkehr; nur Drei Annen Hohne –
+  Brocken hat ein eigenes Ticket). Umsetzung in Stufen:
+  - ✅ **A – Historischer Zug** (`internal/game/historic.go`): nur, wenn **alle** Fahrzeuge historisch sind (Lok
+    und Wagen) – Dampfloks, 479.2, Schmalspurwagen mit offenen Bühnen und Packwagen, neu die **Donnerbüchse**
+    (DRG Ci-28: 13,92 m, 58 Sitzplätze, 90 km/h) und die **Molli-Lok 99.32** (O&K 1932, 900 mm, 338 kW, 43,7 t, 50 km/h).
+    Vorlagen: Brockenzug, **Bäderbahn Molli**, **Rasender Roland** (99.77–79, 750 mm), **Dampf-Sonderzug mit
+    Donnerbüchsen** (vorher mit modernen Reisezugwagen). Im Katalog Kennzeichen „historisch“; ein gemischter Zug
+    bekommt den Hinweis, welche Fahrzeuge modern sind.
+    **International** (für spätere Netze, schon jetzt kaufbar): Canadian Pacific T1 **„Selkirk“** (2-10-4) mit
+    nordamerikanischen Heavyweight-Wagen, SBB Ce 6/8 II **„Krokodil“** mit Leichtstahlwagen C4ü, **Flying Scotsman**
+    (LNER A3) mit Gresley-Teakwagen, **Durango & Silverton** (D&RGW K-36, 3 ft = 914 mm, Meterspur-Klasse) mit
+    Wagen mit offenen Bühnen. Fehlende Daten (z. B. Leistung der Dampfloks, Längen, Breiten) sind im Code als
+    geschätzt markiert. Nicht aufgenommen: Ffestiniog (597 mm) und Darjeeling (610 mm) – Feldbahn-Klasse, noch nicht spielbar.
+    **Kosten +100 %:** Betriebszuschlag (Kohle, Wasser, Personal) in Höhe der Trassengebühr – eigene Zeile im
+    Kontoauszug, in der Zuglauf-Statistik bei den Gebühren – und doppelter Verschleiß.
+    **Ansehen:** bis zu **+5 Punkte** auf die Kundenzufriedenheit („Traditionspflege“), voll ab 10 % der Fahrten mit
+    historischen Zügen (darunter anteilig, Zählung `stat_route.historic_runs`); ohne historische Züge fehlt nichts.
+  - ✅ **B – Ausflugsziele mit Erlebnistarif** (`internal/traffic/excursion.go`): automatisch erkannt sind
+    Bahnstationen (keine Straßenbahn – dort wären es Stadtparks und Zoos) mit Freizeitgewicht ≥ 1.000, Einwohnern
+    ≤ 10 % und Arbeitsplätzen ≤ 20 % davon – in Thüringen und Umgebung genau der **Brocken** (Schierke mit 504
+    Einwohnern nicht, wie beim echten Ticket). Dazu eine kuratierte Liste (Name + Lage, 2 km) für Ziele, die die
+    Automatik nicht findet, mit eigenem **Ausflugsgewicht** (ersetzt ein zu niedriges Freizeitgewicht): Brocken und
+    **Bahnhof Rennsteig** – dort zählt das Freizeitmodell nichts, weil der Rennsteig als Wanderweg in OSM eine Route
+    und kein Ort ist (Ausflugsgewicht 1.000; samstags Dampfzug Ilmenau – Rennsteig 277 € je Fahrt gegenüber 145 €
+    mit drei Regio-Shuttles). Fahrten von und zu einem Ausflugsziel zahlen **doppeltes Fahrgeld** – mit jedem Zug.
+    Das Stations-Popup zeigt „⛰ Ausflugsziel“.
+  - ✅ **C – Ausflügler:** zusätzliche Fahrgäste auf Relationen, die historische Züge direkt bedienen – die Hälfte
+    des Freizeitverkehrs (hin und zurück), zu einem Ausflugsziel doppelt so viele; Freizeit-Tagesgang, am
+    Wochenende doppelt; ihr Umfang folgt dem Takt der historischen Züge (ohne historischen Zug keine). Sie steigen
+    nur in historische Züge, steigen nicht um und zahlen **×1,5** (Nostalgiezuschlag), zum Ausflugsziel also ×3.
+    Ein moderner Zug lässt sie stehen, ohne dass das als „zurückgelassen“ zählt. Das Stations-Popup zeigt die
+    wartenden Ausflügler. Alle anderen Fahrgäste fahren im historischen Zug zum Normaltarif.
+    **Abstimmung** (`cmd/econsim`, neu mit `-weekday`; 2-h-Takt, Gewinn je Fahrt nach Gebühr und Zuschlag):
+
+    | Strecke | moderner Zug | historischer Zug |
+    |---|---|---|
+    | Nordhausen – Brocken, werktags | 3× HSB 187: 1.169 € | Brockenzug: 1.821 € (+56 %) |
+    | Nordhausen – Brocken, Samstag | 1.578 € | 2.955 € (+87 %) |
+    | Saalfeld – Katzhütte, werktags | 3× RS1: 279 € | Dampflok + 5 Donnerbüchsen: 226 € |
+    | Saalfeld – Katzhütte, Samstag | 185 € | 206 € |
+
+    Historische Züge lohnen sich also an Ausflugszielen und am Wochenende, nicht als Ersatz im Alltagsverkehr
+    (doppelter Verschleiß ist in der Tabelle noch nicht eingerechnet).
+  - ✅ **D – Sonderzug-Aufträge** (`cmd/server/charters.go`, Tabelle `game.charter`): Bestellungen über die
+    Nachrichten (Eisenbahnverein, Hochzeitsgesellschaft, Firmenausflug …), höchstens zwei offene je Spieler, etwa
+    alle 4 Spielstunden eine neue. **Machbar per Konstruktion:** Start und Ziel liegen auf einem eigenen Zuglauf, den
+    einer der eigenen historischen Züge befahren kann (meist die ganze Strecke, sonst ein Abschnitt, mindestens 3 km).
+    Abfahrt 1–2 Spieltage im Voraus zwischen 9 und 16 Uhr; **annehmen bis 6 Spielstunden vorher** (Reiter Züge,
+    Abschnitt „Sonderzug-Aufträge“), sonst verfällt die Anfrage.
+    **Erfüllung automatisch:** die erste Fahrt eines historischen Zuges, die in A im Zeitfenster (10 min zu früh …
+    15 min zu spät) abfährt und danach B erreicht – spontan losgeschickt oder aus einem Umlauf. Sie fährt
+    **geschlossen** (Charterzug: keine Fahrgäste, kein Fahrgeld; das Zug-Popup zeigt „Sonderzug: Besteller“).
+    **Pauschale** 1.200 € + 45 € je km Luftlinie (×0,8…1,25, auf 50 € gerundet) bei Ankunft in B, bei einer
+    Störung unterwegs die Hälfte; fährt kein passender Zug ab oder kommt er nie an: **Vertragsstrafe 25 %**.
+    Zahlung und Strafe stehen im Kontoauszug („Sonderzug“) und in der Zuglauf-Statistik; Nachrichten bei Anfrage,
+    Ankunft und Ausfall. Später: Plandampf-Wochenenden als Ereignis.
 
 **Abstimmung** (mit `cmd/econsim`, echte Stationsdaten, eingeschwungener Zustand). Ziel: Ein
 Einsteigerzug im regelmäßigen Betrieb fährt seinen Preis in **etwa 1–1,5 echten Stunden** ein.

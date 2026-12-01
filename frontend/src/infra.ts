@@ -82,7 +82,7 @@ export function infraHTML(inf: InfraInfo | null, range: 'hours' | 'days'): strin
 
 // ── Nachrichten ──────────────────────────────────────────────────────────────
 
-const NEWS_ICON: Record<News['kind'], string> = { event: '🎟', fee: '💶', state: '🏛', unlock: '🔓', size: '📈', random: '📰' };
+const NEWS_ICON: Record<News['kind'], string> = { event: '🎟', fee: '💶', state: '🏛', unlock: '🔓', size: '📈', random: '📰', charter: '🚂' };
 
 function newsTime(n: News): string {
   const day = Math.floor(n.game_time / 86400);

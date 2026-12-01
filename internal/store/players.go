@@ -232,6 +232,7 @@ type Run struct {
 	BrokenAtD   *float64    `json:"-"`                      // Zugmitte des liegengebliebenen Zuges
 	FixPrice    int64       `json:"fix_price,omitempty"`    // Entstören (Cent), nur zur Anzeige
 	PushStart   bool        `json:"-"`                      // Zug beginnt geschoben (Lok hinten), siehe game/push.go
+	Charter     string      `json:"charter,omitempty"`      // Sonderzug-Auftrag: Besteller (geschlossene Gesellschaft)
 }
 
 func InsertRun(ctx context.Context, db Querier, r *Run) error {
@@ -260,7 +261,8 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 		       r.waits, r.breakdown_d, r.broken_since, r.broken_at_d,
 		       coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0),
 		       r.cargo_capacity, coalesce((SELECT sum((g->>'n')::int) FROM jsonb_array_elements(r.cargo) g), 0), r.push_start, r.holds,
-		       r.op_halts
+		       r.op_halts,
+		       coalesce((SELECT c.title FROM game.charter c WHERE c.run_id = r.id AND c.status = 'running' LIMIT 1), '')
 		FROM game.run r JOIN game.player p ON p.id = r.player_id JOIN game.vehicle v ON v.id = r.vehicle_id
 		WHERE r.status = 'running' ORDER BY r.id`)
 	if err != nil {
@@ -274,7 +276,7 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp,
 			&r.RouteID, &r.RouteName, &steps, &halts, &names, &r.Profile, &r.NetworkVersion,
 			&r.DepartedAt, &r.ArrivesAt, &r.EndName,
-			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard, &cargo, &r.Wagons, &r.PushStart, &holds, &ops); err != nil {
+			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard, &cargo, &r.Wagons, &r.PushStart, &holds, &ops, &r.Charter); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames, waits, &r.Waits, cargo, &r.CargoCap, holds, &r.Route.Holds,

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 139 31" width="139" height="31">
+  <title>Donnerbüchse (DRG Ci-28) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="4" width="10" height="23" fill="#44403c" rx="1" stroke="#292524" stroke-width="1"/>
+  <rect x="128" y="4" width="10" height="23" fill="#44403c" rx="1" stroke="#292524" stroke-width="1"/>
+  <rect x="11" y="1" width="117" height="29" fill="#166534" rx="3" stroke="#14532d" stroke-width="1.5"/>
+  <rect x="14" y="4" width="111" height="23" fill="#4b5563" rx="10"/>
+  <rect x="16" y="14" width="107" height="3" fill="#374151"/>
+  <circle cx="35" cy="15.5" r="2.2" fill="#1f2937"/>
+  <circle cx="58" cy="15.5" r="2.2" fill="#1f2937"/>
+  <circle cx="81" cy="15.5" r="2.2" fill="#1f2937"/>
+  <circle cx="104" cy="15.5" r="2.2" fill="#1f2937"/>
+</svg>

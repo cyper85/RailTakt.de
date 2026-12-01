@@ -165,6 +165,12 @@ export function stationPopupHTML(info: StationInfo, o: StationContext): string {
        Klasse ${info.size_class} (${SIZE_LABEL[info.size_class] ?? ''}) ·
        ${num(info.residents)} Einwohner · ${num(info.jobs)} Arbeitsplätze${info.leisure ? ` · Freizeit ${num(info.leisure)}` : ''}<br>
        <span class="muted">etwa ${num(w.per_day)} Fahrgäste am Tag</span>
+       ${w.excursion_target
+         ? '<div class="excursion">⛰ <b>Ausflugsziel</b> – Erlebnistarif: doppeltes Fahrgeld für Fahrten von und hierher, mit jedem Zug</div>'
+         : ''}
+       ${(w.excursionists ?? 0) >= 0.5
+         ? `<div class="muted">davon ${num(Math.round(w.excursionists!))} Ausflügler – fahren nur mit historischen Zügen (Nostalgiezuschlag)</div>`
+         : ''}
        ${demandHTML(w, info.bus, info.mode)}
        ${eventsHTML(w.events ?? [], o.gameNow)}
        ${o.night ? `<div class="muted">🌙 ${esc(o.night)}</div>` : ''}

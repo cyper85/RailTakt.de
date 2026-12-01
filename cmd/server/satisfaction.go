@@ -26,7 +26,7 @@ func playerSatisfaction(ctx context.Context, db store.Querier, p *store.Player, 
 	if err != nil {
 		return game.Satisfaction{}, err
 	}
-	return game.Rate(game.ServiceInput{Runs: s.Runs, StarterRuns: s.StarterRuns, Breakdowns: s.Breakdowns,
+	return game.Rate(game.ServiceInput{Runs: s.Runs, StarterRuns: s.StarterRuns, HistoricRuns: s.HistoricRuns, Breakdowns: s.Breakdowns,
 		Boarded: s.Boarded, LeftBehind: s.LeftBehind, DelayS: s.DelayS, PKM: s.PKM, CrowdPKM: s.CrowdPKM,
 		AgeDays: ageDays(p, now)}), nil
 }
@@ -110,6 +110,7 @@ func stationSatisfaction(ctx context.Context, db store.Querier, g *network.Graph
 		for _, t := range routesAt[s.Key] {
 			in.Runs += t.Runs
 			in.StarterRuns += t.StarterRuns
+			in.HistoricRuns += t.HistoricRuns
 			in.Breakdowns += t.Breakdowns
 			in.DelayS += t.DelayS
 			in.PKM += t.PKM

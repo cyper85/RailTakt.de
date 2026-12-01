@@ -354,21 +354,35 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		if err := store.InsertRun(ctx, tx, run); err != nil {
 			return err
 		}
+		if _, err := matchCharter(ctx, tx, run, train, prof); err != nil { // Sonderzug-Auftrag?
+			return err
+		}
 		if res != nil {
 			if err := store.SetReservationStatus(ctx, tx, res.ID, "used", &run.ID); err != nil {
 				return err
 			}
 		}
+		// Historischer Zug: Betriebszuschlag (Kohle, Wasser, Personal) in Höhe der Trassengebühr; zählt in
+		// der Statistik zu den Gebühren des Zuglaufs und als historische Fahrt (Ansehen).
+		surcharge := train.HistoricSurchargeOf(fee.Total)
 		st := store.RouteStat{PlayerID: p.ID, RouteID: route.ID, Hour: statHour(now), RouteName: route.Name, Runs: 1,
-			Fees: fee.Total, DelayS: booking.TotalWait()}
+			Fees: fee.Total + surcharge, DelayS: booking.TotalWait()}
 		if train.Starter() {
 			st.StarterRuns = 1
+		}
+		if train.Historic() {
+			st.HistoricRuns = 1
 		}
 		if err := store.AddRouteStat(ctx, tx, st); err != nil {
 			return err
 		}
 		if err := charge(ctx, tx, p.ID, fee.Total, "fee", "Trassengebühr "+route.Name, &run.ID); err != nil {
 			return err
+		}
+		if surcharge > 0 {
+			if err := charge(ctx, tx, p.ID, surcharge, "historic", "Betriebszuschlag historischer Zug "+route.Name, &run.ID); err != nil {
+				return err
+			}
 		}
 		if err := bookRunInfra(ctx, tx, g, rr, train, p.ID, fee.Total, route.Name, now); err != nil {
 			return err

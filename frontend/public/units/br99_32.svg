@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 106 25" width="106" height="25">
+  <title>DR-Baureihe 99.32 (Molli) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="2.5" width="15" height="20" fill="#27272a" rx="2" stroke="#111" stroke-width="1.2"/>
+  <rect x="3" y="4.5" width="11" height="16" fill="#1c1917" rx="1"/>
+  <rect x="16" y="1" width="24" height="23" fill="#3f3f46" rx="3" stroke="#111" stroke-width="1.2"/>
+  <rect x="20" y="3.5" width="7" height="18" fill="#a1a1aa" rx="1"/>
+  <rect x="40" y="3" width="26" height="19" fill="#27272a" rx="1.5"/>
+  <rect x="40" y="5.5" width="58" height="14" fill="#18181b" rx="7" stroke="#111" stroke-width="1"/>
+  <rect x="60" y="8.5" width="10" height="8" fill="#3f3f46" rx="4"/>
+  <circle cx="77" cy="12.5" r="2.3" fill="#52525b"/>
+  <circle cx="91" cy="12.5" r="4" fill="#09090b" stroke="#52525b" stroke-width="1.2"/>
+  <rect x="99" y="5.5" width="5" height="14" fill="#b91c1c"/>
+</svg>

@@ -47,7 +47,8 @@ type UnitType struct {
 	Systems string `json:"systems,omitempty"`
 	// Akku: so viele km am Stück ohne passenden Fahrdraht; geladen wird unter Fahrdraht.
 	BatteryKm float64 `json:"battery_km,omitempty"`
-	Part      string  `json:"part,omitempty"` // Teil eines Gelenkfahrzeugs: kopf, mitte, ende (siehe modules.go)
+	Part      string  `json:"part,omitempty"`     // Teil eines Gelenkfahrzeugs: kopf, mitte, ende (siehe modules.go)
+	Historic  bool    `json:"historic,omitempty"` // historisches Fahrzeug (gesetzt aus historic.go)
 }
 
 const (
@@ -154,6 +155,35 @@ var baseUnits = []UnitType{
 		MassT: 50, LengthM: 27.3, WidthM: 2.8, VmaxKmh: 230, Seats: 36, Railways: railways, Gauge: "1435", Standing: 10, Price: 22000, Image: "rj_steuer"},
 	{ID: "reisezugwagen", Name: "Reisezugwagen", Kind: KindCar, Mode: ModeRail,
 		MassT: 45, LengthM: 26.4, WidthM: 2.8, VmaxKmh: 200, Seats: 70, Railways: railways, Gauge: "1435", Standing: 10, Price: 12000, Image: "reisezugwagen"},
+	// Historischer Personenwagen „Donnerbüchse“ (DRG Ci-28, Ganzstahl, zweiachsig): 13,92 m, 58 Sitzplätze,
+	// 90 km/h, Leermasse 19,5–21,4 t; Breite wie Bi-29 (3,10 m), Stehplätze wie andere Wagen angenommen.
+	{ID: "donnerbuechse", Name: "Donnerbüchse (DRG Ci-28)", Kind: KindCar, Mode: ModeRail,
+		MassT: 20, LengthM: 13.92, WidthM: 3.1, VmaxKmh: 90, Seats: 58, Railways: railways, Gauge: "1435", Standing: 10, Price: 5000, Image: "donnerbuechse"},
+
+	// Internationale historische Züge (Regelspur). Werte nach Wikipedia u. a.; was dort fehlt, ist
+	// ausdrücklich geschätzt (siehe Kommentar). Lok samt Tender als ein Fahrzeug wie die „Dampflok mit Tender“.
+	// Kanada: Canadian Pacific T1 „Selkirk“ (2-10-4, Montreal Locomotive Works 1929–49): Lok 205 t + Tender 134 t,
+	// Zugkraft 350 kN. Geschätzt: Leistung, Länge, Breite, Höchstgeschwindigkeit.
+	{ID: "cpr_selkirk", Name: "Canadian Pacific T1 „Selkirk“ (2-10-4, Kanada)", Kind: KindLoco, Mode: ModeRail, Traction: "steam",
+		PowerKW: 3700, MassT: 339, LengthM: 30.2, WidthM: 3.2, VmaxKmh: 105, Railways: railways, Gauge: "1435", Price: 45000, Image: "cpr_selkirk"},
+	// Nordamerikanischer Personenwagen der Heavyweight-Ära (um 1915–30): ca. 81 ft (24,7 m) über Kupplung,
+	// 88 Sitzplätze (NYC-Wagen ab 1921). Geschätzt: Masse (Faustregel etwa eine Tonne je Fuß), Breite, Höchstgeschwindigkeit.
+	{ID: "heavyweight_coach", Name: "Heavyweight-Personenwagen (Nordamerika, um 1925)", Kind: KindCar, Mode: ModeRail,
+		MassT: 70, LengthM: 24.7, WidthM: 3.1, VmaxKmh: 130, Seats: 88, Standing: 10, Railways: railways, Gauge: "1435", Price: 7000, Image: "heavyweight_coach"},
+	// Schweiz: SBB Ce 6/8 II „Krokodil“ (1919–22): 19,4 m, 128 t, Stundenleistung 1.650 kW, 65 km/h. Breite geschätzt.
+	{ID: "sbb_krokodil", Name: "SBB Ce 6/8 II „Krokodil“ (Schweiz)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+		PowerKW: 1650, MassT: 128, LengthM: 19.4, WidthM: 3.0, VmaxKmh: 65, Railways: railways, Gauge: "1435", Price: 35000, Image: "sbb_krokodil"},
+	// SBB-Leichtstahlwagen C4ü (1937–54): 22,7 m, 27–29 t, 72 Sitzplätze, 125 km/h (ab 1969 140). Breite geschätzt.
+	{ID: "sbb_leichtstahl", Name: "SBB-Leichtstahlwagen C4ü (Schweiz)", Kind: KindCar, Mode: ModeRail,
+		MassT: 28, LengthM: 22.7, WidthM: 2.9, VmaxKmh: 125, Seats: 72, Standing: 10, Railways: railways, Gauge: "1435", Price: 6000, Image: "sbb_leichtstahl"},
+	// Großbritannien: LNER A3 „Flying Scotsman“ (Gresley, 4-6-2): 21,46 m mit Tender, 161 km/h (100 mph), Zugkraft 147 kN,
+	// Lok 92,8 t (Wert der A1). Geschätzt: Tendermasse (≈ 57 t), Leistung, Breite.
+	{ID: "lner_a3", Name: "LNER A3 „Flying Scotsman“ (Großbritannien)", Kind: KindLoco, Mode: ModeRail, Traction: "steam",
+		PowerKW: 1800, MassT: 150, LengthM: 21.46, WidthM: 2.75, VmaxKmh: 161, Railways: railways, Gauge: "1435", Price: 38000, Image: "lner_a3"},
+	// LNER-Teakwagen (Gresley Corridor Third, Diagram 115): 61 ft 6 in Untergestell (18,75 m), 31–35 t, 64 Sitzplätze
+	// in acht Abteilen. Geschätzt: Länge über Puffer (= Untergestell), Breite, Höchstgeschwindigkeit.
+	{ID: "gresley_teak", Name: "LNER-Teakwagen (Gresley Corridor Third)", Kind: KindCar, Mode: ModeRail,
+		MassT: 33, LengthM: 18.75, WidthM: 2.75, VmaxKmh: 145, Seats: 64, Standing: 10, Railways: railways, Gauge: "1435", Price: 6000, Image: "gresley_teak"},
 	// Eisenbahn – Güterwagen (beladen)
 	{ID: "containerwagen", Name: "Containertragwagen", Kind: KindCar, Mode: ModeRail,
 		MassT: 60, LengthM: 19.7, WidthM: 2.8, VmaxKmh: 120, Railways: railways, Gauge: "1435", Price: 6000, Image: "containerwagen", Cargo: "container"},
@@ -221,6 +251,14 @@ var baseUnits = []UnitType{
 	// Orenstein & Koppel 1931 für die Mansfelder Bergwerksbahn (Nr. 7), heute Rügensche Bäderbahn (450 PSi)
 	{ID: "rbb_99_4011", Name: "99 4011 (O&K, Rügensche Bäderbahn)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
 		PowerKW: 331, MassT: 38, LengthM: 9.04, WidthM: 2.2, VmaxKmh: 35, Railways: narrowways, Gauge: "750", Price: 11000, Image: "rbb_99_4011"},
+	// Bäderbahn Molli (Bad Doberan – Kühlungsborn, 900 mm): DR 99.32, O&K 1932, 1'D1'h2t; 338 kW (460 PSi),
+	// 43,7 t Dienstmasse, 10,6 m, 50 km/h (Strecke 40 km/h). 2009 in Meiningen nachgebaut (99 2324). Breite geschätzt.
+	{ID: "br99_32", Name: "DR-Baureihe 99.32 (Bäderbahn Molli, 900 mm)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
+		PowerKW: 338, MassT: 43.7, LengthM: 10.6, WidthM: 2.5, VmaxKmh: 50, Railways: narrowways, Gauge: "900", Price: 13000, Image: "br99_32"},
+	// USA: Durango & Silverton (3 ft = 914 mm, Meterspur-Klasse): D&RGW K-36 (Baldwin 1925, 2-8-2), Lok 84,9 t,
+	// Tender leer 44,7 t (+ Wasser und Kohle), Zugkraft 161 kN. Geschätzt: Leistung, Länge, Breite, Höchstgeschwindigkeit.
+	{ID: "drgw_k36", Name: "D&RGW K-36 (Durango & Silverton, 914 mm, USA)", Kind: KindLoco, Mode: ModeNarrowGauge, Traction: "steam",
+		PowerKW: 1100, MassT: 157, LengthM: 20, WidthM: 3.0, VmaxKmh: 48, Railways: narrowways, Gauge: "914", Price: 22000, Image: "drgw_k36"},
 	// Einsteiger: HSB 187 011/013 („Fischstäbchen“), 1955 von Talbot für die Kreis Altenaer Eisenbahn,
 	// seit 1996 im Harz, heute 206 kW. Die ID bleibt vom früheren allgemeinen Schmalspur-Triebwagen.
 	{ID: "schmalspur_vt", Name: "HSB 187 011/013 „Fischstäbchen“", Kind: KindMU, Mode: ModeNarrowGauge, Traction: "diesel",
@@ -301,7 +339,15 @@ var basePresets = []Preset{
 		Units: append(append([]string{"diesellok"}, repeat("kesselwagen", 6)...), repeat("schuettgutwagen", 6)...)},
 	{ID: "br479", Name: "DR-Baureihe 479.2 (Flachstrecke Oberweißbach)", Mode: ModeRail, Units: []string{"br479"}},
 	{ID: "br479_doppel", Name: "DR-Baureihe 479.2 im Zweierverband", Mode: ModeRail, Units: []string{"br479", "br479"}},
-	{ID: "dampf_sonderzug", Name: "Dampf-Sonderzug", Mode: ModeRail, Units: append([]string{"dampflok"}, repeat("reisezugwagen", 5)...)},
+	// Historische Züge: komplett historisch (Lok und Wagen), siehe historic.go
+	{ID: "dampf_sonderzug", Name: "Dampf-Sonderzug mit Donnerbüchsen", Mode: ModeRail, Shop: true,
+		Units: append([]string{"dampflok"}, repeat("donnerbuechse", 5)...)},
+	{ID: "selkirk_zug", Name: "Canadian Pacific „Selkirk“ mit Heavyweight-Wagen (Kanada)", Mode: ModeRail, Shop: true,
+		Units: append([]string{"cpr_selkirk"}, repeat("heavyweight_coach", 6)...)},
+	{ID: "krokodil_zug", Name: "SBB „Krokodil“ mit Leichtstahlwagen (Schweiz)", Mode: ModeRail, Shop: true,
+		Units: append([]string{"sbb_krokodil"}, repeat("sbb_leichtstahl", 5)...)},
+	{ID: "flying_scotsman", Name: "Flying Scotsman (LNER A3) mit Teakwagen (Großbritannien)", Mode: ModeRail, Shop: true,
+		Units: append([]string{"lner_a3"}, repeat("gresley_teak", 7)...)},
 	{ID: "t57", Name: "Gotha T57 (Einsteiger)", Mode: ModeTram, Shop: true, Units: []string{"t57"}},
 	{ID: "t57_b57", Name: "Gotha T57 mit Beiwagen", Mode: ModeTram, Units: []string{"t57", "b57"}},
 	{ID: "t57_zug", Name: "Gotha T57 + 2 B57 + T57 (wendefähig)", Mode: ModeTram, Shop: true, Units: []string{"t57", "b57", "b57", "t57"}},
@@ -316,8 +362,14 @@ var basePresets = []Preset{
 		Units: append([]string{"br99_23", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 5)...)},
 	{ID: "sachsen_dampfzug", Name: "Sächsischer Dampfzug (99.73–76, 750 mm)", Mode: ModeNarrowGauge, Shop: true,
 		Units: append([]string{"br99_73", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 4)...)},
-	{ID: "neubaulok_zug", Name: "Neubaulok 99.77–79 mit Personenzug (750 mm)", Mode: ModeNarrowGauge,
+	// Rasender Roland (Rügensche Bäderbahn, Putbus – Göhren, 750 mm): u. a. 99 1784 der Baureihe 99.77–79
+	{ID: "neubaulok_zug", Name: "Rasender Roland (99.77–79, 750 mm)", Mode: ModeNarrowGauge, Shop: true,
 		Units: append([]string{"br99_77", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 4)...)},
+	{ID: "molli", Name: "Bäderbahn Molli (99.32, 900 mm)", Mode: ModeNarrowGauge, Shop: true,
+		Units: append([]string{"br99_32", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 4)...)},
+	// Durango & Silverton: Wagen mit offenen Bühnen wie dort (Maße der echten Wagen fehlen – daher die allgemeinen)
+	{ID: "durango_silverton", Name: "Durango & Silverton (K-36, 914 mm, USA)", Mode: ModeNarrowGauge, Shop: true,
+		Units: append([]string{"drgw_k36"}, repeat("schmalspur_wagen", 6)...)},
 	{ID: "iv_k_zug", Name: "Sächsische IV K mit Personenzug (750 mm)", Mode: ModeNarrowGauge,
 		Units: append([]string{"iv_k", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 2)...)},
 	{ID: "schmalspur_gueterzug", Name: "Schmalspur-Güterzug (Harzkamel, Meterspur)", Mode: ModeNarrowGauge, Shop: true,

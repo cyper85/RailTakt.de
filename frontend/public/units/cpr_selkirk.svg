@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 302 33" width="302" height="33">
+  <title>CPR T1 Selkirk (2-10-4) mit Tender – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="2" width="118" height="29" fill="#1c1917" rx="3" stroke="#0c0a09" stroke-width="1.2"/>
+  <rect x="6" y="6" width="108" height="21" fill="#292524" rx="2"/>
+  <rect x="122" y="1" width="40" height="31" fill="#3f3f46" rx="3" stroke="#111" stroke-width="1.2"/>
+  <rect x="127" y="4" width="10" height="25" fill="#a8a29e" rx="1"/>
+  <rect x="162" y="4" width="34" height="25" fill="#27272a" rx="2"/>
+  <rect x="162" y="7" width="128" height="19" fill="#18181b" rx="9.5" stroke="#111" stroke-width="1"/>
+  <rect x="200" y="11" width="14" height="11" fill="#3f3f46" rx="5"/>
+  <circle cx="232" cy="16.5" r="3" fill="#52525b"/>
+  <circle cx="268" cy="16.5" r="5" fill="#09090b" stroke="#52525b" stroke-width="1.2"/>
+  <rect x="291" y="5" width="9" height="23" fill="#7f1d1d"/>
+</svg>

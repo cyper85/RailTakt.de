@@ -206,6 +206,7 @@ li.cat-row .cat-add .icon { border: 1px solid var(--border); border-radius: 5px;
 .badge.dir-one { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
 .badge.dir-part { background: #f3f4f6; color: #4b5563; border-color: #d1d5db; }
 .badge.power { background: #f8fafc; color: #334155; border-color: #cbd5e1; cursor: help; }
+.badge.hist { background: #fdf4e7; color: #7c2d12; border-color: #fdba74; cursor: help; }
 .spec { margin: 2px 0 6px; }
 #dialog:has(.catalog) { width: 500px; }
 @media (max-width: 640px) { #dialog:has(.catalog) { width: auto; } }
@@ -275,6 +276,11 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 .sat-bad .sat-score, .sat-bar i.sat-bad { background: #b91c1c; }
 .sat-good-text { color: #008a17; } .sat-ok-text { color: #257de0; } .sat-warn-text { color: #b45309; } .sat-bad-text { color: #b91c1c; }
 .sat-parts { display: grid; gap: 3px; margin-bottom: 8px; }
+.sat-bonus { font-size: 12.5px; margin: 0 0 8px; color: #7c2d12; }
+.charter-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.charter-list li.charter { padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.charter-list li.charter .row { margin-top: 4px; }
+.popup .excursion { margin: 4px 0; padding: 3px 6px; border-radius: 6px; background: #fdf4e7; color: #7c2d12; font-size: 12.5px; }
 .sat-part { display: grid; grid-template-columns: 92px 1fr 26px; gap: 6px; align-items: center; font-size: 12.5px; }
 .sat-part .muted { grid-column: 1 / -1; font-size: 11px; margin: -2px 0 2px; }
 .sat-part b { text-align: right; font-variant-numeric: tabular-nums; }

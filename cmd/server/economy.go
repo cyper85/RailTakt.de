@@ -100,6 +100,9 @@ func (e *economy) run(ctx context.Context) {
 			if err := e.runInfra(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("Infrastrukturkasse: %v", err)
 			}
+			if err := e.charters(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("Sonderzüge: %v", err)
+			}
 		}
 		if err := e.process(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Abrechnung: %v", err)
@@ -212,9 +215,10 @@ func trafficStations(g *network.Graph) []traffic.Station {
 		for _, v := range s.Venues {
 			venues = append(venues, traffic.Venue{Key: v.Key, Name: v.Name, Kind: v.Kind, Visitors: v.Visitors})
 		}
+		excursion, leisure := traffic.ExcursionStation(s.Name, s.Mode, s.Lon, s.Lat, s.Residents, s.Jobs, s.Leisure)
 		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
-			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure, Venues: venues,
-			Linked: linked[s.ID]})
+			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: leisure, Venues: venues,
+			Linked: linked[s.ID], Excursion: excursion})
 	}
 	return out
 }
@@ -277,11 +281,25 @@ func (e *economy) process(ctx context.Context) error {
 	}
 	sort.Slice(events, func(i, j int) bool { return events[i].at.Before(events[j].at) })
 	g, _ := e.cache.get(ctx) // Güternetz des Zuges (für Umladestellen); ohne Netz: unbekannt
+	charters, err := store.RunningCharterRuns(ctx, e.pool)
+	if err != nil {
+		return err
+	}
 	for _, ev := range events {
 		r := ev.run
-		res := e.engine.Halt(traffic.HaltInput{
-			Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Load, Capacity: r.Capacity, Player: r.PlayerID,
-		})
+		// Sonderzug-Auftrag: geschlossene Gesellschaft – keine Fahrgäste; am Ziel die Pauschale
+		charter := charters[r.ID]
+		var res traffic.HaltResult
+		if charter == nil {
+			res = e.engine.Halt(traffic.HaltInput{
+				Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Load, Capacity: r.Capacity, Player: r.PlayerID,
+				Historic: game.HistoricIDs(r.Composition),
+			})
+		} else if ev.index == charter.ToIndex {
+			if err := inTx(ctx, e.pool, func(tx pgx.Tx) error { return settleCharter(ctx, tx, charter, r, ev.at) }); err != nil {
+				log.Printf("Sonderzug %d abrechnen: %v", charter.ID, err)
+			}
+		}
 		r.Load = res.Load
 		revenue := game.Euro(res.Revenue)
 		var cargo freight.HaltResult

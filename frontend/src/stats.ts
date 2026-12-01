@@ -156,7 +156,11 @@ function satisfactionHTML(s: SatisfactionInfo): string {
         <b>${Math.round(p.score)}</b><span class="muted">${esc(p.detail)}</span></div>`,
     )
     .join('');
-  return `${head}<div class="sat-parts">${parts}</div>`;
+  const bonus = s.bonus
+    ? `<p class="sat-bonus">✚ <b>Ansehen – ${esc(s.bonus.label)}: +${s.bonus.points.toLocaleString('de-DE')} Punkte</b>
+        <span class="muted">· ${esc(s.bonus.detail)} (nur Bonus – ohne historische Züge fehlt nichts)</span></p>`
+    : '';
+  return `${head}<div class="sat-parts">${parts}</div>${bonus}`;
 }
 
 function satStationList(list: StationSat[]): string {

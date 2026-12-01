@@ -82,6 +82,11 @@ export function specHTML(ids: string[]): string {
     electric ? 'braucht Fahrdraht' : '',
     battery ? `Akku: höchstens ${range} km am Stück ohne Fahrdraht` : '',
     powered.some((u) => u.traction === 'dual') ? 'Zweikraft: fährt auch ohne Fahrdraht' : '',
+    isHistoric(us)
+      ? 'historischer Zug: doppelte Betriebskosten, steigert das Ansehen'
+      : us.some((u) => u.historic)
+        ? `nicht komplett historisch (${us.filter((u) => !u.historic).map((u) => u.name).filter((v, i, a) => a.indexOf(v) === i).join(', ')}) – zählt als normaler Zug`
+        : '',
     powered.length && powered.every((u) => u.systems?.includes(';')) ? 'Zweisystem: Straßenbahn- und Bahnstrom' : '',
     powered.length ? '' : '⚠ ohne Antrieb',
   ].filter(Boolean);
@@ -91,7 +96,7 @@ export function specHTML(ids: string[]): string {
       : us[0].mode === 'tram'
         ? 'Kein Führerstand am Zugende – wendet nur in Wendeschleifen (oder hinten einen Zweirichtungswagen anhängen)'
         : 'Ohne Führerstand am Zugende: wenden durch Umsetzen der Lok (nur im Bahnhofsbereich) oder geschoben als Rangierfahrt – höchstens 25 km/h und 3 km, nur auf Nebengleisen und in Bahnhöfen (z. B. in ein Anschlussgleis)';
-  return `<div class="spec">${dirBadge(d.key, d.label, hint)} ${powerBadge(us)} <span class="muted">${facts.join(' · ')}</span></div>`;
+  return `<div class="spec">${dirBadge(d.key, d.label, hint)} ${powerBadge(us)}${historicBadge(us)} <span class="muted">${facts.join(' · ')}</span></div>`;
 }
 
 export const catFilter = { q: '', dir: '', maker: '', onlyOpen: false };
@@ -135,6 +140,15 @@ export const dirBadge = (key: string, label: string, title = '') =>
 export function powerBadge(us: UnitType[]): string {
   const p = powerInfo(us);
   return p ? `<span class="badge power" title="${esc(p.title)}">${p.icon}</span>` : '';
+}
+
+/** Historisch: komplett (alle Fahrzeuge) – dann doppelte Betriebskosten und mehr Ansehen; teilweise nur ein Hinweis. */
+export const isHistoric = (us: UnitType[]) => us.length > 0 && us.every((u) => u.historic);
+
+export function historicBadge(us: UnitType[]): string {
+  if (isHistoric(us))
+    return `<span class="badge hist" title="${us.length > 1 ? 'Historischer Zug' : 'Historisches Fahrzeug'}: doppelte Betriebskosten (Zuschlag in Höhe der Trassengebühr, doppelter Verschleiß), steigert das Ansehen – nur wenn der ganze Zug historisch ist">historisch</span>`;
+  return '';
 }
 
 export function powerInfo(us: UnitType[]): { icon: string; title: string } | null {
@@ -216,7 +230,7 @@ export function catalogHTML(mode: string | undefined, gauge?: string): string {
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(u.name.toLowerCase())}" data-dir="${d.key}"
           data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}">
         <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="width:${w.toFixed(0)}px"></span>
-        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}
+        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}${historicBadge([u])}
           <br><span class="muted">${unitFacts(u)}</span></span>
         <span class="cat-add">${open
           ? `<button class="icon" data-add="front" data-add-id="${u.id}" title="vorne anhängen">◀ +</button>
@@ -237,7 +251,7 @@ export function catalogHTML(mode: string | undefined, gauge?: string): string {
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(p.name.toLowerCase())}" data-dir="${d.key}"
           data-maker="${makerOf(us[0].name)}" data-avail="${open ? 1 : 0}">
         <span class="cat-img">${stripHTML(p.units, false, Math.min(3, 108 / length))}</span>
-        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)} ${powerBadge(us)}
+        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)} ${powerBadge(us)}${historicBadge(us)}
           <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${seats} + ${standing} Plätze · ` : ''}${eur(presetPrice(p))}</span></span>
         <span class="cat-add">${open ? `<button data-preset-use="${p.id}">übernehmen</button>` : '<span class="muted">gesperrt</span>'}</span>
       </li>`;

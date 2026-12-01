@@ -33,6 +33,9 @@ func (t Train) WearPerKm() float64 {
 			w = math.Max(w, x)
 		}
 	}
+	if t.Historic() {
+		w *= historicWear
+	}
 	return w
 }
 

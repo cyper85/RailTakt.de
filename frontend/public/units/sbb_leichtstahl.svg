@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 227 29" width="227" height="29">
+  <title>SBB-Leichtstahlwagen C4ü – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="225" height="27" fill="#15803d" rx="5" stroke="#14532d" stroke-width="1.5"/>
+  <rect x="5" y="4" width="217" height="21" fill="#6b7280" rx="9"/>
+  <circle cx="45" cy="14.5" r="2.2" fill="#374151"/>
+  <circle cx="90" cy="14.5" r="2.2" fill="#374151"/>
+  <circle cx="135" cy="14.5" r="2.2" fill="#374151"/>
+  <circle cx="180" cy="14.5" r="2.2" fill="#374151"/>
+</svg>

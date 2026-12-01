@@ -28,6 +28,7 @@ func main() {
 	units := flag.String("train", "ferkeltaxi", "Fahrzeuge, durch Komma getrennt")
 	every := flag.Float64("every", 60, "Takt in Spielminuten (je Richtung)")
 	days := flag.Int("days", 3, "simulierte Spieltage (gemessen wird der letzte)")
+	weekday := flag.Int("weekday", 2, "Wochentag des gemessenen Tages (0 = Montag … 5 = Samstag, 6 = Sonntag)")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -72,8 +73,10 @@ func main() {
 
 	var stations []traffic.Station
 	for _, s := range g.Stations {
+		excursion, leisure := traffic.ExcursionStation(s.Name, s.Mode, s.Lon, s.Lat, s.Residents, s.Jobs, s.Leisure)
 		stations = append(stations, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
-			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: s.Leisure})
+			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: leisure,
+			Excursion: excursion})
 	}
 	e := traffic.NewEngine()
 	e.SetStations(stations)
@@ -104,27 +107,37 @@ func main() {
 	}
 	e.SetRoutes(0, lists)
 
-	var trips, pax, revenue, fees, peak float64
+	var trips, pax, revenue, fees, peak, excursionists float64
 	step := *every * 60
-	for t := 0.0; t < float64(*days)*86400; t += step {
+	historic := train.Historic()
+	// Simulation so beginnen, dass der letzte (gemessene) Tag auf den gewünschten Wochentag fällt
+	start := float64(((*weekday-(*days-1))%7+7)%7) * 86400
+	for t := start; t < start+float64(*days)*86400; t += step {
+		last := t >= start+float64(*days-1)*86400
 		for _, l := range ls {
 			var load []traffic.Group
 			for i, h := range l.prof.Halts {
-				r := e.Halt(traffic.HaltInput{Now: t + h.Arr, Halts: l.keys, Index: i, Load: load, Capacity: train.Capacity()})
+				r := e.Halt(traffic.HaltInput{Now: t + h.Arr, Halts: l.keys, Index: i, Load: load, Capacity: train.Capacity(),
+					Historic: historic})
 				load = r.Load
 				onboard := 0.0
 				for _, gr := range load {
 					onboard += gr.N
 				}
-				if t >= float64(*days-1)*86400 {
+				if last {
+					for _, gr := range load {
+						if gr.IsExcursion() && gr.From == l.keys[i] {
+							excursionists += gr.N
+						}
+					}
 					pax += r.Boarded
 					revenue += r.Revenue
 					peak = max(peak, onboard)
 				}
 			}
-			if t >= float64(*days-1)*86400 {
+			if last {
 				trips++
-				fees += float64(l.fee.Total) / 100
+				fees += float64(l.fee.Total+train.HistoricSurchargeOf(l.fee.Total)) / 100
 			}
 		}
 	}
@@ -132,5 +145,8 @@ func main() {
 		*every, len(ls[0].keys), ls[0].prof.Duration/60)
 	fmt.Printf("je Fahrt (letzter Tag, %.0f Fahrten): %.1f Fahrgäste, %.2f € Fahrgeld, %.2f € Gebühr → %.2f € Gewinn; höchste Besetzung %.0f\n",
 		trips, pax/trips, revenue/trips, fees/trips, (revenue-fees)/trips, peak)
+	if historic {
+		fmt.Printf("historischer Zug: Gebühr inkl. Betriebszuschlag; davon Ausflügler %.1f je Fahrt\n", excursionists/trips)
+	}
 	fmt.Printf("am Tag: %.0f € Gewinn\n", revenue-fees)
 }

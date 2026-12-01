@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 188 28" width="188" height="28">
+  <title>LNER-Teakwagen (Gresley Corridor Third) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="186" height="26" fill="#9a5b2a" rx="4" stroke="#5c3317" stroke-width="1.5"/>
+  <rect x="5" y="4" width="178" height="20" fill="#78716c" rx="8"/>
+  <circle cx="40" cy="14" r="2" fill="#44403c"/>
+  <circle cx="80" cy="14" r="2" fill="#44403c"/>
+  <circle cx="120" cy="14" r="2" fill="#44403c"/>
+  <circle cx="160" cy="14" r="2" fill="#44403c"/>
+</svg>
