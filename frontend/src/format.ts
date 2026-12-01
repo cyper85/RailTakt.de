@@ -36,3 +36,6 @@ export function dialogHead(title: string, sub?: string, close = 'data-dialog-clo
   return `<div class="dialog-head"><div><b>${title}</b>${sub ? `<br><span class="muted">${sub}</span>` : ''}</div>
       <button class="icon" ${close} title="${closeTitle}">✕</button></div>`;
 }
+
+/** Wochentage, Montag zuerst (Spieltag 0 ist ein Montag). */
+export const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
