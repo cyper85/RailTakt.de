@@ -7,6 +7,8 @@ export default defineConfig({
   build: {
     outDir: '../web/play',
     emptyOutDir: true,
+    // Zwei Seiten: das Spiel (/play/) und der Netz-Inspektor (/play/inspector/)
+    rollupOptions: { input: { main: 'index.html', inspector: 'inspector/index.html' } },
   },
   server: {
     host: true,

@@ -1,5 +1,11 @@
-// Viewer für das importierte Gleisnetz. Bewusst ohne Build-Schritt (reines JS);
-// sobald das Spiel-Frontend entsteht, stellen wir auf TypeScript um.
+// Netz-Inspektor: Viewer für das importierte Gleisnetz (Pfade, Knoten, Stationen, Haltepositionen,
+// Signale, Vorfeld-Zonen, Auffälligkeiten). Eigene Seite im Vite-Build (/play/inspector/), nutzt die
+// Grundkarte und Helfer des Spiels. Die Farben sind bewusst kräftiger als im Spiel (Diagnosewerkzeug).
+import maplibregl, { type ExpressionSpecification, type MapGeoJSONFeature } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import './inspector.css';
+import { addBasemap } from './basemap';
+import { esc } from './format';
 
 const COLORS = {
   railway: { rail: '#1f2937', light_rail: '#7c3aed', tram: '#dc2626', narrow_gauge: '#b45309', funicular: '#0f766e' },
@@ -11,9 +17,9 @@ const COLORS = {
 
 // Farben der Größenklassen 1 (sehr groß) … 7 (sehr klein)
 const SIZE_COLORS = ['#7f1d1d', '#b91c1c', '#ea580c', '#f59e0b', '#84cc16', '#22c55e', '#94a3b8'];
-const SIZE_RADIUS = ['match', ['coalesce', ['get', 'size_class'], 0], 1, 16, 2, 13, 3, 10, 4, 8, 5, 6, 6, 4.5, 7, 3.5, 4];
+const SIZE_RADIUS: ExpressionSpecification = ['match', ['coalesce', ['get', 'size_class'], 0], 1, 16, 2, 13, 3, 10, 4, 8, 5, 6, 6, 4.5, 7, 3.5, 4];
 
-const LABELS = {
+const LABELS: Record<'railway' | 'node' | 'stop' | 'signal', Record<string, string>> = {
   railway: { rail: 'Eisenbahn', light_rail: 'Stadtbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur', funicular: 'Standseilbahn (nicht befahrbar)' },
   node: { switch: 'Weiche', crossing: 'Kreuzung', slip: 'Kreuzungsweiche', end: 'Gleisende/Prellbock', border: 'Gebietsrand', joint: 'Attributwechsel' },
   stop: { osm: 'Halteposition aus OSM', platform: 'aus Bahnsteig erzeugt', generated: 'aus Bahnhofspunkt erzeugt' },
@@ -25,15 +31,16 @@ const map = new maplibregl.Map({
   center: [11.03, 50.98], // Erfurt
   zoom: 9,
   hash: true, // Kartenausschnitt in der URL merken
-  // Hintergrundkarte kommt beim Laden dazu (basemap.js), darüber die Netzebenen
+  // Hintergrundkarte kommt beim Laden dazu (basemap.ts), darüber die Netzebenen
   style: { version: 8, sources: {}, layers: [] },
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 
-const match = (prop, table, fallback) => ['match', ['get', prop], ...Object.entries(table).flat(), fallback];
+const match = (prop: string, table: Record<string, string>, fallback: string) =>
+  ['match', ['get', prop], ...Object.entries(table).flat(), fallback] as unknown as ExpressionSpecification;
 // Achtung: ['has', 'service'] wäre auch bei service = null wahr – daher to-boolean.
-const isService = ['to-boolean', ['get', 'service']];
+const isService: ExpressionSpecification = ['to-boolean', ['get', 'service']];
 
 // Ebenen, die sich im Panel ein-/ausschalten lassen: Name → MapLibre-Layer-IDs
 const TOGGLES = [
@@ -46,6 +53,8 @@ const TOGGLES = [
   { label: 'Auffälligkeiten', layers: ['issues'], on: false },
   { label: 'Vorfeld-Zonen', layers: ['zones-fill', 'zones-line'], on: true },
 ];
+
+const CLICKABLE = ['issues', 'stops', 'signals', 'nodes', 'stations', 'paths-main', 'paths-service', 'zones-fill'];
 
 map.on('load', async () => {
   await addBasemap(map);
@@ -100,7 +109,7 @@ map.on('load', async () => {
     paint: {
       'icon-color': ['case',
         ['==', ['get', 'source'], 'virtual'], COLORS.signal.virtual,
-        ['get', 'block'], COLORS.signal.osmBlock,
+        ['to-boolean', ['get', 'block']], COLORS.signal.osmBlock,
         COLORS.signal.osmOther],
     },
   });
@@ -108,7 +117,7 @@ map.on('load', async () => {
     id: 'stations', type: 'circle', source: 'stations', minzoom: 8,
     paint: {
       // Größenklasse: 1 = sehr groß (großer, dunkler Kreis) … 7 = sehr klein
-      'circle-color': ['match', ['coalesce', ['get', 'size_class'], 0], ...SIZE_COLORS.flatMap((c, i) => [i + 1, c]), 'rgba(0,0,0,0)'],
+      'circle-color': ['match', ['coalesce', ['get', 'size_class'], 0], ...SIZE_COLORS.flatMap((c, i) => [i + 1, c]), 'rgba(0,0,0,0)'] as unknown as ExpressionSpecification,
       'circle-opacity': 0.55,
       // Zoom-Ausdrücke müssen in MapLibre ganz außen stehen – die Klasse kommt in die Stützstellen.
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, ['*', 0.6, SIZE_RADIUS], 16, ['*', 1.6, SIZE_RADIUS]],
@@ -134,21 +143,23 @@ map.on('load', async () => {
   }
 
   buildPanel();
-  loadStats();
+  void loadStats();
 });
 
 // ── Klick-Details ───────────────────────────────────────────────────────────
 
-const CLICKABLE = ['issues', 'stops', 'signals', 'nodes', 'stations', 'paths-main', 'paths-service', 'zones-fill'];
-let popup;
+let popup: maplibregl.Popup | undefined;
 
 map.on('click', async (e) => {
   const pad = 5;
-  const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
+  const box: [maplibregl.PointLike, maplibregl.PointLike] = [
+    [e.point.x - pad, e.point.y - pad],
+    [e.point.x + pad, e.point.y + pad],
+  ];
   const visible = CLICKABLE.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
   const features = map.queryRenderedFeatures(box, { layers: visible });
   setHighlight([]);
-  if (popup) popup.remove();
+  popup?.remove();
   if (!features.length) return;
 
   // Pro Ebene das erste Element, in der Reihenfolge von CLICKABLE.
@@ -157,12 +168,12 @@ map.on('click', async (e) => {
   let html = describe(f);
 
   if (f.layer.id === 'nodes') {
-    const transitions = await (await fetch(`/api/node/${f.properties.id}/transitions`)).json();
+    const transitions: { path_a: number; path_b: number; angle: number }[] = await (await fetch(`/api/node/${f.properties.id}/transitions`)).json();
     setHighlight([...new Set(transitions.flatMap((t) => [t.path_a, t.path_b]))]);
-    html += '<div class="more"><b>Erlaubte Übergänge</b><br>' +
-      (transitions.length
-        ? transitions.map((t) => `Pfad ${t.path_a} ↔ Pfad ${t.path_b} (${t.angle}°)`).join('<br>')
-        : 'keine') + '</div>';
+    html +=
+      '<div class="more"><b>Erlaubte Übergänge</b><br>' +
+      (transitions.length ? transitions.map((t) => `Pfad ${t.path_a} ↔ Pfad ${t.path_b} (${t.angle}°)`).join('<br>') : 'keine') +
+      '</div>';
   }
   if (f.layer.id.startsWith('paths')) setHighlight([f.properties.id]);
 
@@ -171,44 +182,44 @@ map.on('click', async (e) => {
   popup = new maplibregl.Popup({ maxWidth: '380px' }).setLngLat(e.lngLat).setHTML(html).addTo(map);
 });
 
-function setHighlight(pathIds) {
+function setHighlight(pathIds: number[]) {
   map.setFilter('paths-highlight', ['in', ['get', 'id'], ['literal', pathIds]]);
 }
 
-const TITLES = {
+const TITLES: Record<string, string> = {
   'paths-main': 'Pfad', 'paths-service': 'Pfad (Nebengleis)', nodes: 'Knoten', stations: 'Station',
   stops: 'Halteposition', signals: 'Signal', issues: 'Auffälligkeit', 'zones-fill': 'Vorfeld-Zone',
 };
 
-function describe(f) {
+function describe(f: MapGeoJSONFeature): string {
   const p = f.properties;
   const rows = Object.entries(p)
     .filter(([, v]) => v !== null && v !== undefined && v !== '')
-    .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${formatValue(k, v, p)}</td></tr>`)
+    .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${formatValue(f.layer.id, k, v, p)}</td></tr>`)
     .join('');
   return `<div class="popup"><h3>${TITLES[f.layer.id] ?? f.layer.id}</h3><table>${rows}</table></div>`;
 }
 
-function formatValue(key, value, props) {
-  const osm = (type, id) => `<a href="https://www.openstreetmap.org/${type}/${id}" target="_blank" rel="noopener">${type}/${id}</a>`;
+/** Wert einer Eigenschaft; OSM-IDs als Link. Unsere eigenen IDs (Auffälligkeit, Pfad, Station …) werden
+ *  nicht verlinkt – nur bei Knoten ist `id` die OSM-Node-ID (erzeugte Knoten sind negativ). */
+function formatValue(layer: string, key: string, value: unknown, props: Record<string, unknown>): string {
+  const osm = (type: unknown, id: unknown) =>
+    `<a href="https://www.openstreetmap.org/${type}/${id}" target="_blank" rel="noopener">${type}/${id}</a>`;
   if (key === 'osm_ways') {
-    const ids = typeof value === 'string' ? JSON.parse(value) : value;
+    const ids: number[] = typeof value === 'string' ? JSON.parse(value) : (value as number[]);
     return ids.map((id) => osm('way', id)).join(', ');
   }
   if (key === 'osm_id' && props.osm_type) return osm(props.osm_type, value);
   if (key === 'osm_id') return osm('node', value);
-  if ((key === 'id' || key === 'node_id') && (props.kind || key === 'node_id') && value > 0) return osm('node', value);
+  const osmNode = (key === 'id' && layer === 'nodes') || key === 'node_id' || key === 'from_node' || key === 'to_node';
+  if (osmNode && Number(value) > 0) return osm('node', value);
   return esc(String(value));
-}
-
-function esc(s) {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
 // ── Panel ───────────────────────────────────────────────────────────────────
 
 function buildPanel() {
-  const toggles = document.getElementById('toggles');
+  const toggles = document.getElementById('toggles')!;
   for (const t of TOGGLES) {
     const label = document.createElement('label');
     const box = document.createElement('input');
@@ -222,8 +233,7 @@ function buildPanel() {
     toggles.append(label);
   }
 
-  const legend = document.getElementById('legend');
-  const row = (color, text, cls = '') =>
+  const row = (color: string, text: string, cls = '') =>
     `<div class="legend-row"><span class="swatch ${cls}" style="background:${color}"></span>${text}</div>`;
   let html = '';
   for (const [k, c] of Object.entries(COLORS.railway)) html += row(c, LABELS.railway[k], 'line');
@@ -235,27 +245,29 @@ function buildPanel() {
     html += row(c, `Größenklasse ${i + 1}${i === 0 ? ' (sehr groß)' : i === 6 ? ' (sehr klein)' : ''}`);
   });
   html += row('rgba(245,158,11,.3); border:1.5px dashed #d97706; border-radius:3px', 'Vorfeld-Zone');
-  legend.innerHTML = html;
+  document.getElementById('legend')!.innerHTML = html;
 }
 
 async function loadStats() {
+  const table = document.getElementById('stats')!;
   try {
-    const meta = await (await fetch('/api/stats')).json();
+    const meta: { stats?: Record<string, number>; imported_at?: string } = await (await fetch('/api/stats')).json();
     const stats = meta.stats ?? {};
-    const rows = Object.keys(stats).sort().map((k) => `<tr><td>${esc(k)}</td><td>${stats[k]}</td></tr>`);
-    document.getElementById('stats').innerHTML =
-      `<tr><td>Import</td><td>${esc(String(meta.imported_at ?? '').slice(0, 16))}</td></tr>` + rows.join('');
-  } catch (err) {
-    document.getElementById('stats').innerHTML = '<tr><td>keine Daten – Import gelaufen?</td></tr>';
+    const rows = Object.keys(stats)
+      .sort()
+      .map((k) => `<tr><td>${esc(k)}</td><td>${stats[k]}</td></tr>`);
+    table.innerHTML = `<tr><td>Import</td><td>${esc(String(meta.imported_at ?? '').slice(0, 16))}</td></tr>` + rows.join('');
+  } catch {
+    table.innerHTML = '<tr><td>keine Daten – Import gelaufen?</td></tr>';
   }
 }
 
 // Pfeil-Symbol für Signale (zeigt in Fahrtrichtung, für die das Signal gilt).
-function arrowImage() {
+function arrowImage(): ImageData {
   const size = 32;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#000';
   ctx.beginPath();
   ctx.moveTo(size / 2, 2);

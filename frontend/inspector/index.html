@@ -8,8 +8,6 @@
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#1e3a8a">
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="map"></div>
@@ -28,11 +26,9 @@
       <summary>Statistik des Imports</summary>
       <table id="stats"></table>
     </details>
-    <p class="hint"><a href="/impressum.html">Impressum</a> · <a href="/datenschutz.html">Datenschutz</a> · <a href="/impressum.html#lizenzen">Lizenzen</a></p>
+    <p class="hint"><a href="/play/">Zum Spiel</a> · <a href="/impressum.html">Impressum</a> · <a href="/datenschutz.html">Datenschutz</a> · <a href="/impressum.html#lizenzen">Lizenzen</a></p>
   </aside>
 
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="basemap.js"></script>
-  <script src="app.js"></script>
+  <script type="module" src="/src/inspector.ts"></script>
 </body>
 </html>

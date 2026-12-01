@@ -32,7 +32,7 @@ docker compose run --rm --no-deps go sh scripts/prepare-bus.sh gtfs
 docker compose up -d db
 docker compose run --rm go go run ./cmd/importer
 
-# 4. Server starten → http://localhost:8080  (Netz-Inspektor: /inspector/)
+# 4. Server starten → http://localhost:8080  (Netz-Inspektor: /play/inspector/, nach dem Frontend-Build)
 docker compose up server
 
 # 5. Zugplaner (Frontend) entwickeln → http://localhost:5173/play/ (Hot Reload)
@@ -42,7 +42,8 @@ docker compose run --rm frontend npm run build
 ```
 
 Tests: `docker compose run --rm --no-deps go go test ./...` ·
-Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typecheck`
+Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typecheck` ·
+Tests Frontend (Vitest, Graph und Planer): `docker compose run --rm --no-deps frontend npm test`
 
 ## Aufbau
 
@@ -57,8 +58,8 @@ Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typech
 | `internal/freight`   | Güterverkehr: Kundenerkennung (Flächen an Anschlussgleisen), Waren, Gütermodell |
 | `internal/busfeed`   | Bus-Zubringer je Station aus GTFS-Fahrplan bzw. OSM-Buslinien (Nachfragebonus) |
 | `internal/store`     | Datenbankschemata (`net`, `custom`, `game`) und Zugriff |
-| `frontend/`          | Zugplaner (TypeScript + Vite + MapLibre), Build nach `web/play/` |
-| `web/`               | Startseite; `web/inspector/` = Netz-Inspektor zum Prüfen der Importdaten |
+| `frontend/`          | Spiel und Netz-Inspektor (TypeScript + Vite + MapLibre), Build nach `web/play/` (Inspektor: `web/play/inspector/`) |
+| `web/`               | Startseite, Impressum, Datenschutz; `web/play/` = gebautes Frontend |
 | `scripts/`           | Datenaufbereitung mit osmium |
 
 ## Netzmodell

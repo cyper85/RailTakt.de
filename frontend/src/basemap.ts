@@ -3,7 +3,7 @@
 // vorne steht (wie früher die entsättigte Rasterkarte mit 45 % Deckkraft). Bahnlinien und
 // Bahnhofssymbole der Grundkarte entfallen – die zeichnet das Spiel selbst.
 // Zugriff nur für freigegebene Seiten (Referer-Prüfung im nginx vor dem Kachelserver).
-// Kopie ohne Typen für den Netz-Inspektor: web/inspector/basemap.js – Änderungen dort nachziehen.
+// Auch der Netz-Inspektor (inspector.ts) nutzt diese Grundkarte.
 import maplibregl from 'maplibre-gl';
 
 const STYLE_URL = 'https://vtile.stadtplan-ilmenau.de/styles/osm-bright/style.json';
