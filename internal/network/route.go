@@ -149,6 +149,45 @@ func (g *Graph) CanReverse(node int64) bool {
 	return ok && n.CanReverse
 }
 
+// CanShunt: Darf hier ein selbst geplanter Richtungswechsel (Rangierwende) stattfinden? Außer an
+// Haltepositionen und Gleisenden an jedem Knoten eines Bahnhofsbereichs – Rangierfahrten nur in
+// Bahnhofsgleisen, wie in der Wirklichkeit (z. B. Sägefahrt in ein rückwärts abzweigendes Ladegleis).
+// Außerdem überall, wo nur Nebengleise zusammenkommen – Rangier-, Abstell- und Anschlussgleise
+// (service=yard, siding, spur), auch außerhalb des Bereichs: Gütergleise am Rand erfasst er nicht immer,
+// und Anschlussbahnen (z. B. ein Werksgleis mit eigenen Weichen) werden ohnehin rangiert. Nie an einem
+// Knoten mit Streckengleis. Automatische Wegsuchen wenden weiterhin nur dort, wo CanReverse gilt.
+func (g *Graph) CanShunt(node int64) bool {
+	if g.CanReverse(node) || g.ZoneOf(node) != nil {
+		return true
+	}
+	ends := g.nodeEnds[node]
+	for _, e := range ends {
+		if s := g.Paths[e.Path].Service; s != "yard" && s != "siding" && s != "spur" {
+			return false
+		}
+	}
+	return len(ends) > 0
+}
+
+// CanRunAround: Kann die Lok hier ans andere Zugende umsetzen? Im Bahnhofsbereich und in einer
+// Gleisharfe außerhalb davon – einer Weiche, an der nur Nebengleise (Rangier-, Abstell-, Anschlussgleise)
+// zusammenkommen; das Nachbargleis dient als Umfahrgleis (z. B. Ebeleben: Gütergleise ohne Personenbahnhof).
+func (g *Graph) CanRunAround(node int64) bool {
+	if g.ZoneOf(node) != nil {
+		return true
+	}
+	ends := g.nodeEnds[node]
+	if len(ends) < 3 {
+		return false
+	}
+	for _, e := range ends {
+		if s := g.Paths[e.Path].Service; s != "yard" && s != "siding" && s != "spur" {
+			return false
+		}
+	}
+	return true
+}
+
 func isReversal(cur, next Step) bool { return cur.Path == next.Path && cur.Dir == -next.Dir }
 
 // NodeAt liefert den Knoten an Position pos des Zuglaufs.
@@ -185,7 +224,7 @@ func (g *Graph) Validate(r Route) error {
 		cur, next := r.Steps[i-1], r.Steps[i]
 		node := g.Exit(cur)
 		if isReversal(cur, next) {
-			if !g.CanReverse(node) {
+			if !g.CanShunt(node) {
 				return fmt.Errorf("Schritt %d: Richtungswechsel an Knoten %d nicht erlaubt", i, node)
 			}
 			continue
@@ -258,7 +297,9 @@ func (g *Graph) Validate(r Route) error {
 			return fmt.Errorf("%s: höchstens ein Halt je Durchfahrt eines Bahnhofsbereichs", zp.zone.Name)
 		}
 		for i := zp.from + 1; i < zp.to; i++ {
-			if isReversal(r.Steps[i-1], r.Steps[i]) && !slices.Contains(r.Halts, i) {
+			// An einer Halteposition wendet der Zug nur mit Halt; Rangierwenden an Weichen und anderen
+			// Knoten (CanShunt) sind Betrieb, kein Halt.
+			if isReversal(r.Steps[i-1], r.Steps[i]) && g.CanReverse(g.Exit(r.Steps[i-1])) && !slices.Contains(r.Halts, i) {
 				return fmt.Errorf("%s: Wenden nur am Halt", zp.zone.Name)
 			}
 		}

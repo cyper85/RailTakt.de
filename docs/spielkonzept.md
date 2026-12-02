@@ -119,6 +119,23 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Weg selbst wählen** (in jedem Bahnhofsbereich, gedacht für große Bahnhöfe mit mehr als 4 Wegen):
   im Bereich Weiche für Weiche wie auf freier Strecke; an Haltepositionen „Hier halten“ oder Haken in
   der Liste; „zurück zur Auswahl“ kehrt zu Halt und Ausfahrt zurück.
+- ✅ **Rangierwende** (Dez. 2026, `Graph.CanShunt`): Rangierfahrten nur in Bahnhofsgleisen – wie in der
+  Wirklichkeit. Beim selbst gewählten Weg darf an **jedem Knoten eines Bahnhofsbereichs** gewendet werden
+  (der Planer hält dort an jedem Knoten an), außerdem an Knoten, an denen nur **Nebengleise** zusammenkommen –
+  Rangier-, Abstell- und **Anschlussgleise** (`service=yard|siding|spur`): Gütergleise am Rand erfasst der Bereich
+  nicht immer, und Anschlussbahnen mit eigenen Weichen im Werk werden ohnehin rangiert (z. B. Nordbrand
+  Nordhausen: vier Werksweichen außerhalb des Bahnhofsbereichs). Nie an einem Knoten mit Streckengleis; dort wie
+  bisher nur an Haltepositionen und Gleisenden. Damit geht die **Sägefahrt**: über die Weiche hinaus, wenden, ins rückwärts abzweigende
+  Ladegleis drücken (Schiebefahrt bis 3 km, 25 km/h); auf dem Rückweg setzt die Lok im Bahnhofsbereich um.
+  Beim Losschicken prüft das Spiel, ob der **ganze Zug hinter der Weiche** steht, an der er nach dem Wenden
+  abbiegt („Rangierwende in Leinefelde: Der Zug (180 m) passt nicht hinter die Weiche – dort sind nur 120 m
+  Platz“). Rangierwenden sind Betrieb, kein Halt (die Regel „Wenden im Bereich nur am Halt“ gilt nur an
+  Haltepositionen). Automatische Wegsuchen wenden weiterhin nur an Haltepositionen und Gleisenden.
+- ✅ **Umsetzen in der Gleisharfe** (Dez. 2026, `Graph.CanRunAround`): Die Lok setzt nicht nur im Bahnhofsbereich um,
+  sondern auch an einer Weiche, an der nur Nebengleise zusammenkommen (das Nachbargleis dient als Umfahrgleis) –
+  für Ladestellen ohne Personenbahnhof wie Ebeleben (Gütergleise, kein Bahnhofsbereich). Fährt ein geschobener
+  Zug auf die Strecke oder würde er weiter als 3 km geschoben, setzt die Lok in der zuletzt passierten
+  Gleisharfe um (8 min); gibt es keine, bleibt die Meldung „Schiebefahrt … keine Stelle zum Umsetzen“.
 - ✅ **Betriebshalt** (1. 12. 2026, `Route.OpHalts`, rotes Achteck wie ein Stoppschild): im Fenster „Zuglauf
   bearbeiten“ per Klick auf den Fahrweg in einem Bahnhofsbereich setzen (auch auf einem Überholgleis ohne
   Bahnsteig), erneuter Klick entfernt ihn. Der Zug hält dort **ohne Fahrgast- und Güterwechsel, ohne
@@ -239,7 +256,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Knöpfen „◀ +“ / „+ ▶“ (vorne/hinten anhängen). Kennzeichen: **↔ Zweirichtung**, **→ Einrichtung**,
   Beiwagen/Wagen/Teil ohne Führerstand, Lok, Steuerwagen; je Zug **↔ wendefähig** bzw. **→ nur
   Wendeschleifen** (Eisenbahn: Wendezug / Lok muss umsetzen) – auch in der Schnellkauf-Auswahl der
-  Basis. Filter: Suche, Richtung, Hersteller, nur verfügbare (bleiben beim Neuzeichnen erhalten).
+  Basis. Filter: Suche, Richtung, Hersteller, **Antrieb** (⚡ mit Fahrdraht / ohne Fahrdraht – Diesel, Dampf,
+  Zweikraft, Akku; Wagen passen zu beidem), nur verfügbare, **nur Güterzüge** (Vorlagen mit Güterwagen, Loks,
+  Güterwagen) – sie bleiben beim Neuzeichnen erhalten.
 - ✅ **Gelenkfahrzeuge aus Teilen** (`internal/game/modules.go`): Kopfteil (Führerstand vorn),
   Mittelteile, Endteil. Die Karte zeichnet jedes Teil einzeln ohne Abstand → die Fahrzeuge knicken in
   Kurven an den Gelenken; beim Wenden drehen sich die Teile mit. Familien und **reale Längen**:
@@ -415,9 +434,11 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   IV-K- und 99-4011-Zug, je mit Packwagen. Der Spitzname „Panzer“ für 99 4011 ließ sich nicht belegen
   und wird nicht verwendet.
 - ✅ **Draufsichten** als SVG je Fahrzeugtyp (echter Maßstab), ab Zoomstufe 15 auf der Karte.
-- ✅ **Bildleiste** (Kaufübersicht, Zugbildung, Zuglisten) wie auf der Karte: Spitze rechts, jedes Bild zeigt
-  mit der rechten Seite in Fahrtrichtung, Steuerwagen und Tender hinten gespiegelt. Vorher lag die Spitze
-  links – bei Triebzügen zeigten die Führerstände nach innen (Nov. 2026). Im Editor: ▶ = nach vorne.
+- ✅ **Bildleiste** (Kaufübersicht, Zugbildung, Zuglisten): **vorne ist links**, der Zug liest sich von links nach
+  rechts (Dez. 2026; vom 29. 11. bis dahin lag die Spitze rechts wie auf der Karte – dabei passten Text und
+  Anhängeknöpfe nicht mehr). Die Zeichnungen schauen mit der Front nach rechts und werden gespiegelt, außer
+  Steuerwagen und Dampflok mit Tender in der hinteren Zughälfte – so zeigen Führerstände immer nach außen.
+  Im Editor: ◀ = nach vorne, ▶ = nach hinten, „◀ +“ vorne anhängen, „+ ▶“ hinten anhängen.
 - ✅ **Ausrichtung zwischen zwei Fahrten** (Nov. 2026): Lok-Züge merken sich „geschoben“ (Lok hinten,
   `push_start`). Züge mit Führerstand an beiden Enden (Wendezug, Triebzug) merken sich „umgedreht“
   (`flip_start` im Fahrtverlauf): wie die vorige Fahrt begann, je Richtungswechsel unterwegs umgedreht, und

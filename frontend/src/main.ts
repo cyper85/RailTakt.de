@@ -2002,6 +2002,14 @@ function registerActions() {
     catFilter.maker = (el as HTMLSelectElement).value;
     applyCatalogFilter();
   });
+  onEvent('change', '[data-cat-power]', (el) => {
+    catFilter.power = (el as HTMLSelectElement).value;
+    applyCatalogFilter();
+  });
+  onEvent('change', '[data-cat-freight]', (el) => {
+    catFilter.freight = (el as HTMLInputElement).checked;
+    applyCatalogFilter();
+  });
   onEvent('change', '[data-cat-open]', (el) => {
     catFilter.onlyOpen = (el as HTMLInputElement).checked;
     applyCatalogFilter();

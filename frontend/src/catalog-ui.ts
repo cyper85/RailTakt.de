@@ -36,24 +36,28 @@ export const unitURL = (image: string) => `${import.meta.env.BASE_URL}units/${im
 export function stripHTML(ids: string[], editable = false, scale = 3): string {
   const units = ids.map((id) => catalog.get(id));
   const parts: string[] = [];
-  for (let i = units.length - 1; i >= 0; i--) {
+  // Vorne ist links: Fahrzeuge in Zugreihenfolge. Die Zeichnungen schauen mit der Front nach rechts, daher
+  // gespiegelt – außer Fahrzeugen mit Fahrtrichtung (Steuerwagen, Dampflok mit Tender) in der hinteren
+  // Zughälfte: deren Führerstand zeigt nach hinten (außen). Gelenkwagen-Teile werden alle gespiegelt.
+  for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!u) continue;
-    // Teile eines Gelenkwagens ohne Abstand: Links steht jetzt das nachfolgende Teil
+    // Teile eines Gelenkwagens ohne Abstand zum nachfolgenden Teil (rechts daneben)
     const next = units[i + 1];
     const joined = next && (next.part === 'mitte' || next.part === 'ende') ? 'margin-right:-2px;' : '';
-    const flip = !u.part && directional(u) && i > 0 && i >= units.length / 2 ? 'transform:scaleX(-1);' : '';
+    const rearFacing = !u.part && directional(u) && i > 0 && i >= units.length / 2;
+    const flip = rearFacing ? '' : 'transform:scaleX(-1);';
     const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="${editable ? '' : joined}${flip}width:${(u.length_m * scale).toFixed(0)}px">`;
     if (!editable) {
       parts.push(img);
       continue;
     }
     parts.push(`<span class="unit" style="${joined}">${img}<span class="unit-tools">
-          <button class="icon" data-unit-move="${i}:1" title="nach hinten">◀</button>
-          <button class="icon" data-unit-move="${i}:-1" title="nach vorne">▶</button>
+          <button class="icon" data-unit-move="${i}:-1" title="nach vorne">◀</button>
+          <button class="icon" data-unit-move="${i}:1" title="nach hinten">▶</button>
           <button class="icon" data-unit-remove="${i}" title="abhängen">✕</button></span></span>`);
   }
-  return `<div class="strip" title="Fahrtrichtung →">${parts.join('')}</div>`;
+  return `<div class="strip" title="Fahrtrichtung ← (vorne ist links)">${parts.join('')}</div>`;
 }
 
 /** Kennzahlen eines Zuges – im Editor aus dem Katalog gerechnet, sonst vom Server. */
@@ -99,7 +103,19 @@ export function specHTML(ids: string[]): string {
   return `<div class="spec">${dirBadge(d.key, d.label, hint)} ${powerBadge(us)}${historicBadge(us)} <span class="muted">${facts.join(' · ')}</span></div>`;
 }
 
-export const catFilter = { q: '', dir: '', maker: '', onlyOpen: false };
+export const catFilter = { q: '', dir: '', maker: '', onlyOpen: false, power: '', freight: false };
+
+/** Antrieb für den Filter: wire = braucht Fahrdraht, free = fährt ohne (Diesel, Dampf, Zweikraft, Akku),
+ *  leer = ohne Antrieb (Wagen – passen zu beidem). */
+function powerKey(us: UnitType[]): string {
+  const powered = us.filter((u) => u.kind === 'loco' || u.kind === 'mu');
+  if (!powered.length) return '';
+  return powered.every((u) => u.traction === 'electric') ? 'wire' : 'free';
+}
+
+/** Güterverkehr für den Filter: Vorlage mit Güterwagen bzw. Güterwagen oder Lok (zum Zusammenstellen). */
+const freightKey = (us: UnitType[], single: boolean) =>
+  us.some((u) => !!u.cargo) || (single && us.every((u) => u.kind === 'loco')) ? '1' : '0';
 export const MAKERS = ['Gotha', 'Tatra', 'Stadler', 'Alstom', 'Bombardier', 'Siemens', 'Hitachi', 'Talgo', 'ÖBB'];
 export const makerOf = (name: string) => MAKERS.find((m) => name.startsWith(m)) ?? MAKERS.find((m) => name.includes(m)) ?? 'Sonstige';
 
@@ -228,7 +244,7 @@ export function catalogHTML(mode: string | undefined, gauge?: string): string {
       const open = app.unlocked(u.unlock);
       const w = Math.min(110, u.length_m * 3);
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(u.name.toLowerCase())}" data-dir="${d.key}"
-          data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}">
+          data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}" data-power="${powerKey([u])}" data-freight="${freightKey([u], true)}">
         <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="width:${w.toFixed(0)}px"></span>
         <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}${historicBadge([u])}
           <br><span class="muted">${unitFacts(u)}</span></span>
@@ -249,7 +265,7 @@ export function catalogHTML(mode: string | undefined, gauge?: string): string {
       const standing = us.reduce((s, u) => s + (u.standing ?? 0), 0);
       const length = us.reduce((s, u) => s + u.length_m, 0);
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(p.name.toLowerCase())}" data-dir="${d.key}"
-          data-maker="${makerOf(us[0].name)}" data-avail="${open ? 1 : 0}">
+          data-maker="${makerOf(us[0].name)}" data-avail="${open ? 1 : 0}" data-power="${powerKey(us)}" data-freight="${freightKey(us, false)}">
         <span class="cat-img">${stripHTML(p.units, false, Math.min(3, 108 / length))}</span>
         <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)} ${powerBadge(us)}${historicBadge(us)}
           <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${seats} + ${standing} Plätze · ` : ''}${eur(presetPrice(p))}</span></span>
@@ -263,7 +279,9 @@ export function catalogHTML(mode: string | undefined, gauge?: string): string {
         <input type="search" data-cat-q placeholder="Suchen …" value="${esc(catFilter.q)}">
         <select data-cat-dir>${opt('', 'alle Richtungen', catFilter.dir)}${opt('both', '↔ Zweirichtung', catFilter.dir)}${opt('one', '→ Einrichtung', catFilter.dir)}${opt('part', 'Wagen & Teile', catFilter.dir)}</select>
         ${makers.length > 1 ? `<select data-cat-maker>${opt('', 'alle Hersteller', catFilter.maker)}${makers.map((m) => opt(m, m, catFilter.maker)).join('')}</select>` : ''}
+        <select data-cat-power>${opt('', 'alle Antriebe', catFilter.power)}${opt('wire', '⚡ mit Fahrdraht', catFilter.power)}${opt('free', 'ohne Fahrdraht', catFilter.power)}</select>
         <label class="muted"><input type="checkbox" data-cat-open ${catFilter.onlyOpen ? 'checked' : ''}> nur verfügbare</label>
+        <label class="muted"><input type="checkbox" data-cat-freight ${catFilter.freight ? 'checked' : ''}> nur Güterzüge</label>
       </div>
       <div class="cat-scroll" data-keep-scroll="catalog">
         ${tplRows ? `<div class="cat-head">Vorlagen – ganzer Zug</div><ul class="cat-list">${tplRows}</ul>` : ''}
@@ -283,7 +301,9 @@ export function applyCatalogFilter() {
       (!q || el.dataset.search!.includes(q)) &&
       (!catFilter.dir || el.dataset.dir === catFilter.dir) &&
       (!catFilter.maker || el.dataset.maker === catFilter.maker) &&
-      (!catFilter.onlyOpen || el.dataset.avail === '1');
+      (!catFilter.onlyOpen || el.dataset.avail === '1') &&
+      (!catFilter.power || !el.dataset.power || el.dataset.power === catFilter.power) &&
+      (!catFilter.freight || el.dataset.freight === '1');
     el.hidden = !ok;
     if (ok) shown++;
   });

@@ -70,3 +70,12 @@ describe('Graph', () => {
     expect(g.line([{ path: 1, dir: 1 }, { path: 2, dir: 1 }])).toHaveLength(3);
   });
 });
+
+describe('Rangierwende', () => {
+  it('wendet am Abstellgleis auch außerhalb des Bahnhofsbereichs', () => {
+    const g = testGraph();
+    expect(g.canReverse(8)).toBe(false); // im Testnetz ohne Wendeerlaubnis …
+    expect(g.canShunt(8)).toBe(true); // … aber nur am Abstellgleis gelegen: Rangierwende erlaubt
+    expect(g.canShunt(2)).toBe(false); // Abzweig von der Strecke
+  });
+});

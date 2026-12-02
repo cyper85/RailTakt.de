@@ -106,3 +106,28 @@ describe('Planer', () => {
     expect(p.canAnyTrack(5)).toBe(false); // C nur eins
   });
 });
+
+describe('Rangierwende', () => {
+  it('erlaubt beim selbst gewählten Weg das Wenden an einer Weiche im Bahnhofsbereich', () => {
+    const p = toZoneB();
+    p.setManual(true);
+    let v = p.view()!;
+    expect(v.mode).toBe('manual');
+    p.chooseLine(v.lines.find((l) => l.append[0].path === 3)!); // auf Gleis 1 bis zur Halteposition
+    v = p.view()!;
+    p.chooseLine(v.lines[0]); // weiter bis zur Ausfahrweiche 6 (keine Halteposition)
+    expect(p.tipNode).toBe(6);
+    v = p.view()!;
+    expect(v.mode).toBe('manual');
+    expect(v.mode === 'manual' && v.canReverse).toBe(true);
+    p.reverse();
+    expect(p.steps.at(-1)).toEqual({ path: 4, dir: -1 }); // zurück auf Gleis 1
+  });
+
+  it('wendet auf der freien Strecke weiterhin nur an Haltepositionen und Gleisenden', () => {
+    const g = testGraph();
+    expect(g.canShunt(2)).toBe(false); // Weiche auf der Strecke
+    expect(g.canShunt(6)).toBe(true); // Weiche im Bahnhofsbereich B
+    expect(g.canShunt(1)).toBe(true); // Gleisende A
+  });
+});

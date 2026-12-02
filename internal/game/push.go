@@ -56,6 +56,34 @@ func canPushAhead(g *network.Graph, steps []network.Step) bool {
 
 func isTurn(cur, next network.Step) bool { return cur.Path == next.Path && cur.Dir == -next.Dir }
 
+// shuntRoom: Bei einer Rangierwende (Knoten ohne Halteposition und ohne Gleisende, siehe
+// network.CanShunt) muss der ganze Zug hinter der Weiche stehen, an der er nach dem Wenden abbiegt –
+// sonst stünde er beim Zurückdrücken noch auf ihr. Gemessen wird die Strecke von dieser Weiche bis zum
+// Wendepunkt. Fährt er nach dem Wenden nur denselben Weg zurück, gibt es keine solche Weiche.
+func (t Train) shuntRoom(g *network.Graph, steps []network.Step, i int) error {
+	node := g.Exit(steps[i-1])
+	if g.CanReverse(node) {
+		return nil // Halteposition oder Gleisende: wie bisher
+	}
+	room := 0.0
+	m := 0
+	for ; i+m < len(steps) && i-1-m >= 0 && isTurn(steps[i-1-m], steps[i+m]); m++ {
+		room += g.Paths[steps[i-1-m].Path].Length
+	}
+	if i+m >= len(steps) {
+		return nil // Zuglauf endet auf dem Rückweg
+	}
+	if length := t.Length(); room < length {
+		where := "im Bahnhof"
+		if z := g.ZoneOf(node); z != nil {
+			where = "in " + z.Name
+		}
+		return fmt.Errorf("Rangierwende %s: Der Zug (%.0f m) passt nicht hinter die Weiche – dort sind nur %.0f m Platz; "+
+			"wende weiter hinten oder kürze den Zug", where, length, room)
+	}
+	return nil
+}
+
 // Turn: Wie wendet der Zug an diesem Knoten? pushing: läuft er gerade geschoben? ahead (optional):
 // könnte er ab hier geschoben weiterfahren – dann schiebt er im Bahnhof lieber, statt umzusetzen.
 func (t Train) Turn(g *network.Graph, node int64, pushing bool, ahead func() bool) (Reversal, error) {
@@ -73,8 +101,8 @@ func (t Train) Turn(g *network.Graph, node int64, pushing bool, ahead func() boo
 	if pushing {
 		return Reversal{}, nil // die Lok zieht wieder
 	}
-	if g.ZoneOf(node) != nil && (ahead == nil || !ahead()) {
-		return Reversal{RunAround: true}, nil // im Bahnhof umsetzen
+	if g.CanRunAround(node) && (ahead == nil || !ahead()) {
+		return Reversal{RunAround: true}, nil // im Bahnhof bzw. in der Gleisharfe umsetzen
 	}
 	return Reversal{PushAfter: true}, nil // Kopf machen: ab hier geschoben
 }
@@ -83,8 +111,12 @@ func (t Train) Turn(g *network.Graph, node int64, pushing bool, ahead func() boo
 func (t Train) turns(g *network.Graph, r network.Route) ([]Reversal, error) {
 	var revs []Reversal
 	pushing, pushed := t.PushStart && !t.CabBothEnds(), 0.0
+	harp := false // seit Beginn der Schiebefahrt eine Stelle zum Umsetzen passiert (Gleisharfe, Bahnhof)
 	for i, s := range r.Steps {
 		if i > 0 && isTurn(r.Steps[i-1], s) {
+			if err := t.shuntRoom(g, r.Steps, i); err != nil {
+				return nil, err
+			}
 			rest := r.Steps[i:]
 			rev, err := t.Turn(g, g.Exit(r.Steps[i-1]), pushing, func() bool { return canPushAhead(g, rest) })
 			if err != nil {
@@ -92,14 +124,17 @@ func (t Train) turns(g *network.Graph, r network.Route) ([]Reversal, error) {
 			}
 			rev.Pos = i
 			revs = append(revs, rev)
-			pushing, pushed = rev.PushAfter, 0
+			pushing, pushed, harp = rev.PushAfter, 0, false
 		}
 		if !pushing {
 			continue
 		}
+		if g.CanRunAround(g.Entry(s)) {
+			harp = true
+		}
 		if !pushable(g, s) {
-			// Auf die Strecke nur gezogen: im Bahnhofsbereich davor setzt die Lok um.
-			if g.ZoneOf(g.Entry(s)) == nil {
+			// Auf die Strecke nur gezogen: im Bahnhofsbereich bzw. in der Gleisharfe davor setzt die Lok um.
+			if !harp {
 				where := g.Paths[s.Path].Name
 				if st := g.StopAt(g.Entry(s)); st != nil {
 					where = st.Name
@@ -108,13 +143,18 @@ func (t Train) turns(g *network.Graph, r network.Route) ([]Reversal, error) {
 					where = "der Strecke"
 				}
 				return nil, fmt.Errorf("Schiebefahrt bei %s: Geschoben darf der Zug nur auf Nebengleisen und in Bahnhöfen fahren – "+
-					"plane davor eine Wende in einem Bahnhof ein (dort setzt die Lok um) oder nimm einen Steuerwagen", where)
+					"unterwegs gibt es keine Stelle zum Umsetzen (Bahnhof oder Gleisharfe); plane dort eine Wende ein oder nimm einen Steuerwagen", where)
 			}
 			revs = append(revs, Reversal{Pos: i, RunAround: true, InPlace: true})
-			pushing, pushed = false, 0
+			pushing, pushed, harp = false, 0, false
 			continue
 		}
 		if pushed += g.Paths[s.Path].Length; pushed > pushMaxM {
+			if harp { // zu weit geschoben: in der passierten Gleisharfe umsetzen
+				revs = append(revs, Reversal{Pos: i, RunAround: true, InPlace: true})
+				pushing, pushed, harp = false, 0, false
+				continue
+			}
 			return nil, fmt.Errorf("Schiebefahrt länger als %.0f km – so weit schiebt keine Lok; setze unterwegs in einem Bahnhof um", pushMaxM/1000)
 		}
 	}

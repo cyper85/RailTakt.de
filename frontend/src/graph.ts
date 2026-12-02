@@ -149,6 +149,14 @@ export class Graph {
     return this.nodes.get(node)?.canReverse ?? false;
   }
 
+  /** Rangierwende (wie network.CanShunt): selbst geplant auch an jedem Knoten eines Bahnhofsbereichs und dort,
+   *  wo nur Nebengleise zusammenkommen – Rangier-, Abstell- und Anschlussgleise (nie an einem Streckengleis). */
+  canShunt(node: number): boolean {
+    if (this.canReverse(node) || this.zoneOfNode.has(node)) return true;
+    const ends = this.nodeEnds.get(node) ?? [];
+    return ends.length > 0 && ends.every((e) => ['yard', 'siding', 'spur'].includes(this.path(e.path).service ?? ''));
+  }
+
   stopAt(node: number): StopInfo | undefined {
     return this.stopsByNode.get(node);
   }

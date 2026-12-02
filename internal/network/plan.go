@@ -293,7 +293,7 @@ func (g *Graph) Resolve(plan Plan) (Route, error) {
 		atItem := item != nil && item.Node != nil && g.nodeMatches(*item.Node, node)
 		switch {
 		case atItem && item.Kind == "reverse":
-			if !g.CanReverse(node) {
+			if !g.CanShunt(node) {
 				return Route{}, fmt.Errorf("Richtungswechsel an Knoten %d nicht mehr erlaubt", node)
 			}
 			next = Step{Path: cur.Path, Dir: -cur.Dir}
@@ -466,7 +466,7 @@ func (rb *routeBuilder) zoneByVia(z *Zone, starts []Step, it Item) (done, ok boo
 		steps = append(steps, st)
 		node := g.Exit(st)
 		opts = g.Continuations(st)
-		if g.CanReverse(node) {
+		if g.CanShunt(node) { // selbst gewählter Weg im Bereich: auch Rangierwenden
 			opts = append(opts, Step{Path: st.Path, Dir: -st.Dir})
 		}
 	}

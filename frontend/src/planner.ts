@@ -91,7 +91,8 @@ export class Planner {
     const here = g.zoneOf(tipNode);
     if (this.manualZone !== null && here?.id === this.manualZone) {
       const lines = (tip ? g.continuations(tip) : g.departures(this.startNode)).map((s) => this.stepChoice(s));
-      return { mode: 'manual', zone: here, lines, canReverse: !!tip && g.canReverse(tipNode), stop: g.stopAt(tipNode) };
+      // Weg selbst wählen: wenden an jedem Knoten des Bereichs (Rangierwende, z. B. Sägefahrt ins Ladegleis)
+      return { mode: 'manual', zone: here, lines, canReverse: !!tip && g.canShunt(tipNode), stop: g.stopAt(tipNode) };
     }
     if (this.manualZone !== null) this.manualZone = null; // Bereich verlassen
 
@@ -119,7 +120,7 @@ export class Planner {
     return {
       mode: 'open',
       lines: g.continuations(tip).map((s) => this.stepChoice(s)),
-      canReverse: g.canReverse(node),
+      canReverse: g.canShunt(node), // Halteposition, Gleisende oder Rangier-/Abstellgleis
     };
   }
 
@@ -323,7 +324,7 @@ export class Planner {
   /** Richtung an der Spitze wechseln (freie Strecke). */
   reverse() {
     const tip = this.steps.at(-1);
-    if (!tip || !this.graph.canReverse(this.graph.exit(tip))) return;
+    if (!tip || !this.graph.canShunt(this.graph.exit(tip))) return;
     this.snapshot();
     this.steps.push({ path: tip.path, dir: tip.dir === 1 ? -1 : 1 });
     this.autoAdvance();
@@ -391,7 +392,7 @@ export class Planner {
   private autoAdvance() {
     for (let guard = 0; guard < 50; guard++) {
       const tip = this.steps.at(-1);
-      if (tip) this.steps.push(...this.follow(tip, Infinity, new Set(this.steps.map(stepKey))));
+      if (tip) this.steps.push(...this.follow(tip, Infinity, new Set(this.steps.map(stepKey)), true));
       const v = this.view();
       const only =
         (v?.mode === 'zoneEntry' && v.lines.length === 1 && v.halts.length === 0) ||
@@ -405,7 +406,9 @@ export class Planner {
     }
   }
 
-  private follow(from: Step, maxLength: number, seen = new Set([stepKey(from)])): Step[] {
+  /** shunt: beim Weiterfahren (nicht für die Vorschau) im eigenen Weichenmodus an jedem Knoten des Bereichs
+   *  anhalten – jeder ist ein möglicher Wendepunkt (Rangierwende). */
+  private follow(from: Step, maxLength: number, seen = new Set([stepKey(from)]), shunt = false): Step[] {
     const out: Step[] = [];
     let cur = from;
     let length = 0;
@@ -415,6 +418,7 @@ export class Planner {
       const zone = this.graph.entersZone(cur) ?? this.graph.zoneOf(this.graph.exit(cur));
       if (zone && zone.id !== this.manualZone) break;
       if (zone && this.graph.stopAt(this.graph.exit(cur))) break;
+      if (shunt && zone && zone.id === this.manualZone) break;
       const opts = this.graph.continuations(cur);
       if (opts.length !== 1 || seen.has(stepKey(opts[0]))) break;
       cur = opts[0];
