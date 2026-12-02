@@ -106,7 +106,7 @@ func TestHubTransfer(t *testing.T) {
 		t.Errorf("Bestand nach dem Abholen: %+v", snap.Stock)
 	}
 	res = e.Halt(HaltInput{Now: later + 900, Halts: []string{"h", "d"}, Index: 1, Load: res.Load, Capacity: wagons})
-	leg2 := 3 * GoodByID("kies").PerKm * Kilometers(10.9, 51.0, 11.4, 51.0)
+	leg2 := FreightScale * 3 * GoodByID("kies").PerKm * Kilometers(10.9, 51.0, 11.4, 51.0)
 	if res.Unloaded != 3 || math.Abs(res.Revenue-leg2) > 0.01 {
 		t.Errorf("am Ziel: entladen %d, Fracht %.2f (erwartet %.2f – ohne zweiten Grundbetrag)", res.Unloaded, res.Revenue, leg2)
 	}

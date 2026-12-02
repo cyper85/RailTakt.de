@@ -480,8 +480,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Basen und Gebühren → Zuglauf planen → losschicken (Trassengebühr vorher) → Rückfahrt planen.
   Kurze Hinweise im Reiter „Basen“.
 - ✅ **Takt** wird freigespielt (1.000 beförderte Fahrgäste): **Umläufe** = Folge von Zugläufen, die
-  zum Start zurückführt. Der erste Zuglauf fährt im festen Takt der Spieluhr (Eisenbahn 60–1440 min,
-  Straßenbahn 10–480 min, Startminute wählbar); danach fährt der Zug die übrigen Zugläufe gleich
+  zum Start zurückführt. Der erste Zuglauf fährt im festen Takt der Spieluhr (Eisenbahn 1 h–24 h,
+  Straßenbahn 10 min–8 h, Versatz wählbar; Takt und Versatz werden in **Stunden + Minuten** eingegeben und
+  angezeigt, z. B. „alle 8 h, Versatz 3 h 39 min“); danach fährt der Zug die übrigen Zugläufe gleich
   weiter und wartet am Start auf die nächste Taktabfahrt. Mehrere Züge fahren reihum. Jede Abfahrt
   wird gebucht und bezahlt wie von Hand; fehlt Geld, Zug oder Trasse, fällt sie aus (Protokoll im
   Reiter „Takt“). Verpasste Abfahrten werden nicht nachgeholt. Züge im Umlauf lassen sich nicht von
@@ -513,6 +514,12 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - ✅ **Übersicht:** Der Reiter Takt zeigt eine kompakte Liste (Name, Takt, nächste Abfahrt, Zahl der
     Züge, ⚠ bei Problemen); ein Klick öffnet das Seitenfenster mit Zugläufen, Zügen, Protokoll und
     Anhalten/Löschen. Dort ist auch der Editor („Bearbeiten“), ebenso für „+ Neuer Umlauf“.
+  - ✅ **Finanzen je Umlauf** (Dez. 2026, `store.ScheduleFinances`): im Seitenfenster die letzten 24 Spielstunden
+    zusammengefasst – Fahrten, Fahrgäste, Einnahmen (Fahrgeld, Fracht), Trassengebühren, Takttrassen,
+    Betriebszuschlag historischer Züge, Entstören, Ergebnis. Zugeordnet über die Takttrassen (jede Fahrt des
+    Umlaufs hängt an ihrer Reservierung); Werkstattbesuche ohne Fahrtbezug fehlen.
+  - ✅ **Sprung aus dem Zug:** Die Zugdetailansicht zeigt den Umlauf als Link („Brocken öffnen“) – er öffnet
+    den Reiter Takt mit dem Seitenfenster des Umlaufs.
   - ✅ **Bearbeiten:** Name, Zugläufe, Takt, Startminute und Züge lassen sich ändern. Die Abfahrten
     werden neu gezählt (nächste Taktabfahrt, nichts wird nachgeholt). Steht ein Zug nicht am Start
     seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt), nimmt er den Zuglauf des Umlaufs, der
@@ -1143,16 +1150,26 @@ Art und nächstem Ort („Steinbruch Kahla“). Korrekturen von Hand: `custom.fr
 **Waren und Wagen:** 14 Warengruppen, jede braucht eine Wagengattung: Schüttgutwagen (Kohle, Kies,
 Schrott), Silowagen (Zement, Getreide, Kali), Kesselwagen (Mineralöl, Chemie), Rungenwagen (Stahl,
 Holz), Schiebewandwagen (Papier, Stückgut), Containerwagen, Autotransportwagen. Alle gehören zur
-Freischaltung „Güterverkehr“. Fracht je Wagen: 15 € + 3,0–5,0 € je km Luftlinie (Massengut billig,
-Chemie, Container und Autos teurer).
+Freischaltung „Güterverkehr“. Fracht je Wagen: **×5** (`FreightScale`) auf 15 € + 3,0–5,0 € je km Luftlinie
+(Massengut billig, Chemie, Container und Autos teurer). Der Faktor kam im Dez. 2026 dazu: Die Grundsätze
+entsprechen etwa echten Preisen, Trassengebühren und Fahrgeld sind im Spiel aber hochskaliert – ein
+Getreidewagen über 44 km brachte 174 € (so viel wie vier Fahrgäste), der Zug zahlte 1.944 € Gebühr. Jetzt
+870 €; ein voller Güterzug fährt seine Gebühr ein. Die Umladegebühr ist im selben Verhältnis skaliert.
 
 **Gütermodell** (`internal/freight/engine.go`) – wie die Fahrgäste, aber in Wagenladungen:
 - Jeder Versender bietet je Ware Chargen zu bis zu **4 Zielen** (Empfänger dieser Ware, 5–250 km,
   gewichtet nach Größe und Entfernung) – **unabhängig von Zugläufen**, damit man sieht, was es gibt.
-- Je Relation wartet ein Bestand W; er wächst mit der Rate r und verfällt mit τ = 1 Spieltag.
+- Je Relation wartet ein Bestand W; er wächst mit der Rate r und verfällt mit τ = 1 Spieltag – aber
+  **erst über einer vollen Wagenladung** (Dez. 2026): Eine angefangene Ladung wächst, bis der Wagen voll
+  ist. Vorher pendelte sich eine Relation unter einem Wagen je Tag bei W = r · τ < 1 ein und wurde nach dem
+  ersten Abholen nie wieder bedient (z. B. Getreide Silo Ebeleben → Nordbrand, 0,95 Wagen/Tag).
 - **Wachstum durch Bedienung:** r = min(Obergrenze, Grundangebot + 1,3 · abgeholt/Tag) über ein
   Gedächtnis von 3 Spieltagen. Grundangebot 15 % der Obergrenze, mind. 1 Wagen/Tag; Obergrenze je
   Kunde und Ware 2 + 0,4 · Fläche (ha), höchstens 50 Wagen/Tag (Gewerbe höchstens 8).
+- **Bedienung bündelt die Ware** (Dez. 2026, `updateCaps`): Die Liefermenge einer Quelle verteilt sich je
+  Ware auf mehrere Ziele. Werden nur einige bedient, übernehmen diese – anteilig – den Anteil der übrigen
+  (Obergrenze steigt; insgesamt bleibt es bei der Liefermenge der Quelle). Wer zuverlässig abholt, bekommt
+  mehr Aufträge: ein kleines Silo mit vier Zielen liefert dem einzigen Abholer bis zu seiner ganzen Menge.
 - **Beladen:** nur ganze Wagen, nur in passende Wagen, nur zu Zielen, die der Zug später noch anfährt
   (bis zur Wiederkehr der Ladestelle). Bei knappem Platz Wagen für Wagen an die Relation mit den
   meisten Wartenden. **Entladen** am Ziel, dann wird abgerechnet (Buchung „Fracht“).

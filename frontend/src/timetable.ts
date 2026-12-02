@@ -2,7 +2,7 @@
 // Zuglaufs, senkrecht die Zeit (nach unten). Jede Fahrt ist eine Linie; senkrecht = Aufenthalt.
 // An Halten des eigenen Umlaufs (Vorschau) lässt sich die planmäßige Wartezeit ziehen.
 import * as api from './api';
-import { esc } from './format';
+import { esc, hoursMinutes } from './format';
 
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const SPANS = [2, 4, 8, 12]; // Stunden
@@ -99,7 +99,7 @@ function render(): void {
   const editName = d?.trains.find((t) => t.sid === st.edit)?.schedule ?? d?.schedule.name ?? '';
   root.innerHTML = `<div class="tt-head">
       <div><b>Bildfahrplan${d ? ` – ${esc(d.schedule.name)}` : ''}</b>
-        <span class="muted">${d ? `alle ${d.schedule.interval_min} min` : 'lädt …'}</span>
+        <span class="muted">${d ? `alle ${hoursMinutes(d.schedule.interval_min)}` : 'lädt …'}</span>
         ${st.edit !== st.id && d ? `<br><span class="tt-editing">Bearbeitet: <b>${esc(editName)}</b></span> <button data-tt-edit="${st.id}">zurück zu „${esc(d.schedule.name)}“</button> <button data-tt-open="${st.edit}">Bildfahrplan von „${esc(editName)}“</button>` : ''}
         ${ownConflicts ? `<span class="warn">⚠ ${ownConflicts} Taktfahrt${ownConflicts > 1 ? 'en' : ''} mit Konflikt – rot markiert</span>` : ''}</div>
       <label>Achse <select data-tt-route>${routes.map((n, i) => `<option value="${i}" ${i === st.route ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>

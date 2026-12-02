@@ -56,7 +56,13 @@ func GoodByID(id string) *Good { return goodByID[id] }
 
 // Freight: Fracht in Euro für eine Wagenladung über km (Luftlinie) – Grundbetrag für
 // Be- und Entladen plus Kilometer.
-func (g *Good) Freight(km float64) float64 { return freightBase + g.PerKm*km }
+func (g *Good) Freight(km float64) float64 { return FreightScale * (freightBase + g.PerKm*km) }
 
-// freightBase: Grundbetrag je Wagenladung fürs Be- und Entladen (Euro).
+// freightBase: Grundbetrag je Wagenladung fürs Be- und Entladen (Euro, vor FreightScale).
 const freightBase = 15.0
+
+// FreightScale: Frachtsätze (PerKm, freightBase) entsprechen etwa echten Preisen; Trassengebühren und
+// Fahrgeld sind im Spiel aber hochskaliert. Damit ein voller Güterzug wie ein Personenzug seine Gebühr
+// einfährt, gilt dieser Faktor (Dez. 2026; vorher brachte ein Getreidewagen über 44 km 174 € – etwa so
+// viel wie vier Fahrgäste, bei 1.944 € Trassengebühr für den Zug).
+const FreightScale = 5.0

@@ -34,6 +34,18 @@ func requireUnlocked(ctx context.Context, db store.Querier, playerID int, ids []
 	return nil
 }
 
+// hoursMinutes: Minuten als „20 min“, „8 h“, „1 h 30 min“ (wie im Frontend).
+func hoursMinutes(min int) string {
+	h, m := min/60, min%60
+	switch {
+	case h == 0:
+		return fmt.Sprintf("%d min", m)
+	case m == 0:
+		return fmt.Sprintf("%d h", h)
+	}
+	return fmt.Sprintf("%d h %d min", h, m)
+}
+
 // Takt in Spielminuten je Verkehrsart.
 var intervalBounds = map[string][2]int{game.ModeRail: {60, 1440}, game.ModeNarrowGauge: {60, 1440}, game.ModeTram: {10, 480}}
 
@@ -90,12 +102,24 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		}
 		type out struct {
 			*store.Schedule
-			Next float64 `json:"next"` // nächste Taktabfahrt (Spielsekunden)
+			Next    float64                `json:"next"`    // nächste Taktabfahrt (Spielsekunden)
+			Finance *store.ScheduleFinance `json:"finance"` // Einnahmen und Ausgaben der letzten 24 Spielstunden
 		}
 		res := []out{}
 		now := gameNow()
+		// letzte 24 Spielstunden (echte Zeit: geteilt durch die Spielgeschwindigkeit)
+		since := time.Now().Add(-time.Duration(24 * 3600 / game.GameSpeed * float64(time.Second)))
+		fin, err := store.ScheduleFinances(r.Context(), pool, p.ID, since, now-24*3600)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 		for _, s := range list {
-			res = append(res, out{s, nextDeparture(s, now)})
+			f := fin[s.ID]
+			if f == nil {
+				f = &store.ScheduleFinance{}
+			}
+			res = append(res, out{s, nextDeparture(s, now), f})
 		}
 		writeJSON(w, http.StatusOK, res)
 	}))
@@ -200,7 +224,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			}
 			b := intervalBounds[mode]
 			if s.IntervalMin < b[0] || s.IntervalMin > b[1] {
-				return userErr("Takt %d min – erlaubt sind %d bis %d Minuten", s.IntervalMin, b[0], b[1])
+				return userErr("Takt %s – erlaubt sind %s bis %s", hoursMinutes(s.IntervalMin), hoursMinutes(b[0]), hoursMinutes(b[1]))
 			}
 			// Genug Züge für den Takt? Ein Zug ist erst nach einem ganzen Umlauf wieder am Start.
 			cycle, err := cycleMinutes(g, routes, req.Routes, trains, old)

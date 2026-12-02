@@ -37,5 +37,13 @@ export function dialogHead(title: string, sub?: string, close = 'data-dialog-clo
       <button class="icon" ${close} title="${closeTitle}">✕</button></div>`;
 }
 
+/** Minuten als Dauer: „20 min“, „8 h“, „1 h 30 min“ (für Takt und Versatz eines Umlaufs). */
+export function hoursMinutes(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  if (!h) return `${m} min`;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
 /** Wochentage, Montag zuerst (Spieltag 0 ist ein Montag). */
 export const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];

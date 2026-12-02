@@ -80,7 +80,8 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			// Werkstatt: Preis und Dauer einer Reparatur bzw. Wartung
 			RepairPrice   int64   `json:"repair_price"`
 			RepairMinutes float64 `json:"repair_minutes"`
-			Schedule      string  `json:"schedule,omitempty"` // Umlauf, in dem der Zug fährt
+			Schedule      string  `json:"schedule,omitempty"`    // Umlauf, in dem der Zug fährt
+			ScheduleID    int     `json:"schedule_id,omitempty"` // … und seine Nummer (Sprung in den Reiter Takt)
 		}
 		basePlaces := map[string]string{} // Ort → Verkehrsart
 		type baseOut struct {
@@ -132,14 +133,16 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			serverError(w, err)
 			return
 		}
-		inSchedule := map[int]string{}
+		inSchedule := map[int]*store.Schedule{}
 		for _, s := range schedules {
 			for _, sv := range s.Vehicles {
-				inSchedule[sv.VehicleID] = s.Name
+				inSchedule[sv.VehicleID] = s
 			}
 		}
 		for i := range outVehicles {
-			outVehicles[i].Schedule = inSchedule[outVehicles[i].ID]
+			if s := inSchedule[outVehicles[i].ID]; s != nil {
+				outVehicles[i].Schedule, outVehicles[i].ScheduleID = s.Name, s.ID
+			}
 		}
 		sat, _ := playerSatisfaction(r.Context(), pool, p, time.Now())
 		writeJSON(w, http.StatusOK, map[string]any{

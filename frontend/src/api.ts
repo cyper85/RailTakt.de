@@ -215,6 +215,7 @@ export interface Vehicle {
   repair_price: number; // Cent
   repair_minutes: number;
   schedule?: string; // Umlauf, in dem der Zug fährt
+  schedule_id?: number;
 }
 
 export interface Me {
@@ -413,6 +414,8 @@ export interface Schedule {
   vehicles: { vehicle_id: number; next_index: number }[];
   log: { at: string; text: string; ok: boolean }[];
   next: number; // nächste Taktabfahrt (Spielsekunden), -1 = keine
+  /** Einnahmen und Ausgaben der letzten 24 Spielstunden (Cent; Ausgaben positiv) */
+  finance?: { runs: number; passengers: number; revenue: number; fees: number; reservation: number; surcharge: number; repairs: number };
 }
 export const loadSchedules = () => request<Schedule[]>('/api/schedules');
 export interface ScheduleRequest {

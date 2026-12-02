@@ -374,3 +374,6 @@ CREATE TABLE IF NOT EXISTS game.charter (
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS charter_player ON game.charter (player_id, status);
+
+-- Buchungen je Fahrt (Finanzen je Umlauf, siehe store/schedule_finance.go)
+CREATE INDEX IF NOT EXISTS ledger_run ON game.ledger (run_id);

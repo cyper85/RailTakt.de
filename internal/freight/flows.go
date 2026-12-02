@@ -43,15 +43,16 @@ func (e *Engine) Flows(key string, now float64) (out, in []Flow, ok bool) {
 	if e.customers[key] == nil {
 		return nil, nil, false
 	}
-	for _, rs := range e.from {
+	for src, rs := range e.from {
+		e.updateCaps(src, now)
 		for _, r := range rs {
 			if r.key.From != key && r.key.To != key {
 				continue
 			}
 			r.advance(now)
 			f := Flow{From: e.point(r.from), To: e.point(r.to), Good: r.good.ID, GoodName: r.good.Name,
-				PerDay: r.rate(now) * 86400, Max: r.max, Waiting: math.Floor(r.W),
-				Served: r.served*math.Exp(-(now-r.servT)/Memory) >= servedMin}
+				PerDay: r.rate(now) * 86400, Max: math.Max(r.max, r.cap), Waiting: math.Floor(r.W),
+				Served: r.isServed(now)}
 			f.Via = e.flowVia(r, now)
 			for _, v := range f.Via { // Ladung dieser Relation, die unterwegs wartet
 				for _, b := range e.stock[v.Key] {

@@ -12,7 +12,7 @@ import { Planner, type HaltChoice, type LineChoice, type View } from './planner'
 import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
 import { openTimetable } from './timetable';
 import { infraHTML, newsHTML } from './infra';
-import { dialogHead, duration, esc, eur, km, num, WEEKDAYS } from './format';
+import { dialogHead, duration, esc, eur, hoursMinutes, km, num, WEEKDAYS } from './format';
 import { OWN } from './colors';
 import { delegate, on, onEvent, stopAt } from './actions';
 import { app } from './app';
@@ -86,8 +86,10 @@ function readDraftForm() {
   if (!form) return;
   const f = new FormData(form);
   draft.name = String(f.get('name') ?? '');
-  draft.interval = Number(f.get('interval')) || draft.interval;
-  draft.offset = Number(f.get('offset')) || 0;
+  // Takt und Versatz in Stunden + Minuten (gespeichert in Minuten)
+  const hm = (name: string) => Number(f.get(`${name}_h`) || 0) * 60 + Number(f.get(`${name}_m`) || 0);
+  draft.interval = hm('interval') || draft.interval;
+  draft.offset = hm('offset');
   draft.vehicles = f.getAll('vehicle').map(Number);
   if (f.has('hour_from')) {
     draft.hourFrom = Number(f.get('hour_from'));
@@ -128,8 +130,8 @@ async function updateCycleHint() {
   }
   const need = Math.max(1, Math.ceil(cycleCache.cycle / Math.max(1, draft.interval)));
   const enough = vehicles.length >= need;
-  el.innerHTML = `<p class="${enough ? 'ok' : 'warn'}">Ein Umlauf dauert etwa ${cycleCache.cycle} min – für den
-    ${draft.interval}-min-Takt braucht es mindestens <b>${need} ${need === 1 ? 'Zug' : 'Züge'}</b>
+  el.innerHTML = `<p class="${enough ? 'ok' : 'warn'}">Ein Umlauf dauert etwa ${hoursMinutes(cycleCache.cycle)} – für den
+    Takt alle ${hoursMinutes(draft.interval)} braucht es mindestens <b>${need} ${need === 1 ? 'Zug' : 'Züge'}</b>
     (ausgewählt: ${vehicles.length}).${enough ? '' : ' So lässt sich der Umlauf nicht speichern.'}</p>`;
 }
 
@@ -1069,8 +1071,8 @@ function taktHTML(): string {
           ? '<span class="badge warn" title="letzte Meldung im Protokoll">⚠</span>'
           : '';
       const status = s.active
-        ? `alle ${s.interval_min} min${operatingText(s.hour_from, s.hour_to, s.days)} · nächste ${s.next >= 0 ? clockAt(s.next) : '–'}`
-        : `alle ${s.interval_min} min`;
+        ? `alle ${hoursMinutes(s.interval_min)}${operatingText(s.hour_from, s.hour_to, s.days)} · nächste ${s.next >= 0 ? clockAt(s.next) : '–'}`
+        : `alle ${hoursMinutes(s.interval_min)}`;
       return `<li class="vehicle-row ${schedView === s.id ? 'active' : ''}" data-sched-open="${s.id}">
           <div class="vr-main"><b>${esc(s.name)}</b><span class="vr-status muted">${status}</span></div>
           <div class="vr-badges"><span class="badge">${s.vehicles.length} ${s.vehicles.length === 1 ? 'Zug' : 'Züge'}</span>${badge}</div>
@@ -1087,6 +1089,26 @@ function taktHTML(): string {
 }
 
 /** Seitenfenster im Reiter Takt: Details eines Umlaufs oder das Formular (neu bzw. bearbeiten). */
+/** Finanzen eines Umlaufs: Einnahmen und Ausgaben der letzten 24 Spielstunden, zusammengefasst. */
+function scheduleFinanceHTML(s: api.Schedule): string {
+  const f = s.finance;
+  if (!f) return '';
+  if (!f.runs && !f.reservation) return '<h2>Finanzen (letzte 24 h)</h2><p class="muted">Noch keine Fahrten.</p>';
+  const costs = f.fees + f.reservation + f.surcharge + f.repairs;
+  const saldo = f.revenue - costs;
+  const row = (label: string, cents: number, cls = '') => (cents ? `<tr class="${cls}"><td>${label}</td><td>${eur(cents)}</td></tr>` : '');
+  return `<h2>Finanzen (letzte 24 h)</h2>
+    <p class="muted">${num(f.runs)} Fahrten · ${num(Math.round(f.passengers))} Fahrgäste</p>
+    <table class="sched-finance">
+      ${row('Einnahmen (Fahrgeld, Fracht)', f.revenue)}
+      ${row('Trassengebühren', -f.fees)}
+      ${row('Takttrassen', -f.reservation)}
+      ${row('Betriebszuschlag (historisch)', -f.surcharge)}
+      ${row('Entstören', -f.repairs)}
+      <tr class="sum ${saldo < 0 ? 'neg' : ''}"><td>Ergebnis</td><td>${eur(saldo)}</td></tr>
+    </table>`;
+}
+
 function scheduleDialogHTML(): string {
   const m = me!;
   const s = typeof schedView === 'number' ? schedules?.find((x) => x.id === schedView) : undefined;
@@ -1106,7 +1128,7 @@ function scheduleDialogHTML(): string {
       return `<li><b>${esc(v.name)}</b><br><span class="muted">${where} · als Nächstes „${esc(next)}“</span></li>`;
     })
     .join('');
-  return `${dialogHead(esc(s.name), `alle ${s.interval_min} min ab Minute ${s.offset_min}${operatingText(s.hour_from, s.hour_to, s.days)}`)}
+  return `${dialogHead(esc(s.name), `alle ${hoursMinutes(s.interval_min)}${s.offset_min ? `, Versatz ${hoursMinutes(s.offset_min)}` : ''}${operatingText(s.hour_from, s.hour_to, s.days)}`)}
     <div>${s.active ? `nächste Abfahrt <b>${s.next >= 0 ? clockAt(s.next) : '–'}</b>` : '<span class="warn">angehalten</span>'}</div>
     <div class="row">
       ${unlocked('timetable') ? `<button data-sched-graph="${s.id}" title="Zeit-Weg-Diagramm: alle Züge auf der Strecke, planmäßige Wartezeiten">Bildfahrplan</button>` : ''}
@@ -1114,6 +1136,7 @@ function scheduleDialogHTML(): string {
       <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? 'Anhalten' : 'Fortsetzen'}</button>
       <button class="danger" data-sched-delete="${s.id}">Löschen</button>
     </div>
+    ${scheduleFinanceHTML(s)}
     <h2>Zugläufe</h2>
     <ol class="draft">${s.routes.map((id) => `<li>${esc(routeName(id))}</li>`).join('')}</ol>
     <p class="muted">… und dann wieder von vorn.</p>
@@ -1158,10 +1181,13 @@ function scheduleFormHTML(s?: api.Schedule): string {
       ${draftList}
       ${prev ? '<p class="muted">Zur Auswahl stehen nur Zugläufe, die dort beginnen, wo der letzte endet; ↩ führt zurück zum Start des Umlaufs.</p>' : ''}
       <div class="row">
-        <label>Takt <input name="interval" type="number" min="10" max="1440" value="${draft.interval}" style="width:5em"> min</label>
-        <label>erste Abfahrt Minute <input name="offset" type="number" min="0" value="${draft.offset}" style="width:4em"></label>
+        <label>Takt alle <input name="interval_h" type="number" min="0" max="24" value="${Math.floor(draft.interval / 60)}" style="width:3.5em"> h
+          <input name="interval_m" type="number" min="0" max="59" value="${draft.interval % 60}" style="width:3.5em"> min</label>
+        <label title="Verschiebung der ersten Abfahrt gegenüber dem Takt (z. B. 3 h 39 min: im 8-h-Takt um 3:39, 11:39 und 19:39 Uhr)">Versatz
+          <input name="offset_h" type="number" min="0" max="23" value="${Math.floor(draft.offset / 60)}" style="width:3.5em"> h
+          <input name="offset_m" type="number" min="0" max="59" value="${draft.offset % 60}" style="width:3.5em"> min</label>
       </div>
-      <p class="muted">Eisenbahn 60–1440 min, Straßenbahn 10–480 min (Spielzeit).</p>
+      <p class="muted">Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h (Spielzeit).</p>
       ${operatingFormHTML()}
       <div data-cycle-hint></div>
       <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span></label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
@@ -1298,6 +1324,12 @@ function motionText(run: api.Run): string {
 }
 
 /** Detailansicht eines Zuges (im eigenen Fenster). */
+/** Umlauf eines Zuges als Link in den Reiter Takt (Fenster mit den Details des Umlaufs). */
+const schedLink = (v: Vehicle) =>
+  v.schedule_id
+    ? `<button class="link" data-goto-sched="${v.schedule_id}"><b>${esc(v.schedule ?? '')}</b> öffnen</button>`
+    : `<b>${esc(v.schedule ?? '')}</b> (Reiter Takt)`;
+
 function vehicleDetailHTML(v: Vehicle): string {
   const run = live.runs.find((r) => r.vehicle_id === v.id);
   const head = dialogHead(esc(v.name), esc(v.spec?.summary ?? ''));
@@ -1310,7 +1342,7 @@ function vehicleDetailHTML(v: Vehicle): string {
         <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
         <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>
         <div data-load-detail="${run.id}" class="muted">Lade Fahrgäste …</div>` : '<span class="muted">unterwegs</span>'}</div>
-      ${v.schedule ? `<p class="muted">fährt im Umlauf <b>${esc(v.schedule)}</b> (Reiter Takt)</p>` : ''}`;
+      ${v.schedule ? `<p class="muted">fährt im Umlauf ${schedLink(v)}</p>` : ''}`;
   }
   if (editing?.vehicleId === v.id) return `${head}${editorHTML(v)}`;
   const inRepair = !!v.repair_until && Date.parse(v.repair_until) > Date.now();
@@ -1331,7 +1363,7 @@ function vehicleDetailHTML(v: Vehicle): string {
       <div>steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}
         · ${conditionHTML(v.condition)}</div>
       ${state}
-      ${v.schedule ? `<div class="muted">fährt im Umlauf <b>${esc(v.schedule)}</b> (Reiter Takt)</div>` : ''}
+      ${v.schedule ? `<div class="muted">fährt im Umlauf ${schedLink(v)}</div>` : ''}
       <div class="row">
         ${canGo ? `<button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>` : ''}
         ${baseTools}
@@ -2285,6 +2317,7 @@ function registerActions() {
   });
   on('[data-goto-sched]', (el) => {
     tab = 'takt';
+    detailVehicle = null; // Zugdetail schließen – das Fenster zeigt jetzt den Umlauf
     routeEdit = null;
     shownRoute = null;
     schedules = null;

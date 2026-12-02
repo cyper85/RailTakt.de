@@ -101,6 +101,11 @@ table.ledger td.amount { text-align: right; white-space: nowrap; }
 .waiting { margin: 6px 0; padding: 4px 6px; background: #f3f4f6; border-radius: 6px; font-size: 12.5px; }
 .dest-list { max-height: 180px; overflow-y: auto; margin-top: 2px; }
 .dest-list > div { display: flex; justify-content: space-between; gap: 8px; }
+.sched-finance { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 6px; }
+.sched-finance td { padding: 2px 0; }
+.sched-finance td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.sched-finance tr.sum td { border-top: 1px solid var(--border); font-weight: 600; }
+.sched-finance tr.sum.neg td:last-child { color: var(--error); }
 .schedule-log { font-size: 12px; margin: 4px 0; padding: 4px 6px; background: #f9fafb; border-radius: 6px; max-height: 120px; overflow-y: auto; }
 ol.draft { margin: 4px 0 4px 18px; padding: 0; }
 label.check { display: block; font-size: 13px; }

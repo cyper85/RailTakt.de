@@ -63,7 +63,7 @@ func TestTransferBetweenGauges(t *testing.T) {
 		t.Fatalf("Weiterfahrt ab der Umladestelle: %+v", res)
 	}
 	res = e.Halt(HaltInput{Now: ready + 900, Halts: []string{"tr", "d"}, Index: 1, Load: res.Load, Capacity: wagons, Net: 1})
-	leg2 := 4 * GoodByID("kies").PerKm * Kilometers(10.501, 51.0, 10.9, 51.0)
+	leg2 := FreightScale * 4 * GoodByID("kies").PerKm * Kilometers(10.501, 51.0, 10.9, 51.0)
 	if res.Unloaded != 4 || math.Abs(res.Revenue-leg2) > 0.01 {
 		t.Errorf("am Ziel: entladen %d, Fracht %.2f (erwartet %.2f)", res.Unloaded, res.Revenue, leg2)
 	}

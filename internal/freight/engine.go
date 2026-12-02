@@ -49,13 +49,13 @@ var (
 	TransitMinKm     = 100.0 // … nur über größere Entfernungen
 	TransitDests     = 3     // … zu so vielen anderen Übergabepunkten je Ware
 	TransitGoods     = []string{"container", "autos", "chemie", "stahl"}
-	HubFactor        = 0.6         // über einen Umschlagplatz nur, wenn er höchstens so nah am Ziel liegt (Anteil)
-	HubMinKm         = 5.0         // … und mindestens so weit vom Ladeort entfernt ist
-	HubDelay         = 1800.0      // s Spielzeit Umschlag, bis die Ladung weiter kann
-	HubKeep          = 2 * 86400.0 // s Spielzeit: so lange wartet umgeschlagene Ladung höchstens
-	TransferDelay    = 3600.0      // s Spielzeit Umladen zwischen zwei Spurweiten
-	TransferFee      = 40.0        // Euro je Wagen fürs Umladen (zieht der Abschnitt bis zur Umladestelle ab)
-	LiftDelay        = 1800.0      // s Spielzeit: Wagen auf der Güterbühne einer Standseilbahn
+	HubFactor        = 0.6                 // über einen Umschlagplatz nur, wenn er höchstens so nah am Ziel liegt (Anteil)
+	HubMinKm         = 5.0                 // … und mindestens so weit vom Ladeort entfernt ist
+	HubDelay         = 1800.0              // s Spielzeit Umschlag, bis die Ladung weiter kann
+	HubKeep          = 2 * 86400.0         // s Spielzeit: so lange wartet umgeschlagene Ladung höchstens
+	TransferDelay    = 3600.0              // s Spielzeit Umladen zwischen zwei Spurweiten
+	TransferFee      = 40.0 * FreightScale // Euro je Wagen fürs Umladen (zieht der Abschnitt bis zur Umladestelle ab)
+	LiftDelay        = 1800.0              // s Spielzeit: Wagen auf der Güterbühne einer Standseilbahn
 )
 
 // Arten von Kunden.
@@ -135,7 +135,10 @@ type relation struct {
 	base   float64 // Wagen je Tag ohne Bedienung
 	served float64 // gleitende Summe abgeholter Wagen
 	servT  float64
-	W, T   float64 // wartende Wagenladungen, Stand
+	// cap: Obergrenze, solange die Relation bedient wird und andere Ziele derselben Quelle und Ware nicht –
+	// sie übernimmt deren Anteil (siehe updateCaps); 0 = max.
+	cap  float64
+	W, T float64 // wartende Wagenladungen, Stand
 }
 
 // Engine hält den Zustand des Gütermodells. Alle Methoden sind threadsicher.
@@ -367,10 +370,14 @@ func tripKm(a, b *Customer, km float64) float64 {
 // rate: Wagen je Sekunde Spielzeit.
 func (r *relation) rate(t float64) float64 {
 	served := r.served * math.Exp(-(t-r.servT)/Memory)
-	perDay := math.Min(r.max, r.base+Growth*served*86400/Memory)
+	perDay := math.Min(math.Max(r.max, r.cap), r.base+Growth*served*86400/Memory)
 	return math.Max(r.base, perDay) / 86400
 }
 
+// advance führt die wartende Ladung bis t nach. Eine angefangene Wagenladung verfällt nicht – sie wächst,
+// bis der Wagen voll ist und abgeholt werden kann; verfallen (Zeitkonstante Tau) kann nur, was darüber
+// hinaus bereitsteht. Sonst käme eine Relation mit weniger als einem Wagen je Tau nie auf einen ganzen
+// Wagen (Gleichgewicht W = Rate · Tau < 1) und würde nach dem ersten Abholen nie wieder bedient.
 func (r *relation) advance(t float64) {
 	if t <= r.T {
 		return
@@ -378,9 +385,56 @@ func (r *relation) advance(t float64) {
 	// Die Rate ändert sich langsam (Tage) – in Tagesschritten rechnen genügt.
 	for r.T < t {
 		end := math.Min(t, r.T+86400)
+		rate := r.rate(r.T)
+		if r.W < 1 { // bis zur ersten vollen Wagenladung: kein Verfall
+			if rate <= 0 {
+				r.T = end
+				continue
+			}
+			if full := r.T + (1-r.W)/rate; full < end {
+				r.W, r.T = 1, full
+				continue
+			}
+			r.W += rate * (end - r.T)
+			r.T = end
+			continue
+		}
 		x := math.Exp(-(end - r.T) / Tau)
-		r.W = r.W*x + r.rate(r.T)*Tau*(1-x)
+		r.W = 1 + (r.W-1)*x + rate*Tau*(1-x)
 		r.T = end
+	}
+}
+
+// isServed: zuletzt abgeholt (abklingend gezählt, siehe servedMin)?
+func (r *relation) isServed(t float64) bool {
+	return r.served*math.Exp(-(t-r.servT)/Memory) >= servedMin
+}
+
+// updateCaps: Bedienung bündelt die Ware. Eine Quelle verteilt ihre Liefermenge je Ware auf mehrere Ziele
+// (max je Relation). Werden nur einige davon bedient, übernehmen diese – anteilig nach ihrem max – den
+// Anteil der übrigen: Wer zuverlässig abholt, bekommt mehr Aufträge. Insgesamt bleibt es bei der
+// Liefermenge der Quelle. Vor dem Rechnen mit den Relationen einer Quelle aufrufen.
+func (e *Engine) updateCaps(src string, t float64) {
+	type sums struct{ served, unserved float64 }
+	byGood := map[string]*sums{}
+	for _, r := range e.from[src] {
+		s := byGood[r.key.Good]
+		if s == nil {
+			s = &sums{}
+			byGood[r.key.Good] = s
+		}
+		if r.isServed(t) {
+			s.served += r.max
+		} else {
+			s.unserved += r.max
+		}
+	}
+	for _, r := range e.from[src] {
+		s := byGood[r.key.Good]
+		r.cap = 0
+		if r.isServed(t) && s.served > 0 {
+			r.cap = r.max + s.unserved*r.max/s.served
+		}
 	}
 }
 
@@ -444,7 +498,7 @@ func (e *Engine) legPay(l Lot, here *Customer) float64 {
 	}
 	pay := g.Freight(tripKm(start, here, Kilometers(start.Lon, start.Lat, here.Lon, here.Lat)))
 	if l.Leg != "" && l.Leg != l.From {
-		pay -= freightBase
+		pay -= FreightScale * freightBase
 	}
 	return float64(l.N) * pay
 }
@@ -573,6 +627,7 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 		res.Load = load
 		return res
 	}
+	e.updateCaps(key, in.Now)
 
 	// Ziele bis zur Wiederkehr dieser Ladestelle (sonst fährt die Charge erst in die Gegenrichtung)
 	later := map[string]bool{}
@@ -763,12 +818,13 @@ func (e *Engine) InfoAt(key string, now float64) (Info, bool) {
 	cat := c.cat()
 	info := Info{Key: c.Key, Name: c.Name, Category: cat.ID, Label: cat.Label,
 		Produces: nonNil(cat.Produces), Consumes: nonNil(cat.Consumes), Offers: []Offer{}}
+	e.updateCaps(key, now)
 	for _, r := range e.from[key] {
 		r.advance(now)
 		info.Waiting += r.W
 		info.Offers = append(info.Offers, Offer{
 			To: r.key.To, ToName: r.to.Name, Good: r.good.ID, Name: r.good.Name, Cargo: r.good.Cargo,
-			Km: math.Round(r.km), Wagons: math.Floor(r.W*10) / 10, PerDay: r.rate(now) * 86400, Max: r.max,
+			Km: math.Round(r.km), Wagons: math.Floor(r.W*10) / 10, PerDay: r.rate(now) * 86400, Max: math.Max(r.max, r.cap),
 			Pay: math.Round(r.good.Freight(r.km)),
 		})
 	}
