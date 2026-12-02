@@ -160,7 +160,16 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 			comp = game.LegacyComposition(run.VehicleType)
 		}
 		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
-			return charge(r.Context(), tx, p.ID, game.FixPrice(comp), "repair", "Entstören "+run.VehicleName, &run.ID)
+			price := game.FixPrice(comp)
+			if err := charge(r.Context(), tx, p.ID, price, "repair", "Entstören "+run.VehicleName, &run.ID); err != nil {
+				return err
+			}
+			sched, err := store.ScheduleOfRun(r.Context(), tx, run.ID)
+			if err != nil {
+				return err
+			}
+			return store.AddScheduleStat(r.Context(), tx, store.ScheduleStat{ScheduleID: sched, PlayerID: p.ID, Hour: statHour(time.Now()),
+				ScheduleFinance: store.ScheduleFinance{Repairs: price}})
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -381,6 +390,12 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		}
 		if surcharge > 0 {
 			if err := charge(ctx, tx, p.ID, surcharge, "historic", "Betriebszuschlag historischer Zug "+route.Name, &run.ID); err != nil {
+				return err
+			}
+		}
+		if res != nil {
+			if err := store.AddScheduleStat(ctx, tx, store.ScheduleStat{ScheduleID: res.ScheduleID, PlayerID: p.ID, Hour: statHour(now),
+				ScheduleFinance: store.ScheduleFinance{Runs: 1, Fees: fee.Total, Surcharge: surcharge}}); err != nil {
 				return err
 			}
 		}

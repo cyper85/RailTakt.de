@@ -31,20 +31,77 @@ const (
 )
 
 // reservationOcc: Belegungen einer Reservierung (RunID = −ID, damit die eigene Fahrt sie erkennt).
+// Eine Reservierung ändert sich nach dem Anlegen nicht – ihre Belegungen werden einmal gerechnet und
+// zwischengespeichert (vorher bei jedem Durchlauf neu, von mehreren Stellen: ein Drittel der Server-CPU).
 func reservationOcc(g *network.Graph, r *store.Reservation) []game.Occupation {
 	if r.NetworkVersion != g.Version {
 		return nil
 	}
-	var prof game.Profile
-	if json.Unmarshal(r.Profile, &prof) != nil || len(prof.Points) == 0 {
-		return nil
+	key := resOccKey{r.ID, g.Version, r.Dep}
+	resOccMu.Lock()
+	occ, ok := resOccCache[key]
+	resOccMu.Unlock()
+	if !ok {
+		if len(r.Profile) == 0 {
+			return nil // ohne Profil geladen (OpenReservations) – nicht zwischenspeichern
+		}
+		var prof game.Profile
+		if json.Unmarshal(r.Profile, &prof) == nil && len(prof.Points) > 0 {
+			occ = game.Occupy(g, r.Route, prof, r.Length, r.Dep, r.Tram, -r.ID)
+		}
+		resOccMu.Lock()
+		if len(resOccCache) > resOccMax { // alte Reservierungen fallen so nach und nach heraus
+			clear(resOccCache)
+		}
+		resOccCache[key] = occ
+		resOccMu.Unlock()
 	}
-	return game.Occupy(g, r.Route, prof, r.Length, r.Dep, r.Tram, -r.ID)
+	return slices.Clone(occ) // Aufrufer dürfen ihre Liste verändern, ohne den Zwischenspeicher zu treffen
+}
+
+type resOccKey struct {
+	id      int
+	version string
+	dep     float64
+}
+
+const resOccMax = 5000
+
+var (
+	resOccMu    sync.Mutex
+	resOccCache = map[resOccKey][]game.Occupation{}
+)
+
+// openWithProfiles: offene Takttrassen; Profile nur für die, deren Belegungen noch nicht im
+// Zwischenspeicher liegen (meist keine).
+func openWithProfiles(ctx context.Context, db store.Querier, g *network.Graph) ([]*store.Reservation, error) {
+	list, err := store.OpenReservations(ctx, db, 0)
+	if err != nil {
+		return nil, err
+	}
+	var miss []int
+	resOccMu.Lock()
+	for _, r := range list {
+		if _, ok := resOccCache[resOccKey{r.ID, g.Version, r.Dep}]; !ok && r.NetworkVersion == g.Version {
+			miss = append(miss, r.ID)
+		}
+	}
+	resOccMu.Unlock()
+	profs, err := store.ReservationProfiles(ctx, db, miss)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		if p, ok := profs[r.ID]; ok {
+			r.Profile = p
+		}
+	}
+	return list, nil
 }
 
 // reservedOccupations: Belegungen aller offenen Reservierungen.
 func reservedOccupations(ctx context.Context, db store.Querier, g *network.Graph) ([]game.Occupation, error) {
-	list, err := store.ListReservations(ctx, db, 0, true)
+	list, err := openWithProfiles(ctx, db, g)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +129,7 @@ type slotRef struct {
 // ownSlotIDs: Reservierungs-IDs einer Taktfahrt.
 func ownSlotIDs(ctx context.Context, db store.Querier, own slotRef) map[int]bool {
 	ids := map[int]bool{}
-	list, _ := store.ListReservations(ctx, db, own.sched, true)
+	list, _ := store.OpenReservations(ctx, db, own.sched)
 	for _, r := range list {
 		if r.Slot == own.slot {
 			ids[r.ID] = true
@@ -109,7 +166,7 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 		return err
 	}
 	// Neuer Import: Takttrassen vom alten Stand stornieren (erstattet) und neu reservieren
-	if open, err := store.ListReservations(ctx, e.pool, 0, true); err == nil {
+	if open, err := store.OpenReservations(ctx, e.pool, 0); err == nil {
 		stale := map[int]bool{}
 		for _, r := range open {
 			if r.NetworkVersion != g.Version {
@@ -123,13 +180,15 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 		}
 	}
 	var booked []game.Occupation // laufende Fahrten und offene Reservierungen (erst bei Bedarf geladen)
-	all, err := store.ListReservations(ctx, e.pool, 0, false)
+	// Bestehende Takttrassen der letzten zwei Spieltage und der Zukunft (ältere spielen für die nächsten
+	// Takte keine Rolle) – nur Schlüssel, Status und Ankunft, nicht Fahrweg und Profil.
+	all, err := store.ReservationSlots(ctx, e.pool, now-2*86400)
 	if err != nil {
 		return err
 	}
-	existing := map[resKey]*store.Reservation{}
+	existing := map[resKey]existingRes{}
 	for _, r := range all {
-		existing[resKey{r.ScheduleID, r.Slot, r.RouteIdx}] = r
+		existing[resKey{r.ScheduleID, r.Slot, r.RouteIdx}] = existingRes{end: r.End, expired: r.Status == "expired"}
 	}
 	for _, s := range schedules {
 		if !s.Active || len(s.Vehicles) == 0 || len(s.Routes) == 0 || s.IntervalMin <= 0 {
@@ -178,12 +237,7 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 			ex := map[int]existingRes{}
 			need := false
 			for i, it := range chain {
-				if r := existing[resKey{s.ID, slot, i}]; r != nil {
-					er := existingRes{expired: r.Status == "expired"}
-					var prof game.Profile
-					if json.Unmarshal(r.Profile, &prof) == nil {
-						er.end = r.Dep + prof.Duration
-					}
+				if er, ok := existing[resKey{s.ID, slot, i}]; ok {
 					ex[i] = er
 				} else if dep := t + it.off; dep > now+30 && dep <= now+reserveAhead {
 					need = true
@@ -216,6 +270,10 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 					if err := charge(ctx, tx, p.ID, res.Fee, "reservation", text, nil); err != nil {
 						return err
 					}
+					if err := store.AddScheduleStat(ctx, tx, store.ScheduleStat{ScheduleID: s.ID, PlayerID: p.ID, Hour: statHour(time.Now()),
+						ScheduleFinance: store.ScheduleFinance{Reservation: res.Fee}}); err != nil {
+						return err
+					}
 					if err := store.AddRouteStat(ctx, tx, store.RouteStat{PlayerID: p.ID, RouteID: it.rec.ID, Hour: statHour(time.Now()),
 						RouteName: it.rec.Name, Fees: res.Fee}); err != nil {
 						return err
@@ -226,7 +284,7 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 					resLog(ctx, e.pool, s.ID, fmt.Sprintf("%s nicht reserviert: %v", text, err))
 					break slots
 				}
-				existing[key] = res
+				existing[key] = existingRes{end: res.Dep + b.Profile.Duration}
 				booked = append(booked, reservationOcc(g, res)...)
 			}
 		}
@@ -305,6 +363,10 @@ func cancelReservations(ctx context.Context, pool *pgxpool.Pool, scheduleID int)
 			playerID = r.PlayerID
 			if err := store.AddRouteStat(ctx, tx, store.RouteStat{PlayerID: r.PlayerID, RouteID: r.RouteID, Hour: statHour(time.Now()),
 				RouteName: r.RouteName, Fees: -r.Fee}); err != nil {
+				return err
+			}
+			if err := store.AddScheduleStat(ctx, tx, store.ScheduleStat{ScheduleID: r.ScheduleID, PlayerID: r.PlayerID, Hour: statHour(time.Now()),
+				ScheduleFinance: store.ScheduleFinance{Reservation: -r.Fee}}); err != nil {
 				return err
 			}
 		}

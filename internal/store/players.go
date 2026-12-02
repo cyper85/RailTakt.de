@@ -272,9 +272,10 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 	out := []*Run{}
 	for rows.Next() {
 		r := &Run{}
-		var steps, halts, names, comp, waits, cargo, holds, ops []byte
+		// profile als rohe Bytes: in einen json.RawMessage gescannt, prüft pgx das (große) JSON jedes Mal
+		var steps, halts, names, comp, waits, cargo, holds, ops, profile []byte
 		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp,
-			&r.RouteID, &r.RouteName, &steps, &halts, &names, &r.Profile, &r.NetworkVersion,
+			&r.RouteID, &r.RouteName, &steps, &halts, &names, &profile, &r.NetworkVersion,
 			&r.DepartedAt, &r.ArrivesAt, &r.EndName,
 			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard, &cargo, &r.Wagons, &r.PushStart, &holds, &ops, &r.Charter); err != nil {
 			return nil, err
@@ -286,6 +287,7 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 		if comp != nil {
 			_ = json.Unmarshal(comp, &r.Composition)
 		}
+		r.Profile = profile
 		out = append(out, r)
 	}
 	return out, rows.Err()

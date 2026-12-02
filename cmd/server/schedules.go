@@ -107,9 +107,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		}
 		res := []out{}
 		now := gameNow()
-		// letzte 24 Spielstunden (echte Zeit: geteilt durch die Spielgeschwindigkeit)
-		since := time.Now().Add(-time.Duration(24 * 3600 / game.GameSpeed * float64(time.Second)))
-		fin, err := store.ScheduleFinances(r.Context(), pool, p.ID, since, now-24*3600)
+		fin, err := store.ScheduleFinances(r.Context(), pool, p.ID, statHour(time.Now())-23) // letzte 24 Spielstunden
 		if err != nil {
 			serverError(w, err)
 			return
@@ -457,7 +455,7 @@ func (e *economy) runSchedules(ctx context.Context) error {
 	if err := e.reserveSchedules(ctx, schedules); err != nil {
 		log.Printf("Takttrassen: %v", err)
 	}
-	open, err := store.ListReservations(ctx, e.pool, 0, true)
+	open, err := store.OpenReservations(ctx, e.pool, 0) // Profile braucht das Losschicken nicht
 	if err != nil {
 		return err
 	}

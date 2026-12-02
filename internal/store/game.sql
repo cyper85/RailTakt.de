@@ -377,3 +377,43 @@ CREATE INDEX IF NOT EXISTS charter_player ON game.charter (player_id, status);
 
 -- Buchungen je Fahrt (Finanzen je Umlauf, siehe store/schedule_finance.go)
 CREATE INDEX IF NOT EXISTS ledger_run ON game.ledger (run_id);
+
+-- Leistung (Dez. 2026): Fahrten mit noch nicht abgerechneten Halten (ListPendingRuns, alle 2 s) nur unter
+-- den jüngsten suchen – sonst wird die ganze Fahrtentabelle durchsucht; Takttrassen nach Abfahrt.
+DROP INDEX IF EXISTS game.run_pending;
+CREATE INDEX IF NOT EXISTS run_departed ON game.run (departed_at);
+CREATE INDEX IF NOT EXISTS reservation_dep ON game.reservation (dep);
+-- letzte Ankunft eines Fahrzeugs (Standort, Wende) und beförderte Fahrgäste eines Spielers (Freischaltungen)
+CREATE INDEX IF NOT EXISTS run_vehicle ON game.run (vehicle_id, arrives_at);
+CREATE INDEX IF NOT EXISTS run_player ON game.run (player_id) INCLUDE (passengers);
+-- Takttrasse: Ankunft als Spalte (ReservationSlots liest sonst die Fahrdauer aus jedem Profil);
+-- Umsatz eines Spielers je Buchungsart und Zeit (WeekRevenue, häufig)
+ALTER TABLE game.reservation ADD COLUMN IF NOT EXISTS arr double precision
+    GENERATED ALWAYS AS (dep + coalesce((profile->>'duration')::float8, 0)) STORED;
+CREATE INDEX IF NOT EXISTS ledger_player_kind ON game.ledger (player_id, kind, at);
+
+-- Gefahrene Fahrten werden nach einiger Zeit gelöscht (PurgeRuns) – was daraus gezählt wird, steht hier:
+-- Gesamtsummen der gelöschten Fahrten je Spieler (Freischaltungen, Nutzerkonto) …
+CREATE TABLE IF NOT EXISTS game.player_totals (
+    player_id  int PRIMARY KEY REFERENCES game.player ON DELETE CASCADE,
+    runs       bigint NOT NULL DEFAULT 0,
+    passengers double precision NOT NULL DEFAULT 0,
+    revenue    bigint NOT NULL DEFAULT 0
+);
+-- … und Finanzen je Umlauf und Spielstunde (beim Buchen gezählt).
+CREATE TABLE IF NOT EXISTS game.stat_schedule (
+    schedule_id int NOT NULL REFERENCES game.schedule ON DELETE CASCADE,
+    player_id   int NOT NULL,
+    hour        bigint NOT NULL,
+    runs        int NOT NULL DEFAULT 0,
+    passengers  double precision NOT NULL DEFAULT 0,
+    revenue     bigint NOT NULL DEFAULT 0,
+    fees        bigint NOT NULL DEFAULT 0,
+    reservation bigint NOT NULL DEFAULT 0,
+    surcharge   bigint NOT NULL DEFAULT 0,
+    repairs     bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (schedule_id, hour)
+);
+CREATE INDEX IF NOT EXISTS stat_schedule_player ON game.stat_schedule (player_id, hour);
+CREATE INDEX IF NOT EXISTS reservation_run ON game.reservation (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS charter_run ON game.charter (run_id) WHERE run_id IS NOT NULL;

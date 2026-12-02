@@ -314,6 +314,10 @@ func settleCharter(ctx context.Context, tx pgx.Tx, c *store.Charter, r *store.Pe
 		RouteName: r.RouteName, Fares: paid}); err != nil {
 		return err
 	}
+	if err := store.AddScheduleStat(ctx, tx, store.ScheduleStat{ScheduleID: r.ScheduleID, PlayerID: c.PlayerID, Hour: statHour(at),
+		ScheduleFinance: store.ScheduleFinance{Revenue: paid}}); err != nil {
+		return err
+	}
 	_, err = store.AddNews(ctx, tx, store.News{GameTime: game.GameTime(at), PlayerID: &c.PlayerID, Kind: "charter",
 		Key: fmt.Sprintf("charter-%d-done", c.ID), Title: "Sonderzug angekommen: " + c.Title,
 		Body: fmt.Sprintf("%s → %s %s: %s.", c.FromName, c.ToName, note, money(paid))})

@@ -54,12 +54,95 @@ func ListReservations(ctx context.Context, db Querier, scheduleID int, openOnly 
 	var out []*Reservation
 	for rows.Next() {
 		r := &Reservation{}
-		var steps, halts, holds []byte
+		var steps, halts, holds, profile []byte // profile roh: als json.RawMessage prüfte pgx das JSON jedes Mal
 		if err := rows.Scan(&r.ID, &r.ScheduleID, &r.PlayerID, &r.Slot, &r.RouteIdx, &r.RouteID, &r.RouteName, &r.Dep,
-			&steps, &halts, &holds, &r.Profile, &r.Length, &r.Tram, &r.NetworkVersion, &r.Fee, &r.Status, &r.RunID); err != nil {
+			&steps, &halts, &holds, &profile, &r.Length, &r.Tram, &r.NetworkVersion, &r.Fee, &r.Status, &r.RunID); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, holds, &r.Route.Holds); err != nil {
+			return nil, err
+		}
+		r.Profile = profile
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// OpenReservations: offene Takttrassen wie ListReservations(…, true), aber ohne Profil – das ist der
+// große Teil (Fahrkurve) und wird für Belegungen nur einmal gebraucht (siehe ReservationProfiles).
+func OpenReservations(ctx context.Context, db Querier, scheduleID int) ([]*Reservation, error) {
+	rows, err := db.Query(ctx, `
+		SELECT id, schedule_id, player_id, slot, route_idx, route_id, route_name, dep, steps, halts, holds,
+		       length_m, tram, network_version, fee, status, run_id
+		FROM game.reservation
+		WHERE ($1 = 0 OR schedule_id = $1) AND status = 'reserved'
+		ORDER BY id`, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Reservation
+	for rows.Next() {
+		r := &Reservation{}
+		var steps, halts, holds []byte
+		if err := rows.Scan(&r.ID, &r.ScheduleID, &r.PlayerID, &r.Slot, &r.RouteIdx, &r.RouteID, &r.RouteName, &r.Dep,
+			&steps, &halts, &holds, &r.Length, &r.Tram, &r.NetworkVersion, &r.Fee, &r.Status, &r.RunID); err != nil {
+			return nil, err
+		}
+		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, holds, &r.Route.Holds); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ReservationProfiles: Profile dieser Reservierungen (ID → JSON).
+func ReservationProfiles(ctx context.Context, db Querier, ids []int) (map[int][]byte, error) {
+	out := map[int][]byte{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := db.Query(ctx, `SELECT id, profile FROM game.reservation WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		var prof []byte
+		if err := rows.Scan(&id, &prof); err != nil {
+			return nil, err
+		}
+		out[id] = prof
+	}
+	return out, rows.Err()
+}
+
+// ReservationSlot: was die Taktplanung über eine bestehende Takttrasse wissen muss – ohne Fahrweg und
+// Profil (die verbrauchten Trassen sind viele Megabyte JSON).
+type ReservationSlot struct {
+	ScheduleID int
+	Slot       int64
+	RouteIdx   int
+	Status     string
+	End        float64 // reservierte Ankunft (Spielsekunden): Abfahrt + Fahrdauer laut Profil
+}
+
+// ReservationSlots: Takttrassen mit Abfahrt ab since (Spielsekunden) – für die Frage, welche Takte schon
+// reserviert sind. Die Fahrdauer liest die Datenbank direkt aus dem Profil.
+func ReservationSlots(ctx context.Context, db Querier, since float64) ([]ReservationSlot, error) {
+	rows, err := db.Query(ctx, `
+		SELECT schedule_id, slot, route_idx, status, arr
+		FROM game.reservation WHERE dep >= $1`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ReservationSlot
+	for rows.Next() {
+		var r ReservationSlot
+		if err := rows.Scan(&r.ScheduleID, &r.Slot, &r.RouteIdx, &r.Status, &r.End); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

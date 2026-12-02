@@ -1390,6 +1390,36 @@ das Verhalten bleibt gleich (Tests sichern es ab).
     `esc` und MapLibre des Spiels – die Kopie `basemap.js` und MapLibre vom CDN entfallen. Die alte Adresse
     `/inspector/` leitet weiter. Seine Farben bleiben bewusst kräftiger als im Spiel (Diagnosewerkzeug).
 
+## 11c. Leistung des Spielservers (3. 12. 2026)
+
+Gemessen mit `pg_stat_statements` (jetzt im Datenbank-Container eingeschaltet) und einem CPU-Profil des
+Servers (`net/http/pprof`, nur mit DEV_MODE auf Port 6060 im Docker-Netz:
+`docker compose run --rm go go tool pprof -top http://server:6060/debug/pprof/profile?seconds=30`).
+
+| | vorher | nachher |
+|---|---|---|
+| Spielserver (CPU) | 94–120 % | 20–40 % |
+| Datenbank (CPU) | 45–82 % | 8–19 % (Spitzen ~35 %) |
+| Server-CPU-Sekunden je Minute | 53,5 | ~20 |
+
+- **Takttrassen-Belegungen zwischengespeichert** (`reservationOcc`): Eine Reservierung ändert sich nicht – ihre
+  Belegungen wurden aber bei jedem Durchlauf (alle 2 s) von drei Stellen neu gerechnet (ein Drittel der CPU).
+- **Takttrassen ohne Profil laden** (`OpenReservations`, Profile nur für noch nicht zwischengespeicherte);
+  zur Taktplanung nur Schlüssel, Status und Ankunft (`ReservationSlots`, neue Spalte `reservation.arr`) statt
+  aller 2.300 Trassen samt 16 MB JSON. Profile als rohe Bytes einlesen (als `json.RawMessage` prüfte pgx jedes Mal das JSON).
+- **Offene Halte** nur unter den Fahrten der letzten 12 Stunden suchen (Index `run_departed`) statt in allen 45.000.
+- Weitere Indizes: Buchungen je Fahrt, Umsatz je Spieler und Art, letzte Ankunft je Fahrzeug, Fahrgäste je
+  Spieler (nur Index); Umlauf-Protokoll per `LATERAL … LIMIT 8` statt Fensterfunktion über alle Einträge.
+- **Gefahrene Fahrten werden gelöscht** (`store.PurgeRuns`, etwa jede Minute bis zu 2.000): sobald dasselbe
+  Fahrzeug eine weitere Fahrt beendet hat („der nächste Umlauf ist gelaufen“), die Fahrt vollständig
+  abgerechnet ist, mindestens 10 Minuten zurückliegt und an keinem offenen Sonderzug-Auftrag hängt. Die letzte
+  Fahrt je Fahrzeug bleibt (aus ihr folgt, an welchem Zugende die Lok steht). Was daraus gezählt wurde, steht
+  vorher statistisch fest: Fahrten, Fahrgäste und Einnahmen insgesamt in `game.player_totals` (Freischaltungen,
+  Nutzerkonto), Finanzen je Umlauf und Spielstunde in `game.stat_schedule` (beim Buchen gezählt: Fahrt, Gebühr,
+  Zuschlag, Takttrasse, Erstattung, Fahrgeld/Fracht je Halt, Sonderzug-Pauschale, Entstören); Statistik je
+  Zuglauf und Station wie bisher. Vorher wuchs `game.run` um ~7.500 Fahrten je Tag mit vollem Profil (500 MB).
+- Offen: Der Vite-Entwicklungsserver braucht durch das Datei-Polling dauerhaft ~20 % CPU.
+
 ## 12. Fahrplan der Entwicklung
 
 | Phase | Inhalt | Status |

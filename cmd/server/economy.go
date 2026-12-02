@@ -103,6 +103,12 @@ func (e *economy) run(ctx context.Context) {
 			if err := e.charters(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("Sonderzüge: %v", err)
 			}
+			// gefahrene Fahrten: nur noch statistisch gebraucht (siehe store.PurgeRuns)
+			if n, err := store.PurgeRuns(ctx, e.pool, 2000); err != nil && ctx.Err() == nil {
+				log.Printf("Alte Fahrten löschen: %v", err)
+			} else if n > 0 {
+				log.Printf("Alte Fahrten gelöscht: %d", n)
+			}
 		}
 		if err := e.process(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Abrechnung: %v", err)
@@ -323,6 +329,10 @@ func (e *economy) process(ctx context.Context) error {
 				return err
 			}
 			if err := store.BookFares(ctx, tx, r.PlayerID, r.ID, revenue, "Fahrgeld: "+r.RouteName); err != nil {
+				return err
+			}
+			if err := store.AddScheduleStat(ctx, tx, store.ScheduleStat{ScheduleID: r.ScheduleID, PlayerID: r.PlayerID,
+				Hour: statHour(ev.at), ScheduleFinance: store.ScheduleFinance{Passengers: res.Boarded, Revenue: revenue + freightRevenue}}); err != nil {
 				return err
 			}
 			return haltStats(ctx, tx, r, ev, res, revenue, freightRevenue, cargo.Loaded)

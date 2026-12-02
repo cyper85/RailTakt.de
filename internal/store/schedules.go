@@ -14,7 +14,8 @@ import (
 // LoadProgress: beförderte Fahrgäste und gekaufte Freischaltungen eines Spielers.
 func LoadProgress(ctx context.Context, db Querier, playerID int) (game.Progress, error) {
 	p := game.Progress{Bought: map[string]bool{}}
-	if err := db.QueryRow(ctx, `SELECT coalesce(sum(passengers), 0) FROM game.run WHERE player_id = $1`, playerID).
+	if err := db.QueryRow(ctx, `SELECT coalesce((SELECT sum(passengers) FROM game.run WHERE player_id = $1), 0)
+		+ coalesce((SELECT passengers FROM game.player_totals WHERE player_id = $1), 0)`, playerID).
 		Scan(&p.Passengers); err != nil {
 		return p, err
 	}
@@ -158,10 +159,10 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 		return out, rows.Err()
 	}
 	rows, err = db.Query(ctx, `
-		SELECT schedule_id, at, text, ok FROM (
-		  SELECT l.*, row_number() OVER (PARTITION BY l.schedule_id ORDER BY l.id DESC) AS n
-		  FROM game.schedule_log l JOIN game.schedule s ON s.id = l.schedule_id WHERE s.player_id = $1) t
-		WHERE n <= 8 ORDER BY id DESC`, playerID)
+		SELECT l.schedule_id, l.at, l.text, l.ok
+		FROM game.schedule s, LATERAL ( -- je Umlauf die letzten 8 über den Index schedule_log_recent
+		  SELECT schedule_id, at, text, ok, id FROM game.schedule_log WHERE schedule_id = s.id ORDER BY id DESC LIMIT 8) l
+		WHERE s.player_id = $1 ORDER BY l.id DESC`, playerID)
 	if err != nil {
 		return nil, err
 	}

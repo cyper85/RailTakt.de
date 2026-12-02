@@ -108,7 +108,7 @@ func (e *economy) operations(ctx context.Context) error {
 	}
 	// Wartehalte, deren Grund weg ist (die Fahrt, auf die gewartet wird, ist angekommen oder
 	// abgeschleppt; die Takttrasse ist verbraucht oder verfallen): diesen Zug neu planen.
-	if open, err := store.ListReservations(ctx, e.pool, 0, true); err == nil {
+	if open, err := store.OpenReservations(ctx, e.pool, 0); err == nil {
 		running, reserved := map[int]bool{}, map[int]bool{}
 		for _, a := range active {
 			running[a.run.ID] = true
@@ -164,7 +164,7 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 	nowGame := game.GameTime(now)
 	// Reservierte Takttrassen gelten als belegt (sie wurden vorher gebucht) – außer denen der eigenen
 	// Taktfahrt (weitere Zugläufe desselben Zuges).
-	reservations, err := store.ListReservations(ctx, e.pool, 0, true)
+	reservations, err := openWithProfiles(ctx, e.pool, g)
 	if err != nil {
 		log.Printf("Neuplanung: Takttrassen nicht geladen: %v", err)
 	}

@@ -18,9 +18,12 @@ type AccountStats struct {
 func LoadAccountStats(ctx context.Context, db Querier, playerID int) (AccountStats, error) {
 	var s AccountStats
 	err := db.QueryRow(ctx, `
-		SELECT (SELECT count(*) FROM game.run WHERE player_id = $1),
-		       (SELECT coalesce(sum(passengers), 0) FROM game.run WHERE player_id = $1),
-		       (SELECT coalesce(sum(revenue), 0) FROM game.run WHERE player_id = $1),
+		SELECT (SELECT count(*) FROM game.run WHERE player_id = $1)
+		         + coalesce((SELECT runs FROM game.player_totals WHERE player_id = $1), 0),
+		       (SELECT coalesce(sum(passengers), 0) FROM game.run WHERE player_id = $1)
+		         + coalesce((SELECT passengers FROM game.player_totals WHERE player_id = $1), 0),
+		       (SELECT coalesce(sum(revenue), 0) FROM game.run WHERE player_id = $1)
+		         + coalesce((SELECT revenue FROM game.player_totals WHERE player_id = $1), 0),
 		       (SELECT count(*) FROM game.vehicle WHERE player_id = $1),
 		       (SELECT count(*) FROM game.base WHERE player_id = $1),
 		       (SELECT count(*) FROM game.route WHERE player_id = $1),

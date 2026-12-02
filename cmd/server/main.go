@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	_ "net/http/pprof" // Profiler (nur DEV_MODE, Port 6060 im Docker-Netz)
 	"os"
 	"os/signal"
 	"strings"
@@ -147,6 +148,10 @@ func main() {
 		close(econDone)
 	}()
 
+	if devMode {
+		// CPU-Profil: docker compose run --rm go go tool pprof -top http://server:6060/debug/pprof/profile?seconds=20
+		go func() { log.Printf("Profiler: %v", http.ListenAndServe(":6060", http.DefaultServeMux)) }()
+	}
 	srv := &http.Server{Addr: addr, Handler: gzipMiddleware(mux)}
 	go func() {
 		log.Printf("Server läuft auf http://localhost%s", addr)

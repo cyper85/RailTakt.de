@@ -107,6 +107,7 @@ type PendingRun struct {
 	CargoCap    map[string]int
 	FirstPath   int    // erstes Gleisstück des Zuglaufs (Güternetz des Zuges, siehe freight.HaltInput.Net)
 	Gauge       string // Spurweite des Zuges (bei Dreischienengleisen entscheidet sie das Netz)
+	ScheduleID  int    // Umlauf (über die Takttrasse), 0 = keiner – für die Statistik je Umlauf
 }
 
 // ListPendingRuns liefert alle Fahrten, deren Halte noch nicht alle abgerechnet sind.
@@ -117,9 +118,11 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 		       r.halts_done, r.load, r.capacity, r.cargo, r.cargo_capacity, coalesce(r.route_id, 0),
 		       (SELECT coalesce(json_agg((h->>'d')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(r.profile->'halts') WITH ORDINALITY AS t(h, i)),
 		       coalesce(r.halt_names, '[]'::jsonb), coalesce(v.composition, '[]'::jsonb),
-		       coalesce((r.steps->0->>'path')::int, 0), coalesce(v.gauge, '')
+		       coalesce((r.steps->0->>'path')::int, 0), coalesce(v.gauge, ''),
+		       coalesce((SELECT schedule_id FROM game.reservation res WHERE res.run_id = r.id LIMIT 1), 0)
 		FROM game.run r JOIN game.vehicle v ON v.id = r.vehicle_id
-		WHERE r.halt_keys IS NOT NULL AND r.halts_done < jsonb_array_length(r.halt_keys)`)
+		WHERE r.departed_at > now() - interval '12 hours' -- Index run_departed; längste Fahrten etwa 6 h
+		  AND r.halt_keys IS NOT NULL AND r.halts_done < jsonb_array_length(r.halt_keys)`)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +132,7 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 		r := &PendingRun{}
 		var keys, arr, load, cargo, cargoCap, hd, names, comp []byte
 		if err := rows.Scan(&r.ID, &r.PlayerID, &r.RouteName, &r.DepartedAt, &keys, &arr, &r.HaltsDone, &load, &r.Capacity, &cargo, &cargoCap,
-			&r.RouteID, &hd, &names, &comp, &r.FirstPath, &r.Gauge); err != nil {
+			&r.RouteID, &hd, &names, &comp, &r.FirstPath, &r.Gauge, &r.ScheduleID); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(keys, &r.HaltKeys, arr, &r.HaltArr, load, &r.Load, cargo, &r.Cargo, cargoCap, &r.CargoCap,
