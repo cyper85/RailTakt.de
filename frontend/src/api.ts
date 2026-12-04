@@ -226,9 +226,10 @@ export interface TutorialState {
   rewarded: boolean;
   runs_started: number;
   runs_arrived: number;
+  hints?: string[]; // schon gezeigte Hinweise beim ersten Mal ("*" = keine mehr)
 }
-export const tutorialAction = (action: 'done' | 'skip' | 'restart') =>
-  post<{ rewarded: boolean; amount: number }>('/api/tutorial', { action });
+export const tutorialAction = (action: 'done' | 'skip' | 'restart' | 'hint' | 'hints_reset', hint?: string) =>
+  post<{ rewarded: boolean; amount: number }>('/api/tutorial', { action, hint });
 
 export interface Profile {
   points: { d: number; t: number }[];

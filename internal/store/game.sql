@@ -449,3 +449,5 @@ ALTER TABLE game.player ADD COLUMN IF NOT EXISTS tutorial text DEFAULT 'skipped'
 ALTER TABLE game.player ALTER COLUMN tutorial SET DEFAULT NULL;
 -- Belohnung höchstens einmal je Spieler – auch nach einem Neustart des Tutorials.
 CREATE UNIQUE INDEX IF NOT EXISTS ledger_tutorial ON game.ledger (player_id) WHERE kind = 'tutorial';
+-- Hinweise beim ersten Mal (Dez. 2026): Schlüssel der schon gezeigten Hinweise.
+ALTER TABLE game.player ADD COLUMN IF NOT EXISTS hints text[] NOT NULL DEFAULT '{}';

@@ -419,3 +419,9 @@ section.tutorial .row { display: flex; gap: 10px; align-items: center; flex-wrap
   50% { box-shadow: 0 0 0 5px rgba(29, 78, 216, 0); }
 }
 @media (prefers-reduced-motion: reduce) { .tut-pulse { animation: none; outline: 2px solid var(--accent); } }
+
+/* Hinweise beim ersten Mal */
+section.hint { margin: 0 0 10px; padding: 8px 10px; border: 1px solid #fcd34d; border-radius: 8px; background: #fffbeb; font-size: 13px; }
+section.hint p { margin: 4px 0; }
+section.hint .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+section.hint [data-hint-off] { margin-left: auto; font-size: 12px; }

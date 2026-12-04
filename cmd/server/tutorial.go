@@ -3,12 +3,16 @@ package main
 import (
 	"errors"
 	"net/http"
+	"regexp"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"trainsimulator/internal/store"
 )
+
+// hintKey: erlaubte Schlüssel für „Hinweise beim ersten Mal“ (* = keine Hinweise mehr).
+var hintKey = regexp.MustCompile(`^([a-z_]{1,32}|\*)$`)
 
 // TutorialReward: Belohnung für das abgeschlossene Tutorial „Erste Schritte“ (Cent).
 const TutorialReward = 2000 * 100
@@ -18,7 +22,8 @@ const TutorialReward = 2000 * 100
 func registerTutorialAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 	mux.HandleFunc("POST /api/tutorial", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req struct {
-			Action string `json:"action"` // done | skip | restart
+			Action string `json:"action"` // done | skip | restart | hint | hints_reset
+			Hint   string `json:"hint"`   // bei hint: Schlüssel des gezeigten Hinweises
 		}
 		if !decode(w, r, &req) {
 			return
@@ -31,6 +36,13 @@ func registerTutorialAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 				return store.SetTutorial(ctx, tx, p.ID, "skipped")
 			case "restart":
 				return store.SetTutorial(ctx, tx, p.ID, "")
+			case "hint":
+				if !hintKey.MatchString(req.Hint) {
+					return userErr("Ungültiger Hinweis")
+				}
+				return store.AddHint(ctx, tx, p.ID, req.Hint)
+			case "hints_reset":
+				return store.ResetHints(ctx, tx, p.ID)
 			case "done":
 			default:
 				return userErr("Unbekannte Aktion")

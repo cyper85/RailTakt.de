@@ -1334,8 +1334,15 @@ auch lokal; ältere Spielstände ohne verknüpften Anbieter sind damit nicht meh
     `/api/me` (`tutorial`). Spieler von vor der Einführung: `skipped`.
   - „überspringen“ auf der Karte; im Nutzerkonto **Tutorial neu starten** (Bonus trotzdem nur einmal).
   - Bei laufendem Tutorial entfällt der Einstiegstext im Reiter Basen.
-  - 🔜 Zweite Stufe (beschlossen): **Hinweise beim ersten Mal** – einmalige Erklärungen beim ersten
-    Öffnen des Takt-Reiters, im ersten Bahnhofsbereich, beim ersten Ausfall usw.
+- ✅ **Hinweise beim ersten Mal** (Dez. 2026, `frontend/src/hints.ts`): gelbe Karte unter dem Tutorial,
+  immer nur ein Hinweis, mit „Verstanden“, Link in die Hilfe und „keine Hinweise mehr“. Vorrang in dieser
+  Reihenfolge: erster Ausfall · Zug wartet auf einen anderen (Wartehalt mit `by`) · erster Bahnhofsbereich
+  im Planer · Planer · Zug-Editor · Takt freigeschaltet · Takt-Reiter · Statistik · Güterverkehr
+  freigeschaltet · Geld unter 1.000 €. Während des Tutorials nur die, die es nicht schon erklärt
+  (Ausfall, Warten, Bahnhofsbereich, Editor, Geld).
+  - Gespeichert: `game.player.hints` (Schlüssel `[a-z_]`, höchstens 64; `*` = keine mehr), geliefert in
+    `/api/me` → `tutorial.hints`; `POST /api/tutorial` mit `hint` bzw. `hints_reset`.
+  - Nutzerkonto: **Hinweise wieder zeigen**. Test: `hints.test.ts`.
 - **Offen:** Hosting mit https.
 
 ✅ **Seite „Nutzerkonto“** (Klick auf den eigenen Namen oben im Panel, im Seitenfenster): Name,

@@ -20,6 +20,7 @@ import { fillRunLoad, openPopup, stationPopupHTML } from './popups';
 import { opHaltCoord, type RouteEdit, routeEditHTML, toggleOpHaltAt } from './route-edit';
 import { addLayers } from './map-layers';
 import { highlightTarget, tutorialHTML, tutorialStep } from './tutorial';
+import { currentHint, hintHTML } from './hints';
 import { freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
 import {
   applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, goods, powerInfo, presetFits, presetPrice,
@@ -255,7 +256,8 @@ function accountPageHTML(): string {
     <h2>Tutorial</h2>
     <p class="muted">${me?.tutorial?.state === 'done' ? 'Die ersten Schritte hast du geschafft.' : me?.tutorial?.state ? 'Das Tutorial „Erste Schritte“ ist ausgeblendet.' : 'Das Tutorial „Erste Schritte“ läuft.'}
       ${me?.tutorial?.rewarded ? '' : 'Wer es abschließt, bekommt einmalig einen Startbonus.'}</p>
-    ${me?.tutorial?.state ? '<div class="row"><button data-tut-restart>Tutorial neu starten</button></div>' : ''}
+    <div class="row">${me?.tutorial?.state ? '<button data-tut-restart>Tutorial neu starten</button>' : ''}
+      ${me?.tutorial?.hints?.length ? '<button data-hints-reset title="Erklärungen beim ersten Mal (Takt, Bahnhofsbereich, Störung …) wieder zeigen">Hinweise wieder zeigen</button>' : ''}</div>
     <h2>Konto löschen</h2>
     <p class="muted">Löscht dein Konto mit allem, was dazugehört: Basen, Züge, auch fahrende, Zugläufe, Umläufe,
       Freischaltungen und Buchungen. Das lässt sich nicht rückgängig machen.</p>
@@ -381,6 +383,48 @@ async function refreshMe() {
   me = await api.loadMe();
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
   updateTutorial();
+  updateHint();
+}
+
+/** Hinweise beim ersten Mal: schon gezeigte (Server + in dieser Sitzung bestätigte). */
+const seenHints = new Set<string>();
+let shownHint = '';
+
+function hintNow() {
+  if (!me) return undefined;
+  for (const k of me.tutorial?.hints ?? []) seenHints.add(k);
+  const own = live.runs.filter((r) => r.player_id === me!.player.id);
+  return currentHint(
+    {
+      tab: accountOpen ? 'account' : tab,
+      planning: planner.started,
+      inZone: !!view && 'zone' in view,
+      editing: !!editing,
+      broken: ownBroken().length,
+      waiting: own.some((r) => (r.profile.waits ?? []).some((w) => w.by !== undefined)),
+      unlocked: me.progress.unlocked,
+      money: me.player.money,
+      hasBases: me.bases.length > 0,
+      tutorial: tutStep() >= 0,
+    },
+    seenHints,
+  );
+}
+
+/** Nur die Hinweis-Karte austauschen, wenn ein anderer Hinweis passt (Störungen kommen ohne render). */
+function updateHint() {
+  const h = hintNow();
+  if ((h?.key ?? '') === shownHint) return;
+  shownHint = h?.key ?? '';
+  const el = document.getElementById('hint');
+  if (el) el.outerHTML = hintHTML(h);
+  else if (h) (document.getElementById('tutorial') ?? content.querySelector('nav.tabs'))?.insertAdjacentHTML('afterend', hintHTML(h));
+}
+
+function dismissHint(key: string) {
+  seenHints.add(key);
+  void api.tutorialAction('hint', key).catch(() => {}); // im Zweifel erscheint er später noch einmal
+  updateHint();
 }
 
 /** Tutorial „Erste Schritte“: aktueller Schritt (-1 = aus). */
@@ -399,7 +443,7 @@ function updateTutorial() {
   highlightTarget(document, step);
 }
 
-async function onTutorial(action: 'done' | 'skip' | 'restart') {
+async function onTutorial(action: 'done' | 'skip' | 'restart' | 'hints_reset') {
   try {
     const res = await api.tutorialAction(action);
     if (action === 'done')
@@ -456,6 +500,7 @@ async function pollStatus() {
     if (live.patch(status)) await poll();
     checkNewBreakdowns();
     renderStatus();
+    updateHint();
     if (statusRound % 15 === 0) void pollNews(); // Nachrichten etwa alle 30 s
     if (statusRound++ % 2 === 0) {
       const waiting = await api.loadWaiting();
@@ -798,7 +843,11 @@ function render() {
   renderMap();
   syncFreightVisibility();
   shownTutStep = tutStep();
-  content.innerHTML = me ? `${headerHTML()}${tutorialHTML(shownTutStep, !me.tutorial?.rewarded)}${messageHTML()}${tabHTML()}` : loginHTML();
+  const hint = hintNow();
+  shownHint = hint?.key ?? '';
+  content.innerHTML = me
+    ? `${headerHTML()}${tutorialHTML(shownTutStep, !me.tutorial?.rewarded)}${hintHTML(hint)}${messageHTML()}${tabHTML()}`
+    : loginHTML();
   if (!me) newsBox.hidden = true;
   renderDialog();
   renderStatus();
@@ -2065,6 +2114,12 @@ function registerActions() {
   on('[data-tut-skip]', () => void onTutorial('skip'));
   on('[data-tut-done]', () => void onTutorial('done'));
   on('[data-tut-restart]', () => void onTutorial('restart'));
+  on('[data-hint-ok]', (el) => dismissHint(el.dataset.hintOk!));
+  on('[data-hint-off]', () => dismissHint('*'));
+  on('[data-hints-reset]', () => {
+    seenHints.clear();
+    void onTutorial('hints_reset');
+  });
   on('[data-tab]', (el) => {
     tab = el.dataset.tab as Tab;
     if (tab === 'stats') statsDialogOpen = true;
