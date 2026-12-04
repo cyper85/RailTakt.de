@@ -26,13 +26,13 @@ const st = {
   start: null as number | null, // null: ab jetzt (−30 min) mitlaufen
   data: null as api.Timetable | null,
   drag: null as Drag | null,
+  sym: null as { y0: number; m0: number; m: number } | null, // Symmetrieachse ziehen
   msg: '',
   busy: false,
   timer: 0,
 };
 let root: HTMLDivElement | null = null;
 let onClose: (() => void) | null = null;
-
 
 function clock(t: number, day = false): string {
   const d = Math.floor(t / 86400);
@@ -51,6 +51,7 @@ export function openTimetable(id: number, closed?: () => void): void {
     start: null,
     data: null,
     drag: null,
+    sym: null,
     msg: '',
   });
   if (!root) {
@@ -70,7 +71,7 @@ export function openTimetable(id: number, closed?: () => void): void {
   void load();
   clearInterval(st.timer);
   st.timer = window.setInterval(() => {
-    if (!st.drag && !st.busy && !document.hidden) void load();
+    if (!st.drag && !st.sym && !st.busy && !document.hidden) void load();
   }, 15000);
 }
 
@@ -109,10 +110,11 @@ function render(): void {
         <button data-tt-shift="1">1 h ▶</button>
         <select data-tt-span>${SPANS.map((h) => `<option value="${h}" ${h * 3600 === st.span ? 'selected' : ''}>${h} h</option>`).join('')}</select>
       </div>
+      ${d?.symmetry ? symmetryHTML(d) : ''}
       <div class="tt-legend">
         <span><i class="own"></i>bearbeiteter Umlauf</span><span><i class="mine"></i>eigene</span><span><i class="other"></i>andere Spieler</span>
         <span><i class="res"></i>reserviert</span><span><i class="plan"></i>Vorschau</span>
-        <span><i class="conflict"></i>Konflikt</span><span><i class="double"></i>zweigleisig</span><span><b>fett</b> = Kreuzungshalt</span>
+        <span><i class="conflict"></i>Konflikt</span><span><i class="double"></i>zweigleisig</span><span><b>fett</b> = Kreuzungshalt</span>${d?.symmetry ? '<span><i class="sym"></i>Symmetrieachse</span>' : ''}
       </div>
       <button class="icon" data-tt-close title="Schließen (Esc)">✕</button>
     </div>
@@ -122,7 +124,12 @@ function render(): void {
       zwischen zwei Stationen, begegnen sich die Züge auf der Strecke – das geht nur auf zweigleisigen (grün hinterlegten) Abschnitten.
       Rot: Hier streitet sich die Vorschau mit einer anderen Fahrt um Strecke oder Weiche – einer müsste warten.
       ○ an Kreuzungshalten des bearbeiteten Umlaufs ziehen = planmäßig länger warten, ◇ am Start = Startminute des
-      Takts verschieben (ganze Minuten, gilt für jede Taktfahrt). Klick auf die Linie eines anderen eigenen Umlaufs = diesen bearbeiten.</div>`;
+      Takts verschieben (ganze Minuten, gilt für jede Taktfahrt). Klick auf die Linie eines anderen eigenen Umlaufs = diesen bearbeiten.${
+        d?.symmetry
+          ? ` Gestrichelt: Symmetrieachsen – liegen Hin- und Rückfahrt spiegelbildlich dazu, passen Anschlüsse in beiden
+      Richtungen; ziehen verschiebt die Symmetrieminute. Über den Stationen: Abweichung des Umlaufs von der Symmetrie.`
+          : ''
+      }</div>`;
   // Diagramm erst jetzt: seine Größe hängt davon ab, wie hoch der Kopf geworden ist
   if (d) root.querySelector('.tt-body')!.innerHTML = svgHTML(d);
 }
@@ -168,6 +175,30 @@ function svgHTML(d: api.Timetable): string {
       `<text class="tt-sname${cls}" transform="translate(${xx},${M.top - 6}) rotate(-50)">${s.pass ? '<title>Kreuzungsstelle: zwei Bahnsteiggleise oder ein Überholgleis (dort mit Betriebshalt)</title>' : ''}${esc(weak ? s.name.replace('Weichenbereich bei ', 'Weichen ') : s.name)}</text>`,
     );
   });
+  // Symmetrieachsen und Abweichung je Station
+  if (d.symmetry && d.schedule.interval_min > 0) {
+    const m = st.sym ? st.sym.m : d.symmetry.minute;
+    const half = (d.schedule.interval_min * 60) / 2;
+    const first = m * 60 + Math.ceil((d.from - m * 60) / half) * half;
+    for (let t = first; t <= d.to; t += half) {
+      const yy = y(t).toFixed(1);
+      parts.push(`<g class="tt-sym${st.sym ? ' active' : ''}" data-sym="${t}">
+        <line x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}"/>
+        <line class="hit" x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}"/>
+        <text x="${W - M.right - 4}" y="${yy}" dy="-4" text-anchor="end">Symmetrie :${String(m).padStart(2, '0')}</text>
+        <title>Symmetrieachse :${String(m).padStart(2, '0')} – ziehen verschiebt die Symmetrieminute</title></g>`);
+    }
+    if (!st.sym && !st.drag)
+      for (const [k, dev] of Object.entries(d.symmetry.deviations)) {
+        const i = Number(k);
+        if (!stations[i]) continue;
+        const ok = Math.abs(dev) < 60;
+        const mins = Math.round(Math.abs(dev) / 60);
+        parts.push(
+          `<text class="tt-dev${ok ? ' ok' : ''}" x="${x(i).toFixed(1)}" y="${M.top + 12}" text-anchor="middle">${ok ? '✓' : `${dev > 0 ? '+' : '−'}${mins}′`}<title>${esc(stations[i].name)}: ${ok ? 'symmetrisch' : `${mins} min ${dev > 0 ? 'zu spät' : 'zu früh'} gegenüber der Symmetrie (beide Richtungen)`}</title></text>`,
+        );
+      }
+  }
   // jetzt
   if (d.now >= d.from && d.now <= d.to) {
     const yy = y(d.now).toFixed(1);
@@ -204,6 +235,12 @@ function svgHTML(d: api.Timetable): string {
         }
       }
       trainParts.push(`<polyline class="${cls}" points="${pts.join(' ')}"><title>${title}</title></polyline>`);
+      // Flügelzug: Zugteil am Anfang jedes Stücks der eigenen Vorschau
+      if (t.part && editing(t) && seg.length > 1) {
+        trainParts.push(
+          `<text class="tt-part" x="${(x(seg[0].i) + 5).toFixed(1)}" y="${y(seg[0].b).toFixed(1)}" dy="-4">${esc(t.part)}</text>`,
+        );
+      }
       if (t.sid && !editing(t))
         trainParts.push(
           `<polyline class="tt-hit" data-sid="${t.sid}" points="${pts.join(' ')}"><title>${title} – klicken zum Bearbeiten</title></polyline>`,
@@ -246,13 +283,70 @@ function shifted(t: api.TimetableTrain): api.TimetableVisit[][] {
 /** Gehört der Zug zum gerade bearbeiteten Umlauf? */
 const editing = (t: api.TimetableTrain) => t.sid !== undefined && t.sid === st.edit;
 
+/** Kopfzeile Symmetrieminute: Minute, eigene für den Umlauf, Ausrichten. */
+function symmetryHTML(d: api.Timetable): string {
+  const s = d.symmetry!;
+  const devs = Object.values(s.deviations);
+  const worst = devs.length ? Math.max(...devs.map(Math.abs)) : 0;
+  const align =
+    s.align_offset !== undefined && s.align_offset !== d.schedule.offset_min
+      ? `<button data-tt-align="${s.align_offset}" title="Startminute so verschieben, dass der Umlauf im Mittel symmetrisch liegt">Symmetrisch ausrichten (Start :${String(s.align_offset % 60).padStart(2, '0')})</button>`
+      : '';
+  const state = !devs.length
+    ? '<span class="muted">keine Station in beiden Richtungen</span>'
+    : worst < 60
+      ? '<span class="ok">✓ symmetrisch</span>'
+      : `<span class="warn">bis ${Math.round(worst / 60)} min daneben</span>`;
+  return `<div class="tt-symctl">
+      <label title="Minute, zu der Hin- und Rückfahrten spiegelbildlich liegen (gilt für alle Umläufe ohne eigene)">Symmetrie :<input type="number" min="0" max="59" step="1" value="${s.minute}" data-tt-sym></label>
+      <label title="Nur dieser Umlauf nutzt eine eigene Minute; sonst die des Netzes (:${String(s.network).padStart(2, '0')})"><input type="checkbox" data-tt-symown ${s.own ? 'checked' : ''}> eigene für diesen Umlauf</label>
+      ${state} ${align}
+    </div>`;
+}
+
+/** Symmetrieminute speichern – für den Umlauf, wenn er eine eigene hat, sonst fürs Netz. */
+function saveSymmetry(minute: number, scope?: 'network' | 'schedule' | 'reset'): void {
+  const d = st.data;
+  if (!d?.symmetry) return;
+  st.busy = true;
+  api
+    .setSymmetry(d.schedule.id, ((minute % 60) + 60) % 60, scope ?? (d.symmetry.own ? 'schedule' : 'network'))
+    .then(() => {
+      st.msg = '';
+    })
+    .catch((err: Error) => {
+      st.msg = err.message;
+    })
+    .finally(() => {
+      st.sym = null;
+      st.busy = false;
+      void load();
+    });
+}
+
 function onClick(e: Event): void {
   const el = (e.target as Element).closest<HTMLElement | SVGElement>(
-    '[data-tt-close],[data-tt-shift],[data-tt-now],[data-tt-edit],[data-tt-open],[data-sid]',
+    '[data-tt-close],[data-tt-shift],[data-tt-now],[data-tt-edit],[data-tt-open],[data-tt-align],[data-sid]',
   );
   if (!el) return;
   if (el.dataset.ttClose !== undefined) return closeTimetable();
   if (!st.data) return;
+  if (el.dataset.ttAlign) {
+    st.busy = true;
+    api
+      .setScheduleOffset(st.data.schedule.id, Number(el.dataset.ttAlign))
+      .then(() => {
+        st.msg = '';
+      })
+      .catch((err: Error) => {
+        st.msg = err.message;
+      })
+      .finally(() => {
+        st.busy = false;
+        void load();
+      });
+    return;
+  }
   const edit = el.dataset.sid ?? el.dataset.ttEdit;
   if (edit) {
     st.edit = Number(edit); // anderen eigenen Umlauf bearbeiten – die Achse bleibt
@@ -269,12 +363,19 @@ function onClick(e: Event): void {
 
 function onChange(e: Event): void {
   const el = e.target as HTMLSelectElement;
+  if (el.dataset.ttSym !== undefined) return saveSymmetry(Math.round(Number(el.value) || 0));
+  if (el.dataset.ttSymown !== undefined) {
+    const m = st.data?.symmetry?.minute ?? 0;
+    return saveSymmetry(m, (el as unknown as HTMLInputElement).checked ? 'schedule' : 'reset');
+  }
   if (el.dataset.ttRoute !== undefined) st.route = Number(el.value);
   if (el.dataset.ttSpan !== undefined) st.span = Number(el.value) * 3600;
   void load();
 }
 
 function onPointerDown(e: PointerEvent): void {
+  const sym = (e.target as Element).closest<SVGGElement>('[data-sym]');
+  if (sym && st.data?.symmetry) return dragSymmetry(e, st.data.symmetry.minute);
   const g = (e.target as Element).closest<SVGGElement>('[data-hold]');
   if (!g) return;
   e.preventDefault();
@@ -319,6 +420,32 @@ function onPointerDown(e: PointerEvent): void {
         st.busy = false;
         void load();
       });
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+}
+
+/** Symmetrieachse ziehen: verschiebt die Minute (alle Achsen gemeinsam). */
+function dragSymmetry(e: PointerEvent, m0: number): void {
+  e.preventDefault();
+  st.sym = { y0: e.clientY, m0, m: m0 };
+  const ppm = Number(root!.querySelector('svg')?.dataset.ppm) || 1;
+  const move = (ev: PointerEvent) => {
+    const m = (((m0 + Math.round((ev.clientY - st.sym!.y0) / ppm)) % 60) + 60) % 60;
+    if (m !== st.sym!.m) {
+      st.sym!.m = m;
+      render();
+    }
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    if (st.sym!.m === m0) {
+      st.sym = null;
+      render();
+      return;
+    }
+    saveSymmetry(st.sym!.m);
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);

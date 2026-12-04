@@ -502,9 +502,17 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     Taktabfahrt, Flügeln in Arnstadt, Warten auf den späteren Teil, Vereinigen, Allein-Weiterfahrt nach
     10 min. Beide Teile müssen in Arnstadt das Abfahrtsgleis erreichen (sonst meldet die Prüfung die
     fehlende Verbindung; „Gleis egal“ hilft).
-  - ⏳ **Stufe 3:** Takt und Bildfahrplan je Zugteil.
+  - ✅ **Stufe 3, Bildfahrplan je Zugteil:** Die Taktvorschau zeichnet je Zugteil eine Linie entlang seiner
+    Zeilen (vorher alle Zeilen hintereinander – ein Flügelzug sprang dabei von Saalfeld nach Arnstadt).
+    Gekuppelte Zeilen zeichnet nur der erste beteiligte Teil (Beschriftung „Teil A, gekuppelt A+B“), die
+    anderen haben dort eine Lücke. Reservierte Takttrassen nennen die Teile („· A+B“). Im bearbeiteten
+    Umlauf steht der Buchstabe am Anfang jedes Linienstücks. Wartezeiten und Startminute lassen sich wie
+    gewohnt ziehen (je Zeile).
   - ⏳ **Stufe 4:** durchgehende Fahrgäste (bleiben beim Flügeln im richtigen Teil).
-  - Kurswagen (Zugteil ohne Antrieb) sind im Datenmodell mitgedacht, aber noch nicht gebaut.
+  - Kurswagen (Zugteil ohne Antrieb) sind im Datenmodell mitgedacht, aber noch nicht gebaut – eigene
+    bezahlte Freischaltung (Wunsch Dez. 2026).
+  - Freischaltung „Flügelzug“ setzt **Takt und Bildfahrplan** voraus (wie alle Takt-Erweiterungen dieser
+    Art, Wunsch Dez. 2026).
 
 ## 5. Spielablauf
 
@@ -681,6 +689,18 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     auf dem der vorige Zuglauf ankommt (bzw. wo der Zug steht). Es reagiert nicht mehr auf die aktuelle
     Belegung – mit Takttrassen ist die Trasse ohnehin 2 Stunden vorher fest. Einzelfahrten ohne Umlauf
     wählen weiter beim Losschicken.
+  - ✅ **Symmetrieminute** (Freischaltung 25.000 €, setzt Takt und Bildfahrplan voraus, Dez. 2026):
+    Im integralen Taktfahrplan liegen Hin- und Rückfahrten spiegelbildlich zu einer Minute s – an jedem
+    Bahnhof gilt Ankunft der einen + Abfahrt der anderen Richtung = 2·s (modulo Takt). Dann passen
+    Anschlüsse in beiden Richtungen, und mehrere Takte lassen sich an Knoten aufeinander abstimmen.
+    - Die Minute gilt je Spieler (Netz, Standard :00, `game.player.sym_minute`); ein Umlauf kann eine
+      eigene haben (`game.schedule.sym_minute`, „eigene für diesen Umlauf“).
+    - Bildfahrplan: gestrichelte **Symmetrieachsen** bei s und s + Takt/2 (ziehen verschiebt die Minute),
+      über jeder Station, die der Umlauf in beiden Richtungen bedient, die **Abweichung** (✓ oder
+      ±Minuten; gemessen an der Mitte des Aufenthalts, halbiert = so weit müsste jede Richtung rücken),
+      Knopf **„Symmetrisch ausrichten“** verschiebt die Startminute um die mittlere Abweichung.
+    - Reines Planungswerkzeug, kein Einfluss auf Fahrgäste. API `PUT /api/schedules/{id}/symmetry`
+      (`scope`: network, schedule, reset); Rechnung in `cmd/server/symmetry.go`.
 - ✅ **Statistik** (Reiter „Statistik“, Nov. 2026): Im Panel Kennzahlen (Fahrgäste,
   Betriebsergebnis = Fahrgeld + Fracht − Trassen − Werkstatt, Investitionen, Fahrten, Auslastung,
   zurückgelassen, Wartezeit je Fahrt, Störungen) und **Engpässe und Hinweise**; im Fenster daneben
@@ -730,6 +750,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Betriebszeiten | 15.000 € (nach Takt) | Umläufe nur zu bestimmten Uhrzeiten, auch Nachtlinien |
   | Betriebstage | 10.000 € (nach Takt) | Umläufe nur an bestimmten Wochentagen |
   | Bildfahrplan | 20.000 € (nach Takt) | Zeit-Weg-Diagramm je Umlauf, Konflikte, Wartezeiten und Startminute per Ziehen (siehe 3) |
+  | Symmetrieminute | 25.000 € (nach Takt und Bildfahrplan) | Symmetrieachsen und Abweichung im Bildfahrplan, Umlauf symmetrisch ausrichten (siehe 5) |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |
   | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, 99.32 Molli, IV K, 99 4011), Triebwagen 479.2, Donnerbüchse; international: Selkirk, Krokodil, Flying Scotsman, K-36 mit ihren Wagen |

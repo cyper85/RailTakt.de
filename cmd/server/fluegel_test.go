@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -134,5 +135,27 @@ func TestCheckPartsGap(t *testing.T) {
 	s := &store.Schedule{Routes: []int{1, 2, 3, 4}, Parts: [][]int{{0, 1}, {0, 1}, {0}, {0, 1}}} // B fehlt Ost → Mitte
 	if err := checkParts(g, recs, s); err == nil {
 		t.Error("Lücke in Teil B nicht erkannt")
+	}
+}
+
+// Bildfahrplan: je Zugteil eine Vorschaulinie, gekuppelte Zeilen nur beim ersten Teil.
+func TestPreviewLines(t *testing.T) {
+	s := &store.Schedule{Routes: []int{1, 2, 3, 4, 5, 6}, Parts: [][]int{{0, 1}, {0}, {1}, {0}, {1}, {0, 1}}}
+	lines := previewLines(s, make([]chainItem, 6))
+	if len(lines) != 2 {
+		t.Fatalf("%d Linien, erwartet 2", len(lines))
+	}
+	a, b := lines[0], lines[1]
+	if fmt.Sprint(a.rows) != "[0 1 3 5]" || fmt.Sprint(b.rows) != "[0 2 4 5]" {
+		t.Errorf("Zeilen A %v, B %v", a.rows, b.rows)
+	}
+	if !a.draws(0) || b.draws(0) || !a.draws(5) || b.draws(5) || !b.draws(2) {
+		t.Error("gekuppelte Zeilen falsch verteilt")
+	}
+	if a.suffix != " · Teil A, gekuppelt A+B" || b.suffix != " · Teil B" {
+		t.Errorf("Beschriftung %q / %q", a.suffix, b.suffix)
+	}
+	if one := previewLines(&store.Schedule{Routes: []int{1, 2}}, make([]chainItem, 2)); len(one) != 1 || len(one[0].rows) != 2 || one[0].suffix != "" {
+		t.Errorf("gewöhnlicher Umlauf: %+v", one)
 	}
 }

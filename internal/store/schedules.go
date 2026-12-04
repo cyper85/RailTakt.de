@@ -73,10 +73,12 @@ type Schedule struct {
 	Days        int            `json:"days"`      // Wochentage, Bit 0 = Montag
 	Holds       []ScheduleHold `json:"holds"`     // planmäßige Wartezeiten (Taktplanung)
 	// Parts: Flügelzug – je Zeile (Zuglauf) die Zugteile, die ihn fahren (nil = gewöhnlicher Umlauf)
-	Parts    [][]int            `json:"parts,omitempty"`
-	LastSlot *int64             `json:"-"`
-	Vehicles []ScheduleVehicle  `json:"vehicles"`
-	Log      []ScheduleLogEntry `json:"log"`
+	Parts [][]int `json:"parts,omitempty"`
+	// SymMinute: eigene Symmetrieminute (nil = die des Netzes, siehe PlayerSymMinute)
+	SymMinute *int               `json:"sym_minute,omitempty"`
+	LastSlot  *int64             `json:"-"`
+	Vehicles  []ScheduleVehicle  `json:"vehicles"`
+	Log       []ScheduleLogEntry `json:"log"`
 }
 
 type ScheduleVehicle struct {
@@ -113,7 +115,7 @@ func InsertSchedule(ctx context.Context, db Querier, s *Schedule) error {
 // den letzten Protokolleinträgen.
 func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, holds, parts
+		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, holds, parts, sym_minute
 		FROM game.schedule WHERE ($1 = 0 AND active) OR player_id = $1 ORDER BY id`, playerID)
 	if err != nil {
 		return nil, err
@@ -123,7 +125,7 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	for rows.Next() {
 		s := &Schedule{Vehicles: []ScheduleVehicle{}, Log: []ScheduleLogEntry{}}
 		var routes, holds, parts []byte
-		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts); err != nil {
+		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts, &s.SymMinute); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -257,6 +259,24 @@ func UpdateSchedule(ctx context.Context, db Querier, s *Schedule) (bool, error) 
 		}
 	}
 	return true, nil
+}
+
+// PlayerSymMinute: Symmetrieminute des Netzes eines Spielers (0–59).
+func PlayerSymMinute(ctx context.Context, db Querier, playerID int) (int, error) {
+	var m int
+	err := db.QueryRow(ctx, `SELECT sym_minute FROM game.player WHERE id = $1`, playerID).Scan(&m)
+	return m, err
+}
+
+func SetPlayerSymMinute(ctx context.Context, db Querier, playerID, minute int) error {
+	_, err := db.Exec(ctx, `UPDATE game.player SET sym_minute = $2 WHERE id = $1`, playerID, minute)
+	return err
+}
+
+// SetScheduleSymMinute: eigene Symmetrieminute eines Umlaufs (nil = die des Netzes).
+func SetScheduleSymMinute(ctx context.Context, db Querier, id, playerID int, minute *int) error {
+	_, err := db.Exec(ctx, `UPDATE game.schedule SET sym_minute = $3 WHERE id = $1 AND player_id = $2`, id, playerID, minute)
+	return err
 }
 
 // partsJSON: Zugteile je Zeile für die Datenbank (NULL = gewöhnlicher Umlauf).

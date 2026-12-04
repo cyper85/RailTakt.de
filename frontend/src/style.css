@@ -365,6 +365,15 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 .tt-train.other { stroke: #9ca3af; }
 .tt-train:hover { stroke-width: 4; }
 .tt-hold { cursor: ns-resize; }
+.tt-sym line { stroke: #7c3aed; stroke-width: 1.2; stroke-dasharray: 6 4; }
+.tt-sym line.hit { stroke: transparent; stroke-width: 10; stroke-dasharray: none; cursor: ns-resize; }
+.tt-sym.active line:not(.hit), .tt-sym:hover line:not(.hit) { stroke-width: 2; }
+.tt-sym text { fill: #7c3aed; font-size: 11px; pointer-events: none; }
+.tt-dev { font-size: 11px; font-weight: 600; fill: #b45309; }
+.tt-dev.ok { fill: #15803d; }
+.tt-symctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tt-symctl input[type=number] { width: 3.5em; }
+.tt-symctl .ok { color: #15803d; }
 .tt-hold circle { fill: #fff; stroke: #1d4ed8; stroke-width: 2; }
 .tt-hold.active circle, .tt-hold:hover circle { fill: #1d4ed8; }
 .tt-hold text { font-size: 11px; font-weight: 600; fill: #1d4ed8; }
@@ -384,6 +393,7 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 .tt-train.res { stroke-width: 1.6; stroke-dasharray: none; }
 .tt-train.own.res { stroke-width: 2; }
 #timetable .tt-legend i.res { border-top-width: 2px; }
+#timetable .tt-legend i.sym { border-top: 2px dashed #7c3aed; }
 
 /* Warenfilter der Karte */
 .freight-filter { padding: 6px 8px; font-size: 12.5px; background: #fff; max-width: 220px; }
@@ -438,3 +448,4 @@ section.hint [data-hint-off] { margin-left: auto; font-size: 12px; }
 .fl-matrix th, .fl-matrix td { padding: 3px 4px; border-bottom: 1px solid var(--line, #e3e3e3); text-align: center; vertical-align: top; }
 .fl-matrix td:first-child, .fl-matrix th:first-child { text-align: left; }
 .fl-matrix input[type=checkbox] { width: auto; margin: 0; }
+.tt-part { font-size: 11px; font-weight: 600; fill: currentColor; pointer-events: none; }

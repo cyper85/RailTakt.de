@@ -126,6 +126,51 @@ type ttTrain struct {
 	Schedule string       `json:"schedule,omitempty"`
 	Segs     [][]ttVisit  `json:"segs"`
 	Conflict []ttConflict `json:"conflicts,omitempty"`
+	Part     string       `json:"part,omitempty"` // Flügelzug: Zugteil(e) der Vorschaulinie, z. B. „A“ oder „A+B“
+}
+
+// previewLine: eine Linie der Taktvorschau – beim gewöhnlichen Umlauf alle Zeilen, beim Flügelzug je
+// Zugteil seine Zeilen. Gekuppelte Zeilen zeichnet nur der erste beteiligte Teil (sonst lägen zwei
+// Linien übereinander); die anderen haben dort eine Lücke.
+type previewLine struct {
+	rows   []int
+	part   string
+	suffix string
+	draws  func(row int) bool
+}
+
+func previewLines(sc *store.Schedule, chain []chainItem) []previewLine {
+	if !sc.Fluegel() {
+		rows := make([]int, len(chain))
+		for i := range rows {
+			rows[i] = i
+		}
+		return []previewLine{{rows: rows, draws: func(int) bool { return true }}}
+	}
+	var out []previewLine
+	for j := range sc.NumParts() {
+		draws := func(row int) bool { return sc.RowParts(row)[0] == j }
+		rows := partRows(sc, j)
+		// gekuppelte Abschnitte, die diese Linie zeichnet (z. B. „A+B“)
+		var coupled []string
+		for _, row := range rows {
+			if ps := sc.RowParts(row); len(ps) > 1 && draws(row) {
+				var l []string
+				for _, k := range ps {
+					l = append(l, string(rune('A'+k)))
+				}
+				if c := strings.Join(l, "+"); !slices.Contains(coupled, c) {
+					coupled = append(coupled, c)
+				}
+			}
+		}
+		suffix := " · " + partName(j)
+		if len(coupled) > 0 {
+			suffix += ", gekuppelt " + strings.Join(coupled, ", ")
+		}
+		out = append(out, previewLine{rows: rows, part: string(rune('A' + j)), suffix: suffix, draws: draws})
+	}
+	return out
 }
 
 // chainItem: ein Zuglauf im Umlauf mit Fahrtverlauf und Abfahrt relativ zur Taktabfahrt.
@@ -507,59 +552,66 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 			interval := float64(sc.IntervalMin) * 60
 			cycle := chainEnd(chain) + 1
 			first := int64(math.Floor((from - cycle - float64(sc.OffsetMin)*60) / interval))
+			lines := previewLines(sc, chain)
 			for slot := first; float64(slot)*interval+float64(sc.OffsetMin)*60 <= to; slot++ {
 				t := float64(slot)*interval + float64(sc.OffsetMin)*60
 				if !game.Operates(sc.HourFrom, sc.HourTo, sc.Days, t) {
 					continue
 				}
-				var vs []ttVisit
-				var on []bool
-				var pocc []game.Occupation
-				group := slotGroup(sc.ID, slot) // derselbe Zug wie die laufende bzw. reservierte Fahrt dieses Takts
-				prevIncluded := false
-				for _, it := range chain {
-					dep := t + it.off
-					skip := dep < now || dep > to || reserved[resKey{sc.ID, slot, it.idx}] // reserviert: eigene Linie
-					for _, rt := range running[runKey{sc.ID, it.rec.ID}] {
-						if math.Abs(rt.t0-dep) < interval/2 {
-							skip, group = true, rt.id
+				for _, line := range lines {
+					var vs []ttVisit
+					var on []bool
+					var pocc []game.Occupation
+					group := slotGroup(sc.ID, slot) // derselbe Zug wie die laufende bzw. reservierte Fahrt dieses Takts
+					prevIncluded := false
+					for _, row := range line.rows {
+						it := chain[row]
+						dep := t + it.off
+						skip := dep < now || dep > to || reserved[resKey{sc.ID, slot, it.idx}] || // reserviert: eigene Linie
+							!line.draws(row) // gekuppelte Zeile: gezeichnet beim ersten Teil
+
+						for _, rt := range running[runKey{sc.ID, it.rec.ID}] {
+							if math.Abs(rt.t0-dep) < interval/2 {
+								skip, group = true, rt.id
+							}
 						}
+						if skip {
+							prevIncluded = false
+							if len(vs) > 0 {
+								on = append(on, false) // Lücke
+								vs = append(vs, ttVisit{})
+							}
+							continue
+						}
+						ivs, ion := place(it.visits, dep, holdFor(sc, it.idx, len(it.route.Halts)))
+						pocc = append(pocc, game.Occupy(g, it.route, it.prof, it.length, dep, it.tram, 0)...)
+						if prevIncluded && len(ivs) > 0 && len(vs) > 0 && on[len(on)-1] && ion[0] && vs[len(vs)-1].I == ivs[0].I {
+							// Übergang im selben Bahnhof: Ankunft und nächste Abfahrt als ein Aufenthalt
+							last := &vs[len(vs)-1]
+							last.B = ivs[0].B
+							last.H = ivs[0].H
+							ivs, ion = ivs[1:], ion[1:]
+						}
+						vs, on = append(vs, ivs...), append(on, ion...)
+						prevIncluded = true
 					}
-					if skip {
-						prevIncluded = false
-						if len(vs) > 0 {
-							on = append(on, false) // Lücke
-							vs = append(vs, ttVisit{})
-						}
+					segs := inWindow(axisSegments(vs, on))
+					if len(segs) == 0 {
 						continue
 					}
-					ivs, ion := place(it.visits, dep, holdFor(sc, it.idx, len(it.route.Halts)))
-					pocc = append(pocc, game.Occupy(g, it.route, it.prof, it.length, dep, it.tram, 0)...)
-					if prevIncluded && len(ivs) > 0 && len(vs) > 0 && on[len(on)-1] && ion[0] && vs[len(vs)-1].I == ivs[0].I {
-						// Übergang im selben Bahnhof: Ankunft und nächste Abfahrt als ein Aufenthalt
-						last := &vs[len(vs)-1]
-						last.B = ivs[0].B
-						last.H = ivs[0].H
-						ivs, ion = ivs[1:], ion[1:]
+					name := sc.Name + " " + gameClock(t) + line.suffix
+					label := name
+					if sc.PlayerID != p.ID {
+						label += " (" + players[sc.PlayerID] + ")"
 					}
-					vs, on = append(vs, ivs...), append(on, ion...)
-					prevIncluded = true
+					addOcc(len(trains), group, label+" (Vorschau)", pocc)
+					sid, iv := 0, 0
+					if sc.PlayerID == p.ID {
+						sid, iv = sc.ID, sc.IntervalMin
+					}
+					trains = append(trains, ttTrain{Kind: "plan", Mine: sc.PlayerID == p.ID, Own: ownSched, SID: sid, Interval: iv,
+						Label: name, Player: players[sc.PlayerID], Schedule: sc.Name, Segs: segs, Part: line.part})
 				}
-				segs := inWindow(axisSegments(vs, on))
-				if len(segs) == 0 {
-					continue
-				}
-				label := sc.Name + " " + gameClock(t)
-				if sc.PlayerID != p.ID {
-					label += " (" + players[sc.PlayerID] + ")"
-				}
-				addOcc(len(trains), group, label+" (Vorschau)", pocc)
-				sid, iv := 0, 0
-				if sc.PlayerID == p.ID {
-					sid, iv = sc.ID, sc.IntervalMin
-				}
-				trains = append(trains, ttTrain{Kind: "plan", Mine: sc.PlayerID == p.ID, Own: ownSched, SID: sid, Interval: iv,
-					Label: sc.Name + " " + gameClock(t), Player: players[sc.PlayerID], Schedule: sc.Name, Segs: segs})
 			}
 		}
 
@@ -594,6 +646,14 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 			}
 			addOcc(len(trains), slotGroup(r.ScheduleID, r.Slot), label+" (reserviert)", reservationOcc(g, r))
 			tr := ttTrain{Kind: "res", Mine: mine, Own: r.ScheduleID == sched.ID, Label: label, Segs: segs}
+			if sc != nil && sc.Fluegel() && r.RouteIdx < len(sc.Parts) { // Flügelzug: welche Teile fahren
+				var l []string
+				for _, k := range sc.RowParts(r.RouteIdx) {
+					l = append(l, string(rune('A'+k)))
+				}
+				tr.Part = strings.Join(l, "+")
+				tr.Label += " · " + tr.Part
+			}
 			if sc != nil {
 				tr.Schedule = sc.Name
 				if mine {
@@ -650,10 +710,31 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 				}
 			}
 		}
+		// Symmetrieminute (Freischaltung): Achsen, Abweichung je Station, Startminute zum Ausrichten
+		var sym map[string]any
+		if requireSymmetry(ctx, pool, p.ID) == nil {
+			minute, own := symMinuteOf(ctx, pool, sched)
+			network, _ := store.PlayerSymMinute(ctx, pool, p.ID)
+			sym = map[string]any{"minute": minute, "own": own, "network": network, "deviations": map[int]float64{}}
+			if plan, err := umlaufPlanFor(ctx, pool, cache, sched); err == nil && sched.IntervalMin > 0 {
+				iv := float64(sched.IntervalMin) * 60
+				devs := symmetryDeviations(plan.items, axisOf, float64(sched.OffsetMin)*60, float64(minute)*60, iv)
+				out := map[int]float64{}
+				for i, d := range devs {
+					out[i] = math.Round(d)
+				}
+				sym["deviations"] = out
+				if off, ok := alignOffset(sched.OffsetMin, sched.IntervalMin, devs); ok {
+					sym["align_offset"] = off
+				}
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"schedule": map[string]any{"id": sched.ID, "name": sched.Name, "routes": names, "interval_min": sched.IntervalMin},
-			"axis":     map[string]any{"route": axisIdx, "name": axisRec.Name, "stations": stations, "double": double},
-			"now":      now, "from": from, "to": to,
+			"symmetry": sym,
+			"schedule": map[string]any{"id": sched.ID, "name": sched.Name, "routes": names, "interval_min": sched.IntervalMin,
+				"offset_min": sched.OffsetMin},
+			"axis": map[string]any{"route": axisIdx, "name": axisRec.Name, "stations": stations, "double": double},
+			"now":  now, "from": from, "to": to,
 			"trains": nonNilSlice(trains),
 		})
 	}))

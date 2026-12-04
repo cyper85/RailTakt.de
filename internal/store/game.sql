@@ -465,3 +465,6 @@ CREATE INDEX IF NOT EXISTS run_attached ON game.run USING gin (attached) WHERE a
 -- schedule_vehicle.part: Zugteil (Fahrzeugpool), in dem der Zug fährt.
 ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS parts jsonb;
 ALTER TABLE game.schedule_vehicle ADD COLUMN IF NOT EXISTS part int NOT NULL DEFAULT 0;
+-- Symmetrieminute (Dez. 2026): je Spieler (Netz) und optional je Umlauf (NULL = die des Netzes).
+ALTER TABLE game.player ADD COLUMN IF NOT EXISTS sym_minute int NOT NULL DEFAULT 0;
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS sym_minute int;

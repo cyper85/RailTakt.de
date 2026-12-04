@@ -123,6 +123,7 @@ func main() {
 	registerFleetAPI(mux, pool, cache, econ)
 	registerScheduleAPI(mux, pool, cache)
 	registerTimetableAPI(mux, pool, cache)
+	registerSymmetryAPI(mux, pool)
 	registerTileAPI(mux, pool, cache)
 	registerAccountAPI(mux, pool, econ)
 	registerTutorialAPI(mux, pool)

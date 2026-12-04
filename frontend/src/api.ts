@@ -158,7 +158,8 @@ export interface PlayerPreset {
 export const loadMyPresets = () => request<PlayerPreset[]>('/api/presets/mine');
 export const saveMyPreset = (name: string, units: string[]) => post<PlayerPreset>('/api/presets/mine', { name, units });
 export const deleteMyPreset = (id: number) => request<void>(`/api/presets/mine/${id}`, { method: 'DELETE' });
-export const checkTrain = (units: string[]) => post<{ error?: string; mode?: string; name?: string }>('/api/trains/check', { units });
+export const checkTrain = (units: string[]) =>
+  post<{ error?: string; mode?: string; name?: string }>('/api/trains/check', { units });
 
 export interface TrainSpec {
   summary: string;
@@ -428,7 +429,15 @@ export interface Schedule {
   log: { at: string; text: string; ok: boolean }[];
   next: number; // nächste Taktabfahrt (Spielsekunden), -1 = keine
   /** Einnahmen und Ausgaben der letzten 24 Spielstunden (Cent; Ausgaben positiv) */
-  finance?: { runs: number; passengers: number; revenue: number; fees: number; reservation: number; surcharge: number; repairs: number };
+  finance?: {
+    runs: number;
+    passengers: number;
+    revenue: number;
+    fees: number;
+    reservation: number;
+    surcharge: number;
+    repairs: number;
+  };
 }
 export const loadSchedules = () => request<Schedule[]>('/api/schedules');
 export interface ScheduleRequest {
@@ -443,8 +452,7 @@ export interface ScheduleRequest {
   parts?: number[][]; // Flügelzug
   vehicle_parts?: number[]; // Zugteil je Zug (Reihenfolge wie vehicles)
 }
-export const createSchedule = (s: ScheduleRequest) =>
-  post<Schedule>('/api/schedules', s);
+export const createSchedule = (s: ScheduleRequest) => post<Schedule>('/api/schedules', s);
 export const setScheduleActive = (id: number, active: boolean) =>
   request<void>(`/api/schedules/${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
 export const deleteSchedule = (id: number) => request<void>(`/api/schedules/${id}`, { method: 'DELETE' });
@@ -484,10 +492,8 @@ export interface RunStatus {
   arrives_at: string;
 }
 export const loadRunStatus = () => request<RunStatus[]>('/api/runs/status');
-export const updateSchedule = (
-  id: number,
-  s: ScheduleRequest,
-) => request<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(s) });
+export const updateSchedule = (id: number, s: ScheduleRequest) =>
+  request<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(s) });
 // ── Bildfahrplan ─────────────────────────────────────────────────────────────
 
 export interface HoldRef {
@@ -503,6 +509,7 @@ export interface TimetableVisit {
 }
 export interface TimetableTrain {
   kind: 'run' | 'res' | 'plan'; // laufend, reservierte Takttrasse, Vorschau
+  part?: string; // Flügelzug: Zugteil der Vorschaulinie (A, B, …)
   mine: boolean;
   own: boolean;
   sid?: number; // eigener Umlauf
@@ -513,8 +520,17 @@ export interface TimetableTrain {
   segs: TimetableVisit[][];
   conflicts?: { from: number; to: number; with: string }[]; // nur Vorschau: hier müsste jemand warten
 }
+/** Symmetrieminute (Freischaltung): gültige Minute, Abweichung je Achsenstation (s, + = zu spät). */
+export interface TimetableSymmetry {
+  minute: number;
+  own: boolean; // eigene Minute des Umlaufs statt der des Netzes
+  network: number;
+  deviations: Record<string, number>;
+  align_offset?: number; // Startminute, mit der der Umlauf symmetrisch liegt
+}
 export interface Timetable {
-  schedule: { id: number; name: string; routes: string[]; interval_min: number };
+  schedule: { id: number; name: string; routes: string[]; interval_min: number; offset_min: number };
+  symmetry: TimetableSymmetry | null;
   axis: {
     route: number;
     name: string;
@@ -531,11 +547,22 @@ export const loadTimetable = (id: number, route: number, from: number | null, sp
     `/api/schedules/${id}/graph?route=${route}&span=${span}` + (from === null ? '' : `&from=${from}&to=${from + span}`),
   );
 export const setScheduleOffset = (id: number, offsetMin: number) =>
-  request<{ offset_min: number }>(`/api/schedules/${id}/offset`, { method: 'PUT', body: JSON.stringify({ offset_min: offsetMin }) });
+  request<{ offset_min: number }>(`/api/schedules/${id}/offset`, {
+    method: 'PUT',
+    body: JSON.stringify({ offset_min: offsetMin }),
+  });
+export const setSymmetry = (id: number, minute: number, scope: 'network' | 'schedule' | 'reset') =>
+  request<void>(`/api/schedules/${id}/symmetry`, { method: 'PUT', body: JSON.stringify({ minute, scope }) });
 export const setHold = (id: number, h: HoldRef) =>
   request<void>(`/api/schedules/${id}/holds`, { method: 'PUT', body: JSON.stringify(h) });
 
-export const checkSchedule = (routes: number[], vehicles: number[], id?: number, parts?: number[][], vehicleParts?: number[]) =>
+export const checkSchedule = (
+  routes: number[],
+  vehicles: number[],
+  id?: number,
+  parts?: number[][],
+  vehicleParts?: number[],
+) =>
   post<{ cycle_min?: number; parts_cycle_min?: number[]; error?: string }>('/api/schedules/check', {
     routes,
     vehicles,
@@ -548,7 +575,15 @@ export const checkSchedule = (routes: number[], vehicles: number[], id?: number,
 
 export interface AccountInfo {
   player: Player;
-  stats: { runs: number; passengers: number; revenue: number; vehicles: number; bases: number; routes: number; schedules: number };
+  stats: {
+    runs: number;
+    passengers: number;
+    revenue: number;
+    vehicles: number;
+    bases: number;
+    routes: number;
+    schedules: number;
+  };
   linked: string[]; // verknüpfte Anbieter
   providers: AuthProvider[]; // angebotene Anbieter
 }
