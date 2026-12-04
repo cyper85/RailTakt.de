@@ -60,7 +60,8 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			      CASE WHEN coalesce(electrified, '') = '' THEN ''
 			           WHEN electrified IN ('no', 'proposed', 'abandoned') THEN 'n'
 			           ELSE coalesce((SELECT string_agg(DISTINCT CASE WHEN v::int >= 5000 THEN 'ac' ELSE 'dc' END, ';')
-			                          FROM unnest(string_to_array(voltage, ';')) v WHERE v ~ '^\s*[0-9]+\s*$' AND v::int > 0), '') END)) FROM net.path),
+			                          FROM unnest(string_to_array(voltage, ';')) v WHERE v ~ '^\s*[0-9]+\s*$' AND v::int > 0), '') END,
+			      construction)) FROM net.path),
 			  'transitions', (SELECT json_agg(json_build_array(node_id, path_a, end_a, path_b, end_b)) FROM net.transition),
 			  'zones', (SELECT json_agg(json_build_array(z.id, z.name,
 			      (SELECT json_agg(node_id) FROM net.zone_node WHERE zone_id = z.id),

@@ -44,6 +44,15 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Sie zählen nur an Weichen mit: Eine Weiche, deren Abzweig stillgelegt ist, ist in OSM richtig erfasst und
   keine Auffälligkeit `switch_degree` mehr (Dez. 2026: 716 → 82 Meldungen; bei den übrigen fehlt der Abzweig
   in OSM ganz oder trägt einen anderen Tag – noch nicht einzeln geprüft).
+- ✅ **Baustellengleise befahrbar (Dez. 2026, „Variante B“, `internal/topology/construction.go`):**
+  `railway=construction` + `construction=<Gleisart>` bzw. `construction:railway=<Gleisart>` werden als
+  Gleis importiert, als **Baustelle** gekennzeichnet (`net.path.construction`, eigener Pfad durch einen
+  Attributwechsel-Knoten) und mit **Langsamfahrstelle** (Straßenbahn/Stadtbahn 20, Schmalspur 30,
+  Eisenbahn 40 km/h; höhere OSM-`maxspeed` wird begrenzt). Grund: In OSM sehen Sanierungen wie
+  Neubauten aus; ohne sie zerfiel z. B. das Leipziger Straßenbahnnetz. Haltestellen auf Baustellengleisen
+  zählen auch mit Präfix (`disused:`/`construction:` für railway, public_transport, name, ref …) –
+  nur dort, damit echte stillgelegte Haltepunkte draußen bleiben. Karte und Inspektor: gestrichelt;
+  Planer: „🚧 Baustelle“ an der Option. Thüringen-Rechteck (mit Leipzig): 82 Pfade, 21 km.
 - ✅ Netz-Inspektor: Nur OSM-IDs sind Links (`osm_id`, `node_id`, `from_node`/`to_node`, `id` nur bei Knoten) –
   die eigene Nummer einer Auffälligkeit, eines Pfads oder einer Station führte sonst auf einen fremden OSM-Punkt.
 - ✅ **Standseilbahnen** (Nov. 2026, `railway=funicular`, z. B. Oberweißbacher Bergbahn Obstfelderschmiede –

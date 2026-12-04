@@ -20,13 +20,23 @@ export function addLayers(map: maplibregl.Map, version: string) {
   const railColor = ['match', ['get', 'railway'], ...Object.entries(RAILWAY_COLORS).flat(), '#000'] as any;
   map.addLayer({
     id: 'net-service', type: 'line', source: 'network', 'source-layer': 'paths',
-    filter: ['all', ['!=', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular']],
+    filter: ['all', ['!=', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular'], ['!', ['to-boolean', ['get', 'construction']]]],
     paint: { 'line-color': railColor, 'line-opacity': 0.35, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.5, 16, 2] },
   });
   map.addLayer({
     id: 'net-main', type: 'line', source: 'network', 'source-layer': 'paths',
-    filter: ['all', ['==', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular']],
+    filter: ['all', ['==', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular'], ['!', ['to-boolean', ['get', 'construction']]]],
     paint: { 'line-color': railColor, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 3] },
+  });
+  // Baustellengleis: befahrbar mit Langsamfahrstelle – gestrichelt (Strichmuster lässt sich in MapLibre
+  // nicht je Objekt setzen, daher eine eigene Ebene).
+  map.addLayer({
+    id: 'net-construction', type: 'line', source: 'network', 'source-layer': 'paths',
+    filter: ['to-boolean', ['get', 'construction']],
+    paint: {
+      'line-color': railColor, 'line-opacity': 0.8, 'line-dasharray': [1.5, 1.5],
+      'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 3],
+    },
   });
   // Standseilbahn (z. B. Oberweißbacher Bergbahn): gestrichelt – Züge fahren dort nicht, sie verbindet
   // aber Tal- und Bergstation für Fahrgäste und Güterwagen.

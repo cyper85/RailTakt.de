@@ -20,6 +20,7 @@ export interface PathInfo {
   service: string | null;
   name: string | null;
   power: string; // Fahrdraht: '' unbekannt, 'n' keiner, sonst Stromsysteme 'dc', 'ac' (mehrere mit ;); '?' = Netzstand ohne Angabe
+  construction?: boolean; // Baustellengleis: befahrbar mit Langsamfahrstelle
 }
 
 export interface StopInfo {
@@ -46,7 +47,7 @@ interface NodeInfo {
 export interface GraphJSON {
   version: string;
   nodes: [number, string, boolean, number, number][]; // id, Art, Wenden erlaubt, Länge, Breite
-  paths: [number, number, number, number, string, string, string, string][]; // id, von, nach, Länge, Art, Nebengleis, Name, Fahrdraht
+  paths: [number, number, number, number, string, string, string, string, boolean?][]; // id, von, nach, Länge, Art, Nebengleis, Name, Fahrdraht, Baustelle
   transitions: [number, number, 0 | 1, number, 0 | 1][];
   zones: [number, string, number[], number[]][] | null;
 }
@@ -89,8 +90,9 @@ export class Graph {
     }
     this.version = graph.version;
     this.stops = stops;
-    for (const [id, from, to, length, railway, service, name, power] of graph.paths) {
+    for (const [id, from, to, length, railway, service, name, power, construction] of graph.paths) {
       const p: PathInfo = { id, from, to, length, railway, service: service || null, name: name || null, power: power ?? '?' };
+      if (construction) p.construction = true;
       this.paths.set(id, p);
       this.addEnd(p.from, { path: p.id, end: 0 });
       this.addEnd(p.to, { path: p.id, end: 1 });

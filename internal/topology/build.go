@@ -130,6 +130,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 		issueCount:   make(map[string]int),
 	}
 
+	b.activateConstruction() // Baustellengleise befahrbar machen (vor der Gleisauswahl)
 	b.selectTracks()
 	if len(b.tracks) == 0 {
 		return nil, fmt.Errorf("keine Gleise in den Daten gefunden")

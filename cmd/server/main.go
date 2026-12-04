@@ -29,7 +29,7 @@ import (
 // alle Nicht-Geometrie-Spalten landen in "properties".
 var layers = map[string]string{
 	"paths": `SELECT id, from_node, to_node, railway, gauge, electrified, voltage, service, usage,
-	                 maxspeed, name, ref, round(length_m::numeric, 1) AS length_m, osm_ways, geom
+	                 maxspeed, name, ref, round(length_m::numeric, 1) AS length_m, osm_ways, construction, geom
 	          FROM net.path`,
 	"nodes": `SELECT id, kind, degree, can_reverse, tagged, geom FROM net.node WHERE kind <> 'stop'`,
 	"stations": `SELECT s.id, s.osm_type, s.osm_id, s.name, s.mode,

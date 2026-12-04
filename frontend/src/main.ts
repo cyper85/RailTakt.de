@@ -1934,9 +1934,13 @@ function lineButton(c: LineChoice, i: number): string {
     .slice(c.append.length - 1)
     .map((s) => graph.path(s.path).name)
     .find((n) => n);
+  // Baustelle auf dem Weg: befahrbar, aber Langsamfahrstelle
+  const site = c.preview.some((s) => graph.path(s.path).construction)
+    ? '<span class="warn" title="Gleis im Bau bzw. in Sanierung (OpenStreetMap) – befahrbar mit Langsamfahrstelle (Straßenbahn 20, Eisenbahn 40 km/h)">🚧 Baustelle</span><br>'
+    : '';
   return `<button class="option" data-option="${i}">
       <span class="swatch" style="${swatchStyle(i)}"></span>
-      <span>${name ? `<b>${esc(name)}</b><br>` : ''}${c.side ? `<b>${esc(c.side)}</b><br>` : ''}${c.track ? `${esc(c.track)}<br>` : ''}<span class="muted">${via}${until}, ${km(graph.length(c.preview))}</span></span>
+      <span>${site}${name ? `<b>${esc(name)}</b><br>` : ''}${c.side ? `<b>${esc(c.side)}</b><br>` : ''}${c.track ? `${esc(c.track)}<br>` : ''}<span class="muted">${via}${until}, ${km(graph.length(c.preview))}</span></span>
     </button>`;
 }
 

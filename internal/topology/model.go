@@ -4,6 +4,7 @@
 package topology
 
 import (
+	"strconv"
 	"strings"
 
 	"trainsimulator/internal/demand"
@@ -46,6 +47,8 @@ type TrackAttrs struct {
 	Maxspeed    string
 	Name        string
 	Ref         string
+	// Construction: Baustellengleis (siehe construction.go) – eigener Pfad, Langsamfahrstelle
+	Construction bool
 }
 
 func attrsFromTags(t map[string]string) TrackAttrs {
@@ -59,12 +62,14 @@ func attrsFromTags(t map[string]string) TrackAttrs {
 		Maxspeed:    t["maxspeed"],
 		Name:        t["name"],
 		Ref:         t["ref"],
+
+		Construction: t[ConstructionTag] == "yes",
 	}
 }
 
 // topoKey enthält die Eigenschaften, deren Wechsel einen Pfad beendet.
 func (a TrackAttrs) topoKey() string {
-	return a.Railway + "|" + a.Gauge + "|" + a.Service + "|" + a.Electrified
+	return a.Railway + "|" + a.Gauge + "|" + a.Service + "|" + a.Electrified + "|" + strconv.FormatBool(a.Construction)
 }
 
 // gaugesCompatible prüft, ob es mindestens eine gemeinsame Spurweite gibt.

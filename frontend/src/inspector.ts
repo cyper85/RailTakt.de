@@ -46,6 +46,7 @@ const isService: ExpressionSpecification = ['to-boolean', ['get', 'service']];
 const TOGGLES = [
   { label: 'Streckengleise', layers: ['paths-main'], on: true },
   { label: 'Neben-/Abstellgleise', layers: ['paths-service'], on: true },
+  { label: 'Baustellengleise (gestrichelt)', layers: ['paths-construction'], on: true },
   { label: 'Knoten (Weichen …)', layers: ['nodes'], on: true },
   { label: 'Stationen', layers: ['stations'], on: true },
   { label: 'Haltepositionen', layers: ['stops'], on: true },
@@ -54,7 +55,7 @@ const TOGGLES = [
   { label: 'Vorfeld-Zonen', layers: ['zones-fill', 'zones-line'], on: true },
 ];
 
-const CLICKABLE = ['issues', 'stops', 'signals', 'nodes', 'stations', 'paths-main', 'paths-service', 'zones-fill'];
+const CLICKABLE = ['issues', 'stops', 'signals', 'nodes', 'stations', 'paths-main', 'paths-service', 'paths-construction', 'zones-fill'];
 
 map.on('load', async () => {
   await addBasemap(map);
@@ -74,7 +75,7 @@ map.on('load', async () => {
     paint: { 'line-color': '#d97706', 'line-width': 1.5, 'line-dasharray': [2, 1] },
   });
   map.addLayer({
-    id: 'paths-service', type: 'line', source: 'paths', filter: isService,
+    id: 'paths-service', type: 'line', source: 'paths', filter: ['all', isService, ['!', ['to-boolean', ['get', 'construction']]]],
     paint: {
       'line-color': match('railway', COLORS.railway, '#000'),
       'line-opacity': 0.45,
@@ -82,9 +83,17 @@ map.on('load', async () => {
     },
   });
   map.addLayer({
-    id: 'paths-main', type: 'line', source: 'paths', filter: ['!', isService],
+    id: 'paths-main', type: 'line', source: 'paths', filter: ['all', ['!', isService], ['!', ['to-boolean', ['get', 'construction']]]],
     paint: {
       'line-color': match('railway', COLORS.railway, '#000'),
+      'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 4],
+    },
+  });
+  // Baustellengleis (befahrbar, Langsamfahrstelle): gestrichelt
+  map.addLayer({
+    id: 'paths-construction', type: 'line', source: 'paths', filter: ['to-boolean', ['get', 'construction']],
+    paint: {
+      'line-color': match('railway', COLORS.railway, '#000'), 'line-dasharray': [1.5, 1.5],
       'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 4],
     },
   });
@@ -187,7 +196,7 @@ function setHighlight(pathIds: number[]) {
 }
 
 const TITLES: Record<string, string> = {
-  'paths-main': 'Pfad', 'paths-service': 'Pfad (Nebengleis)', nodes: 'Knoten', stations: 'Station',
+  'paths-main': 'Pfad', 'paths-service': 'Pfad (Nebengleis)', 'paths-construction': 'Pfad (Baustelle)', nodes: 'Knoten', stations: 'Station',
   stops: 'Halteposition', signals: 'Signal', issues: 'Auffälligkeit', 'zones-fill': 'Vorfeld-Zone',
 };
 

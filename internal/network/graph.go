@@ -32,8 +32,10 @@ type Path struct {
 	Voltage     string     // OSM voltage in Volt, ggf. mehrere ("15000;750"; leer = unbekannt)
 	Usage       string     // OSM usage: main, branch, industrial, tourism, … (leer = unbekannt)
 	Name        string     // Streckenname aus OSM (für Meldungen)
-	NodeIDs     []int64
-	Coords      [][2]float64 // [lon, lat] je Node
+	// Construction: Baustellengleis – befahrbar mit Langsamfahrstelle (steckt schon in Speeds)
+	Construction bool
+	NodeIDs      []int64
+	Coords       [][2]float64 // [lon, lat] je Node
 }
 
 // Zone ist ein Vorfeld/Bahnhofsbereich. Darin wählt der Spieler nur Halt und Ausfahrt,
@@ -163,7 +165,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 	}
 	rows, err = pool.Query(ctx, `
 		SELECT id, from_node, to_node, length_m, coalesce(service, ''), railway, coalesce(gauge, ''), coalesce(maxspeed, ''), coalesce(electrified, ''), coalesce(voltage, ''), coalesce(name, ''), coalesce(usage, ''),
-		       node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates',
+		       construction, node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates',
 		       `+speedsCol+`
 		FROM net.path`)
 	if err != nil {
@@ -173,7 +175,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 		p := &Path{}
 		var coords, speeds []byte
 		var maxspeed string
-		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Voltage, &p.Name, &p.Usage, &p.NodeIDs, &coords, &speeds); err != nil {
+		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Voltage, &p.Name, &p.Usage, &p.Construction, &p.NodeIDs, &coords, &speeds); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(coords, &p.Coords); err != nil {

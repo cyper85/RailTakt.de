@@ -451,3 +451,5 @@ ALTER TABLE game.player ALTER COLUMN tutorial SET DEFAULT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ledger_tutorial ON game.ledger (player_id) WHERE kind = 'tutorial';
 -- Hinweise beim ersten Mal (Dez. 2026): Schlüssel der schon gezeigten Hinweise.
 ALTER TABLE game.player ADD COLUMN IF NOT EXISTS hints text[] NOT NULL DEFAULT '{}';
+-- Baustellengleise (Dez. 2026): Spalte für Netzstände von vorher (der Importer legt sie selbst an).
+ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS construction boolean NOT NULL DEFAULT false;
