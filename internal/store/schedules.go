@@ -61,24 +61,27 @@ func PlayersWith(ctx context.Context, db Querier, unlockID string) ([]int, error
 // ── Takt (Umläufe) ───────────────────────────────────────────────────────────
 
 type Schedule struct {
-	ID          int                `json:"id"`
-	PlayerID    int                `json:"-"`
-	Name        string             `json:"name"`
-	Routes      []int              `json:"routes"`
-	IntervalMin int                `json:"interval_min"`
-	OffsetMin   int                `json:"offset_min"`
-	Active      bool               `json:"active"`
-	HourFrom    int                `json:"hour_from"` // Betriebszeit ab (Stunde, Spielzeit)
-	HourTo      int                `json:"hour_to"`   // bis (ausschließlich); über Mitternacht, wenn kleiner als HourFrom
-	Days        int                `json:"days"`      // Wochentage, Bit 0 = Montag
-	Holds       []ScheduleHold     `json:"holds"`     // planmäßige Wartezeiten (Taktplanung)
-	LastSlot    *int64             `json:"-"`
-	Vehicles    []ScheduleVehicle  `json:"vehicles"`
-	Log         []ScheduleLogEntry `json:"log"`
+	ID          int            `json:"id"`
+	PlayerID    int            `json:"-"`
+	Name        string         `json:"name"`
+	Routes      []int          `json:"routes"`
+	IntervalMin int            `json:"interval_min"`
+	OffsetMin   int            `json:"offset_min"`
+	Active      bool           `json:"active"`
+	HourFrom    int            `json:"hour_from"` // Betriebszeit ab (Stunde, Spielzeit)
+	HourTo      int            `json:"hour_to"`   // bis (ausschließlich); über Mitternacht, wenn kleiner als HourFrom
+	Days        int            `json:"days"`      // Wochentage, Bit 0 = Montag
+	Holds       []ScheduleHold `json:"holds"`     // planmäßige Wartezeiten (Taktplanung)
+	// Parts: Flügelzug – je Zeile (Zuglauf) die Zugteile, die ihn fahren (nil = gewöhnlicher Umlauf)
+	Parts    [][]int            `json:"parts,omitempty"`
+	LastSlot *int64             `json:"-"`
+	Vehicles []ScheduleVehicle  `json:"vehicles"`
+	Log      []ScheduleLogEntry `json:"log"`
 }
 
 type ScheduleVehicle struct {
 	VehicleID int    `json:"vehicle_id"`
+	Part      int    `json:"part"` // Zugteil (Flügelzug), sonst 0
 	NextIndex int    `json:"next_index"`
 	Slot      *int64 `json:"slot,omitempty"` // Taktfahrt, die der Zug gerade fährt
 }
@@ -92,14 +95,14 @@ type ScheduleLogEntry struct {
 func InsertSchedule(ctx context.Context, db Querier, s *Schedule) error {
 	routes, _ := json.Marshal(s.Routes)
 	if err := db.QueryRow(ctx, `
-		INSERT INTO game.schedule (player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-		s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.Active, s.LastSlot, s.HourFrom, s.HourTo, s.Days).Scan(&s.ID); err != nil {
+		INSERT INTO game.schedule (player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, parts)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+		s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.Active, s.LastSlot, s.HourFrom, s.HourTo, s.Days, partsJSON(s.Parts)).Scan(&s.ID); err != nil {
 		return err
 	}
 	for _, v := range s.Vehicles {
-		if _, err := db.Exec(ctx, `INSERT INTO game.schedule_vehicle (schedule_id, vehicle_id, next_index) VALUES ($1,$2,$3)`,
-			s.ID, v.VehicleID, v.NextIndex); err != nil {
+		if _, err := db.Exec(ctx, `INSERT INTO game.schedule_vehicle (schedule_id, vehicle_id, next_index, part) VALUES ($1,$2,$3,$4)`,
+			s.ID, v.VehicleID, v.NextIndex, v.Part); err != nil {
 			return err
 		}
 	}
@@ -110,7 +113,7 @@ func InsertSchedule(ctx context.Context, db Querier, s *Schedule) error {
 // den letzten Protokolleinträgen.
 func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, holds
+		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, holds, parts
 		FROM game.schedule WHERE ($1 = 0 AND active) OR player_id = $1 ORDER BY id`, playerID)
 	if err != nil {
 		return nil, err
@@ -119,10 +122,13 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	byID := map[int]*Schedule{}
 	for rows.Next() {
 		s := &Schedule{Vehicles: []ScheduleVehicle{}, Log: []ScheduleLogEntry{}}
-		var routes, holds []byte
-		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds); err != nil {
+		var routes, holds, parts []byte
+		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if parts != nil {
+			_ = json.Unmarshal(parts, &s.Parts)
 		}
 		if err := json.Unmarshal(holds, &s.Holds); err != nil {
 			rows.Close()
@@ -139,14 +145,14 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = db.Query(ctx, `SELECT schedule_id, vehicle_id, next_index, slot FROM game.schedule_vehicle ORDER BY vehicle_id`)
+	rows, err = db.Query(ctx, `SELECT schedule_id, vehicle_id, next_index, slot, part FROM game.schedule_vehicle ORDER BY vehicle_id`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var sid int
 		var v ScheduleVehicle
-		if err := rows.Scan(&sid, &v.VehicleID, &v.NextIndex, &v.Slot); err != nil {
+		if err := rows.Scan(&sid, &v.VehicleID, &v.NextIndex, &v.Slot, &v.Part); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -226,9 +232,9 @@ func UpdateSchedule(ctx context.Context, db Querier, s *Schedule) (bool, error) 
 	routes, _ := json.Marshal(s.Routes)
 	tag, err := db.Exec(ctx, `
 		UPDATE game.schedule SET name = $3, routes = $4, interval_min = $5, offset_min = $6, last_slot = $7,
-		       hour_from = $8, hour_to = $9, days = $10
+		       hour_from = $8, hour_to = $9, days = $10, parts = $11
 		WHERE id = $1 AND player_id = $2`,
-		s.ID, s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.LastSlot, s.HourFrom, s.HourTo, s.Days)
+		s.ID, s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.LastSlot, s.HourFrom, s.HourTo, s.Days, partsJSON(s.Parts))
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
@@ -239,15 +245,49 @@ func UpdateSchedule(ctx context.Context, db Querier, s *Schedule) (bool, error) 
 	if _, err := db.Exec(ctx, `DELETE FROM game.schedule_vehicle WHERE schedule_id = $1 AND NOT (vehicle_id = ANY($2))`, s.ID, ids); err != nil {
 		return false, err
 	}
-	for _, id := range ids {
+	for _, v := range s.Vehicles {
+		// anderer Zugteil: beginnt wieder mit der Taktabfahrt
 		if _, err := db.Exec(ctx, `
-			INSERT INTO game.schedule_vehicle (schedule_id, vehicle_id, next_index) VALUES ($1, $2, 0)
-			ON CONFLICT (schedule_id, vehicle_id) DO UPDATE SET next_index = least(game.schedule_vehicle.next_index, $3)`,
-			s.ID, id, len(s.Routes)-1); err != nil {
+			INSERT INTO game.schedule_vehicle (schedule_id, vehicle_id, next_index, part) VALUES ($1, $2, 0, $4)
+			ON CONFLICT (schedule_id, vehicle_id) DO UPDATE SET
+			  next_index = CASE WHEN game.schedule_vehicle.part = $4 THEN least(game.schedule_vehicle.next_index, $3) ELSE 0 END,
+			  part = $4`,
+			s.ID, v.VehicleID, len(s.Routes)-1, v.Part); err != nil {
 			return false, err
 		}
 	}
 	return true, nil
+}
+
+// partsJSON: Zugteile je Zeile für die Datenbank (NULL = gewöhnlicher Umlauf).
+func partsJSON(p [][]int) []byte {
+	if len(p) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(p)
+	return raw
+}
+
+// Fluegel: Umlauf mit Zugteilen (Flügelzug)?
+func (s *Schedule) Fluegel() bool { return len(s.Parts) > 0 }
+
+// NumParts: Zahl der Zugteile (1 beim gewöhnlichen Umlauf).
+func (s *Schedule) NumParts() int {
+	n := 1
+	for _, row := range s.Parts {
+		for _, j := range row {
+			n = max(n, j+1)
+		}
+	}
+	return n
+}
+
+// RowParts: Zugteile, die Zeile i fahren (gewöhnlicher Umlauf: Teil 0).
+func (s *Schedule) RowParts(i int) []int {
+	if i < len(s.Parts) {
+		return s.Parts[i]
+	}
+	return []int{0}
 }
 
 // ScheduleHold: planmäßige Wartezeit im Umlauf – am Halt K des Zuglaufs Nummer R (Route = dessen ID,

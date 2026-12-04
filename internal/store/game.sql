@@ -460,3 +460,8 @@ ALTER TABLE game.run ADD COLUMN IF NOT EXISTS attached int[] NOT NULL DEFAULT '{
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS composition jsonb;
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS breakdown_vehicle int;
 CREATE INDEX IF NOT EXISTS run_attached ON game.run USING gin (attached) WHERE attached <> '{}';
+-- Flügelzug im Umlauf (Dez. 2026): parts = je Zeile (Zuglauf) die Zugteile, die ihn fahren, z. B.
+-- [[0,1],[0],[1],[0],[1],[0,1]]; NULL = ein Zug fährt alle Zeilen (gewöhnlicher Umlauf).
+-- schedule_vehicle.part: Zugteil (Fahrzeugpool), in dem der Zug fährt.
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS parts jsonb;
+ALTER TABLE game.schedule_vehicle ADD COLUMN IF NOT EXISTS part int NOT NULL DEFAULT 0;

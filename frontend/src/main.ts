@@ -21,6 +21,7 @@ import { opHaltCoord, type RouteEdit, routeEditHTML, toggleOpHaltAt } from './ro
 import { addLayers } from './map-layers';
 import { highlightTarget, tutorialHTML, tutorialStep } from './tutorial';
 import { currentHint, hintHTML } from './hints';
+import { JOIN_MIN, MAX_PARTS, SPLIT_MIN, coupling, normalizeRows, partLetter, partName, removePart, togglePart } from './fluegel';
 import { articulated, type Family, partsFee, partsRebuild, withVehicle } from './parts';
 import { freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
 import {
@@ -86,7 +87,13 @@ let draft = {
   hourFrom: 0,
   hourTo: 24,
   days: ALL_DAYS,
+  // Flügelzug: Zahl der Zugteile (1 = gewöhnlicher Umlauf), Teile je Zeile, Teil je Zug
+  parts: 1,
+  rowParts: [] as number[][],
+  vehicleParts: {} as Record<number, number>,
 };
+const fluegel = () => draft.parts > 1;
+const draftVehicleParts = () => draft.vehicles.map((id) => Math.min(draft.vehicleParts[id] ?? 0, draft.parts - 1));
 
 /** Eingaben des Umlauf-Formulars in den Entwurf übernehmen (vor dem Neuzeichnen). */
 function readDraftForm() {
@@ -99,6 +106,10 @@ function readDraftForm() {
   draft.interval = hm('interval') || draft.interval;
   draft.offset = hm('offset');
   draft.vehicles = f.getAll('vehicle').map(Number);
+  for (const id of draft.vehicles) {
+    const part = f.get(`vpart_${id}`);
+    if (part !== null) draft.vehicleParts[id] = Number(part);
+  }
   if (f.has('hour_from')) {
     draft.hourFrom = Number(f.get('hour_from'));
     draft.hourTo = Number(f.get('hour_to'));
@@ -107,7 +118,7 @@ function readDraftForm() {
 }
 
 // Umlaufzeit je Auswahl (Zugläufe + Züge) – nur neu abfragen, wenn sich die Auswahl ändert
-let cycleCache: { key: string; cycle?: number; error?: string } | null = null;
+let cycleCache: { key: string; cycle?: number; parts?: number[]; error?: string } | null = null;
 
 /** Hinweis im Umlauf-Formular: Umlaufzeit und wie viele Züge der Takt braucht. */
 async function updateCycleHint() {
@@ -119,17 +130,31 @@ async function updateCycleHint() {
     el.innerHTML = '';
     return;
   }
-  const key = `${draftRoutes.join(',')}|${vehicles.join(',')}`;
+  const vparts = draftVehicleParts();
+  const key = `${draftRoutes.join(',')}|${vehicles.join(',')}|${fluegel() ? JSON.stringify([draft.rowParts, vparts]) : ''}`;
   if (cycleCache?.key !== key) {
     try {
-      const res = await api.checkSchedule(draftRoutes, vehicles, draft.id ?? undefined);
-      cycleCache = { key, cycle: res.cycle_min, error: res.error };
+      const res = fluegel()
+        ? await api.checkSchedule(draftRoutes, vehicles, draft.id ?? undefined, draft.rowParts, vparts)
+        : await api.checkSchedule(draftRoutes, vehicles, draft.id ?? undefined);
+      cycleCache = { key, cycle: res.cycle_min, parts: res.parts_cycle_min, error: res.error };
     } catch {
       return;
     }
   }
   if (cycleCache.error) {
     el.innerHTML = `<p class="warn">${esc(cycleCache.error)}</p>`;
+    return;
+  }
+  if (cycleCache.parts) {
+    // Flügelzug: je Zugteil eigener Pool
+    const lines = cycleCache.parts.map((cyc, j) => {
+      const need = Math.max(1, Math.ceil(cyc / Math.max(1, draft.interval)));
+      const have = vparts.filter((p) => p === j).length;
+      return { ok: have >= need, text: `<b>${partName(j)}</b>: etwa ${hoursMinutes(cyc)} unterwegs – braucht mindestens <b>${need} ${need === 1 ? 'Zug' : 'Züge'}</b> (ausgewählt: ${have})` };
+    });
+    const ok = lines.every((l) => l.ok);
+    el.innerHTML = `<p class="${ok ? 'ok' : 'warn'}">${lines.map((l) => l.text).join('<br>')}${ok ? '' : '<br>So lässt sich der Umlauf nicht speichern.'}</p>`;
     return;
   }
   if (cycleCache.cycle === undefined) {
@@ -145,7 +170,10 @@ async function updateCycleHint() {
 
 function resetDraft() {
   qa('#schedule')[0]?.remove(); // altes Formular nicht beim nächsten Zeichnen wieder einlesen
-  draft = { id: null, name: '', interval: 60, offset: 0, vehicles: [], hourFrom: 0, hourTo: 24, days: ALL_DAYS };
+  draft = {
+    id: null, name: '', interval: 60, offset: 0, vehicles: [], hourFrom: 0, hourTo: 24, days: ALL_DAYS,
+    parts: 1, rowParts: [], vehicleParts: {},
+  };
   draftRoutes = [];
 }
 // Spielzeit: Stand vom Server plus seither vergangene Zeit × Spielgeschwindigkeit
@@ -1285,7 +1313,8 @@ function scheduleDialogHTML(): string {
       const run = runOf(v.id);
       const where = run ? `unterwegs nach ${esc(run.end_name)}` : `steht in ${esc(v.location_name ?? '?')}`;
       const next = routeName(s.routes[sv.next_index] ?? s.routes[0]);
-      return `<li><b>${esc(v.name)}</b><br><span class="muted">${where} · als Nächstes „${esc(next)}“</span></li>`;
+      const part = s.parts ? `<span class="badge">${partName(sv.part)}</span> ` : '';
+      return `<li>${part}<b>${esc(v.name)}</b><br><span class="muted">${where} · als Nächstes „${esc(next)}“</span></li>`;
     })
     .join('');
   return `${dialogHead(esc(s.name), `alle ${hoursMinutes(s.interval_min)}${s.offset_min ? `, Versatz ${hoursMinutes(s.offset_min)}` : ''}${operatingText(s.hour_from, s.hour_to, s.days)}`)}
@@ -1298,7 +1327,12 @@ function scheduleDialogHTML(): string {
     </div>
     ${scheduleFinanceHTML(s)}
     <h2>Zugläufe</h2>
-    <ol class="draft">${s.routes.map((id) => `<li>${esc(routeName(id))}</li>`).join('')}</ol>
+    <ol class="draft">${s.routes
+      .map((id, i) => {
+        const ps = s.parts?.[i];
+        return `<li>${esc(routeName(id))}${ps ? ` <span class="muted">${ps.map(partLetter).join(' + ')}${couplingBadge(s.parts!, i)}</span>` : ''}</li>`;
+      })
+      .join('')}</ol>
     <p class="muted">… und dann wieder von vorn.</p>
     <h2>Züge</h2>
     <ul class="sched-trains">${trains}</ul>
@@ -1316,8 +1350,12 @@ function scheduleFormHTML(s?: api.Schedule): string {
   const first = saved.find((r) => r.id === draftRoutes[0]);
   const prev = saved.find((r) => r.id === draftRoutes[draftRoutes.length - 1]);
   const closes = (r: api.SavedRoute) => !!first && r.end_place === first.start_place;
+  // Flügelzug: Ein Teil kann an jedem Ort weiterfahren, an dem eine der Zeilen endet
+  const ends = new Set(draftRoutes.map((id) => saved.find((r) => r.id === id)?.end_place));
   const choices = prev
-    ? usable.filter((r) => r.start_place === prev.end_place).sort((a, b) => Number(closes(b)) - Number(closes(a)))
+    ? usable
+        .filter((r) => (fluegel() ? ends.has(r.start_place) : r.start_place === prev.end_place))
+        .sort((a, b) => Number(closes(b)) - Number(closes(a)))
     : usable;
   const routeSelect = choices.length
     ? `<select data-draft-route>${choices.map((r) => `<option value="${r.id}">${closes(r) ? '↩ ' : ''}${esc(r.name)}</option>`).join('')}</select>
@@ -1328,9 +1366,21 @@ function scheduleFormHTML(s?: api.Schedule): string {
   const free = m.vehicles.filter((v) => !v.schedule || own.has(v.id));
   const isEdit = !!s;
   const atLimit = (schedules?.length ?? 0) >= scheduleLimit(m.progress.passengers);
-  const draftList = draftRoutes.length
-    ? `<ol class="draft">${draftRoutes.map((id, i) => `<li>${esc(routeName(id))} <button class="icon" data-draft-remove="${i}" title="entfernen">✕</button></li>`).join('')}</ol>`
-    : '<p class="muted">Noch kein Zuglauf gewählt.</p>';
+  const draftList = !draftRoutes.length
+    ? '<p class="muted">Noch kein Zuglauf gewählt.</p>'
+    : fluegel()
+      ? fluegelMatrixHTML(routeName)
+      : `<ol class="draft">${draftRoutes.map((id, i) => `<li>${esc(routeName(id))} <button class="icon" data-draft-remove="${i}" title="entfernen">✕</button></li>`).join('')}</ol>`;
+  const partsControl = !unlocked('fluegel')
+    ? ''
+    : fluegel()
+      ? `<div class="row">${draft.parts < MAX_PARTS ? `<button type="button" data-draft-parts="${draft.parts + 1}">+ Zugteil</button>` : ''}
+          <button type="button" data-draft-parts="1">Kein Flügelzug</button></div>`
+      : `<div class="row"><button type="button" data-draft-parts="2" title="Zugteile: gemeinsam losfahren, flügeln, stehen lassen, vereinigen">Als Flügelzug (Zugteile)</button></div>`;
+  const partSelect = (v: Vehicle) =>
+    fluegel()
+      ? ` <select name="vpart_${v.id}" title="Zugteil">${Array.from({ length: draft.parts }, (_, j) => `<option value="${j}" ${(draft.vehicleParts[v.id] ?? 0) === j ? 'selected' : ''}>${partName(j)}</option>`).join('')}</select>`
+      : '';
   return `
     <p class="muted">${isEdit ? 'Änderungen gelten ab der nächsten Taktabfahrt. Züge mitten im Umlauf fahren mit dem Zuglauf weiter, der an ihrem Standort beginnt.' : 'Zugläufe in Fahrtreihenfolge anhängen, bis der Umlauf wieder am Start ankommt (z. B. Hin- und Rückfahrt). Mehrere Züge fahren reihum; Gebühren werden bei jeder Abfahrt bezahlt.'}</p>
     <form id="schedule">
@@ -1339,7 +1389,12 @@ function scheduleFormHTML(s?: api.Schedule): string {
         ${routeSelect}
       </div>
       ${draftList}
-      ${prev ? '<p class="muted">Zur Auswahl stehen nur Zugläufe, die dort beginnen, wo der letzte endet; ↩ führt zurück zum Start des Umlaufs.</p>' : ''}
+      ${partsControl}
+      ${prev && !fluegel() ? '<p class="muted">Zur Auswahl stehen nur Zugläufe, die dort beginnen, wo der letzte endet; ↩ führt zurück zum Start des Umlaufs.</p>' : ''}
+      ${fluegel() ? `<p class="muted">Häkchen: Dieser Zugteil fährt den Zuglauf. Alle fahren die erste Zeile gemeinsam (Taktabfahrt).
+        Trennen sich die Teile, wird geflügelt (${SPLIT_MIN} min), kommen sie aus verschiedenen Zeilen zusammen, vereinigt (${JOIN_MIN} min);
+        ein Teil ohne Häkchen wartet, wo er steht. Jeder Teil braucht eigene Züge (unten zuordnen) und muss zum Start zurückkehren.
+        Ist ein Teil beim Vereinigen mehr als 10 min zu spät, fährt der andere allein.</p>` : ''}
       <div class="row">
         <label>Takt alle <input name="interval_h" type="number" min="0" max="24" value="${Math.floor(draft.interval / 60)}" style="width:3.5em"> h
           <input name="interval_m" type="number" min="0" max="59" value="${draft.interval % 60}" style="width:3.5em"> min</label>
@@ -1350,12 +1405,39 @@ function scheduleFormHTML(s?: api.Schedule): string {
       <p class="muted">Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h (Spielzeit).</p>
       ${operatingFormHTML()}
       <div data-cycle-hint></div>
-      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span></label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
+      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${partSelect(v)}</label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
       <div class="row">
         <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? 'Änderungen speichern' : 'Umlauf anlegen'}</button>
         <button type="button" data-sched-cancel>Abbrechen</button>
       </div>
     </form>`;
+}
+
+/** Hinweis „flügeln“ bzw. „vereinigen“ vor Zeile i. */
+function couplingBadge(rows: number[][], i: number): string {
+  const c = coupling(rows, i);
+  return c === 'split' ? ` · flügeln (${SPLIT_MIN} min)` : c === 'join' ? ` · vereinigen (${JOIN_MIN} min)` : '';
+}
+
+/** Flügelzug im Formular: Zeilen = Zugläufe, Spalten = Zugteile. */
+function fluegelMatrixHTML(routeName: (id: number) => string): string {
+  const n = draft.parts;
+  const head = Array.from(
+    { length: n },
+    (_, j) => `<th>${partLetter(j)}${n > 2 ? ` <button type="button" class="icon" data-draft-part-remove="${j}" title="${partName(j)} entfernen">✕</button>` : ''}</th>`,
+  ).join('');
+  const rows = draftRoutes
+    .map((id, i) => {
+      const cells = Array.from(
+        { length: n },
+        (_, j) => `<td><input type="checkbox" data-draft-toggle="${i}:${j}" ${draft.rowParts[i]?.includes(j) ? 'checked' : ''} ${i === 0 ? 'disabled title="Taktabfahrt: alle Teile"' : ''}></td>`,
+      ).join('');
+      const note = couplingBadge(draft.rowParts, i);
+      return `<tr><td>${i + 1}. ${esc(routeName(id))}${note ? `<br><span class="muted">${note.replace(/^ · /, '')}</span>` : ''}</td>${cells}
+        <td><button type="button" class="icon" data-draft-remove="${i}" title="entfernen">✕</button></td></tr>`;
+    })
+    .join('');
+  return `<table class="fl-matrix"><tr><th>Zuglauf</th>${head}<th></th></tr>${rows}</table>`;
 }
 
 function tabHTML(): string {
@@ -2349,11 +2431,39 @@ function registerActions() {
     readDraftForm();
     const id = Number(qa<HTMLSelectElement>('[data-draft-route]')[0]?.value);
     if (id) draftRoutes.push(id);
+    if (fluegel()) draft.rowParts = normalizeRows(draft.rowParts, draftRoutes.length, draft.parts);
     render();
   });
   on('[data-draft-remove]', (el) => {
     readDraftForm();
-    draftRoutes.splice(Number(el.dataset.draftRemove), 1);
+    const i = Number(el.dataset.draftRemove);
+    draftRoutes.splice(i, 1);
+    if (fluegel()) {
+      draft.rowParts.splice(i, 1);
+      draft.rowParts = normalizeRows(draft.rowParts, draftRoutes.length, draft.parts);
+    }
+    render();
+  });
+  on('[data-draft-parts]', (el) => {
+    readDraftForm();
+    draft.parts = Number(el.dataset.draftParts);
+    draft.rowParts = fluegel() ? normalizeRows(draft.rowParts, draftRoutes.length, draft.parts) : [];
+    render();
+  });
+  on('[data-draft-part-remove]', (el) => {
+    readDraftForm();
+    const j = Number(el.dataset.draftPartRemove);
+    draft.rowParts = normalizeRows(removePart(draft.rowParts, j), draftRoutes.length, draft.parts - 1);
+    for (const [id, p] of Object.entries(draft.vehicleParts)) {
+      draft.vehicleParts[Number(id)] = p === j ? 0 : p > j ? p - 1 : p;
+    }
+    draft.parts--;
+    render();
+  });
+  onEvent('change', '[data-draft-toggle]', (el) => {
+    readDraftForm();
+    const [i, j] = el.dataset.draftToggle!.split(':').map(Number);
+    draft.rowParts = togglePart(draft.rowParts, i, j);
     render();
   });
   on('[data-sched-edit]', (el) => {
@@ -2368,6 +2478,9 @@ function registerActions() {
       hourFrom: s.hour_from,
       hourTo: s.hour_to,
       days: s.days,
+      parts: s.parts ? Math.max(2, ...s.parts.flat().map((j) => j + 1)) : 1,
+      rowParts: s.parts ? s.parts.map((row) => [...row]) : [],
+      vehicleParts: Object.fromEntries(s.vehicles.map((v) => [v.vehicle_id, v.part ?? 0])),
     };
     draftRoutes = [...s.routes];
     schedView = s.id;
@@ -2432,6 +2545,7 @@ function registerActions() {
       hour_from: draft.hourFrom,
       hour_to: draft.hourTo,
       days: draft.days,
+      ...(fluegel() ? { parts: draft.rowParts, vehicle_parts: draftVehicleParts() } : {}),
     };
     const id = draft.id;
     void act(

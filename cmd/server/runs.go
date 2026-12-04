@@ -276,7 +276,8 @@ func compositionOf(v *store.Vehicle) []string {
 // coupledTrain bildet den Zug einer Fahrt: das führende Fahrzeug und – beim Flügelzug – die
 // angekuppelten eigenen Züge, die am selben Ort bereitstehen. Die Reihenfolge im Zug spielt keine
 // Rolle; jeder Zugteil bleibt ein eigenes Fahrzeug und steht nach der Fahrt wieder für sich da.
-func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *store.Player, lead *store.Vehicle, attach []int) (game.Train, []*store.Vehicle, error) {
+// inSchedule: Der Umlauf schickt die Teile selbst los (sie dürfen dann im Umlauf fahren).
+func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *store.Player, lead *store.Vehicle, attach []int, inSchedule bool) (game.Train, []*store.Vehicle, error) {
 	if len(attach) == 0 {
 		t, err := trainOf(lead)
 		if err != nil {
@@ -310,7 +311,7 @@ func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *st
 			return game.Train{}, nil, userErr("%s steht in %s, nicht in %s – nur Züge am selben Ort lassen sich kuppeln",
 				v.Name, v.LocationName, lead.LocationName)
 		}
-		if sid, name, _ := store.ScheduleOf(ctx, db, v.ID); sid != 0 {
+		if sid, name, _ := store.ScheduleOf(ctx, db, v.ID); sid != 0 && !inSchedule {
 			return game.Train{}, nil, userErr("%s fährt im Umlauf „%s“ – erst dort herausnehmen", v.Name, name)
 		}
 		if v.Gauge != lead.Gauge {
@@ -366,7 +367,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		if err := vehicleReady(v); err != nil {
 			return err
 		}
-		train, parts, err := coupledTrain(ctx, tx, g, p, v, attach)
+		train, parts, err := coupledTrain(ctx, tx, g, p, v, attach, fixed != nil || res != nil)
 		if err != nil {
 			return err
 		}

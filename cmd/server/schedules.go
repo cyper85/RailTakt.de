@@ -135,9 +135,12 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			IntervalMin int    `json:"interval_min"`
 			OffsetMin   int    `json:"offset_min"`
 			Vehicles    []int  `json:"vehicles"`
-			HourFrom    *int   `json:"hour_from"`
-			HourTo      *int   `json:"hour_to"`
-			Days        *int   `json:"days"`
+			// Flügelzug: Zugteile je Zeile und Zugteil je Fahrzeug (gleiche Reihenfolge wie vehicles)
+			Parts        [][]int `json:"parts"`
+			VehicleParts []int   `json:"vehicle_parts"`
+			HourFrom     *int    `json:"hour_from"`
+			HourTo       *int    `json:"hour_to"`
+			Days         *int    `json:"days"`
 		}
 		if !decode(w, r, &req) {
 			return
@@ -148,7 +151,8 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			return
 		}
 		s := &store.Schedule{ID: id, PlayerID: p.ID, Name: strings.TrimSpace(req.Name), Routes: req.Routes,
-			IntervalMin: req.IntervalMin, OffsetMin: req.OffsetMin, Active: true, HourFrom: 0, HourTo: 24, Days: game.AllDays}
+			IntervalMin: req.IntervalMin, OffsetMin: req.OffsetMin, Active: true, HourFrom: 0, HourTo: 24, Days: game.AllDays,
+			Parts: req.Parts}
 		if req.HourFrom != nil && req.HourTo != nil {
 			s.HourFrom, s.HourTo = *req.HourFrom, *req.HourTo
 		}
@@ -192,8 +196,14 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			if s.Name == "" {
 				return userErr("Name fehlt")
 			}
-			if err := checkCycle(g, routes, req.Routes); err != nil {
+			if s.Fluegel() && !prog.Has(game.UnlockFluegel) {
+				return userErr("Flügelzüge brauchen die Freischaltung „Flügelzug“")
+			}
+			if err := checkParts(g, routes, s); err != nil {
 				return err
+			}
+			if s.Fluegel() && len(req.VehicleParts) != len(req.Vehicles) {
+				return userErr("Zugteil je Zug fehlt")
 			}
 			old := scheduleByID(r.Context(), tx, p.ID, id, req.Routes)
 			if len(req.Vehicles) == 0 {
@@ -217,7 +227,14 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 					return userErr("Alle Züge eines Umlaufs müssen dieselbe Verkehrsart haben")
 				}
 				mode = train.Mode()
-				s.Vehicles = append(s.Vehicles, store.ScheduleVehicle{VehicleID: vid})
+				sv := store.ScheduleVehicle{VehicleID: vid}
+				if s.Fluegel() {
+					sv.Part = req.VehicleParts[len(s.Vehicles)]
+					if sv.Part < 0 || sv.Part >= s.NumParts() {
+						return userErr("%s: ungültiger Zugteil", v.Name)
+					}
+				}
+				s.Vehicles = append(s.Vehicles, sv)
 				trains = append(trains, train)
 			}
 			b := intervalBounds[mode]
@@ -225,11 +242,13 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 				return userErr("Takt %s – erlaubt sind %s bis %s", hoursMinutes(s.IntervalMin), hoursMinutes(b[0]), hoursMinutes(b[1]))
 			}
 			// Genug Züge für den Takt? Ein Zug ist erst nach einem ganzen Umlauf wieder am Start.
-			cycle, err := cycleMinutes(g, routes, req.Routes, trains, old)
-			if err != nil {
+			if s.Fluegel() {
+				if err := checkFluegelVehicles(g, routes, s, old, trains); err != nil {
+					return err
+				}
+			} else if cycle, err := cycleMinutes(g, routes, req.Routes, trains, old); err != nil {
 				return err
-			}
-			if need := neededVehicles(cycle, s.IntervalMin); len(trains) < need {
+			} else if need := neededVehicles(cycle, s.IntervalMin); len(trains) < need {
 				return userErr("Ein Umlauf dauert etwa %.0f min – für einen %d-min-Takt braucht es mindestens %d Züge (ausgewählt: %d)",
 					cycle, s.IntervalMin, need, len(trains))
 			}
@@ -265,9 +284,11 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 	// Umlaufzeit für das Formular (Hinweis, wie viele Züge der Takt braucht)
 	mux.HandleFunc("POST /api/schedules/check", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req struct {
-			Routes   []int `json:"routes"`
-			Vehicles []int `json:"vehicles"`
-			ID       int   `json:"id"` // beim Bearbeiten: Wartezeiten des Umlaufs mitrechnen
+			Routes       []int   `json:"routes"`
+			Vehicles     []int   `json:"vehicles"`
+			ID           int     `json:"id"` // beim Bearbeiten: Wartezeiten des Umlaufs mitrechnen
+			Parts        [][]int `json:"parts"`
+			VehicleParts []int   `json:"vehicle_parts"`
 		}
 		if !decode(w, r, &req) {
 			return
@@ -289,6 +310,35 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			}
 		}
 		out := map[string]any{}
+		if len(req.Parts) > 0 {
+			// Flügelzug: Umlaufzeit je Zugteil
+			s := &store.Schedule{Routes: req.Routes, Parts: req.Parts}
+			if old != nil {
+				s.Holds = old.Holds
+			}
+			byPart := make([][]game.Train, s.NumParts())
+			for k, vid := range req.Vehicles {
+				v, err := ownVehicle(r.Context(), pool, p.ID, vid)
+				if err != nil || k >= len(req.VehicleParts) || req.VehicleParts[k] < 0 || req.VehicleParts[k] >= len(byPart) {
+					continue
+				}
+				if t, err := trainOf(v); err == nil {
+					byPart[req.VehicleParts[k]] = append(byPart[req.VehicleParts[k]], t)
+				}
+			}
+			cycles, err := fluegelCycles(g, routes, s, byPart)
+			if err != nil {
+				out["error"] = err.Error()
+			} else {
+				mins := make([]float64, len(cycles))
+				for j, c := range cycles {
+					mins[j] = math.Round(c / 60)
+				}
+				out["parts_cycle_min"] = mins
+			}
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
 		if len(trains) > 0 && len(req.Routes) > 0 {
 			cycle, err := cycleMinutes(g, routes, req.Routes, trains, old)
 			if err != nil {
@@ -373,6 +423,47 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
+}
+
+// fluegelCycles: Umlaufzeit je Zugteil (Spielsekunden) eines Flügelzugs.
+func fluegelCycles(g *network.Graph, routes []*store.RouteRecord, s *store.Schedule, byPart [][]game.Train) ([]float64, error) {
+	if err := checkParts(g, routes, s); err != nil {
+		return nil, err
+	}
+	byID := byRouteID(routes)
+	recs := make([]*store.RouteRecord, len(s.Routes))
+	for i, id := range s.Routes {
+		recs[i] = byID[id]
+	}
+	items, err := planFluegel(g, recs, s, byPart)
+	if err != nil {
+		return nil, err
+	}
+	return partCycles(s, items), nil
+}
+
+// checkFluegelVehicles: Jeder Zugteil braucht genug Züge für den Takt.
+func checkFluegelVehicles(g *network.Graph, routes []*store.RouteRecord, s, old *store.Schedule, trains []game.Train) error {
+	byPart := make([][]game.Train, s.NumParts())
+	for k, sv := range s.Vehicles {
+		byPart[sv.Part] = append(byPart[sv.Part], trains[k])
+	}
+	c := *s
+	if old != nil {
+		c.Holds = old.Holds
+	}
+	cycles, err := fluegelCycles(g, routes, &c, byPart)
+	if err != nil {
+		return err
+	}
+	for j, cyc := range cycles {
+		min := cyc / 60
+		if need := neededVehicles(min, s.IntervalMin); len(byPart[j]) < need {
+			return userErr("%s ist etwa %.0f min unterwegs – für einen %d-min-Takt braucht er mindestens %d Züge (ausgewählt: %d)",
+				partName(j), min, s.IntervalMin, need, len(byPart[j]))
+		}
+	}
+	return nil
 }
 
 // checkCycle: Die Zugläufe müssen aneinander anschließen und zum Start zurückführen.
@@ -490,6 +581,12 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		vByID := map[int]*store.Vehicle{}
 		for _, v := range vehicles {
 			vByID[v.ID] = v
+		}
+		if s.Fluegel() {
+			if err := e.runFluegel(ctx, g, p, s, items, resOf[s.ID], vByID, nowGame); err != nil {
+				return err
+			}
+			continue
 		}
 		ready := func(v *store.Vehicle) bool {
 			return v != nil && v.Location != nil && !v.Broken && (v.RepairUntil == nil || v.RepairUntil.Before(time.Now()))

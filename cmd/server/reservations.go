@@ -225,8 +225,7 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 			return nil
 		}
 		interval := float64(s.IntervalMin) * 60
-		last := chain[len(chain)-1]
-		cycle := last.off + last.prof.Duration
+		cycle := chainEnd(chain)
 		offset := float64(s.OffsetMin) * 60
 	slots:
 		for slot := int64(math.Floor((now - cycle - offset) / interval)); float64(slot)*interval+offset <= now+reserveAhead; slot++ {
@@ -313,17 +312,18 @@ type slotPlan struct {
 func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game.Occupation,
 	existing map[int]existingRes) (plans []slotPlan, failed int, err error) {
 	booked = slices.Clone(booked)
-	prevEnd := -1.0 // reserviertes Ende des vorigen Zuglaufs dieser Taktfahrt
+	ends := map[int]float64{} // reserviertes Ende der Zuglaufs dieser Taktfahrt
 	for i, it := range chain {
 		dep := t + it.off
-		if prevEnd >= 0 { // der vorige Zuglauf musste warten – der Übergang bleibt gleich lang
-			prev := chain[i-1]
-			dep = math.Max(dep, prevEnd+it.off-(prev.off+prev.prof.Duration))
+		for _, p := range chainPreds(chain, i) { // musste der vorige Zuglauf warten – der Übergang bleibt gleich lang
+			if end, ok := ends[p]; ok {
+				prev := chain[p]
+				dep = math.Max(dep, end+it.off-(prev.off+prev.prof.Duration))
+			}
 		}
-		prevEnd = -1
 		if ex, ok := existing[i]; ok {
 			if !ex.expired {
-				prevEnd = ex.end
+				ends[i] = ex.end
 			}
 			continue
 		}
@@ -342,7 +342,7 @@ func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game
 		}
 		plans = append(plans, slotPlan{idx: i, dep: dep, booking: b, train: tr})
 		booked = append(booked, game.Occupy(g, it.route, b.Profile, it.length, dep+b.Delay, tr.Mode() == game.ModeTram, 0)...)
-		prevEnd = dep + b.Delay + b.Profile.Duration
+		ends[i] = dep + b.Delay + b.Profile.Duration
 	}
 	return plans, 0, nil
 }

@@ -31,11 +31,11 @@ var planCache = struct {
 
 // planKey: Ändert sich etwas davon, wird neu gerechnet (Fahrzeugumbauten: invalidatePlans).
 func planKey(g *network.Graph, s *store.Schedule) string {
-	ids := make([]int, len(s.Vehicles))
+	ids := make([][2]int, len(s.Vehicles))
 	for i, v := range s.Vehicles {
-		ids[i] = v.VehicleID
+		ids[i] = [2]int{v.VehicleID, v.Part}
 	}
-	return fmt.Sprint(g.Version, s.Routes, s.Holds, ids)
+	return fmt.Sprint(g.Version, s.Routes, s.Holds, ids, s.Parts)
 }
 
 // invalidatePlans verwirft gespeicherte Umlaufpläne (id 0 = alle).
@@ -89,12 +89,22 @@ func computeUmlaufPlan(ctx context.Context, pool *pgxpool.Pool, cache *graphCach
 		}
 	}
 	var trains []game.Train
+	byPart := make([][]game.Train, s.NumParts())
 	for _, sv := range s.Vehicles {
 		if v, err := store.GetVehicle(ctx, pool, sv.VehicleID); err == nil {
 			if t, err := trainOf(v); err == nil {
 				trains = append(trains, t)
+				if sv.Part < len(byPart) {
+					byPart[sv.Part] = append(byPart[sv.Part], t)
+				}
 			}
 		}
+	}
+	if s.Fluegel() {
+		if err := validateParts(s); err != nil {
+			return nil, err
+		}
+		return planFluegel(g, recs, s, byPart)
 	}
 	return planForTrains(g, recs, s, trains)
 }
@@ -144,6 +154,13 @@ func planForTrains(g *network.Graph, recs []*store.RouteRecord, s *store.Schedul
 //   - am Start: das Gleis, auf dem der vorige Zuglauf ankommt.
 func chooseTracks(g *network.Graph, recs []*store.RouteRecord, t game.Train) []*store.RouteRecord {
 	n := len(recs)
+	return chooseTracksAlong(g, recs, t, func(i int) int { return (i - 1 + n) % n }, func(i int) int { return (i + 1) % n })
+}
+
+// chooseTracksAlong: wie chooseTracks, Vorgänger und Nachfolger einer Zeile vorgegeben (Flügelzug: entlang
+// der Zeilen eines Zugteils).
+func chooseTracksAlong(g *network.Graph, recs []*store.RouteRecord, t game.Train, prevOf, nextOf func(int) int) []*store.RouteRecord {
+	n := len(recs)
 	out := make([]*store.RouteRecord, n)
 	for i, rec := range recs {
 		c := *rec
@@ -162,7 +179,7 @@ func chooseTracks(g *network.Graph, recs []*store.RouteRecord, t game.Train) []*
 			continue
 		}
 		var preferEnd int64
-		if next := recs[(i+1)%n].Route; len(next.Steps) > 0 && !slices.Contains(next.AnyTrack, 0) {
+		if next := recs[nextOf(i)].Route; len(next.Steps) > 0 && !slices.Contains(next.AnyTrack, 0) {
 			preferEnd = g.NodeAt(next, 0)
 		}
 		last := r.Halts[len(r.Halts)-1]
@@ -195,7 +212,7 @@ func chooseTracks(g *network.Graph, recs []*store.RouteRecord, t game.Train) []*
 		if !slices.Contains(r.AnyTrack, 0) {
 			continue
 		}
-		prev := out[(i-1+n)%n].Route
+		prev := out[prevOf(i)].Route
 		if len(prev.Halts) == 0 {
 			continue
 		}

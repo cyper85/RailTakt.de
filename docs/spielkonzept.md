@@ -479,9 +479,29 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     Technik: `game.run.attached` (weitere Fahrzeuge), `composition` (Zugbildung der Fahrt) und
     `breakdown_vehicle`. `POST /api/runs {attach}`, `GET /api/vehicles/{id}/quotes?attach=…`. Die
     Ausrichtung (geschoben/umgedreht) merkt sich nur der führende Teil.
-  - ⏳ **Stufe 2, Umlauf-Editor:** Spalten je Zugteil × Zeilen je Zuglauf mit Häkchen. Daraus folgen
-    Flügeln (3 min), Vereinigen (7 min) und Dauerhalt (Teil bleibt stehen). Mehrfaches Flügeln ist möglich.
-    Jeder Teil hat einen eigenen Fahrzeugpool und Umlauf im Takt.
+  - ✅ **Stufe 2, Umlauf mit Zugteilen** (`cmd/server/fluegel.go`, `frontend/src/fluegel.ts`, Freischaltung
+    „Flügelzug“ 30.000 €): Spalten je Zugteil (A–D) × Zeilen je Zuglauf mit Häkchen (`schedule.parts`,
+    `schedule_vehicle.part`). Regeln: Alle Teile fahren die erste Zeile (Taktabfahrt); die Zeilen jedes Teils
+    schließen aneinander an und führen zum Start zurück (je Teil `checkCycle`); jeder Teil hat einen eigenen
+    Pool und braucht genug Züge für seine eigene Umlaufzeit. Daraus folgen:
+    - **Flügeln** (3 min): Die Teile einer Zeile fahren danach verschiedene Zeilen, parallel.
+    - **Vereinigen** (7 min): Teile aus verschiedenen Zeilen fahren gemeinsam weiter.
+    - **Dauerhalt:** Ein Teil ohne Häkchen wartet, wo er steht. Mehrfaches Flügeln ist möglich.
+
+    Der Umlaufplan rechnet je Zeile mit dem gekuppelten Zug aus den Teilen (je Teil der Zug mit der längsten
+    Runde, Belegung mit der Summe der größten Längen). Eine Zeile fährt ab, wenn alle ihre Teile
+    angekommen sind und gewendet, geflügelt bzw. vereinigt haben; das ist ein Abhängigkeitsgraph statt
+    einer Kette. Takttrassen verschieben sich mit dem späteren Vorgänger.
+
+    Im Betrieb werden die Teile je Zeile und Taktfahrt gesammelt. Fehlt einer, wartet der pünktliche bis
+    höchstens **10 min** nach der geplanten Abfahrt und fährt dann allein; der verspätete folgt allein.
+    Fehlt bei der Taktabfahrt ein Teil, fahren die anderen ohne ihn. Die Ausrichtung („geschoben“) bleibt
+    beim Flügelzug außen vor: Zugteile sind in der Regel Triebwagen.
+
+    Getestet mit einem Testspieler auf RB 23/46 Erfurt–Arnstadt–Saalfeld/Ilmenau: gekuppelte
+    Taktabfahrt, Flügeln in Arnstadt, Warten auf den späteren Teil, Vereinigen, Allein-Weiterfahrt nach
+    10 min. Beide Teile müssen in Arnstadt das Abfahrtsgleis erreichen (sonst meldet die Prüfung die
+    fehlende Verbindung; „Gleis egal“ hilft).
   - ⏳ **Stufe 3:** Takt und Bildfahrplan je Zugteil.
   - ⏳ **Stufe 4:** durchgehende Fahrgäste (bleiben beim Flügeln im richtigen Teil).
   - Kurswagen (Zugteil ohne Antrieb) sind im Datenmodell mitgedacht, aber noch nicht gebaut.

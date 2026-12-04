@@ -423,7 +423,8 @@ export interface Schedule {
   hour_from: number;
   hour_to: number;
   days: number;
-  vehicles: { vehicle_id: number; next_index: number }[];
+  parts?: number[][]; // Flügelzug: je Zeile die Zugteile (fehlt = gewöhnlicher Umlauf)
+  vehicles: { vehicle_id: number; next_index: number; part: number }[];
   log: { at: string; text: string; ok: boolean }[];
   next: number; // nächste Taktabfahrt (Spielsekunden), -1 = keine
   /** Einnahmen und Ausgaben der letzten 24 Spielstunden (Cent; Ausgaben positiv) */
@@ -439,6 +440,8 @@ export interface ScheduleRequest {
   hour_from: number;
   hour_to: number;
   days: number;
+  parts?: number[][]; // Flügelzug
+  vehicle_parts?: number[]; // Zugteil je Zug (Reihenfolge wie vehicles)
 }
 export const createSchedule = (s: ScheduleRequest) =>
   post<Schedule>('/api/schedules', s);
@@ -532,8 +535,14 @@ export const setScheduleOffset = (id: number, offsetMin: number) =>
 export const setHold = (id: number, h: HoldRef) =>
   request<void>(`/api/schedules/${id}/holds`, { method: 'PUT', body: JSON.stringify(h) });
 
-export const checkSchedule = (routes: number[], vehicles: number[], id?: number) =>
-  post<{ cycle_min?: number; error?: string }>('/api/schedules/check', { routes, vehicles, id });
+export const checkSchedule = (routes: number[], vehicles: number[], id?: number, parts?: number[][], vehicleParts?: number[]) =>
+  post<{ cycle_min?: number; parts_cycle_min?: number[]; error?: string }>('/api/schedules/check', {
+    routes,
+    vehicles,
+    id,
+    parts,
+    vehicle_parts: vehicleParts,
+  });
 
 // ── Nutzerkonto ──────────────────────────────────────────────────────────────
 

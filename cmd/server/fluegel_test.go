@@ -1,0 +1,138 @@
+package main
+
+import (
+	"math"
+	"testing"
+
+	"trainsimulator/internal/game"
+	"trainsimulator/internal/network"
+	"trainsimulator/internal/store"
+)
+
+// Flügelzug im Testnetz: Beide Teile fahren Westdorf → Mitte, Teil A fährt weiter nach Ostdorf und
+// zurück, Teil B wartet in Mitte (Dauerhalt); vereinigt fahren beide nach Westdorf.
+var (
+	routeWM = network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}, Halts: []int{0, 2}}
+	routeMO = network.Route{Steps: []network.Step{{Path: 3, Dir: 1}, {Path: 6, Dir: 1}}, Halts: []int{0, 2}}
+	routeOM = network.Route{Steps: []network.Step{{Path: 6, Dir: -1}, {Path: 3, Dir: -1}}, Halts: []int{0, 2}}
+	routeMW = network.Route{Steps: []network.Step{{Path: 2, Dir: -1}, {Path: 1, Dir: -1}}, Halts: []int{0, 2}}
+)
+
+func fluegelSchedule() (*store.Schedule, []*store.RouteRecord) {
+	recs := []*store.RouteRecord{record(1, "West-Mitte", routeWM), record(2, "Mitte-Ost", routeMO),
+		record(3, "Ost-Mitte", routeOM), record(4, "Mitte-West", routeMW)}
+	return &store.Schedule{Routes: []int{1, 2, 3, 4}, Parts: [][]int{{0, 1}, {0}, {0}, {0, 1}}}, recs
+}
+
+func TestFluegelRows(t *testing.T) {
+	s, _ := fluegelSchedule()
+	if err := validateParts(s); err != nil {
+		t.Fatal(err)
+	}
+	if got := partRows(s, 1); len(got) != 2 || got[0] != 0 || got[1] != 3 {
+		t.Errorf("Zeilen von Teil B: %v", got)
+	}
+	if p := prevRow(s, 1, 3); p != 0 {
+		t.Errorf("Teil B vor Zeile 4: Zeile %d, erwartet 1", p+1)
+	}
+	if p := prevRow(s, 0, 0); p != 3 {
+		t.Errorf("Teil A vor der Taktabfahrt: Zeile %d, erwartet 4", p+1)
+	}
+	if n := nextRow(s, 1, 0); n != 3 {
+		t.Errorf("Teil B nach Zeile 1: Zeile %d, erwartet 4", n+1)
+	}
+	if n := nextRow(s, 0, 3); n != 0 {
+		t.Errorf("Teil A nach der letzten Zeile: Zeile %d, erwartet 1", n+1)
+	}
+	if c := couplingTime(s, 1); c != splitSeconds {
+		t.Errorf("Flügeln vor Zeile 2: %.0f s", c)
+	}
+	if c := couplingTime(s, 2); c != 0 {
+		t.Errorf("Zeile 3 ohne Flügeln: %.0f s", c)
+	}
+	if c := couplingTime(s, 3); c != joinSeconds {
+		t.Errorf("Vereinigen vor Zeile 4: %.0f s", c)
+	}
+
+	for _, bad := range [][][]int{
+		{{0}, {0, 1}, {0}, {0, 1}},    // Teil B fährt die Taktabfahrt nicht
+		{{0, 1}, {}, {0}, {0, 1}},     // Zeile ohne Teil
+		{{0, 1}, {0, 0}, {0}, {0, 1}}, // Teil doppelt
+		{{0}, {0}, {0}, {0}},          // nur ein Teil
+		{{0, 1}, {0}, {0}},            // Zeile fehlt
+	} {
+		if err := validateParts(&store.Schedule{Routes: s.Routes, Parts: bad}); err == nil {
+			t.Errorf("%v: kein Fehler", bad)
+		}
+	}
+}
+
+func TestPlanFluegel(t *testing.T) {
+	g := lineNet(true)
+	s, recs := fluegelSchedule()
+	if err := checkParts(g, recs, s); err != nil {
+		t.Fatal(err)
+	}
+	tr := rs1(t)
+	items, err := planFluegel(g, recs, s, [][]game.Train{{tr}, {tr}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := func(i int) float64 { return items[i].off + items[i].prof.Duration }
+	if n := len(items[0].train.Units); n != 2 {
+		t.Errorf("Taktabfahrt mit %d Fahrzeugen, erwartet 2 (gekuppelt)", n)
+	}
+	if n := len(items[1].train.Units); n != 1 {
+		t.Errorf("Teil A allein mit %d Fahrzeugen", n)
+	}
+	// Flügeln in Mitte: weiter in dieselbe Richtung, nur die 3 min
+	if want := end(0) + splitSeconds; math.Abs(items[1].off-want) > 0.5 {
+		t.Errorf("Abfahrt nach Ostdorf %.0f s, erwartet %.0f", items[1].off, want)
+	}
+	// Vereinigen: Teil A kommt später als Teil B (der in Mitte wartet) – dann noch 7 min
+	if items[3].off < end(2)+joinSeconds-0.5 {
+		t.Errorf("Abfahrt vereinigt %.0f s – vor Ankunft von Teil A (%.0f) + Vereinigen", items[3].off, end(2))
+	}
+	if items[3].wait[1] <= joinSeconds {
+		t.Errorf("Teil B muss in Mitte wenden: Mindestzeit %.0f s", items[3].wait[1])
+	}
+	if p := chainPreds(items, 3); len(p) != 2 {
+		t.Errorf("Vorgänger der vereinigten Fahrt: %v", p)
+	}
+	cyc := partCycles(s, items)
+	if math.Abs(cyc[0]-cyc[1]) > 0.5 || cyc[0] < end(3) {
+		t.Errorf("Umlaufzeiten je Teil %v, Ende %.0f", cyc, end(3))
+	}
+	if items[0].length != 2*tr.Length() {
+		t.Errorf("Belegung mit %.0f m, erwartet %.0f", items[0].length, 2*tr.Length())
+	}
+
+	// Reservierung: die vereinigte Fahrt wartet auf die spätere der beiden Ankünfte
+	ex := map[int]existingRes{0: {end: 1000 + end(0)}, 2: {end: 1000 + end(2) + 300}}
+	plans, _, err := planSlot(g, items, 1000, 0, nil, ex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range plans {
+		if p.idx == 3 {
+			found = true
+			if want := 1000 + items[3].off + 300; math.Abs(p.dep-want) > 0.5 {
+				t.Errorf("vereinigte Fahrt reserviert ab %.0f, erwartet %.0f (Teil A 5 min später)", p.dep, want)
+			}
+		}
+	}
+	if !found {
+		t.Error("vereinigte Fahrt nicht reserviert")
+	}
+}
+
+// Ein Teil, dessen Zeilen nicht aneinander anschließen, fällt auf.
+func TestCheckPartsGap(t *testing.T) {
+	g := lineNet(true)
+	_, recs := fluegelSchedule()
+	s := &store.Schedule{Routes: []int{1, 2, 3, 4}, Parts: [][]int{{0, 1}, {0, 1}, {0}, {0, 1}}} // B fehlt Ost → Mitte
+	if err := checkParts(g, recs, s); err == nil {
+		t.Error("Lücke in Teil B nicht erkannt")
+	}
+}

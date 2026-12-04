@@ -151,7 +151,7 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 				attach = append(attach, n)
 			}
 		}
-		train, _, err := coupledTrain(r.Context(), pool, g, p, v, attach)
+		train, _, err := coupledTrain(r.Context(), pool, g, p, v, attach, false)
 		if err != nil {
 			if len(attach) > 0 {
 				writeErr(w, err)

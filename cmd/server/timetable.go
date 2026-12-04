@@ -141,6 +141,11 @@ type chainItem struct {
 	push   bool // beginnt geschoben
 	train  game.Train
 	turn   float64 // Übergang zum nächsten Zuglauf (Wenden, Verbindungsfahrt; am Ende: Abstellung)
+	// Flügelzug (sonst nil): Zugteile dieser Zeile, je Teil die Mindestzeit nach seiner Ankunft (Wenden,
+	// Flügeln, Vereinigen) und die Zeilen, nach deren Ankunft diese abfährt.
+	parts []int
+	wait  map[int]float64
+	preds []int
 }
 
 // planChain rechnet einen Umlauf für einen Zug durch: Zugläufe (recs in Umlauf-Reihenfolge, Gleise
@@ -500,7 +505,7 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 			}
 			ownSched := sc.ID == sched.ID
 			interval := float64(sc.IntervalMin) * 60
-			cycle := chain[len(chain)-1].off + 1
+			cycle := chainEnd(chain) + 1
 			first := int64(math.Floor((from - cycle - float64(sc.OffsetMin)*60) / interval))
 			for slot := first; float64(slot)*interval+float64(sc.OffsetMin)*60 <= to; slot++ {
 				t := float64(slot)*interval + float64(sc.OffsetMin)*60

@@ -26,6 +26,7 @@ const (
 	UnlockScheduleDays  = "schedule_days"
 	UnlockTimetable     = "timetable"
 	UnlockTramTrain     = "tramtrain"
+	UnlockFluegel       = "fluegel"
 )
 
 var Unlocks = []Unlock{
@@ -49,6 +50,8 @@ var Unlocks = []Unlock{
 		Description: "Umläufe nur an bestimmten Wochentagen fahren lassen – z. B. nur werktags oder nur am Wochenende."},
 	{ID: UnlockTimetable, Name: "Bildfahrplan", Price: 20000 * 100, Requires: []string{UnlockSchedule},
 		Description: "Zeit-Weg-Diagramm je Umlauf: alle Züge auf der Strecke, Konflikte, zweigleisige Abschnitte; planmäßige Wartezeiten an Kreuzungshalten und Startminute per Ziehen."},
+	{ID: UnlockFluegel, Name: "Flügelzug", Price: 30000 * 100, Requires: []string{UnlockSchedule},
+		Description: "Umläufe mit Zugteilen: gemeinsam losfahren, unterwegs flügeln (3 min), Teile stehen lassen und wieder vereinigen (7 min) – wie RB 23/46 Erfurt–Arnstadt–Saalfeld/Ilmenau."},
 }
 
 // unitUnlock: Welche Freischaltung braucht ein Fahrzeug? (nicht aufgeführt = frei)

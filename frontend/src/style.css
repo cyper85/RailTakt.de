@@ -433,3 +433,8 @@ section.hint [data-hint-off] { margin-left: auto; font-size: 12px; }
 .coupling { margin: 6px 0; }
 .coupling summary { cursor: pointer; }
 .couple-row { display: flex; gap: 6px; align-items: baseline; margin: 3px 0; }
+/* Flügelzug im Umlauf-Formular: Zugläufe × Zugteile */
+.fl-matrix { border-collapse: collapse; margin: 6px 0; width: 100%; }
+.fl-matrix th, .fl-matrix td { padding: 3px 4px; border-bottom: 1px solid var(--line, #e3e3e3); text-align: center; vertical-align: top; }
+.fl-matrix td:first-child, .fl-matrix th:first-child { text-align: left; }
+.fl-matrix input[type=checkbox] { width: auto; margin: 0; }
