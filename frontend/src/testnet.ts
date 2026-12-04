@@ -36,16 +36,16 @@ export const NET: GraphJSON = {
     path(7, 6, 7, 1000),
     path(8, 2, 8, 200, 'siding'),
   ],
-  // [id, Gleis a, Ende a, Gleis b, Ende b] (Ende 0 = Anfang, 1 = Ende des Gleises)
+  // [Gleis a, Ende a, Gleis b, Ende b] (Ende 0 = Anfang, 1 = Ende des Gleises)
   transitions: [
-    [1, 1, 1, 2, 0],
-    [2, 1, 1, 8, 0],
-    [3, 2, 1, 3, 0],
-    [4, 2, 1, 5, 0],
-    [5, 3, 1, 4, 0],
-    [6, 5, 1, 6, 0],
-    [7, 4, 1, 7, 0],
-    [8, 6, 1, 7, 0],
+    [1, 1, 2, 0],
+    [1, 1, 8, 0],
+    [2, 1, 3, 0],
+    [2, 1, 5, 0],
+    [3, 1, 4, 0],
+    [5, 1, 6, 0],
+    [4, 1, 7, 0],
+    [6, 1, 7, 0],
   ],
   zones: [[100, 'B', [3, 4, 5, 6], [3, 4, 5, 6]]],
 };

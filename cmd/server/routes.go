@@ -44,13 +44,11 @@ func (c *graphCache) get(ctx context.Context) (*network.Graph, error) {
 	return c.g, nil
 }
 
-func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy) {
-
-	// Der befahrbare Graph in kompakter Form für den Planer im Browser.
-	// Geometrien und Haltepositionen kommen aus /api/layer/paths und /api/layer/stops.
-	mux.HandleFunc("GET /api/graph", func(w http.ResponseWriter, r *http.Request) {
-		var body []byte
-		err := pool.QueryRow(r.Context(), `
+// graphJSON: der befahrbare Graph in kompakter Form für den Planer im Browser (GET /api/graph).
+// Geometrien und Haltepositionen kommen aus /api/paths/geom und /api/layer/stops.
+func graphJSON(ctx context.Context, pool *pgxpool.Pool) ([]byte, error) {
+	var body []byte
+	err := pool.QueryRow(ctx, `
 			SELECT json_build_object(
 			  'version', (SELECT value::text FROM net.import_meta WHERE key = 'imported_at'),
 			  'nodes', (SELECT json_agg(json_build_array(id, kind, can_reverse, round(ST_X(geom)::numeric, 6), round(ST_Y(geom)::numeric, 6))) FROM net.node),
@@ -62,12 +60,20 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			           ELSE coalesce((SELECT string_agg(DISTINCT CASE WHEN v::int >= 5000 THEN 'ac' ELSE 'dc' END, ';')
 			                          FROM unnest(string_to_array(voltage, ';')) v WHERE v ~ '^\s*[0-9]+\s*$' AND v::int > 0), '') END,
 			      construction)) FROM net.path),
-			  'transitions', (SELECT json_agg(json_build_array(node_id, path_a, end_a, path_b, end_b)) FROM net.transition),
+			  -- ohne Knoten: den kennt das Frontend über die Pfadenden
+			  'transitions', (SELECT json_agg(json_build_array(path_a, end_a, path_b, end_b)) FROM net.transition),
 			  'zones', (SELECT json_agg(json_build_array(z.id, z.name,
 			      (SELECT json_agg(node_id) FROM net.zone_node WHERE zone_id = z.id),
 			      (SELECT json_agg(path_id) FROM net.zone_path WHERE zone_id = z.id))) FROM net.zone z))`,
-		).Scan(&body)
-		writeRaw(w, body, err)
+	).Scan(&body)
+	return body, err
+}
+
+func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy, nj *netJSON) {
+	build := func(ctx context.Context) ([]byte, error) { return graphJSON(ctx, pool) }
+	nj.warm("/api/graph", build)
+	mux.HandleFunc("GET /api/graph", func(w http.ResponseWriter, r *http.Request) {
+		nj.serve(w, r, "/api/graph", build)
 	})
 
 	// Geometrie von Gleisstücken bei Bedarf (Planer, Zugläufe, fahrende Züge) – das Frontend lädt beim

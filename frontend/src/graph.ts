@@ -48,7 +48,7 @@ export interface GraphJSON {
   version: string;
   nodes: [number, string, boolean, number, number][]; // id, Art, Wenden erlaubt, Länge, Breite
   paths: [number, number, number, number, string, string, string, string, boolean?][]; // id, von, nach, Länge, Art, Nebengleis, Name, Fahrdraht, Baustelle
-  transitions: [number, number, 0 | 1, number, 0 | 1][];
+  transitions: [number, 0 | 1, number, 0 | 1][]; // Pfad a, Ende a, Pfad b, Ende b
   zones: [number, string, number[], number[]][] | null;
 }
 
@@ -62,7 +62,9 @@ export interface Zone {
 
 export const stepKey = (s: Step) => `${s.path}:${s.dir}`;
 
-const key = (path: number, end: number) => `${path}:${end}`;
+/** Pfad-Ende als Zahl (Schlüssel der Übergänge; Zahlen statt Zeichenketten sparen beim Start mit
+ *  ganz Deutschland Zeit und Speicher). */
+const key = (path: number, end: number) => path * 2 + end;
 
 /** Wer an einem Pfad-Ende einfährt, fährt zum anderen Ende. */
 const stepFromEnd = (e: End): Step => ({ path: e.path, dir: e.end === 0 ? 1 : -1 });
@@ -72,7 +74,7 @@ export class Graph {
   readonly paths = new Map<number, PathInfo>();
   readonly stops: StopInfo[];
   private readonly nodes = new Map<number, NodeInfo>();
-  private readonly trans = new Map<string, End[]>();
+  private readonly trans = new Map<number, End[]>();
   private readonly nodeEnds = new Map<number, End[]>();
   private readonly stopsByNode = new Map<number, StopInfo>();
   private readonly zoneOfNode = new Map<number, Zone>();
@@ -100,7 +102,7 @@ export class Graph {
     for (const [id, kind, canReverse, lon, lat] of graph.nodes) {
       this.nodes.set(id, { kind, canReverse, coord: [lon, lat] });
     }
-    for (const [, pa, ea, pb, eb] of graph.transitions) {
+    for (const [pa, ea, pb, eb] of graph.transitions) {
       this.addTransition({ path: pa, end: ea }, { path: pb, end: eb });
       this.addTransition({ path: pb, end: eb }, { path: pa, end: ea });
     }
@@ -108,16 +110,16 @@ export class Graph {
   }
 
   private addEnd(node: number, e: End) {
-    const list = this.nodeEnds.get(node) ?? [];
-    list.push(e);
-    this.nodeEnds.set(node, list);
+    const list = this.nodeEnds.get(node);
+    if (list) list.push(e);
+    else this.nodeEnds.set(node, [e]);
   }
 
   private addTransition(from: End, to: End) {
     const k = key(from.path, from.end);
-    const list = this.trans.get(k) ?? [];
-    list.push(to);
-    this.trans.set(k, list);
+    const list = this.trans.get(k);
+    if (list) list.push(to);
+    else this.trans.set(k, [to]);
   }
 
   path(id: number): PathInfo {

@@ -1583,6 +1583,22 @@ Servers (`net/http/pprof`, nur mit DEV_MODE auf Port 6060 im Docker-Netz:
   Zuglauf und Station wie bisher. Vorher wuchs `game.run` um ~7.500 Fahrten je Tag mit vollem Profil (500 MB).
 - Offen: Der Vite-Entwicklungsserver braucht durch das Datei-Polling dauerhaft ~20 % CPU.
 
+**Start im Browser mit ganz Deutschland** (4. 12. 2026, Firefox-Profil von railtakt.de): Bis die Karte stand,
+vergingen gut 14 s – `/api/graph` (gezippt 10,8 MB) 7,1 s, die Hintergrundkarte wurde erst danach angefragt,
+JSON-Parsen 0,5 s, Aufbau des Graphen im Browser 1,5 s, dazu zweimal rund 2 s Cycle Collector von Firefox.
+- **Netz-Antworten vorbereitet** (`cmd/server/netjson.go`): `/api/graph` und `/api/layer/stops` werden je
+  Netzstand einmal gebaut (beim Serverstart im Hintergrund), gezippt im Speicher gehalten und mit ETag
+  ausgeliefert – kein Datenbankaufbau je Besucher mehr, beim nächsten Start nur `304`. Thüringen lokal:
+  790 ms → 14 ms.
+- **Kleiner:** Übergänge ohne Knoten-ID (kennt das Frontend über die Pfadenden), stärker gezippt
+  (Thüringen 1,33 → 1,06 MB).
+- **Paralleler Start:** Hintergrundkarte, Fahrzeugkatalog samt Bildern und Spielerdaten laden gleichzeitig
+  mit dem Netz statt danach.
+- **Graph im Browser:** Übergänge mit Zahlenschlüssel (Pfad·2 + Ende) statt Zeichenketten – weniger
+  Objekte, weniger Arbeit für Speicherbereinigung und Cycle Collector.
+- Offen, falls es noch nicht reicht: kompaktes Binärformat (Typed Arrays) für Knoten, Pfade und Übergänge;
+  Graph in einem Web Worker aufbauen.
+
 ## 12. Fahrplan der Entwicklung
 
 | Phase | Inhalt | Status |

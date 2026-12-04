@@ -81,19 +81,32 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+	nj := newNetJSON(pool)
+	layerJSON := func(query string) func(ctx context.Context) ([]byte, error) {
+		return func(ctx context.Context) ([]byte, error) {
+			var body []byte
+			err := pool.QueryRow(ctx, `
+				SELECT json_build_object('type', 'FeatureCollection',
+				       'features', coalesce(json_agg(ST_AsGeoJSON(t.*, 'geom', 6)::json), '[]'::json))
+				FROM (`+query+`) t`).Scan(&body)
+			return body, err
+		}
+	}
+	nj.warm("/api/layer/stops", layerJSON(layers["stops"]))
 
 	// Seit Go 1.22 kann der Standard-Router Methoden und Platzhalter wie {name}.
 	mux.HandleFunc("GET /api/layer/{name}", func(w http.ResponseWriter, r *http.Request) {
-		query, ok := layers[r.PathValue("name")]
+		name := r.PathValue("name")
+		query, ok := layers[name]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		var body []byte
-		err := pool.QueryRow(r.Context(), `
-			SELECT json_build_object('type', 'FeatureCollection',
-			       'features', coalesce(json_agg(ST_AsGeoJSON(t.*, 'geom', 6)::json), '[]'::json))
-			FROM (`+query+`) t`).Scan(&body)
+		if name == "stops" { // beim Start jedes Spielers: vorbereitet und gezippt im Speicher
+			nj.serve(w, r, "/api/layer/stops", layerJSON(query))
+			return
+		}
+		body, err := layerJSON(query)(r.Context())
 		writeRaw(w, body, err)
 	})
 
@@ -119,7 +132,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Fahrgastmodell: %v", err)
 	}
-	registerRouteAPI(mux, pool, cache, econ)
+	registerRouteAPI(mux, pool, cache, econ, nj)
 	registerFleetAPI(mux, pool, cache, econ)
 	registerScheduleAPI(mux, pool, cache)
 	registerTimetableAPI(mux, pool, cache)
@@ -191,7 +204,7 @@ func writeRaw(w http.ResponseWriter, body []byte, err error) {
 func gzipMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Nur die API: Der Dateiserver setzt Content-Length, das passt nach dem Komprimieren nicht mehr.
-		if !strings.HasPrefix(r.URL.Path, "/api/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if !strings.HasPrefix(r.URL.Path, "/api/") || precompressed[r.URL.Path] || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			next.ServeHTTP(w, r)
 			return
 		}

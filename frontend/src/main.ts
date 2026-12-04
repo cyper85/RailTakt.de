@@ -323,20 +323,26 @@ map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 
 // ── Start ────────────────────────────────────────────────────────────────────
 
-Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve))])
+// Alles, was nicht vom Netz abhängt, parallel zum (mit ganz Deutschland großen) Netz laden:
+// Hintergrundkarte, Fahrzeugkatalog samt Bildern, Spielerdaten.
+const basemapReady = new Promise((resolve) => map.on('load', resolve)).then(() => addBasemap(map));
+const catalogReady = api.loadUnits().then(async (cat) => {
+  setCatalog(cat);
+  resaleShare = cat.resale_share ?? resaleShare;
+  families = new Map((cat.families ?? []).map((f) => [f.id, f]));
+  partsFeeShare = cat.parts_fee_share ?? partsFeeShare;
+  await loadUnitImages();
+});
+const meRequest = api.loadMe();
+meRequest.catch(() => {}); // ohne Sitzung: erst unten behandelt
+
+Promise.all([loadNetworkData(), basemapReady, catalogReady])
   .then(async () => {
-    await addBasemap(map);
     setupMap();
     registerActions();
     delegate(content);
     delegate(dialog);
-    const cat = await api.loadUnits();
-    setCatalog(cat);
-    resaleShare = cat.resale_share ?? resaleShare;
-    families = new Map((cat.families ?? []).map((f) => [f.id, f]));
-    partsFeeShare = cat.parts_fee_share ?? partsFeeShare;
-    await loadUnitImages();
-    await refreshMe().catch(() => {}); // ohne gültige Sitzung: Anmeldeseite
+    await refreshMe(meRequest).catch(() => {}); // ohne gültige Sitzung: Anmeldeseite
     if (!me) await loadAuthState();
     cleanAuthParams();
     await refreshRuns();
@@ -415,8 +421,8 @@ function cleanAuthParams() {
   history.replaceState(null, '', location.pathname + location.hash);
 }
 
-async function refreshMe() {
-  me = await api.loadMe();
+async function refreshMe(pending?: ReturnType<typeof api.loadMe>) {
+  me = await (pending ?? api.loadMe());
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
   updateTutorial();
   updateHint();
