@@ -1,0 +1,9 @@
+# Nicht ins Build-Kontext: Daten, Abhängigkeiten, Build-Ergebnisse, Geheimnisse
+.git
+.idea
+.env
+data/
+frontend/node_modules/
+web/play/
+bin/
+*.dump

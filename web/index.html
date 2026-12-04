@@ -3,33 +3,125 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RailTakt</title>
+  <title>RailTakt – Eisenbahn-Browserspiel auf dem echten Gleisnetz</title>
+  <meta name="description" content="Kostenloses Eisenbahn-Browserspiel: Zugläufe und Taktfahrpläne auf dem echten Gleisnetz aus OpenStreetMap planen – mit Straßenbahn, Schmalspur und Güterverkehr.">
+  <link rel="canonical" href="https://railtakt.de/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RailTakt">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:title" content="RailTakt – Eisenbahn-Browserspiel auf dem echten Gleisnetz">
+  <meta property="og:description" content="Kostenloses Eisenbahn-Browserspiel: Zugläufe und Taktfahrpläne auf dem echten Gleisnetz aus OpenStreetMap planen – mit Straßenbahn, Schmalspur und Güterverkehr.">
+  <meta property="og:url" content="https://railtakt.de/">
+  <meta property="og:image" content="https://railtakt.de/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="RailTakt-Logo">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#1e3a8a">
   <style>
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 15px/1.5 system-ui, sans-serif; color: #1f2937; background: #f9fafb; }
-    main { max-width: 480px; padding: 24px 16px; }
+    main { max-width: 560px; padding: 24px 16px; }
     h1 { font-size: 22px; margin: 0 0 8px; }
+    h2 { font-size: 16px; margin: 24px 0 8px; }
+    ul { margin: 0 0 16px; padding-left: 20px; color: #4b5563; }
+    li { margin: 4px 0; }
+    a.card.main { border-color: #1d4ed8; }
     p { margin: 0 0 16px; color: #4b5563; }
     a.card { display: block; margin-bottom: 10px; padding: 12px 16px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: inherit; text-decoration: none; }
     a.card:hover { border-color: #2563eb; }
     a.card b { display: block; }
     a.card span { color: #6b7280; font-size: 13px; }
   </style>
+  <!-- Strukturierte Daten (schema.org, JSON-LD) für Suchmaschinen – kein ausführbares Skript,
+       die CSP (script-src 'self') betrifft es nicht. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://railtakt.de/#website",
+        "name": "RailTakt",
+        "url": "https://railtakt.de/",
+        "inLanguage": "de",
+        "publisher": {
+          "@id": "https://railtakt.de/#author"
+        }
+      },
+      {
+        "@type": [
+          "VideoGame",
+          "WebApplication"
+        ],
+        "@id": "https://railtakt.de/#game",
+        "name": "RailTakt",
+        "url": "https://railtakt.de/play/",
+        "description": "Browser-Mehrspielerspiel auf dem echten Gleisnetz aus OpenStreetMap: Zugläufe und Takte planen, Fahrgäste und Güter befördern, mit Eisenbahn, Straßenbahn und Schmalspur – zuerst in Thüringen.",
+        "inLanguage": "de",
+        "genre": [
+          "Wirtschaftssimulation",
+          "Eisenbahnsimulation",
+          "Aufbauspiel"
+        ],
+        "keywords": "Eisenbahn, Zugsimulation, Fahrplan, Taktfahrplan, Straßenbahn, Güterverkehr, OpenStreetMap, Thüringen, Browserspiel",
+        "playMode": "MultiPlayer",
+        "gamePlatform": "Webbrowser",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Webbrowser",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "image": "https://railtakt.de/icon-512.png",
+        "spatialCoverage": {
+          "@type": "Place",
+          "name": "Thüringen, Deutschland"
+        },
+        "author": {
+          "@id": "https://railtakt.de/#author"
+        },
+        "publisher": {
+          "@id": "https://railtakt.de/#author"
+        }
+      },
+      {
+        "@type": "Person",
+        "@id": "https://railtakt.de/#author",
+        "name": "Andreas Neumann",
+        "url": "https://railtakt.de/impressum.html"
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <main>
     <h1><img src="/logo.svg" alt="RailTakt" height="48"></h1>
-    <p>Das Spiel entsteht hier. Bis dahin:</p>
-    <a class="card" href="/play/">
-      <b>Zugplaner</b>
-      <span>Zugläufe auf dem Gleisnetz zusammenklicken. (Vorher einmal bauen: <code>docker compose run --rm frontend npm run build</code> – oder mit Hot Reload unter Port 5173.)</span>
+    <p><b>Das Eisenbahn-Browserspiel auf dem echten Gleisnetz.</b> Plane Zugläufe und Taktfahrpläne auf
+      dem Netz aus OpenStreetMap – jede Weiche, jeder Bahnsteig, jede eingleisige Strecke wie in
+      Wirklichkeit. Gespielt wird gemeinsam: Alle Spieler teilen sich dieselben Fahrgäste und Gleise.</p>
+    <a class="card main" href="/play/">
+      <b>Jetzt spielen</b>
+      <span>Kostenlos im Browser, Anmeldung mit OpenStreetMap, Google, GitHub oder Discord.</span>
     </a>
+    <h2>Was dich erwartet</h2>
+    <ul>
+      <li><b>Echtes Netz:</b> Eisenbahn, Straßenbahn und Schmalspur in Thüringen, Fahrzeiten aus der
+        Streckengeschwindigkeit und der Leistung der Fahrzeuge.</li>
+      <li><b>Taktfahrplan:</b> Züge im Umlauf, Trassen reservieren, Kreuzungen auf eingleisigen Strecken planen.</li>
+      <li><b>Fahrgäste und Güter:</b> Nachfrage aus Wohnorten, Arbeitsplätzen und Ausflugszielen;
+        Getreide, Holz, Container und mehr für Anschlussgleise.</li>
+      <li><b>Fahrzeuge:</b> vom Ferkeltaxi und der Tatra-Straßenbahn bis zu Doppelstockzügen und historischen
+        Dampfzügen.</li>
+    </ul>
     <a class="card" href="/play/inspector/">
       <b>Netz-Inspektor</b>
-      <span>Importiertes Gleisnetz prüfen: Pfade, Weichen, Haltepositionen, Signale und Auffälligkeiten mit OSM-Links.</span>
+      <span>Das importierte Gleisnetz ansehen: Pfade, Weichen, Haltepositionen, Signale und Auffälligkeiten mit OSM-Links.</span>
     </a>
     <p style="font-size:12px;color:#6b7280"><a href="/impressum.html">Impressum</a> · <a href="/datenschutz.html">Datenschutz</a> · <a href="/impressum.html#lizenzen">Lizenzen</a></p>
   </main>

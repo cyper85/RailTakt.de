@@ -1,0 +1,6 @@
+# RailTakt
+User-agent: *
+Disallow: /api/
+Disallow: /auth/
+
+Sitemap: https://railtakt.de/sitemap.xml

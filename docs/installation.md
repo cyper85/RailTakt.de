@@ -43,7 +43,7 @@ Entwicklungsrechner laufen (Abschnitt 4).
 
 ## 3. Container bauen
 
-### 3.1 Produktions-Image (Vorschlag: `docker/server/Dockerfile`)
+### 3.1 Produktions-Image (`docker/server/Dockerfile`)
 
 Mehrstufig: Frontend bauen, Go-Programme bauen, kleines Laufzeit-Image ohne Compiler und ohne
 Quellcode. Der Server liest die statischen Seiten aus `web/` relativ zum Arbeitsverzeichnis.
@@ -81,9 +81,11 @@ ENTRYPOINT ["/app/server"]
 ```
 
 `ca-certificates` ist Pflicht: Der Server ruft beim Anmelden die Anbieter über https auf.
-`wget` dient nur dem Healthcheck.
+`wget` dient nur dem Healthcheck. Eine `.dockerignore` hält Rohdaten, `node_modules`, `.env` und `.git`
+aus dem Build. Das Image ist ≈ 46 MB groß; Probelauf (Dezember 2026): läuft als UID 10001 mit
+schreibgeschütztem Dateisystem, `/api/dev/*` und der Profiler antworten ohne `DEV_MODE` mit 404.
 
-### 3.2 Compose-Datei für den Server (Vorschlag: `docker-compose.prod.yaml`)
+### 3.2 Compose-Datei für den Server (`docker-compose.prod.yaml`)
 
 ```yaml
 name: railtakt
@@ -293,7 +295,7 @@ server {
 
     # Kompression für statische Dateien (die API komprimiert der Server selbst)
     gzip on;
-    gzip_types text/css application/javascript image/svg+xml application/json;
+    gzip_types text/css application/javascript image/svg+xml application/json application/xml text/plain;
 
     location / {
         proxy_pass http://railtakt;
@@ -362,12 +364,60 @@ Zur CSP:
 
 ### 6.4 Protokolle und Datenschutz
 
-nginx-Zugriffsprotokolle enthalten IP-Adressen. Die Datenschutzerklärung (`web/datenschutz.html`,
-Abschnitt 3) nennt Speicherdauer und Zweck – beides muss zur Konfiguration passen, z. B.:
-- logrotate täglich, `rotate 7`, danach löschen; oder
-- IP-Adressen kürzen (`map $remote_addr $anon_ip { … }` und eigenes `log_format`).
+Festgelegt (Datenschutzerklärung, Abschnitte 3 und 6): **IP-Adressen werden vor dem Schreiben
+gekürzt**, Zugriffsprotokolle werden **nach 7 Tagen gelöscht**. Gilt genauso für den Kachelserver
+(`vtile`/`tile.stadtplan-ilmenau.de`) – dort dieselbe Konfiguration einbauen.
 
-Der Spielserver selbst protokolliert keine IP-Adressen.
+In `http { … }`, z. B. `/etc/nginx/conf.d/anon-log.conf`:
+
+```nginx
+# IPv4: letztes Byte → 0 (1.2.3.4 → 1.2.3.0); IPv6: nur die ersten 48 Bit (2001:db8:1:… → 2001:db8:1::)
+map $remote_addr $anon_ip {
+    ~^(?P<net>\d+\.\d+\.\d+)\.\d+$          $net.0;
+    ~^(?P<net>[0-9a-fA-F]+:[0-9a-fA-F]+:[0-9a-fA-F]+):  $net::;
+    ~^(?P<net>[0-9a-fA-F]+:[0-9a-fA-F]*)::               $net::;   # verkürzt, z. B. 2001:db8::5
+    ~:                                                   ::;       # sonst (::1, …) ganz weg
+    default                                              0.0.0.0;
+}
+# $uri statt $request: ohne Abfrageteil – sonst stünden OAuth-Codes (/auth/callback?code=…&state=…)
+# im Protokoll. $http_referer weglassen, er kann ebenfalls solche Adressen enthalten.
+log_format anon '$anon_ip - [$time_local] "$request_method $uri $server_protocol" '
+                '$status $body_bytes_sent "$http_user_agent" $request_time';
+access_log /var/log/nginx/access.log anon;
+```
+
+Den `access_log` in **jedem** `server`-Block (auch Weiterleitungen) auf `anon` setzen bzw. nur global
+definieren – ein vergessenes `access_log … combined` schreibt wieder volle Adressen.
+
+**Fehlerprotokoll:** `error_log` lässt sich nicht kürzen; nginx schreibt dort bei Fehlern und bei
+Ratenbegrenzung `client: <volle IP>`. Deshalb:
+- `error_log /var/log/nginx/error.log error;` (keine `info`/`notice`-Stufe)
+- `limit_req_log_level warn;` und `limit_conn_log_level warn;` bleiben unter `error` → nicht protokolliert;
+  wer Angriffe sehen will, stellt sie kurzzeitig auf `error`.
+- Fehlerprotokoll ebenfalls nach 7 Tagen löschen.
+
+Aufbewahrung mit logrotate (`/etc/logrotate.d/nginx`):
+
+```
+/var/log/nginx/*.log {
+    daily
+    rotate 7
+    missingok
+    notifempty
+    compress
+    delaycompress
+    sharedscripts
+    postrotate
+        [ -s /run/nginx.pid ] && kill -USR1 $(cat /run/nginx.pid)
+    endscript
+}
+```
+
+Nach dem Einrichten prüfen: `tail /var/log/nginx/access.log` zeigt nur `x.y.z.0` bzw. `…::`, keine
+`code=`-Parameter. fail2ban für nginx funktioniert mit gekürzten Adressen nicht sinnvoll (würde ganze
+/24-Netze sperren) – für SSH ist es davon unberührt.
+
+Der Spielserver selbst protokolliert keine IP-Adressen; Docker-Logs des Servers enthalten keine.
 
 ## 7. Host absichern
 
@@ -396,7 +446,7 @@ Netzkorrekturen). `net` lässt sich jederzeit neu importieren.
 # täglich, z. B. per systemd-Timer oder cron
 docker compose -f docker-compose.prod.yaml exec -T db \
   pg_dump -U railtakt -d railtakt -n game -n custom -Fc > /srv/backup/railtakt-$(date +%F).dump
-find /srv/backup -name 'railtakt-*.dump' -mtime +14 -delete
+find /srv/backup -name 'railtakt-*.dump' -mtime +14 -delete   # 14 Tage – so in der Datenschutzerklärung
 ```
 
 - Sicherungen verschlüsselt **außerhalb** des Servers ablegen (restic, borg, …).
@@ -436,8 +486,10 @@ docker compose -f docker-compose.prod.yaml logs -f server   # bis "Server läuft
 - [ ] Server-Port nur an 127.0.0.1
 - [ ] nginx: `Host $host` weitergereicht, http→https, railtakt.com→railtakt.de, Sicherheitsheader, CSP getestet
 - [ ] OAuth: Produktions-Rücksprungadressen bei allen vier Anbietern, Google-App „In Produktion“, Domain bestätigt
-- [ ] Impressum und Datenschutzerklärung ausgefüllt (Platzhalter, Hosting, Log-Speicherdauer, Sicherungsfrist)
+- [ ] Vertrag zur Auftragsverarbeitung mit Hetzner abgeschlossen (Robot → Einstellungen); Standort Deutschland – so steht es in der Datenschutzerklärung
+- [ ] nginx-Protokolle mit gekürzten IP-Adressen und ohne Abfrageteil, Löschung nach 7 Tagen (auch Kachelserver)
 - [ ] Sicherung läuft, Wiederherstellung einmal getestet
 - [ ] Firewall: nur SSH, 80, 443; SSH nur mit Schlüssel
 - [ ] `POST /api/dev/grant` liefert 404
 - [ ] Anmeldung mit jedem Anbieter einmal durchgespielt
+- [ ] Google Search Console: Domain bestätigt, `https://railtakt.de/sitemap.xml` eingereicht; strukturierte Daten mit dem Rich-Results-Test geprüft

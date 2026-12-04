@@ -1,0 +1,67 @@
+# Produktivbetrieb hinter nginx – Anleitung: docs/installation.md
+# Voraussetzungen auf dem Server: /etc/railtakt/server.env (DATABASE_URL, OAUTH_*), /etc/railtakt/db_password
+#
+#   docker compose -f docker-compose.prod.yaml build --pull server
+#   docker compose -f docker-compose.prod.yaml up -d
+
+name: railtakt
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    command: postgres -c shared_preload_libraries=pg_stat_statements
+    environment:
+      POSTGRES_USER: railtakt
+      POSTGRES_DB: railtakt
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    # KEIN "ports:" – die Datenbank ist von außen nicht erreichbar
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U railtakt -d railtakt"]
+      interval: 5s
+      retries: 30
+    shm_size: 256m
+
+  server:
+    image: railtakt-server:${RAILTAKT_VERSION:-latest}
+    build: { context: ., dockerfile: docker/server/Dockerfile }
+    restart: unless-stopped
+    env_file: /etc/railtakt/server.env       # Zugangsdaten, siehe Abschnitt 5
+    environment:
+      LISTEN_ADDR: ":8080"
+      PUBLIC_URL: https://railtakt.de
+      # DEV_MODE NICHT setzen (Entwicklerfunktionen, Profiler auf :6060)
+    ports:
+      - "127.0.0.1:8080:8080"                # nur für nginx auf dem Host
+    networks: [backend]
+    depends_on:
+      db: { condition: service_healthy }
+    stop_grace_period: 60s                    # Zeit, das Fahrgastmodell beim Beenden zu sichern
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/auth/providers"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s                      # Netz laden dauert beim Start etwas
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+secrets:
+  db_password:
+    file: /etc/railtakt/db_password
+
+volumes:
+  pgdata:
+
+networks:
+  backend:

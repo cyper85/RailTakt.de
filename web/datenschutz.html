@@ -4,22 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Datenschutz – RailTakt</title>
+  <meta name="description" content="Datenschutzerklärung von RailTakt: Spielkonto, Anmeldung über externe Anbieter, Cookies und Server-Protokolle.">
+  <link rel="canonical" href="https://railtakt.de/datenschutz.html">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#1e3a8a">
   <link rel="stylesheet" href="/legal.css">
+  <script src="/legal.js" defer></script>
 </head>
 <body>
 <main>
   <p class="nav"><a href="/play/">← zum Spiel</a> · <a href="/impressum.html">Impressum und Lizenzen</a> · <b>Datenschutz</b></p>
 
   <h1>Datenschutzerklärung</h1>
-  <!-- TODO vor Veröffentlichung: Platzhalter ausfüllen, Hosting eintragen. -->
-  <p class="muted">Stand: [Datum]</p>
+  <p class="muted">Stand: 4. Dezember 2026</p>
 
   <h2>1. Verantwortlicher</h2>
-  <p>[Vorname Nachname], [Anschrift], E-Mail: [E-Mail-Adresse] – siehe
+  <p>Andreas Neumann, Obertorstraße 11, 98693 Ilmenau, E-Mail: <span data-mail="retsambew|ed.uanemli-nalptdats">webmaster [at] stadtplan-ilmenau [punkt] de</span> – siehe
     <a href="/impressum.html">Impressum</a>.</p>
 
   <h2>2. Überblick</h2>
@@ -32,9 +34,15 @@
   <p>Beim Aufruf überträgt dein Browser technisch bedingt deine IP-Adresse, Datum und Uhrzeit, die
     aufgerufene Adresse und die Browserkennung. Diese Daten werden benötigt, um die Seite
     auszuliefern und den Betrieb abzusichern (Art. 6 Abs. 1 lit. f DSGVO).
-    [Hosting: Anbieter, Ort, ggf. Vertrag zur Auftragsverarbeitung; ob und wie lange Zugriffsprotokolle
-    gespeichert werden, z. B. „höchstens 7 Tage, dann gelöscht“.] Der Spielserver selbst speichert
-    keine IP-Adressen.</p>
+    Wir betreiben den Server selbst; er ist bei der Hetzner Online GmbH, Industriestr. 25,
+    91710 Gunzenhausen, angemietet und steht in einem Rechenzentrum in Deutschland. Hetzner stellt nur
+    Hardware und Netzanbindung bereit; mit Hetzner besteht ein Vertrag zur Auftragsverarbeitung
+    (Art. 28 DSGVO).</p>
+  <p>Der vorgeschaltete Webserver protokolliert Zugriffe nur mit <b>gekürzter IP-Adresse</b> (IPv4: das
+    letzte Byte wird auf 0 gesetzt, IPv6: nur die ersten 48 Bit bleiben), dazu Datum und Uhrzeit, die
+    aufgerufene Adresse ohne Parameter, den Statuscode und die Browserkennung. Nur bei technischen
+    Fehlern kann das Fehlerprotokoll die vollständige IP-Adresse enthalten. Alle Protokolle werden
+    <b>nach 7 Tagen gelöscht</b>. Der Spielserver selbst speichert keine IP-Adressen.</p>
 
   <h2>4. Spielkonto und Spielstand</h2>
   <p>Für dein Spielkonto speichern wir den <b>Spielernamen</b>, den du wählst, den Zeitpunkt der
@@ -46,7 +54,8 @@
     daher bitte keinen Klarnamen, wenn du das nicht möchtest.</p>
   <p>Die Daten bleiben gespeichert, solange dein Konto besteht. Du kannst dein Konto jederzeit im
     Spiel unter <b>Konto → Konto löschen</b> löschen; dann werden Spielername und Spielstand sofort
-    und vollständig entfernt. [Ggf.: Datensicherungen werden nach X Tagen überschrieben.]</p>
+    und vollständig entfernt. Aus den Datensicherungen verschwinden sie mit deren Ablauf:
+    Sicherungen werden nach <b>14 Tagen</b> gelöscht.</p>
 
   <h2>4a. Anmeldung über einen externen Anbieter</h2>
   <p>Ein eigenes Passwort gibt es nicht. Du meldest dich über ein bestehendes Konto bei
@@ -76,21 +85,18 @@
     (<code>vtile.stadtplan-ilmenau.de</code>, ersatzweise <code>tile.stadtplan-ilmenau.de</code>; Verantwortlicher wie oben). Dabei fallen dieselben technischen
     Daten an wie beim Aufruf der Seite (Abschnitt 3), einschließlich der Adresse der aufrufenden Seite;
     sie werden nur für die Auslieferung und die Absicherung des Dienstes verwendet
-    (Art. 6 Abs. 1 lit. f DSGVO). [Hosting und Speicherdauer der Zugriffsprotokolle des Kachelservers.]</p>
+    (Art. 6 Abs. 1 lit. f DSGVO). Für die Protokolle des Kachelservers gilt dasselbe wie in Abschnitt 3:
+    gekürzte IP-Adressen, Löschung nach 7 Tagen.</p>
 
-  <h2>7. Netz-Inspektor</h2>
-  <p>Der Netz-Inspektor (Prüfwerkzeug für das Gleisnetz) lädt die Kartenbibliothek MapLibre vom
-    Dienst unpkg.com (betrieben über Cloudflare, Inc., USA). Dabei wird deine IP-Adresse an diesen
-    Dienst übertragen. [TODO: Bibliothek lokal ausliefern, dann entfällt dieser Abschnitt.]</p>
-
-  <h2>8. Deine Rechte</h2>
+  <h2>7. Deine Rechte</h2>
   <p>Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17),
     Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen
     Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Wende dich dazu an die oben
     genannte Adresse. Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren
-    (Art. 77 DSGVO), z. B. [zuständige Behörde des Bundeslands, in dem der Verantwortliche sitzt].</p>
+    (Art. 77 DSGVO), z. B. beim Thüringer Landesbeauftragten für den Datenschutz und die
+    Informationsfreiheit (TLfDI), Häßlerstraße 8, 99096 Erfurt.</p>
 
-  <h2>9. Änderungen</h2>
+  <h2>8. Änderungen</h2>
   <p>Kommen neue Funktionen hinzu, die weitere Daten betreffen, passen wir diese Erklärung vorher an.</p>
 </main>
 </body>

@@ -3,11 +3,77 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RailTakt</title>
+  <title>RailTakt – Zugläufe planen auf dem echten Gleisnetz</title>
+  <meta name="description" content="Kostenloses Eisenbahn-Browserspiel: Zugläufe und Taktfahrpläne auf dem echten Gleisnetz aus OpenStreetMap planen – mit Straßenbahn, Schmalspur und Güterverkehr.">
+  <link rel="canonical" href="https://railtakt.de/play/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RailTakt">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:title" content="RailTakt – Zugläufe planen auf dem echten Gleisnetz">
+  <meta property="og:description" content="Kostenloses Eisenbahn-Browserspiel: Zugläufe und Taktfahrpläne auf dem echten Gleisnetz aus OpenStreetMap planen – mit Straßenbahn, Schmalspur und Güterverkehr.">
+  <meta property="og:url" content="https://railtakt.de/play/">
+  <meta property="og:image" content="https://railtakt.de/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="RailTakt-Logo">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#1e3a8a">
+  <!-- Strukturierte Daten (schema.org, JSON-LD) für Suchmaschinen – kein ausführbares Skript,
+       die CSP (script-src 'self') betrifft es nicht. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": [
+          "VideoGame",
+          "WebApplication"
+        ],
+        "@id": "https://railtakt.de/#game",
+        "name": "RailTakt",
+        "url": "https://railtakt.de/play/",
+        "description": "Browser-Mehrspielerspiel auf dem echten Gleisnetz aus OpenStreetMap: Zugläufe und Takte planen, Fahrgäste und Güter befördern, mit Eisenbahn, Straßenbahn und Schmalspur – zuerst in Thüringen.",
+        "inLanguage": "de",
+        "genre": [
+          "Wirtschaftssimulation",
+          "Eisenbahnsimulation",
+          "Aufbauspiel"
+        ],
+        "keywords": "Eisenbahn, Zugsimulation, Fahrplan, Taktfahrplan, Straßenbahn, Güterverkehr, OpenStreetMap, Thüringen, Browserspiel",
+        "playMode": "MultiPlayer",
+        "gamePlatform": "Webbrowser",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Webbrowser",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "image": "https://railtakt.de/icon-512.png",
+        "spatialCoverage": {
+          "@type": "Place",
+          "name": "Thüringen, Deutschland"
+        },
+        "author": {
+          "@id": "https://railtakt.de/#author"
+        },
+        "publisher": {
+          "@id": "https://railtakt.de/#author"
+        }
+      },
+      {
+        "@type": "Person",
+        "@id": "https://railtakt.de/#author",
+        "name": "Andreas Neumann",
+        "url": "https://railtakt.de/impressum.html"
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <div id="map"></div>
@@ -21,6 +87,8 @@
       <a href="/play/inspector/" class="muted">Netz-Inspektor</a>
     </header>
     <div id="content"><p class="muted">Lade Gleisnetz …</p></div>
+    <noscript><p>RailTakt ist ein Eisenbahn-Browserspiel auf dem echten Gleisnetz aus OpenStreetMap und
+      braucht JavaScript. Mehr auf der <a href="/">Startseite</a>.</p></noscript>
     <footer class="legal muted"><a href="/impressum.html">Impressum</a> · <a href="/datenschutz.html">Datenschutz</a> · <a href="/impressum.html#lizenzen">Lizenzen</a></footer>
   </aside>
   <script type="module" src="/src/main.ts"></script>
