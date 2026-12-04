@@ -466,6 +466,25 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   gegen Abfahrt, auch von einem anderen Gleis). So fährt ein Wendezug nach dem Wenden mit dem Steuerwagen
   voraus – vorher stand bei jeder neuen Fahrt wieder die Lok vorn. Nur Darstellung.
 - ❓ Prüfung der Bahnsteiglänge (passt der Zug an den Bahnsteig?).
+- 🚧 **Flügelzug** (Dez. 2026, Vorbild RB 23/46 Erfurt–Arnstadt–Saalfeld/Ilmenau, TGV Paris–Bordeaux–Hendaye).
+  Zugteile sind eigene Fahrzeuge, die zeitweise gekuppelt fahren – keine Basis am Ort der größten Länge nötig.
+  - ✅ **Stufe 1, Kern:** Beim Losschicken lassen sich bis zu 3 eigene Züge ankuppeln, die am selben Ort
+    bereitstehen (gleiche Verkehrsart und Spurweite, nicht defekt, nicht in der Werkstatt, nicht im Umlauf).
+    Die Kupplung prüft `game.NewTrain` über alle Teile (Kupplungsart, Höchstlänge). Die Reihenfolge im Zug
+    spielt keine Rolle. Gemeinsam: eine Trasse (Blockbuchung mit der ganzen Zuglänge), **eine Gebühr**, die
+    Plätze aller Teile, Karte mit der ganzen Zugbildung, Name „A + B“. Verschleiß trägt jeder Teil nach
+    seinem eigenen Zug. Ausfall wird je Teil nach seinem Zustand ausgewürfelt, der erste hält den ganzen Zug
+    an. Beim Abschleppen ist nur dieser Teil defekt, alle stehen an ihrer eigenen Basis. Am Ziel stehen
+    die Teile wieder einzeln und fahren getrennt weiter („Flügeln“ von Hand) oder wieder gekuppelt.
+    Technik: `game.run.attached` (weitere Fahrzeuge), `composition` (Zugbildung der Fahrt) und
+    `breakdown_vehicle`. `POST /api/runs {attach}`, `GET /api/vehicles/{id}/quotes?attach=…`. Die
+    Ausrichtung (geschoben/umgedreht) merkt sich nur der führende Teil.
+  - ⏳ **Stufe 2, Umlauf-Editor:** Spalten je Zugteil × Zeilen je Zuglauf mit Häkchen. Daraus folgen
+    Flügeln (3 min), Vereinigen (7 min) und Dauerhalt (Teil bleibt stehen). Mehrfaches Flügeln ist möglich.
+    Jeder Teil hat einen eigenen Fahrzeugpool und Umlauf im Takt.
+  - ⏳ **Stufe 3:** Takt und Bildfahrplan je Zugteil.
+  - ⏳ **Stufe 4:** durchgehende Fahrgäste (bleiben beim Flügeln im richtigen Teil).
+  - Kurswagen (Zugteil ohne Antrieb) sind im Datenmodell mitgedacht, aber noch nicht gebaut.
 
 ## 5. Spielablauf
 

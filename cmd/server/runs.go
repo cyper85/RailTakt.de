@@ -55,8 +55,9 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 	// Trassengebühr wird vorher bezahlt.
 	mux.HandleFunc("POST /api/runs", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req struct {
-			VehicleID int `json:"vehicle_id"`
-			RouteID   int `json:"route_id"`
+			VehicleID int   `json:"vehicle_id"`
+			RouteID   int   `json:"route_id"`
+			Attach    []int `json:"attach"` // Flügelzug: angekuppelte eigene Züge
 		}
 		if !decode(w, r, &req) {
 			return
@@ -67,7 +68,7 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 		}
 		bookMu.Lock()
 		defer bookMu.Unlock()
-		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, 0, nil, nil, nil)
+		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, req.Attach, 0, nil, nil, nil)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -247,9 +248,88 @@ func placeOf(g *network.Graph, h network.HaltRef) string {
 	return g.PlaceOf(node)
 }
 
+// maxAttached: höchstens so viele Züge lassen sich an den führenden kuppeln (Flügelzug).
+const maxAttached = 3
+
+// vehicleReady: Kann das Fahrzeug jetzt losfahren (steht, nicht defekt, nicht in der Werkstatt)?
+func vehicleReady(v *store.Vehicle) error {
+	if v.Location == nil {
+		return userErr("%s ist gerade unterwegs", v.Name)
+	}
+	if v.Broken {
+		return userErr("%s ist defekt und muss erst an einer Basis repariert werden", v.Name)
+	}
+	if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
+		return userErr("%s ist noch %.0f min in der Werkstatt", v.Name, math.Ceil(time.Until(*v.RepairUntil).Minutes()))
+	}
+	return nil
+}
+
+// compositionOf: Zugbildung eines Fahrzeugs (auch aus der Zeit vor der Zugbildung).
+func compositionOf(v *store.Vehicle) []string {
+	if len(v.Composition) == 0 {
+		return game.LegacyComposition(v.Type)
+	}
+	return v.Composition
+}
+
+// coupledTrain bildet den Zug einer Fahrt: das führende Fahrzeug und – beim Flügelzug – die
+// angekuppelten eigenen Züge, die am selben Ort bereitstehen. Die Reihenfolge im Zug spielt keine
+// Rolle; jeder Zugteil bleibt ein eigenes Fahrzeug und steht nach der Fahrt wieder für sich da.
+func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *store.Player, lead *store.Vehicle, attach []int) (game.Train, []*store.Vehicle, error) {
+	if len(attach) == 0 {
+		t, err := trainOf(lead)
+		if err != nil {
+			return t, nil, userErr("%s: %v", lead.Name, err)
+		}
+		return t, nil, nil
+	}
+	if len(attach) > maxAttached {
+		return game.Train{}, nil, userErr("Höchstens %d Züge lassen sich ankuppeln", maxAttached)
+	}
+	if lead.Location == nil {
+		return game.Train{}, nil, userErr("%s ist gerade unterwegs", lead.Name)
+	}
+	here := placeOf(g, *lead.Location)
+	ids := slices.Clone(compositionOf(lead))
+	seen := map[int]bool{lead.ID: true}
+	var parts []*store.Vehicle
+	for _, id := range attach {
+		if seen[id] {
+			return game.Train{}, nil, userErr("Ein Zug lässt sich nicht doppelt ankuppeln")
+		}
+		seen[id] = true
+		v, err := ownVehicle(ctx, db, p.ID, id)
+		if err != nil {
+			return game.Train{}, nil, err
+		}
+		if err := vehicleReady(v); err != nil {
+			return game.Train{}, nil, err
+		}
+		if placeOf(g, *v.Location) != here {
+			return game.Train{}, nil, userErr("%s steht in %s, nicht in %s – nur Züge am selben Ort lassen sich kuppeln",
+				v.Name, v.LocationName, lead.LocationName)
+		}
+		if sid, name, _ := store.ScheduleOf(ctx, db, v.ID); sid != 0 {
+			return game.Train{}, nil, userErr("%s fährt im Umlauf „%s“ – erst dort herausnehmen", v.Name, name)
+		}
+		if v.Gauge != lead.Gauge {
+			return game.Train{}, nil, userErr("%s hat eine andere Spurweite als %s", v.Name, lead.Name)
+		}
+		ids = append(ids, compositionOf(v)...)
+		parts = append(parts, v)
+	}
+	t, err := game.NewTrain(ids, lead.Gauge)
+	if err != nil {
+		return t, nil, userErr("Die Züge lassen sich nicht kuppeln: %v", err)
+	}
+	return t, parts, nil
+}
+
 // dispatchRun schickt ein Fahrzeug auf einem Zuglauf los: prüfen, Trasse buchen, Gebühr
-// bezahlen, Störung auswürfeln. Der Aufrufer hält bookMu.
-func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, preferEnd int64, fixed *network.Route, res *store.Reservation, own *slotRef) (*store.Run, error) {
+// bezahlen, Störung auswürfeln. attach: angekuppelte Züge (Flügelzug) – eine gemeinsame Trasse,
+// eine Gebühr, die Plätze aller Teile. Der Aufrufer hält bookMu.
+func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, attach []int, preferEnd int64, fixed *network.Route, res *store.Reservation, own *slotRef) (*store.Run, error) {
 	if err := store.SettleRuns(ctx, pool); err != nil {
 		return nil, err
 	}
@@ -283,18 +363,12 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		if err != nil {
 			return err
 		}
-		if v.Location == nil {
-			return userErr("%s ist gerade unterwegs", v.Name)
+		if err := vehicleReady(v); err != nil {
+			return err
 		}
-		if v.Broken {
-			return userErr("%s ist defekt und muss erst an einer Basis repariert werden", v.Name)
-		}
-		if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
-			return userErr("%s ist noch %.0f min in der Werkstatt", v.Name, math.Ceil(time.Until(*v.RepairUntil).Minutes()))
-		}
-		train, err := trainOf(v)
+		train, parts, err := coupledTrain(ctx, tx, g, p, v, attach)
 		if err != nil {
-			return userErr("%s: %v", v.Name, err)
+			return err
 		}
 		start := g.NodeAt(route.Route, 0)
 		if placeOf(g, *v.Location) != g.PlaceOf(start) {
@@ -347,8 +421,12 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		// Muss der Zug auf eine freie Trasse warten, fährt er später ab.
 		now := time.Now().Add(time.Duration(booking.Delay / game.GameSpeed * float64(time.Second)))
 		realDuration := time.Duration(math.Ceil(prof.Duration/game.GameSpeed)) * time.Second
+		vehicleName := v.Name
+		for _, part := range parts {
+			vehicleName += " + " + part.Name
+		}
 		run = &store.Run{
-			VehicleID: v.ID, PlayerID: p.ID, PlayerName: p.Name, VehicleName: v.Name, VehicleType: v.Type,
+			VehicleID: v.ID, PlayerID: p.ID, PlayerName: p.Name, VehicleName: vehicleName, VehicleType: v.Type,
 			Composition: train.IDs(),
 			RouteID:     &route.ID, RouteName: route.Name, Route: rr, HaltNames: names,
 			Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
@@ -357,14 +435,33 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			Waits: booking.Waits, CargoCap: train.CargoCapacity(),
 			PushStart: train.PushStart,
 		}
-		// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt.
+		// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt – beim
+		// Flügelzug für jeden Zugteil nach seinem Zustand; der erste Ausfall hält den ganzen Zug an.
 		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
-		if d, ok := game.DrawBreakdown(v.Condition, prof.Length, rng); ok {
-			run.BreakdownD = &d
-		}
-		wear := prof.Length / 1000 * train.WearPerKm()
-		if err := store.SetCondition(ctx, tx, v.ID, math.Max(0, v.Condition-wear)); err != nil {
-			return err
+		for i, part := range append([]*store.Vehicle{v}, parts...) {
+			if d, ok := game.DrawBreakdown(part.Condition, prof.Length, rng); ok && (run.BreakdownD == nil || d < *run.BreakdownD) {
+				run.BreakdownD = &d
+				run.BreakdownVehicle = nil
+				if i > 0 {
+					run.BreakdownVehicle = &part.ID
+				}
+			}
+			partTrain := train
+			if len(parts) > 0 {
+				if partTrain, err = trainOf(part); err != nil {
+					return userErr("%s: %v", part.Name, err)
+				}
+			}
+			wear := prof.Length / 1000 * partTrain.WearPerKm()
+			if err := store.SetCondition(ctx, tx, part.ID, math.Max(0, part.Condition-wear)); err != nil {
+				return err
+			}
+			if i > 0 {
+				run.Attached = append(run.Attached, part.ID)
+				if err := store.SetVehicleLocation(ctx, tx, part.ID, nil, ""); err != nil {
+					return err
+				}
+			}
 		}
 		if err := store.InsertRun(ctx, tx, run); err != nil {
 			return err

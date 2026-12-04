@@ -6,6 +6,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,8 +135,28 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			Error    string   `json:"error,omitempty"`
 		}
 		out := []quoteOut{}
-		train, err := trainOf(v)
-		if v.Location == nil || err != nil {
+		if v.Location == nil {
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+		// Flügelzug: ?attach=12,13 – angekuppelte Züge (Gebühr und Fahrzeit des ganzen Zuges)
+		var attach []int
+		for _, s := range strings.Split(r.URL.Query().Get("attach"), ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				n, err := strconv.Atoi(s)
+				if err != nil {
+					clientError(w, "attach: Fahrzeugnummern mit Komma getrennt")
+					return
+				}
+				attach = append(attach, n)
+			}
+		}
+		train, _, err := coupledTrain(r.Context(), pool, g, p, v, attach)
+		if err != nil {
+			if len(attach) > 0 {
+				writeErr(w, err)
+				return
+			}
 			writeJSON(w, http.StatusOK, out)
 			return
 		}

@@ -254,6 +254,7 @@ export interface Run {
   vehicle_name: string;
   vehicle_type: string;
   composition: string[];
+  attached?: number[]; // Flügelzug: angekuppelte eigene Züge (composition ist dann die des ganzen Zuges)
   route_name: string;
   route: RouteData;
   halt_names: string[];
@@ -291,7 +292,8 @@ export const buyTrain = (baseId: number, what: { preset: string } | { units: str
 export const rebuildTrain = (id: number, units: string[]) =>
   request<void>(`/api/vehicles/${id}`, { method: 'PATCH', body: JSON.stringify({ units }) });
 export const sellVehicle = (id: number) => request<void>(`/api/vehicles/${id}`, { method: 'DELETE' });
-export const dispatch = (vehicleId: number, routeId: number) => post<Run>('/api/runs', { vehicle_id: vehicleId, route_id: routeId });
+export const dispatch = (vehicleId: number, routeId: number, attach: number[] = []) =>
+  post<Run>('/api/runs', { vehicle_id: vehicleId, route_id: routeId, attach });
 export const loadRuns = () =>
   request<{ runs: Run[]; server_time: string; game_speed: number; game_time: number }>('/api/runs');
 export const devGrant = (euro: number) => post<void>('/api/dev/grant', { euro });
@@ -311,7 +313,8 @@ export interface Quote {
   wait: number; // Wartezeit unterwegs (Spielsekunden)
   error?: string;
 }
-export const loadQuotes = (vehicleId: number) => request<Quote[]>(`/api/vehicles/${vehicleId}/quotes`);
+export const loadQuotes = (vehicleId: number, attach: number[] = []) =>
+  request<Quote[]>(`/api/vehicles/${vehicleId}/quotes${attach.length ? `?attach=${attach.join(',')}` : ''}`);
 
 export interface LedgerEntry {
   at: string;

@@ -117,7 +117,7 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 		       (SELECT coalesce(json_agg((h->>'arr')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(r.profile->'halts') WITH ORDINALITY AS t(h, i)),
 		       r.halts_done, r.load, r.capacity, r.cargo, r.cargo_capacity, coalesce(r.route_id, 0),
 		       (SELECT coalesce(json_agg((h->>'d')::float8 ORDER BY i), '[]') FROM jsonb_array_elements(r.profile->'halts') WITH ORDINALITY AS t(h, i)),
-		       coalesce(r.halt_names, '[]'::jsonb), coalesce(v.composition, '[]'::jsonb),
+		       coalesce(r.halt_names, '[]'::jsonb), coalesce(r.composition, v.composition, '[]'::jsonb),
 		       coalesce((r.steps->0->>'path')::int, 0), coalesce(v.gauge, ''),
 		       coalesce((SELECT schedule_id FROM game.reservation res WHERE res.run_id = r.id LIMIT 1), 0)
 		FROM game.run r JOIN game.vehicle v ON v.id = r.vehicle_id

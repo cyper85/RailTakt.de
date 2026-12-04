@@ -65,7 +65,10 @@ let message: { text: string; error?: boolean } | null = null;
 let resaleShare = 0.6;
 let families = new Map<string, Family>(); // Gelenkfahrzeug-Familien (Umbau mit Teilen)
 let partsFeeShare = 0.05;
-const quotes = new Map<number, Quote[] | 'loading'>(); // Kostenvoranschläge je Fahrzeug
+const quotes = new Map<number, Quote[] | 'loading' | { error: string }>(); // Kostenvoranschläge je Fahrzeug
+const coupled = new Map<number, number[]>(); // Flügelzug: angekuppelte Züge je führendem Fahrzeug
+/** Fahrt, auf der ein Zug gerade unterwegs ist – auch angekuppelt in einem Flügelzug. */
+const runOf = (vehicleId: number) => live.runs.find((r) => r.vehicle_id === vehicleId || !!r.attached?.includes(vehicleId));
 let ledger: LedgerEntry[] | null = null;
 let unlocks: { passengers: number; unlocks: api.UnlockInfo[] } | null = null;
 let schedules: api.Schedule[] | null = null;
@@ -807,8 +810,11 @@ async function onCreateBase(node: number, station: string) {
 
 async function onDispatch(vehicleId: number, routeId: number) {
   dispatchFor = null;
+  const attach = coupled.get(vehicleId) ?? [];
+  coupled.delete(vehicleId);
+  quotes.delete(vehicleId);
   await act(async () => {
-    const run = await api.dispatch(vehicleId, routeId);
+    const run = await api.dispatch(vehicleId, routeId, attach);
     await refreshRuns();
     return run;
   }, 'Zug ist abgefahren.');
@@ -1276,7 +1282,7 @@ function scheduleDialogHTML(): string {
     .map((sv) => {
       const v = m.vehicles.find((x) => x.id === sv.vehicle_id);
       if (!v) return `<li>Zug ${sv.vehicle_id}</li>`;
-      const run = live.runs.find((r) => r.vehicle_id === v.id);
+      const run = runOf(v.id);
       const where = run ? `unterwegs nach ${esc(run.end_name)}` : `steht in ${esc(v.location_name ?? '?')}`;
       const next = routeName(s.routes[sv.next_index] ?? s.routes[0]);
       return `<li><b>${esc(v.name)}</b><br><span class="muted">${where} · als Nächstes „${esc(next)}“</span></li>`;
@@ -1385,7 +1391,7 @@ function fleetHTML(): string {
   }
   const rows = m.vehicles
     .map((v) => {
-      const run = live.runs.find((r) => r.vehicle_id === v.id);
+      const run = runOf(v.id);
       const inRepair = !!v.repair_until && Date.parse(v.repair_until) > Date.now();
       let status: string;
       let badge = '';
@@ -1485,11 +1491,12 @@ const schedLink = (v: Vehicle) =>
     : `<b>${esc(v.schedule ?? '')}</b> (Reiter Takt)`;
 
 function vehicleDetailHTML(v: Vehicle): string {
-  const run = live.runs.find((r) => r.vehicle_id === v.id);
+  const run = runOf(v.id);
   const head = dialogHead(esc(v.name), esc(v.spec?.summary ?? ''));
   if (!v.place) {
     return `${head}${stripHTML(v.composition)}
       <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
+        ${run.attached?.length ? `<br><span class="muted">gekuppelt im Flügelzug <b>${esc(run.vehicle_name)}</b></span>` : ''}
         <br><span data-motion-run="${run.id}">${motionText(run)}</span>
         ${breakdownHTML(run)}
         <br><span class="warn" data-wait-run="${run.id}">${esc(waitingState(run))}</span>
@@ -1744,22 +1751,55 @@ function rebuildCostHTML(v: Vehicle, next: string[]): string {
     : `<p>Umbau bringt <b>${eur(-total)}</b> (ausgebaute Teile und abgehängte Fahrzeuge werden verkauft)</p>`) + workshop;
 }
 
+/** Züge, die sich an v ankuppeln lassen (Flügelzug): eigene, am selben Ort bereit, gleiche
+ *  Verkehrsart und Spurweite, nicht im Umlauf. Ob die Kupplung passt, prüft der Server. */
+function couplingCandidates(v: Vehicle): Vehicle[] {
+  const mode = (x: Vehicle) => catalog.get(x.composition[0] ?? '')?.mode;
+  return me!.vehicles.filter(
+    (x) =>
+      x.id !== v.id && x.place === v.place && !x.broken && !x.schedule && x.gauge === v.gauge && mode(x) === mode(v) &&
+      !(x.repair_until && Date.parse(x.repair_until) > Date.now()),
+  );
+}
+
+function couplingHTML(v: Vehicle, candidates: Vehicle[]): string {
+  if (!candidates.length) return '';
+  const chosen = coupled.get(v.id) ?? [];
+  return `<details class="coupling" ${chosen.length ? 'open' : ''}>
+      <summary>Flügelzug: Züge ankuppeln${chosen.length ? ` <b>(${chosen.length})</b>` : ''}</summary>
+      <p class="muted">Gekuppelt fahren die Züge als einer: eine Trasse, eine Gebühr, die Plätze aller Teile. Am Ziel
+        stehen sie wieder einzeln und fahren getrennt weiter – oder wieder gekuppelt.</p>
+      ${candidates
+        .map(
+          (x) => `<label class="couple-row"><input type="checkbox" data-couple="${v.id}:${x.id}" ${chosen.includes(x.id) ? 'checked' : ''}>
+            <b>${esc(x.name)}</b> <span class="muted">${esc(x.spec?.summary ?? '')}</span></label>`,
+        )
+        .join('')}
+    </details>`;
+}
+
 function dispatchHTML(v: Vehicle): string {
-  const routes = saved.filter((r) => r.status === 'ok' && r.start_place === v.place && compatible(v, r));
+  const candidates = couplingCandidates(v);
+  const chosen = (coupled.get(v.id) ?? []).filter((id) => candidates.some((x) => x.id === id));
+  const parts = [v, ...chosen.map((id) => candidates.find((x) => x.id === id)!)];
+  const routes = saved.filter((r) => r.status === 'ok' && r.start_place === v.place && parts.every((x) => compatible(x, r)));
   if (!routes.length) {
-    return `<p class="muted">Kein passender Zuglauf ab ${esc(v.location_name ?? '?')}. Plane einen im Reiter <b>Zugläufe</b> – er muss hier beginnen.</p>`;
+    return `${couplingHTML(v, candidates)}<p class="muted">Kein passender Zuglauf ab ${esc(v.location_name ?? '?')}. Plane einen im Reiter <b>Zugläufe</b> – er muss hier beginnen.</p>`;
   }
   const q = quotes.get(v.id);
   if (q === undefined) {
     quotes.set(v.id, 'loading');
     void api
-      .loadQuotes(v.id)
+      .loadQuotes(v.id, chosen)
       .then((list) => quotes.set(v.id, list))
-      .catch(() => quotes.set(v.id, []))
+      .catch((err: Error) => quotes.set(v.id, chosen.length ? { error: err.message } : []))
       .then(() => dispatchFor === v.id && render());
   }
+  if (q && !Array.isArray(q) && q !== 'loading') {
+    return `${couplingHTML(v, candidates)}<p class="error">${esc(q.error)}</p>`;
+  }
   const quoteOf = (id: number) => (Array.isArray(q) ? q.find((x) => x.route_id === id) : undefined);
-  return `<p class="muted">Zuglauf wählen – Abfahrt sofort, die Trassengebühr wird vorher bezahlt:</p>
+  return `${couplingHTML(v, candidates)}<p class="muted">Zuglauf wählen – Abfahrt sofort, die Trassengebühr wird vorher bezahlt:</p>
     ${routes
       .map((r) => {
         const quote = quoteOf(r.id);
@@ -2184,6 +2224,14 @@ function registerActions() {
   on('[data-dispatch]', (el) => {
     const id = Number(el.dataset.dispatch);
     dispatchFor = dispatchFor === id ? null : id;
+    render();
+  });
+  onEvent('change', '[data-couple]', (el) => {
+    const [lead, id] = el.dataset.couple!.split(':').map(Number);
+    const list = (coupled.get(lead) ?? []).filter((x) => x !== id);
+    if ((el as HTMLInputElement).checked) list.push(id);
+    coupled.set(lead, list);
+    quotes.delete(lead); // Gebühr und Fahrzeit gelten für den ganzen Zug
     render();
   });
   on('[data-go]', (el) => {

@@ -225,6 +225,10 @@ type Run struct {
 	FixPrice    int64       `json:"fix_price,omitempty"`    // Entstören (Cent), nur zur Anzeige
 	PushStart   bool        `json:"-"`                      // Zug beginnt geschoben (Lok hinten), siehe game/push.go
 	Charter     string      `json:"charter,omitempty"`      // Sonderzug-Auftrag: Besteller (geschlossene Gesellschaft)
+	// Flügelzug: weitere gekuppelte Fahrzeuge hinter dem führenden (VehicleID); Composition ist dann
+	// die des ganzen Zuges. BreakdownVehicle: bei einem Ausfall defekt (nil = das führende).
+	Attached         []int `json:"attached,omitempty"`
+	BreakdownVehicle *int  `json:"-"`
 }
 
 func InsertRun(ctx context.Context, db Querier, r *Run) error {
@@ -236,18 +240,27 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 	waits, _ := json.Marshal(nonNil(r.Waits))
 	holds, _ := json.Marshal(nonNil(r.Route.Holds))
 	ops, _ := json.Marshal(nonNil(r.Route.OpHalts))
+	var comp []byte // nur beim Flügelzug gespeichert, sonst gilt die des Fahrzeugs
+	if len(r.Attached) > 0 {
+		comp, _ = json.Marshal(r.Composition)
+	}
 	return db.QueryRow(ctx, `
 		INSERT INTO game.run (vehicle_id, player_id, route_id, route_name, steps, halts, halt_names, profile,
-		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys, waits, breakdown_d, cargo_capacity, push_start, holds, op_halts)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id`,
+		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys, waits, breakdown_d, cargo_capacity, push_start, holds, op_halts,
+		                      attached, composition, breakdown_vehicle)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING id`,
 		r.VehicleID, r.PlayerID, r.RouteID, r.RouteName, steps, halts, names, []byte(r.Profile),
-		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys, waits, r.BreakdownD, cargoCap(r.CargoCap), r.PushStart, holds, ops).Scan(&r.ID)
+		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys, waits, r.BreakdownD, cargoCap(r.CargoCap), r.PushStart, holds, ops,
+		nonNil(r.Attached), comp, r.BreakdownVehicle).Scan(&r.ID)
 }
 
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.
 func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 	rows, err := db.Query(ctx, `
-		SELECT r.id, r.vehicle_id, r.player_id, p.name, v.name, v.type, v.composition, r.route_id, r.route_name,
+		SELECT r.id, r.vehicle_id, r.player_id, p.name,
+		       v.name || coalesce((SELECT string_agg(' + ' || a.name, '' ORDER BY array_position(r.attached, a.id))
+		                           FROM game.vehicle a WHERE a.id = ANY(r.attached)), ''),
+		       v.type, coalesce(r.composition, v.composition), r.attached, r.route_id, r.route_name,
 		       r.steps, r.halts, r.halt_names, r.profile, r.network_version, r.departed_at, r.arrives_at, r.end_name,
 		       r.fee, r.revenue, r.capacity, r.halts_done, r.passengers,
 		       r.waits, r.breakdown_d, r.broken_since, r.broken_at_d,
@@ -266,7 +279,7 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 		r := &Run{}
 		// profile als rohe Bytes: in einen json.RawMessage gescannt, prüft pgx das (große) JSON jedes Mal
 		var steps, halts, names, comp, waits, cargo, holds, ops, profile []byte
-		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp,
+		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp, &r.Attached,
 			&r.RouteID, &r.RouteName, &steps, &halts, &names, &profile, &r.NetworkVersion,
 			&r.DepartedAt, &r.ArrivesAt, &r.EndName,
 			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard, &cargo, &r.Wagons, &r.PushStart, &holds, &ops, &r.Charter); err != nil {
@@ -292,9 +305,9 @@ func SettleRuns(ctx context.Context, db Querier) error {
 		WITH done AS (
 		  UPDATE game.run SET status = 'arrived'
 		  WHERE status = 'running' AND arrives_at <= now()
-		  RETURNING vehicle_id, end_stop, end_name)
+		  RETURNING vehicle_id, attached, end_stop, end_name)
 		UPDATE game.vehicle v SET location = done.end_stop, location_name = done.end_name
-		FROM done WHERE v.id = done.vehicle_id`)
+		FROM done WHERE v.id = done.vehicle_id OR v.id = ANY(done.attached)`)
 	return err
 }
 
