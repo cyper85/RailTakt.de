@@ -288,8 +288,19 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     Einrichtung, Variobahn/Citadis/Tango/KT8D5/Niederflur Zweirichtung, Regio-Triebzüge 2- bzw.
     4-teilig.
   - Grafiken der Teile: `go run ./cmd/unitsvg` (aus den Familiendaten erzeugt).
-- 🔜 **Umbau mit Teilen** (beschlossen): an der Basis (nicht im Umlauf) Teile dazu (Teilpreis +
-  pauschale Werkstattgebühr), heraus (Restwert wie beim Verkauf), Endteil tauschen.
+- ✅ **Umbau mit Teilen** (Dez. 2026, `internal/game/rebuild.go`, `frontend/src/parts.ts`): Im Umbau-Editor
+  steht unter „Teile umbauen“ je Gelenkfahrzeug **Länge** (nur reale Teilzahlen) und **Endteil** (mit/ohne
+  Führerstand, wo es beide gibt); die Mittelteile setzt das Spiel an die richtige Stelle.
+  - Kosten: neue Teile zum Neupreis, ausgebaute zum Restwert (60 %) – wie jeder Umbau (`RebuildCost`);
+    Endteil tauschen = neues voll, altes zum Restwert. Dazu **Werkstattgebühr 5 % des Neupreises** des
+    umgebauten Fahrzeugs (`PartsFee`, eigene Buchung „Werkstatt: Umbau …“, ohne Ereignisrabatt).
+  - **Werkstattzeit** wie nach einem Ausfall (`RepairDuration`, Zustand bleibt); so lange kein Losschicken
+    und kein weiterer Teile-Umbau.
+  - **Nicht im Umlauf** (Server lehnt ab, Editor warnt).
+  - Als Teile-Umbau zählt: Gelenkfahrzeuge, die nicht unverändert in alt und neu vorkommen, je Familie
+    paarweise (`PartsRebuild`) – ganze Fahrzeuge an-/abkuppeln oder umsortieren kostet keine Gebühr.
+  - Familien für den Editor: `/api/units` → `families`, `parts_fee_share`. Tests: `rebuild_test.go`,
+    `parts.test.ts`.
 - ✅ **Basen-Übersicht:** Jede Basis ist einklappbar (bei einer Basis offen); die Kaufauswahl merkt
   sich je Basis den zuletzt gewählten Zug.
 - ✅ **Zugnamen** folgen der Zusammenstellung: Name der passenden Vorlage, sonst die Fahrzeuge kurz
@@ -1378,6 +1389,12 @@ Flächen, Güterkunden und Busse; das Spiel blieb unberührt).
   laden) – für einen Deutschland-Server braucht die Karte Kacheln bzw. Laden nur des sichtbaren
   Ausschnitts. Der Import braucht schon ohne Zusatzdaten 4,4 GB; Gebäude und Flächen für Deutschland
   sind noch nicht gemessen (Stufe 2).
+
+- ✅ **Importgebiet als Parameter (Dez. 2026):** `REGION=thueringen|germany` für `scripts/prepare-*.sh`
+  (gemeinsam in `scripts/region.sh`), `-region` für den Importer (Dateien `data/*-<region>.*`, Rechteck;
+  einzeln gesetzte Flags gehen vor). Deutschland ohne Ausschnitt (Geofabrik-Auszug = Gebiet), Busfahrplan
+  „ÖPNV Deutschland“ (gtfs.de, DELFI, CC BY 4.0). Produktivimport auf dem Spielserver:
+  `docs/installation.md` Abschnitt 4.3. Standard bleibt Thüringen für die Entwicklung.
 
 **Frontend-Speicher (29. 11. 2026)** – gemessen im Browser (Chrome, Spieler mit 58 Zügen, Thüringen):
 

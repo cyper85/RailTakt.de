@@ -1,28 +1,30 @@
 #!/bin/sh
 # Bereitet die Daten für die Bus-Zubringer vor (internal/busfeed):
 #  - osm:  OSM-Buslinien (route=bus/trolleybus mit Haltestellen) und Busbahnhöfe – überall, aber lückenhaft
-#  - gtfs: GTFS-Fahrplan des VMT für ganz Thüringen (ohne DB) – genauer, wo vorhanden
-#          Quelle: https://www.vmt-thueringen.de/service/open-data/ (Lizenz siehe dort, Namensnennung VMT GmbH)
+#  - gtfs: GTFS-Fahrplan – genauer, wo vorhanden (Quelle je REGION in scripts/region.sh):
+#          Thüringen: VMT (ohne DB), https://www.vmt-thueringen.de/service/open-data/ (Namensnennung VMT GmbH)
+#          Deutschland: „ÖPNV Deutschland“ von gtfs.de (DELFI e.V., CC BY 4.0), ca. 320 MB
 #
 # Aufruf (aus dem Projektverzeichnis, nach scripts/prepare-context.sh):
-#   docker compose run --rm osmium sh scripts/prepare-bus.sh osm
-#   docker compose run --rm --no-deps go sh scripts/prepare-bus.sh gtfs
+#   docker compose run --rm [-e REGION=germany] osmium sh scripts/prepare-bus.sh osm
+#   docker compose run --rm --no-deps [-e REGION=germany] go sh scripts/prepare-bus.sh gtfs
 # danach (ohne neuen Netzimport) und Server neu starten:
 #   docker compose run --rm go go run ./cmd/importer -bus-only
 #
-# Erwartet: data/area-thueringen.osm.pbf (von prepare-context.sh)
-# Erzeugt:  data/bus-thueringen.osm.pbf bzw. data/gtfs-thueringen.zip
+# Erwartet: Thüringen: data/area-thueringen.osm.pbf (von prepare-context.sh); Deutschland: der Rohauszug
+# Erzeugt:  data/bus-<REGION>.osm.pbf bzw. data/gtfs-<REGION>.zip
 set -eu
+. scripts/region.sh
 
 case "${1:-}" in
 osm)
-  osmium tags-filter data/area-thueringen.osm.pbf r/route=bus,trolleybus nwr/amenity=bus_station \
-    --overwrite -o data/bus-thueringen.osm.pbf
-  ls -la data/bus-thueringen.osm.pbf
+  osmium tags-filter "$AREA" r/route=bus,trolleybus nwr/amenity=bus_station \
+    --overwrite -o "data/bus-$REGION.osm.pbf"
+  ls -la "data/bus-$REGION.osm.pbf"
   ;;
 gtfs)
-  curl -fsSL -o data/gtfs-thueringen.zip https://www.vmt-thueringen.de/fileadmin/VMT_Redaktion/OPEN_DATA/VMT_GTFS.zip
-  ls -la data/gtfs-thueringen.zip
+  curl -fsSL -o "data/gtfs-$REGION.zip" "$GTFS_URL"
+  ls -la "data/gtfs-$REGION.zip"
   ;;
 *)
   echo "Aufruf: sh scripts/prepare-bus.sh osm|gtfs (osm im osmium-Container, gtfs im go-Container)" >&2

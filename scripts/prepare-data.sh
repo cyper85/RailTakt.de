@@ -2,23 +2,22 @@
 # Bereitet die OSM-Daten für den Import vor.
 #
 # Aufruf (aus dem Projektverzeichnis):
-#   docker compose run --rm osmium sh scripts/prepare-data.sh
+#   docker compose run --rm osmium sh scripts/prepare-data.sh                         # Thüringen
+#   docker compose run --rm -e REGION=germany osmium sh scripts/prepare-data.sh       # ganz Deutschland
 #
 # Erwartet: data/raw/germany-latest.osm.pbf  (https://download.geofabrik.de/europe/germany-latest.osm.pbf)
-# Erzeugt:  data/rail-thueringen.osm.pbf
+# Erzeugt:  data/rail-<REGION>.osm.pbf
 #
 # 1. Aus ganz Deutschland nur bahnrelevante Objekte behalten (plus die Knoten, die deren Ways brauchen).
-# 2. Davon eine Bounding-Box um Thüringen mit ca. 20 km Puffer ausschneiden, damit Strecken
+# 2. Thüringen: davon eine Bounding-Box mit ca. 20 km Puffer ausschneiden, damit Strecken
 #    nicht an der Landesgrenze abreißen. Ways, die über den Rand ragen, bleiben vollständig
-#    erhalten (Strategie complete_ways).
+#    erhalten (Strategie complete_ways). Deutschland: Schritt 1 ist schon das Ergebnis.
 set -eu
+. scripts/region.sh
 
-IN=data/raw/germany-latest.osm.pbf
+IN=$RAW
 FILTERED=data/rail-germany.osm.pbf
-OUT=data/rail-thueringen.osm.pbf
-
-# Thüringen: ca. 9.88–12.65 °O, 50.20–51.65 °N  →  +~20 km
-BBOX=9.59,50.02,12.94,51.83
+OUT=data/rail-$REGION.osm.pbf
 
 echo "==> Filtere Bahnobjekte aus $IN"
 osmium tags-filter "$IN" \
@@ -31,9 +30,11 @@ osmium tags-filter "$IN" \
   r/public_transport=stop_area \
   --overwrite -o "$FILTERED"
 
-echo "==> Schneide Thüringen + Puffer aus ($BBOX)"
-osmium extract --bbox "$BBOX" --strategy complete_ways --set-bounds \
-  "$FILTERED" --overwrite -o "$OUT"
+if [ "$OUT" != "$FILTERED" ]; then
+  echo "==> Schneide $REGION + Puffer aus ($BBOX)"
+  osmium extract --bbox "$BBOX" --strategy complete_ways --set-bounds \
+    "$FILTERED" --overwrite -o "$OUT"
+fi
 
 osmium fileinfo -e "$OUT" | grep -E 'Number of (nodes|ways|relations)|Bounding'
 echo "==> Fertig: $OUT"

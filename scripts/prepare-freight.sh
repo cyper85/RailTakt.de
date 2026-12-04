@@ -3,14 +3,13 @@
 # Silos, Tanklager). Der Importer macht daraus Güterkunden, wo ein Anschlussgleis endet.
 #
 # Aufruf (aus dem Projektverzeichnis, nach scripts/prepare-context.sh):
-#   docker compose run --rm osmium sh scripts/prepare-freight.sh
+#   docker compose run --rm [-e REGION=germany] osmium sh scripts/prepare-freight.sh
 #
-# Erwartet: data/area-thueringen.osm.pbf (von prepare-context.sh)
-# Erzeugt:  data/freight-thueringen.geojsonseq – Flächen mit Tags und OSM-Typ/-ID (@type, @id)
+# Erwartet: Thüringen: data/area-thueringen.osm.pbf (von prepare-context.sh); Deutschland: der Rohauszug
+# Erzeugt:  data/freight-<REGION>.geojsonseq – Flächen mit Tags und OSM-Typ/-ID (@type, @id)
 set -eu
-
-AREA=data/area-thueringen.osm.pbf
-OUT=data/freight-thueringen.geojsonseq
+. scripts/region.sh
+OUT=data/freight-$REGION.geojsonseq
 
 osmium tags-filter "$AREA" \
   wr/landuse=industrial,quarry,farmyard \

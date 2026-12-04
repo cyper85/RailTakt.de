@@ -213,6 +213,48 @@ docker compose -f docker-compose.prod.yaml restart server
 Hier liest der Importer die Korrekturen aus dem `custom` **des Servers**. Der Import braucht einige
 Minuten und kurzzeitig deutlich mehr Speicher als der Spielserver (geschätzt 2–4 GB) – während der Spielserver läuft, also Lastspitze.
 
+### 4.3 Ganz Deutschland auf dem Spielserver aufbereiten und importieren
+
+Gebiet wählen: Skripte mit `REGION=germany`, Importer mit `-region germany` (Standard ist
+`thueringen` für die Entwicklung). Für Deutschland entfällt der Ausschnitt: Der Geofabrik-Auszug ist
+das Gebiet. Gemessen (nur Netz, Nov. 2026): Import ≈ 8 min, Spitze 4,4 GB; mit Gebäuden, Flächen,
+Güterkunden und Bussen deutlich mehr – **nicht auf einem 8-GB-Rechner ohne Swap**. Der Spielserver
+(47 GB + Swap) schafft das neben dem laufenden Spiel. Platzbedarf in `data/`: ≈ 15 GB.
+
+Auf dem Server liegt dazu eine Kopie des Repos (für `scripts/` und `docker/osmium/`), z. B. unter
+`/srv/railtakt/src`, die Daten unter `/srv/railtakt/data`:
+
+```sh
+cd /srv/railtakt/src && git pull
+docker build -t railtakt-osmium docker/osmium
+OSM="docker run --rm -e REGION=germany -v /srv/railtakt/data:/work/data -v $PWD/scripts:/work/scripts:ro railtakt-osmium"
+
+# 1. Rohdaten (4,9 GB) und Busfahrplan „ÖPNV Deutschland“ (gtfs.de, DELFI e.V., CC BY 4.0, ≈ 320 MB)
+mkdir -p /srv/railtakt/data/raw
+curl -fL -o /srv/railtakt/data/raw/germany-latest.osm.pbf https://download.geofabrik.de/europe/germany-latest.osm.pbf
+curl -fL -o /srv/railtakt/data/gtfs-germany.zip https://download.gtfs.de/germany/nv_free/latest.zip
+
+# 2. Aufbereiten (je einige Minuten bis eine halbe Stunde)
+$OSM sh scripts/prepare-data.sh       # → data/rail-germany.osm.pbf
+$OSM sh scripts/prepare-context.sh    # → data/buildings-germany.osm.pbf, data/context-germany.geojsonseq
+$OSM sh scripts/prepare-freight.sh    # → data/freight-germany.geojsonseq
+$OSM sh scripts/prepare-bus.sh osm    # → data/bus-germany.osm.pbf
+
+# 3. Sicherung (Abschnitt 8), dann importieren – schreibt nur net, liest custom
+cd /srv/railtakt
+docker compose -f docker-compose.prod.yaml run --rm \
+  -v /srv/railtakt/data:/app/data:ro --entrypoint /app/importer server -region germany
+docker compose -f docker-compose.prod.yaml restart server
+```
+
+- Der Importer protokolliert Gebiet, Dateien und Laufzeiten; fehlt eine Zusatzdatei, überspringt er
+  den Teil mit einer Meldung (dann ohne Bahnhofsgrößen bzw. Busse).
+- Speicher beobachten: `docker stats` in einem zweiten Fenster. Nach dem Neustart braucht der
+  Spielserver für Deutschland 0,4–1 GB.
+- Den Busfahrplan nach einigen Monaten neu laden (er deckt 30 Tage ab) und nur die Zubringer neu
+  rechnen: `… --entrypoint /app/importer server -region germany -bus-only`.
+- Im Spiel: Das Frontend lädt dann das ganze Netz (≈ 20 s, Browser-Tab ≈ 400–500 MB).
+
 ## 5. Anmeldung (OAuth) und Geheimnisse
 
 `/etc/railtakt/server.env` (Eigentümer root, Rechte `600`):

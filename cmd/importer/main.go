@@ -36,7 +36,15 @@ func main() {
 	busGTFS := flag.String("gtfs", "data/gtfs-thueringen.zip", "GTFS-Fahrplan (ZIP oder Verzeichnis) für die Bus-Zubringer (optional, scripts/prepare-bus.sh)")
 	gtfsDay := flag.String("gtfs-day", "", "Stichtag JJJJMMTT (leer: Dienstag mit den meisten Busfahrten)")
 	busOnly := flag.Bool("bus-only", false, "nur die Bus-Zubringer neu berechnen (Netz bleibt)")
+	region := flag.String("region", "thueringen", "Importgebiet: thueringen oder germany – setzt Dateien (data/*-<region>.*) und -bbox, "+
+		"soweit nicht einzeln angegeben (Dateien von scripts/prepare-*.sh mit REGION=<region>)")
 	flag.Parse()
+	if err := applyRegion(*region, map[string]*string{
+		"in": in, "bbox": bbox, "buildings": buildings, "context": contextData, "freight": freightData, "bus": busOSM, "gtfs": busGTFS,
+	}); err != nil {
+		log.Fatalf("-region: %v", err)
+	}
+	log.Printf("Importgebiet %s: %s, Rechteck %s", *region, *in, *bbox)
 
 	if err := parseBBox(*bbox, &opts.BBox); err != nil {
 		log.Fatalf("-bbox: %v", err)
@@ -200,4 +208,36 @@ func printStats(stats map[string]int) {
 		fmt.Printf("  %-40s %8d\n", k, stats[k])
 	}
 	fmt.Println()
+}
+
+// regionBBox: Importrechteck je Gebiet (wie scripts/region.sh).
+var regionBBox = map[string]string{
+	"thueringen": "9.59,50.02,12.94,51.83", // Thüringen + ca. 20 km Puffer
+	"germany":    "5.5,47.0,15.5,55.2",
+}
+
+// applyRegion setzt die Standarddateien und das Rechteck eines Gebiets – nur für Flags, die nicht
+// ausdrücklich angegeben wurden.
+func applyRegion(region string, flags map[string]*string) error {
+	bb, ok := regionBBox[region]
+	if !ok {
+		return fmt.Errorf("unbekanntes Gebiet %q (thueringen oder germany)", region)
+	}
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	defaults := map[string]string{
+		"in":        "data/rail-" + region + ".osm.pbf",
+		"bbox":      bb,
+		"buildings": "data/buildings-" + region + ".osm.pbf",
+		"context":   "data/context-" + region + ".geojsonseq",
+		"freight":   "data/freight-" + region + ".geojsonseq",
+		"bus":       "data/bus-" + region + ".osm.pbf",
+		"gtfs":      "data/gtfs-" + region + ".zip",
+	}
+	for name, v := range flags {
+		if !set[name] {
+			*v = defaults[name]
+		}
+	}
+	return nil
 }
