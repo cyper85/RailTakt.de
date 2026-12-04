@@ -21,6 +21,7 @@ import { opHaltCoord, type RouteEdit, routeEditHTML, toggleOpHaltAt } from './ro
 import { addLayers } from './map-layers';
 import { highlightTarget, tutorialHTML, tutorialStep } from './tutorial';
 import { currentHint, hintHTML } from './hints';
+import { articulated, type Family, partsFee, partsRebuild, withVehicle } from './parts';
 import { freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
 import {
   applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, goods, powerInfo, presetFits, presetPrice,
@@ -62,6 +63,8 @@ let dispatchFor: number | null = null; // Fahrzeug, für das gerade ein Zuglauf 
 let pickingBase = false;
 let message: { text: string; error?: boolean } | null = null;
 let resaleShare = 0.6;
+let families = new Map<string, Family>(); // Gelenkfahrzeug-Familien (Umbau mit Teilen)
+let partsFeeShare = 0.05;
 const quotes = new Map<number, Quote[] | 'loading'>(); // Kostenvoranschläge je Fahrzeug
 let ledger: LedgerEntry[] | null = null;
 let unlocks: { passengers: number; unlocks: api.UnlockInfo[] } | null = null;
@@ -299,6 +302,8 @@ Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve)
     const cat = await api.loadUnits();
     setCatalog(cat);
     resaleShare = cat.resale_share ?? resaleShare;
+    families = new Map((cat.families ?? []).map((f) => [f.id, f]));
+    partsFeeShare = cat.parts_fee_share ?? partsFeeShare;
     await loadUnitImages();
     await refreshMe().catch(() => {}); // ohne gültige Sitzung: Anmeldeseite
     if (!me) await loadAuthState();
@@ -1531,7 +1536,8 @@ function editorHTML(v: Vehicle): string {
     ${stripHTML(ids, true)}
     ${specHTML(ids)}
     ${check === 'loading' ? '' : check ? `<p class="error">${esc(check)}</p>` : ''}
-    ${rebuildCostHTML(v.composition, ids)}
+    ${partsEditHTML(v, ids)}
+    ${rebuildCostHTML(v, ids)}
     <div class="row">
       <button data-edit-save="${v.id}">Speichern</button>
       <button data-edit-cancel>Abbrechen</button>
@@ -1690,7 +1696,37 @@ function waitingState(run: api.Run): string {
 }
 
 /** Umbaukosten wie auf dem Server: neue Fahrzeuge zum Neupreis, abgehängte bringen den Verkaufserlös. */
-function rebuildCostHTML(old: string[], next: string[]): string {
+/** Umbau mit Teilen: je Gelenkfahrzeug Länge (reale Teilzahlen) und Endteil wählen. */
+function partsEditHTML(v: Vehicle, ids: string[]): string {
+  const rows = articulated(ids, (id) => catalog.get(id), families)
+    .map((a, i) => {
+      const f = a.family;
+      const lens = f.sections.length > 1
+        ? `<label>Länge <select data-parts-len="${i}">${f.sections
+            .map((n) => `<option value="${n}" ${n === a.sections ? 'selected' : ''}>${n}-teilig</option>`)
+            .join('')}</select></label>`
+        : '';
+      const tails = f.tail && f.tail_cab
+        ? `<label>Endteil <select data-parts-cab="${i}">
+            <option value="0" ${a.cab ? '' : 'selected'}>ohne Führerstand (→ Einrichtung)</option>
+            <option value="1" ${a.cab ? 'selected' : ''}>mit Führerstand (↔ Zweirichtung)</option></select></label>`
+        : '';
+      return lens || tails ? `<div class="parts-row"><b>${esc(f.name)}</b>${lens}${tails}</div>` : '';
+    })
+    .join('');
+  if (!rows) return '';
+  const sched = v.schedule ? `<p class="warn">Fährt im Umlauf „${esc(v.schedule)}“ – Teile umbauen geht erst, wenn der Zug dort herausgenommen ist.</p>` : '';
+  return `<h2>Teile umbauen</h2>${rows}${sched}`;
+}
+
+function rebuildCostHTML(v: Vehicle, next: string[]): string {
+  const old = v.composition;
+  const rebuilt = partsRebuild(old, next, (id) => catalog.get(id), families);
+  const fee = partsFee(rebuilt, (id) => catalog.get(id), partsFeeShare);
+  const workshop = rebuilt.length
+    ? `<p class="muted">Werkstattgebühr für den Teile-Umbau: <b>${eur(fee)}</b> (${Math.round(partsFeeShare * 100)} % des Fahrzeugpreises).
+        Danach ist der Zug eine Weile in der Werkstatt – so lange wie nach einem Ausfall.</p>`
+    : '';
   const count = new Map<string, number>();
   for (const id of old) count.set(id, (count.get(id) ?? 0) + 1);
   let cost = 0;
@@ -1701,10 +1737,11 @@ function rebuildCostHTML(old: string[], next: string[]): string {
   }
   for (const [id, n] of count) cost -= Math.round((catalog.get(id)?.price ?? 0) * 100 * resaleShare) * n;
   if (cost > 0) cost = Math.round(cost * (me?.price_factor ?? 1)); // Ereignis: Rabatt/Aufschlag auf Neufahrzeuge
-  if (cost === 0) return '';
-  return cost > 0
-    ? `<p>Umbau kostet <b>${eur(cost)}</b>${cost > me!.player.money ? ' <span class="error">– nicht genug Geld</span>' : ''}</p>`
-    : `<p>Umbau bringt <b>${eur(-cost)}</b> (abgehängte Fahrzeuge werden verkauft)</p>`;
+  const total = cost + fee;
+  if (total === 0) return workshop;
+  return (total > 0
+    ? `<p>Umbau kostet <b>${eur(total)}</b>${total > me!.player.money ? ' <span class="error">– nicht genug Geld</span>' : ''}</p>`
+    : `<p>Umbau bringt <b>${eur(-total)}</b> (ausgebaute Teile und abgehängte Fahrzeuge werden verkauft)</p>`) + workshop;
 }
 
 function dispatchHTML(v: Vehicle): string {
@@ -2194,6 +2231,18 @@ function registerActions() {
     catFilter.q = (el as HTMLInputElement).value;
     applyCatalogFilter();
   });
+  // Umbau mit Teilen: Länge bzw. Endteil eines Gelenkfahrzeugs ändern
+  const changePart = (el: HTMLElement, len: boolean) => {
+    if (!editing) return;
+    const i = Number(len ? el.dataset.partsLen : el.dataset.partsCab);
+    const a = articulated(editing.units, (id) => catalog.get(id), families)[i];
+    if (!a) return;
+    const value = Number((el as HTMLSelectElement).value);
+    editing.units = withVehicle(editing.units, a, len ? value : a.sections, len ? a.cab : value === 1);
+    render();
+  };
+  onEvent('change', '[data-parts-len]', (el) => changePart(el, true));
+  onEvent('change', '[data-parts-cab]', (el) => changePart(el, false));
   onEvent('change', '[data-cat-dir]', (el) => {
     catFilter.dir = (el as HTMLSelectElement).value;
     applyCatalogFilter();

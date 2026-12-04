@@ -48,9 +48,29 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 					return err
 				}
 			}
+			// Umbau mit Teilen (Gelenkfahrzeug länger/kürzer, Endteil getauscht): nicht im Umlauf,
+			// pauschale Werkstattgebühr und Werkstattzeit wie nach einem Ausfall.
+			rebuilt := game.PartsRebuild(old.IDs(), train.IDs())
+			if len(rebuilt) > 0 {
+				if sid, sname, _ := store.ScheduleOf(r.Context(), tx, v.ID); sid != 0 {
+					return userErr("%s fährt im Umlauf „%s“ – Teile umbauen geht erst, wenn der Zug dort herausgenommen ist", v.Name, sname)
+				}
+				if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
+					return userErr("%s ist gerade in der Werkstatt", v.Name)
+				}
+			}
 			newName := game.Renamed(v.Name, train.IDs()) // Name passt sich der neuen Zusammenstellung an
 			if err := store.UpdateComposition(r.Context(), tx, v.ID, train.IDs(), train.Gauge, newName); err != nil {
 				return err
+			}
+			if len(rebuilt) > 0 {
+				if err := charge(r.Context(), tx, p.ID, game.PartsFee(rebuilt), "rebuild", "Werkstatt: Umbau "+newName, nil); err != nil {
+					return err
+				}
+				until := time.Now().Add(game.RepairDuration(train, 0, true))
+				if err := store.SetRepairUntil(r.Context(), tx, v.ID, until); err != nil {
+					return err
+				}
 			}
 			cost := game.RebuildCost(old.IDs(), train.IDs())
 			if cost < 0 {

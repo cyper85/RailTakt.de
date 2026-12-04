@@ -25,7 +25,7 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 	mux.HandleFunc("GET /api/units", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"units": game.UnitTypes, "presets": game.Presets, "game_speed": game.GameSpeed, "goods": freight.Goods,
-			"resale_share": game.ResaleShare,
+			"resale_share": game.ResaleShare, "families": game.Families(), "parts_fee_share": game.PartsFeeShare,
 		})
 	})
 

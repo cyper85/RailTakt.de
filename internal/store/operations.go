@@ -121,3 +121,9 @@ func StopRun(ctx context.Context, db Querier, runID int) error {
 		FROM r WHERE v.id = r.vehicle_id`, runID)
 	return err
 }
+
+// SetRepairUntil: Fahrzeug bis dahin in der Werkstatt (z. B. Umbau mit Teilen), Zustand bleibt.
+func SetRepairUntil(ctx context.Context, db Querier, vehicleID int, until time.Time) error {
+	_, err := db.Exec(ctx, `UPDATE game.vehicle SET repair_until = $2 WHERE id = $1`, vehicleID, until)
+	return err
+}

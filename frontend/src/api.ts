@@ -1,3 +1,4 @@
+import type { Family } from './parts';
 import type { GraphJSON, LngLat, Step, StopInfo } from './graph';
 
 // ── Anmeldung ────────────────────────────────────────────────────────────────
@@ -275,7 +276,15 @@ export interface Run {
 
 export const loadMe = () => request<Me>('/api/me');
 export const loadUnits = () =>
-  request<{ units: UnitType[]; presets: Preset[]; game_speed: number; resale_share: number; goods: Good[] }>('/api/units');
+  request<{
+    units: UnitType[];
+    presets: Preset[];
+    game_speed: number;
+    resale_share: number;
+    goods: Good[];
+    families?: Family[];
+    parts_fee_share?: number;
+  }>('/api/units');
 export const createBase = (stopNode: number) => post<Base>('/api/bases', { stop_node: stopNode });
 export const buyTrain = (baseId: number, what: { preset: string } | { units: string[] }) =>
   post<Vehicle>(`/api/bases/${baseId}/vehicles`, what);
