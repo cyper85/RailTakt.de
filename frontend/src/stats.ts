@@ -158,7 +158,7 @@ function satisfactionHTML(s: SatisfactionInfo): string {
     .join('');
   const bonus = s.bonus
     ? `<p class="sat-bonus">✚ <b>Ansehen – ${esc(s.bonus.label)}: +${s.bonus.points.toLocaleString('de-DE')} Punkte</b>
-        <span class="muted">· ${esc(s.bonus.detail)} (nur Bonus – ohne historische Züge fehlt nichts)</span></p>`
+        <span class="muted">· ${esc(s.bonus.detail)}</span></p>`
     : '';
   return `${head}<div class="sat-parts">${parts}</div>${bonus}`;
 }

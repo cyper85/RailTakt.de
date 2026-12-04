@@ -43,14 +43,6 @@ func scanPlayer(row pgx.Row) (*Player, error) {
 	return p, err
 }
 
-// LoginPlayer liefert den Spieler mit diesem Namen und legt ihn bei Bedarf an.
-func LoginPlayer(ctx context.Context, db Querier, name string) (*Player, error) {
-	return scanPlayer(db.QueryRow(ctx, `
-		INSERT INTO game.player (name) VALUES ($1)
-		ON CONFLICT (name) DO UPDATE SET name = excluded.name
-		RETURNING `+playerCols, name))
-}
-
 func GetPlayer(ctx context.Context, db Querier, id int) (*Player, error) {
 	return scanPlayer(db.QueryRow(ctx, `SELECT `+playerCols+` FROM game.player WHERE id = $1`, id))
 }

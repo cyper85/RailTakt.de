@@ -36,6 +36,17 @@ button {
 }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
+/* Anmeldeknöpfe: nach Googles Vorgabe „Sign in with Google“, heller Stil (weiß, Rand #747775, Schrift
+   #1F1F1F, 40 px hoch, Logo 20 px, 12 px Abstand) – die anderen Anbieter im selben Format. Logos unverändert. */
+a.login-btn {
+  display: flex; align-items: center; gap: 12px; height: 40px; box-sizing: border-box; padding: 0 12px;
+  margin-top: 8px; background: #fff; border: 1px solid #747775; border-radius: 4px; color: #1f1f1f;
+  font: 500 14px/1 Roboto, system-ui, sans-serif; letter-spacing: .25px; text-decoration: none;
+}
+a.login-btn:hover { background: #f8fafd; box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15); }
+a.login-btn img { width: 20px; height: 20px; flex: none; }
+a.login-btn span { flex: 1; text-align: center; margin-right: 32px; }
+img.provider-logo { width: 14px; height: 14px; vertical-align: -2px; margin-right: 5px; }
 button.link { border: none; background: none; color: var(--accent); padding: 0 2px; font-size: 12.5px; }
 button.icon { border: none; background: none; color: var(--muted); padding: 2px 6px; }
 

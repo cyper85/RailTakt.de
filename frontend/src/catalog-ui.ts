@@ -162,6 +162,8 @@ export function powerBadge(us: UnitType[]): string {
 export const isHistoric = (us: UnitType[]) => us.length > 0 && us.every((u) => u.historic);
 
 export function historicBadge(us: UnitType[]): string {
+  if (isHistoric(us) && !us.every((u) => u.museum))
+    return `<span class="badge hist" title="${us.length > 1 ? 'Nostalgiezug' : 'Nostalgiefahrzeug'}: steigert das Ansehen und zieht Ausflügler an – ohne Betriebszuschlag; nur wenn der ganze Zug historisch ist">nostalgisch</span>`;
   if (isHistoric(us))
     return `<span class="badge hist" title="${us.length > 1 ? 'Historischer Zug' : 'Historisches Fahrzeug'}: doppelte Betriebskosten (Zuschlag in Höhe der Trassengebühr, doppelter Verschleiß), steigert das Ansehen – nur wenn der ganze Zug historisch ist">historisch</span>`;
   return '';

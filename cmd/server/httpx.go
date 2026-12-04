@@ -38,16 +38,7 @@ func serverError(w http.ResponseWriter, err error) {
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "interner Fehler"})
 }
 
-// Spieler werden vorerst nur über einen Namen angemeldet. Der Browser schickt die
-// Spieler-ID im Header X-Player mit – ohne Passwort, also nur für die Entwicklung.
-
-func currentPlayer(r *http.Request, pool *pgxpool.Pool) (*store.Player, error) {
-	id, err := strconv.Atoi(r.Header.Get("X-Player"))
-	if err != nil {
-		return nil, store.ErrNotFound
-	}
-	return store.GetPlayer(r.Context(), pool, id)
-}
+// Angemeldet wird über OAuth-Anbieter und ein Sitzungs-Cookie (auth.go, currentPlayer).
 
 func requirePlayer(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) (*store.Player, bool) {
 	p, err := currentPlayer(r, pool)

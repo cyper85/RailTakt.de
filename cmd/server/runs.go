@@ -159,6 +159,13 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 		if len(comp) == 0 {
 			comp = game.LegacyComposition(run.VehicleType)
 		}
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		// Bezahlen und den Zug sofort weiterfahren lassen (eine Transaktion); die übrigen Fahrten plant
+		// der nächste Betriebstakt nach (siehe fixRun) – das dauert und soll den Klick nicht aufhalten.
 		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			price := game.FixPrice(comp)
 			if err := charge(r.Context(), tx, p.ID, price, "repair", "Entstören "+run.VehicleName, &run.ID); err != nil {
@@ -168,15 +175,14 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 			if err != nil {
 				return err
 			}
-			return store.AddScheduleStat(r.Context(), tx, store.ScheduleStat{ScheduleID: sched, PlayerID: p.ID, Hour: statHour(time.Now()),
-				ScheduleFinance: store.ScheduleFinance{Repairs: price}})
+			if err := store.AddScheduleStat(r.Context(), tx, store.ScheduleStat{ScheduleID: sched, PlayerID: p.ID, Hour: statHour(time.Now()),
+				ScheduleFinance: store.ScheduleFinance{Repairs: price}}); err != nil {
+				return err
+			}
+			return econ.fixRun(r.Context(), tx, g, run)
 		})
 		if err != nil {
 			writeErr(w, err)
-			return
-		}
-		if err := econ.fixRun(r.Context(), id); err != nil {
-			serverError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

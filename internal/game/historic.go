@@ -7,8 +7,13 @@ import "math"
 // Nahverkehr), kostet aber doppelt: ein Betriebszuschlag (Kohle, Wasser, Personal) in Höhe der
 // Trassengebühr und doppelter Verschleiß. Dafür steigert er das Ansehen (Bonus auf die Zufriedenheit);
 // wer keine historischen Züge fährt, verliert nichts.
+//
+// Zwei Arten: Museumsfahrzeuge (Dampf, Krokodil, Donnerbüchse …) mit Zuschlag und doppeltem Verschleiß;
+// Nostalgiefahrzeuge (Ferkeltaxi, Gotha- und Tatra-Straßenbahnen) noch im Alltagsbetrieb – sie
+// verschleißen als Einsteigerfahrzeuge ohnehin schneller (failure.go), zahlen keinen Zuschlag, zählen
+// aber genauso für Ansehen und Ausflügler.
 
-// historicUnits: historische Fahrzeuge (Dampfloks, Altbau-Triebwagen, Wagen alter Bauart).
+// historicUnits: Museumsfahrzeuge (Dampfloks, Altbau-Triebwagen, Wagen alter Bauart).
 var historicUnits = map[string]bool{
 	"dampflok": true, "donnerbuechse": true, "br479": true,
 	"schmalspur_dampf": true, "br99_73": true, "br99_77": true, "br99_23": true, "br99_32": true,
@@ -17,6 +22,14 @@ var historicUnits = map[string]bool{
 	"cpr_selkirk": true, "heavyweight_coach": true, "sbb_krokodil": true, "sbb_leichtstahl": true,
 	"lner_a3": true, "gresley_teak": true, "drgw_k36": true,
 }
+
+// nostalgiaUnits: Nostalgiefahrzeuge – historisch, aber ohne Betriebszuschlag.
+var nostalgiaUnits = map[string]bool{
+	"ferkeltaxi": true, "t57": true, "b57": true, "t4_62": true, "b4_62": true,
+	"t4d": true, "b4d": true, "t6a2": true, "b6a2": true,
+}
+
+func isHistoricUnit(id string) bool { return historicUnits[id] || nostalgiaUnits[id] }
 
 const (
 	// HistoricSurcharge: Betriebszuschlag eines historischen Zuges als Anteil der Trassengebühr.
@@ -31,12 +44,27 @@ const (
 
 func init() {
 	for i := range UnitTypes {
-		UnitTypes[i].Historic = historicUnits[UnitTypes[i].ID]
+		UnitTypes[i].Historic = isHistoricUnit(UnitTypes[i].ID)
+		UnitTypes[i].Museum = historicUnits[UnitTypes[i].ID]
 	}
 }
 
-// Historic: Sind alle Fahrzeuge des Zuges historisch?
+// Historic: Sind alle Fahrzeuge des Zuges historisch (Museum oder Nostalgie)? Zählt für Ansehen und Ausflügler.
 func (t Train) Historic() bool {
+	if len(t.Units) == 0 {
+		return false
+	}
+	for _, u := range t.Units {
+		if !isHistoricUnit(u.ID) {
+			return false
+		}
+	}
+	return true
+}
+
+// Museum: Sind alle Fahrzeuge Museumsfahrzeuge? Nur dann Betriebszuschlag, doppelter Verschleiß und
+// Sonderzug-Aufträge.
+func (t Train) Museum() bool {
 	if len(t.Units) == 0 {
 		return false
 	}
@@ -54,16 +82,17 @@ func HistoricIDs(ids []string) bool {
 		return false
 	}
 	for _, id := range ids {
-		if !historicUnits[id] {
+		if !isHistoricUnit(id) {
 			return false
 		}
 	}
 	return true
 }
 
-// HistoricSurchargeOf: Betriebszuschlag einer Fahrt (Cent) zur Trassengebühr fee; 0 für andere Züge.
+// HistoricSurchargeOf: Betriebszuschlag einer Fahrt (Cent) zur Trassengebühr fee; 0 für andere Züge
+// (auch für Nostalgiezüge).
 func (t Train) HistoricSurchargeOf(fee int64) int64 {
-	if !t.Historic() {
+	if !t.Museum() {
 		return 0
 	}
 	return int64(math.Round(float64(fee) * HistoricSurcharge))

@@ -103,6 +103,9 @@ func (e *economy) run(ctx context.Context) {
 			if err := e.charters(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("Sonderzüge: %v", err)
 			}
+			if err := store.PurgeAuth(ctx, e.pool); err != nil && ctx.Err() == nil {
+				log.Printf("Abgelaufene Sitzungen löschen: %v", err)
+			}
 			// gefahrene Fahrten: nur noch statistisch gebraucht (siehe store.PurgeRuns)
 			if n, err := store.PurgeRuns(ctx, e.pool, 2000); err != nil && ctx.Err() == nil {
 				log.Printf("Alte Fahrten löschen: %v", err)

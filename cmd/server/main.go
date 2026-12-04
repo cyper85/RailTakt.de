@@ -130,6 +130,7 @@ func main() {
 	registerStatsAPI(mux, pool, cache)
 	registerNewsAPI(mux, pool)
 	registerCharterAPI(mux, pool)
+	registerAuthAPI(mux, pool)
 
 	// Der Netz-Inspektor ist Teil des Vite-Builds (web/play/inspector/); alte Adresse weiterleiten.
 	mux.Handle("GET /inspector/", http.RedirectHandler("/play/inspector/", http.StatusMovedPermanently))
@@ -152,7 +153,9 @@ func main() {
 		// CPU-Profil: docker compose run --rm go go tool pprof -top http://server:6060/debug/pprof/profile?seconds=20
 		go func() { log.Printf("Profiler: %v", http.ListenAndServe(":6060", http.DefaultServeMux)) }()
 	}
-	srv := &http.Server{Addr: addr, Handler: gzipMiddleware(mux)}
+	// Zeitlimits gegen langsame oder hängende Verbindungen (öffentlich läuft zusätzlich nginx davor)
+	srv := &http.Server{Addr: addr, Handler: gzipMiddleware(sameOrigin(mux)),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
 		log.Printf("Server läuft auf http://localhost%s", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

@@ -201,7 +201,7 @@ func (e *economy) charterOffer(ctx context.Context, g *network.Graph, pid int, n
 	var cands []cand
 	for _, v := range vehicles {
 		train, err := trainOf(v)
-		if err != nil || !train.Historic() {
+		if err != nil || !train.Museum() { // Sonderzüge nur mit Museumszügen
 			continue
 		}
 		for _, rec := range routes {
@@ -255,7 +255,7 @@ func (e *economy) charterOffer(ctx context.Context, g *network.Graph, pid int, n
 // matchCharter: Erfüllt diese gerade losgeschickte Fahrt einen angenommenen Auftrag? Dann wird sie zur
 // geschlossenen Sonderfahrt. Aufruf in der Transaktion des Losschickens.
 func matchCharter(ctx context.Context, tx pgx.Tx, run *store.Run, train game.Train, prof game.Profile) (*store.Charter, error) {
-	if !train.Historic() {
+	if !train.Museum() {
 		return nil, nil
 	}
 	list, err := store.PlayerCharters(ctx, tx, run.PlayerID, math.Inf(1))

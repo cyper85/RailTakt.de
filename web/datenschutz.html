@@ -15,7 +15,7 @@
   <p class="nav"><a href="/play/">← zum Spiel</a> · <a href="/impressum.html">Impressum und Lizenzen</a> · <b>Datenschutz</b></p>
 
   <h1>Datenschutzerklärung</h1>
-  <!-- TODO vor Veröffentlichung: Platzhalter ausfüllen, Hosting eintragen, bei OAuth-Anmeldung ergänzen. -->
+  <!-- TODO vor Veröffentlichung: Platzhalter ausfüllen, Hosting eintragen. -->
   <p class="muted">Stand: [Datum]</p>
 
   <h2>1. Verantwortlicher</h2>
@@ -25,7 +25,8 @@
   <h2>2. Überblick</h2>
   <p>RailTakt ist ein Browserspiel. Wir verarbeiten nur, was für das Spiel nötig ist: dein
     Spielkonto mit Spielstand und die technischen Daten, die beim Aufruf jeder Webseite anfallen.
-    Es gibt <b>keine Werbung, keine Analyse- oder Tracking-Dienste und keine Cookies</b>.</p>
+    Es gibt <b>keine Werbung und keine Analyse- oder Tracking-Dienste</b>; das einzige Cookie hält deine
+    Anmeldung (Abschnitt 5).</p>
 
   <h2>3. Aufruf der Seite (Server-Protokolle)</h2>
   <p>Beim Aufruf überträgt dein Browser technisch bedingt deine IP-Adresse, Datum und Uhrzeit, die
@@ -47,12 +48,28 @@
     Spiel unter <b>Konto → Konto löschen</b> löschen; dann werden Spielername und Spielstand sofort
     und vollständig entfernt. [Ggf.: Datensicherungen werden nach X Tagen überschrieben.]</p>
 
-  <h2>5. Speicherung im Browser</h2>
-  <p>Damit du beim nächsten Besuch angemeldet bleibst, legt das Spiel die Nummer deines
-    Spielkontos im lokalen Speicher deines Browsers ab (<code>localStorage</code>, Eintrag
-    <code>trainsim.player</code>). Das ist für den von dir gewünschten Dienst unbedingt erforderlich
-    (§ 25 Abs. 2 Nr. 2 TDDDG). Du kannst den Eintrag über die Einstellungen deines Browsers
-    löschen; er wird auch beim Löschen des Kontos entfernt.</p>
+  <h2>4a. Anmeldung über einen externen Anbieter</h2>
+  <p>Ein eigenes Passwort gibt es nicht. Du meldest dich über ein bestehendes Konto bei
+    <b>OpenStreetMap</b> (OpenStreetMap Foundation, Vereinigtes Königreich), <b>Google</b> (Google Ireland
+    Limited), <b>GitHub</b> (GitHub, Inc., USA) oder <b>Discord</b> (Discord Inc., USA) an. Klickst du auf
+    „Anmelden mit …“, leitet dich das Spiel zu diesem Anbieter weiter; dort meldest du dich an und
+    bestätigst die Anmeldung bei RailTakt. Für die Verarbeitung auf der Seite des Anbieters gilt dessen
+    Datenschutzerklärung.</p>
+  <p>Der Anbieter teilt uns danach eine <b>feste Kennung</b> mit, unter der er dich führt (eine Nummer oder
+    Zeichenfolge). Nur diese Kennung speichern wir, zusammen mit dem Namen des Anbieters, um dich beim
+    nächsten Mal wiederzuerkennen. <b>Deinen Namen, deine E-Mail-Adresse oder dein Profilbild beim Anbieter
+    fragen wir nicht ab und speichern sie nicht.</b> Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO. Die
+    Kennung wird mit deinem Konto gelöscht; einzelne Anbieter kannst du im Spiel unter
+    <b>Nutzerkonto → Anmeldung</b> lösen (einer muss bleiben).</p>
+
+  <h2>5. Cookies</h2>
+  <p>Nach der Anmeldung setzt das Spiel ein Cookie <code>rt_session</code> mit einem zufälligen
+    Sitzungsschlüssel, damit du angemeldet bleibst; auf dem Server liegt davon nur ein Hashwert. Die
+    Sitzung endet nach 30 Tagen ohne Nutzung oder beim Abmelden. Während der Anmeldung kommen zwei
+    kurzlebige Cookies hinzu: <code>rt_oauth</code> (Schutz gegen gefälschte Rückleitungen, höchstens
+    10 Minuten) und bei der ersten Anmeldung <code>rt_signup</code> (bis du einen Spielernamen gewählt hast,
+    höchstens 30 Minuten). Alle drei sind für den von dir gewünschten Dienst unbedingt erforderlich
+    (§ 25 Abs. 2 Nr. 2 TDDDG) und werden nicht für andere Zwecke verwendet.</p>
 
   <h2>6. Hintergrundkarte</h2>
   <p>Die Hintergrundkarte lädt dein Browser von unserem eigenen Kachelserver
@@ -74,8 +91,7 @@
     (Art. 77 DSGVO), z. B. [zuständige Behörde des Bundeslands, in dem der Verantwortliche sitzt].</p>
 
   <h2>9. Änderungen</h2>
-  <p>Kommen neue Funktionen hinzu – etwa die Anmeldung über einen externen Anbieter (OAuth) –,
-    passen wir diese Erklärung vorher an.</p>
+  <p>Kommen neue Funktionen hinzu, die weitere Daten betreffen, passen wir diese Erklärung vorher an.</p>
 </main>
 </body>
 </html>

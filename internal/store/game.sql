@@ -417,3 +417,29 @@ CREATE TABLE IF NOT EXISTS game.stat_schedule (
 CREATE INDEX IF NOT EXISTS stat_schedule_player ON game.stat_schedule (player_id, hour);
 CREATE INDEX IF NOT EXISTS reservation_run ON game.reservation (run_id) WHERE run_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS charter_run ON game.charter (run_id) WHERE run_id IS NOT NULL;
+
+-- Anmeldung über OAuth-Anbieter (OpenStreetMap, Google, GitHub, Discord). Vom Anbieter nur seine feste
+-- Kennung des Nutzers (subject) – keine E-Mail, kein Name. Ein Spieler kann mehrere Anbieter verknüpfen.
+CREATE TABLE IF NOT EXISTS game.identity (
+    provider   text NOT NULL,
+    subject    text NOT NULL,
+    player_id  int NOT NULL REFERENCES game.player ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (provider, subject),
+    UNIQUE (player_id, provider)
+);
+-- Sitzungen: im Cookie ein Zufallsschlüssel, hier nur sein SHA-256.
+CREATE TABLE IF NOT EXISTS game.session (
+    token_hash bytea PRIMARY KEY,
+    player_id  int NOT NULL REFERENCES game.player ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS session_player ON game.session (player_id);
+-- Erstanmeldung: Anbieter hat bestätigt, der Spielername fehlt noch (kurzlebig).
+CREATE TABLE IF NOT EXISTS game.auth_pending (
+    token_hash bytea PRIMARY KEY,
+    provider   text NOT NULL,
+    subject    text NOT NULL,
+    expires_at timestamptz NOT NULL
+);

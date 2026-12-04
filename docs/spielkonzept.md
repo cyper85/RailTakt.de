@@ -704,6 +704,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     Kontoauszug, in der Zuglauf-Statistik bei den Gebühren – und doppelter Verschleiß.
     **Ansehen:** bis zu **+5 Punkte** auf die Kundenzufriedenheit („Traditionspflege“), voll ab 10 % der Fahrten mit
     historischen Zügen (darunter anteilig, Zählung `stat_route.historic_runs`); ohne historische Züge fehlt nichts.
+    Dieser Hinweis gehört in Hilfe/FAQ, nicht in die Oberfläche (dort nur „Traditionspflege: +x Punkte“).
+  - ✅ **Nostalgiezüge** (entschieden 3. 12. 2026): Auch die Einsteigerfahrzeuge **Ferkeltaxi (VT 2.09)** und
+    **Gotha T57/B57**, dazu **Gotha T4-62/B4-62** und die **Tatra-Bahnen T4D/B4D, T6A2/B6A2** sind historisch
+    (Katalog: „nostalgisch“). Sie zählen gleich viel für das Ansehen und ziehen Ausflügler an, zahlen aber
+    **keinen Betriebszuschlag** und haben keinen doppelten Verschleiß – Ferkeltaxi und T57/B57 verschleißen als
+    Einsteigerfahrzeuge ohnehin viermal so schnell; die Tatra-Bahnen werden jetzt genauso behandelt (vierfacher
+    Verschleiß, zählen bei der Zufriedenheit als Einsteigermaterial). Ein Zug aus Museums- und Nostalgiefahrzeugen
+    gilt als Nostalgiezug. Sonderzug-Aufträge (Stufe D) gibt es weiter nur für Museumszüge.
   - ✅ **B – Ausflugsziele mit Erlebnistarif** (`internal/traffic/excursion.go`): automatisch erkannt sind
     Bahnstationen (keine Straßenbahn – dort wären es Stadtparks und Zoos) mit Freizeitgewicht ≥ 1.000, Einwohnern
     ≤ 10 % und Arbeitsplätzen ≤ 20 % davon – in Thüringen und Umgebung genau der **Brocken** (Schierke mit 504
@@ -1008,6 +1016,11 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 - ✅ **Nach Abschleppen oder Entstören** nehmen die anderen Fahrten ihre Wartehalte zurück, die noch vor
   ihnen liegen oder gerade laufen (gefahrene bleiben); die Neuplanung setzt nur dort wieder welche, wo
   noch ein Konflikt besteht. Entwicklerfunktion `POST /api/dev/replan` (DEV_MODE) macht dasselbe von Hand.
+- ✅ **Fehler behoben (Dez. 2026): Entstören träge, Zug sprang bei einer Störung.** Entstören plante im Klick
+  alle Fahrten nach (1–2 s). Jetzt bucht der Klick nur Bezahlung und den neuen Fahrtverlauf des Zuges;
+  das Nachplanen der übrigen erledigt der nächste Betriebstakt (≤ 2 s). Bei einer Störung wurde der
+  Status sofort gemeldet, der Fahrtverlauf mit dem Halt aber erst nach der Neuplanung gespeichert – die
+  Karte ließ den Zug so lange weiterfahren und setzte ihn dann zurück. Beides wird jetzt gemeinsam gespeichert.
 - ✅ **Fehler behoben (Nov. 2026): Züge warteten im Kreis.** Die Neuplanung ließ jede Fahrt auf alle anderen
   warten; blockierten sich zwei, legte jeder Durchlauf bei beiden Wartezeit nach (Saalfeld, Erfurt–Ilmenau:
   Stunden). Fand die Neuplanung keine Lösung mehr, fuhr der Zug ungeplant weiter – so standen sich zwei
@@ -1273,11 +1286,38 @@ Getreidewagen über 44 km brachte 174 € (so viel wie vier Fahrgäste), der Zug
   Konflikten – geplant.
 - ✅ Störungen (7b) blockieren ihren Abschnitt; die übrigen Fahrten werden dann neu geplant.
 
-## 11. Anmeldung 🟡
+## 11. Anmeldung ✅
 
-Kein eigenes Login-System: Anmeldung über **OAuth etablierter Anbieter** (OpenStreetMap, GitHub,
-Google). Kommt erst, wenn das Spiel einen Namen und eine Domain hat; bis dahin Namens-Login ohne
-Passwort für die Entwicklung.
+Kein eigenes Login-System: Anmeldung über **OAuth etablierter Anbieter** (umgesetzt 3. 12. 2026, Domain
+**railtakt.de**, dazu railtakt.com als Weiterleitung). Der Namens-Login ohne Passwort ist abgeschafft –
+auch lokal; ältere Spielstände ohne verknüpften Anbieter sind damit nicht mehr erreichbar.
+
+- **Anbieter:** OpenStreetMap, Google, GitHub, Discord – anbieterneutral: Alle laufen gleich
+  (Authorization Code mit PKCE, Discord ohne), danach liefert eine Nutzer-Schnittstelle des Anbieters die
+  Kennung. Ein weiterer Anbieter ist ein Eintrag in `cmd/server/auth.go` plus Zugangsdaten.
+- **Datensparsam:** Vom Anbieter speichern wir nur seine feste Kennung des Nutzers (`game.identity`:
+  Anbieter + Kennung → Spieler) – keinen Namen, keine E-Mail, kein Bild. Den Spielernamen wählt der Spieler
+  bei der Erstanmeldung selbst (eindeutig, höchstens 40 Zeichen).
+- **Ablauf:** „Anmelden mit …“ → Anbieter → `/auth/callback/<anbieter>`. Bekannte Kennung: angemeldet. Neue
+  Kennung: Erstanmeldung (`game.auth_pending`, 30 min) – Namen wählen, Konto entsteht.
+- **Sitzung:** Zufallsschlüssel im Cookie `rt_session` (HttpOnly, SameSite=Lax, über https Secure), in der
+  Datenbank nur sein SHA-256 (`game.session`); gilt 30 Tage nach der letzten Nutzung. Schreibende Aufrufe
+  von fremden Seiten (Origin) werden abgewiesen. Abmelden löscht die Sitzung.
+- **Mehrere Anbieter:** Im Nutzerkonto weitere verknüpfen (je Anbieter ein Konto) oder lösen – der letzte
+  bleibt. Ein Anbieter-Konto gehört höchstens einem Spieler.
+- **Konfiguration:** `PUBLIC_URL` und je Anbieter `OAUTH_<ANBIETER>_ID/_SECRET` (in `.env`, Vorlage
+  `.env.example`; nicht im Repo). Rücksprungadresse je Anbieter: `<PUBLIC_URL>/auth/callback/<anbieter>`.
+  Lokal `http://127.0.0.1:8080` statt localhost – OSM erlaubt http-Rücksprünge nur für 127.0.0.1; wer das
+  Spiel über localhost öffnet, wird beim Anmelden dorthin umgeleitet (Cookies gelten je Rechnername).
+  OSM nur mit Berechtigung `openid` (Kennung aus `/oauth2/userinfo`).
+- **Anmeldeknöpfe** mit den Logos der Anbieter (offizielle Dateien, unverändert, lokal unter
+  `frontend/public/auth/` – keine Abrufe bei Dritten): Format nach Googles Vorgabe „Sign in with Google“,
+  heller Stil, für alle vier gleich. Im Nutzerkonto steht das kleine Logo vor jedem Anbieter. Quellen:
+  Google-„G“ aus den Branding-Vorgaben, GitHub- und Discord-Zeichen aus Simple Icons (Discord in Blurple
+  #5865F2), OSM-Logo von Wikimedia Commons. Vor der Veröffentlichung die aktuellen Markenrichtlinien prüfen.
+- Test `TestOAuthFlow` spielt den ganzen Ablauf gegen einen nachgebauten Anbieter durch (braucht die Datenbank).
+- **Offen:** Hosting mit https; Impressum und Datenschutzerklärung (Pflicht für die .de-Seite, Google
+  verlangt die Datenschutzerklärung für die Freigabe); Hilfe/FAQ-Seite.
 
 ✅ **Seite „Nutzerkonto“** (Klick auf den eigenen Namen oben im Panel, im Seitenfenster): Name,
 Spieler seit, Kennzahlen (Kontostand, Fahrten, beförderte Fahrgäste, Fahrgeld insgesamt, Züge, Basen,
@@ -1432,4 +1472,4 @@ Servers (`net/http/pprof`, nur mit DEV_MODE auf Port 6060 im Docker-Netz:
 | 6 | Geld, Trassengebühr, Fahrgastmodell, Einsteiger-Ablauf | ✅ |
 | 7 | Trassen und Konflikte, Störungen und Verschleiß | ✅ |
 | 8 | Freischaltungen und Takt (✅), Güterverkehr: Kunden, Wagen, Gütermodell (✅), Übergabepunkte und Umschlagplätze (✅) | ✅ |
-| – | Anmeldung über OAuth | 🟡 sobald Name/Domain feststehen |
+| – | Anmeldung über OAuth | ✅ 3. 12. 2026 (OSM, Google, GitHub, Discord) |

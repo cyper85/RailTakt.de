@@ -21,26 +21,6 @@ import (
 
 func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy) {
 
-	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Name string `json:"name"`
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		name := strings.TrimSpace(req.Name)
-		if name == "" || len(name) > 40 {
-			clientError(w, "Name fehlt oder ist zu lang")
-			return
-		}
-		p, err := store.LoginPlayer(r.Context(), pool, name)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, p)
-	})
-
 	// Fahrzeugkatalog und Vorlagen für die Zugbildung.
 	mux.HandleFunc("GET /api/units", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{

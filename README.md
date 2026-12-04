@@ -41,6 +41,8 @@ docker compose up frontend
 docker compose run --rm frontend npm run build
 ```
 
+Betrieb auf einem eigenen Server (Docker, nginx, Absicherung): [docs/installation.md](docs/installation.md).
+
 Tests: `docker compose run --rm --no-deps go go test ./...` ·
 Typprüfung Frontend: `docker compose run --rm --no-deps frontend npm run typecheck` ·
 Tests Frontend (Vitest, Graph und Planer): `docker compose run --rm --no-deps frontend npm test`
@@ -79,7 +81,8 @@ Korrekturen) und `game` (Spielstand) bleiben erhalten.
 
 ## Spielablauf
 
-- **Anmelden** nur mit Namen (noch ohne Passwort; Spieler-ID im Header `X-Player`).
+- **Anmelden** über OAuth-Anbieter (OpenStreetMap, Google, GitHub, Discord), Sitzung per Cookie.
+  Zugangsdaten in `.env` (Vorlage `.env.example`); ohne sie ist keine Anmeldung möglich.
 - **Basen:** Bahnhof einer Verkehrsart (Eisenbahn, Straßenbahn, Schmalspur – ergibt sich aus dem
   Gleis der gewählten Halteposition). Nur dort kauft, verkauft und baut man Fahrzeuge um. Jeder Zug
   belegt einen Stellplatz seiner Heimatbasis (anfangs 2, ausbaubar).

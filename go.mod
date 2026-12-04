@@ -6,6 +6,7 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/paulmach/orb v0.12.0
 	github.com/paulmach/osm v0.9.0
+	golang.org/x/oauth2 v0.38.0
 )
 
 require (

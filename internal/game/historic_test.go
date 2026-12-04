@@ -72,3 +72,22 @@ func TestTraditionBonus(t *testing.T) {
 		t.Errorf("Höchstwert 100, bekam %v", s)
 	}
 }
+
+func TestNostalgiaTrain(t *testing.T) {
+	ft, _ := NewTrain([]string{"ferkeltaxi"}, "1435")
+	tatra, _ := NewTrain([]string{"t4d", "b4d"}, "1000")
+	for _, tr := range []Train{ft, tatra} {
+		if !tr.Historic() || tr.Museum() {
+			t.Fatalf("%v: Nostalgiezug erwartet", tr.Units[0].ID)
+		}
+		if s := tr.HistoricSurchargeOf(1000); s != 0 {
+			t.Errorf("%v: kein Zuschlag erwartet, %d", tr.Units[0].ID, s)
+		}
+		if w := tr.WearPerKm(); w != 0.002 {
+			t.Errorf("%v: Einsteiger-Verschleiß erwartet, %v", tr.Units[0].ID, w)
+		}
+		if !tr.Starter() {
+			t.Errorf("%v: zählt als Einsteigerfahrzeug", tr.Units[0].ID)
+		}
+	}
+}

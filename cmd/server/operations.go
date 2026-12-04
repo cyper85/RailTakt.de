@@ -9,6 +9,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
@@ -136,7 +138,15 @@ func (e *economy) operations(ctx context.Context) error {
 		r.Waits = append(r.Waits, game.Wait{D: stop, Seconds: breakdownWait})
 		a.prof = game.ComputeWithWaits(g, r.Route, a.train, a.revs, r.Waits)
 		a.dirty = true
-		if err := store.MarkBroken(ctx, e.pool, r.ID, now, stop); err != nil {
+		// Störung und neuer Fahrtverlauf gemeinsam: Sonst meldet der Status die Störung, während die
+		// Karte den Zug nach dem alten Verlauf weiterfahren lässt – und ihn später zurückspringen.
+		arrives := r.DepartedAt.Add(time.Duration(math.Ceil(a.prof.Duration/game.GameSpeed)) * time.Second)
+		if err := inTx(ctx, e.pool, func(tx pgx.Tx) error {
+			if err := store.MarkBroken(ctx, tx, r.ID, now, stop); err != nil {
+				return err
+			}
+			return store.UpdateRunPlan(ctx, tx, r.ID, a.prof, r.Waits, arrives)
+		}); err != nil {
 			return err
 		}
 		if err := store.AddRouteStat(ctx, e.pool, store.RouteStat{PlayerID: r.PlayerID, RouteID: routeIDOf(r), Hour: statHour(now),
@@ -271,41 +281,33 @@ func (e *economy) saveDirty(ctx context.Context, active []*activeRun) error {
 	return nil
 }
 
-// fixRun entstört einen liegengebliebenen Zug: Er fährt sofort weiter; die übrigen Fahrten werden
-// nachgeplant (der Zug selbst wartet, falls inzwischen andere in seinem Weg gebucht sind).
-func (e *economy) fixRun(ctx context.Context, runID int) error {
-	g, err := e.cache.get(ctx)
-	if err != nil {
+// fixRun entstört einen liegengebliebenen Zug: Er fährt sofort weiter (Störungshalt endet jetzt).
+// Die übrigen Fahrten plant der nächste Betriebstakt nach – Wartehalte zurücknehmen und neu planen
+// wie nach dem Start (der Zug selbst wartet dann, falls inzwischen andere in seinem Weg gebucht sind).
+// Der Aufrufer hält bookMu.
+func (e *economy) fixRun(ctx context.Context, db store.Querier, g *network.Graph, run *store.Run) error {
+	active := loadActive(g, []*store.Run{run})
+	if len(active) == 0 || run.BrokenSince == nil || run.BrokenAtD == nil {
+		return store.MarkFixed(ctx, db, run.ID)
+	}
+	a, now := active[0], time.Now()
+	elapsed := now.Sub(*run.BrokenSince).Seconds() * game.GameSpeed
+	for i := range run.Waits {
+		if run.Waits[i].D == *run.BrokenAtD && run.Waits[i].Seconds >= breakdownWait {
+			run.Waits[i].Seconds = math.Max(1, run.Waits[i].Seconds-breakdownWait+elapsed)
+			break
+		}
+	}
+	a.prof = game.ComputeWithWaits(g, run.Route, a.train, a.revs, run.Waits)
+	if err := store.MarkFixed(ctx, db, run.ID); err != nil {
 		return err
 	}
-	runs, err := store.ListActiveRuns(ctx, e.pool)
-	if err != nil {
+	arrives := run.DepartedAt.Add(time.Duration(math.Ceil(a.prof.Duration/game.GameSpeed)) * time.Second)
+	if err := store.UpdateRunPlan(ctx, db, run.ID, a.prof, run.Waits, arrives); err != nil {
 		return err
 	}
-	now := time.Now()
-	active := loadActive(g, runs)
-	for _, a := range active {
-		r := a.run
-		if r.ID != runID || r.BrokenSince == nil || r.BrokenAtD == nil {
-			continue
-		}
-		elapsed := now.Sub(*r.BrokenSince).Seconds() * game.GameSpeed
-		for i := range r.Waits {
-			if r.Waits[i].D == *r.BrokenAtD && r.Waits[i].Seconds >= breakdownWait {
-				r.Waits[i].Seconds = math.Max(1, r.Waits[i].Seconds-breakdownWait+elapsed)
-				break
-			}
-		}
-		a.prof = game.ComputeWithWaits(g, r.Route, a.train, a.revs, r.Waits)
-		a.dirty = true
-		if err := store.MarkFixed(ctx, e.pool, r.ID); err != nil {
-			return err
-		}
-		r.BrokenSince, r.BrokenAtD = nil, nil // fährt wieder – sonst ließe relaxWaits ihn aus (seine alten Wartehalte blieben)
-	}
-	relaxWaits(g, active, now)
-	e.replanAll(ctx, g, active, now)
-	return e.saveDirty(ctx, active)
+	e.relaxed = false // nächster Betriebstakt: Wartehalte zurücknehmen, alle nachplanen
+	return nil
 }
 
 // relaxWaits nimmt Wartehalte zurück, die noch vor dem Zug liegen oder gerade laufen – nach dem

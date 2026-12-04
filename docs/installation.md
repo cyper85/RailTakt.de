@@ -1,0 +1,443 @@
+# Installation auf dem Produktivserver
+
+Anleitung für den Betrieb von RailTakt auf einem eigenen Server mit Docker und vorgeschaltetem nginx –
+als Vorlage für die Aufbauautomatisierung (Ansible, Skript o. Ä.). Die Entwicklungsumgebung
+(`docker-compose.yaml` im Repo) ist dafür **nicht** geeignet: Sie baut beim Start aus dem Quellcode,
+schaltet Entwicklerfunktionen ein, veröffentlicht die Datenbank und nutzt Standardpasswörter.
+
+## 1. Überblick
+
+```
+Internet ──443──▶ nginx (TLS, Header, Ratenbegrenzung, statische Kompression)
+                    │  nur 127.0.0.1:8080
+                    ▼
+                 railtakt-server (Go, ein Prozess: API, Spielbetrieb, statische Seiten aus web/)
+                    │  internes Docker-Netz, kein veröffentlichter Port
+                    ▼
+                 PostGIS 17 (Schemata net, custom, game)
+```
+
+| Teil | Aufgabe | Zustand |
+|---|---|---|
+| `railtakt-server` | HTTP-API, Fahrgast- und Gütermodell, Betrieb im 2-s-Takt, liefert `web/` aus | zustandslos bis auf den Arbeitsspeicher; sichert das Modell minütlich und beim Beenden in die DB |
+| PostgreSQL/PostGIS | Netz (`net`, bei jedem Import neu), Korrekturen (`custom`), Spielstand (`game`) | **das einzige, was gesichert werden muss** (`custom`, `game`) |
+| `importer` | baut einmalig/bei Netzupdates das Schema `net` aus aufbereiteten OSM-Dateien | läuft nur bei Bedarf |
+| nginx | TLS, Weiterleitungen, Sicherheitsheader, Ratenbegrenzung | Konfiguration + Zertifikate |
+
+Die Hintergrundkarte kommt vom eigenen Kachelserver `vtile.stadtplan-ilmenau.de` bzw.
+`{a,b,c}.tile.stadtplan-ilmenau.de` – er ist nicht Teil dieser Installation, muss aber in der CSP
+erlaubt sein (Abschnitt 6.3).
+
+**Größenordnung** (Stand Dezember 2026, Thüringen): Datenbank ≈ 200 MB plus Netzimport, Server
+≈ 1–2 GB RAM, CPU im Mittel 20–40 % eines Kerns. Für die Datenaufbereitung (osmium, Deutschland-PBF
+4,9 GB) sind kurzzeitig ≈ 15 GB Plattenplatz und 4 GB RAM nötig – sie kann auch auf dem
+Entwicklungsrechner laufen (Abschnitt 4).
+
+## 2. Voraussetzungen
+
+- Linux-Server (z. B. Debian 12/13 oder Ubuntu 24.04) mit Docker Engine und Compose-Plugin.
+- nginx auf dem Host (oder als Container – dann `proxy_pass` auf den Containernamen statt 127.0.0.1).
+- DNS: `railtakt.de`, `www.railtakt.de`, `railtakt.com`, `www.railtakt.com` → Server (A/AAAA).
+- TLS-Zertifikate, z. B. Let's Encrypt mit certbot (`certbot --nginx` oder Webroot).
+- Zugangsdaten der OAuth-Anbieter (Abschnitt 5).
+
+## 3. Container bauen
+
+### 3.1 Produktions-Image (Vorschlag: `docker/server/Dockerfile`)
+
+Mehrstufig: Frontend bauen, Go-Programme bauen, kleines Laufzeit-Image ohne Compiler und ohne
+Quellcode. Der Server liest die statischen Seiten aus `web/` relativ zum Arbeitsverzeichnis.
+
+```dockerfile
+# 1) Frontend → web/play
+FROM node:22-alpine AS web
+WORKDIR /src/frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+COPY web/ /src/web/
+RUN npm run build                      # schreibt nach /src/web/play
+
+# 2) Go-Programme
+FROM golang:1.27 AS go
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ENV CGO_ENABLED=0 GOFLAGS=-buildvcs=false
+RUN go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server \
+ && go build -trimpath -ldflags="-s -w" -o /out/importer ./cmd/importer
+
+# 3) Laufzeit: nur Programme und statische Seiten
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates tzdata wget \
+ && adduser -D -H -u 10001 railtakt
+WORKDIR /app
+COPY --from=go  /out/server /out/importer /app/
+COPY --from=web /src/web /app/web
+USER railtakt
+EXPOSE 8080
+ENTRYPOINT ["/app/server"]
+```
+
+`ca-certificates` ist Pflicht: Der Server ruft beim Anmelden die Anbieter über https auf.
+`wget` dient nur dem Healthcheck.
+
+### 3.2 Compose-Datei für den Server (Vorschlag: `docker-compose.prod.yaml`)
+
+```yaml
+name: railtakt
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    command: postgres -c shared_preload_libraries=pg_stat_statements
+    environment:
+      POSTGRES_USER: railtakt
+      POSTGRES_DB: railtakt
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    # KEIN "ports:" – die Datenbank ist von außen nicht erreichbar
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U railtakt -d railtakt"]
+      interval: 5s
+      retries: 30
+    shm_size: 256m
+
+  server:
+    image: railtakt-server:${RAILTAKT_VERSION:-latest}
+    build: { context: ., dockerfile: docker/server/Dockerfile }
+    restart: unless-stopped
+    env_file: /etc/railtakt/server.env       # Zugangsdaten, siehe Abschnitt 5
+    environment:
+      LISTEN_ADDR: ":8080"
+      PUBLIC_URL: https://railtakt.de
+      # DEV_MODE NICHT setzen (Entwicklerfunktionen, Profiler auf :6060)
+    ports:
+      - "127.0.0.1:8080:8080"                # nur für nginx auf dem Host
+    networks: [backend]
+    depends_on:
+      db: { condition: service_healthy }
+    stop_grace_period: 60s                    # Zeit, das Fahrgastmodell beim Beenden zu sichern
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/auth/providers"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s                      # Netz laden dauert beim Start etwas
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+secrets:
+  db_password:
+    file: /etc/railtakt/db_password
+
+volumes:
+  pgdata:
+
+networks:
+  backend:
+```
+
+`DATABASE_URL` gehört in `/etc/railtakt/server.env` (enthält das Passwort), z. B.
+`DATABASE_URL=postgres://railtakt:<passwort>@db:5432/railtakt?sslmode=disable` – `sslmode=disable` ist
+hier vertretbar, weil die Verbindung nur im internen Docker-Netz läuft.
+
+Wichtig beim Docker-Host:
+- **Ports nur an 127.0.0.1 binden.** Docker trägt veröffentlichte Ports an der Host-Firewall (ufw,
+  firewalld) vorbei in iptables ein – ein `"8080:8080"` wäre trotz Firewall aus dem Internet erreichbar.
+- Die Entwicklungs-Compose-Datei nie auf dem Server starten (Datenbank auf Port 5433 mit Passwort `train`).
+
+## 4. Netzdaten importieren
+
+Der Server braucht das Schema `net`: Gleisnetz, Stationen mit Größe, Güterkunden, Bus-Zubringer. Es
+entsteht in zwei Schritten – **Aufbereiten** (osmium filtert die OSM-Rohdaten, README Schritte 1–2d) und
+**Importieren** (`cmd/importer` baut daraus `net`). Der Importer schreibt ausschließlich in `net` (wirft
+es weg und baut es neu); `game` und `custom` fasst er nicht an, er **liest** aber die eigenen
+Korrekturen aus `custom` (Freizeitziele, Güterkunden, Haltepositionen) und baut sie ins Netz ein.
+
+### 4.1 Empfohlen: auf dem Entwicklungsrechner importieren, nur `net` übertragen
+
+Aufbereitung und Import brauchen viel Platz und Speicher (Deutschland-PBF 4,9 GB, Zwischenstände
+≈ 1 GB) – das Ergebnis ist klein: Das Schema `net` umfasst ≈ 37 MB, als Dump ≈ 12 MB (Stand
+Dezember 2026). Der Server braucht dann weder osmium noch die Rohdaten noch den Importer.
+
+```sh
+# Entwicklungsrechner: aufbereiten und importieren wie im README, im Inspektor prüfen, dann
+docker compose exec -T db pg_dump -U train -d train -n net -Fc > net-$(date +%F).dump
+scp net-$(date +%F).dump server:/srv/railtakt/import/
+
+# Server: Spielserver anhalten (sichert das Fahrgastmodell), net ersetzen, Server starten
+cd /srv/railtakt
+docker compose -f docker-compose.prod.yaml stop server
+docker compose -f docker-compose.prod.yaml exec -T db \
+  pg_restore -U railtakt -d railtakt --clean --if-exists --no-owner -n net < import/net-<datum>.dump
+docker compose -f docker-compose.prod.yaml start server
+```
+
+- `--clean --if-exists -n net` ersetzt nur `net`; Spielstand und Konten bleiben unberührt.
+  `--no-owner`, weil die Rollen lokal (`train`) und auf dem Server (`railtakt`) verschieden heißen.
+- Beim Start erkennt der Server den neuen Importstand (`net.import_meta`) und prüft alle gespeicherten
+  Zugläufe dagegen (Nachbau auf dem neuen Netz). Am besten einspielen, wenn wenig gefahren wird.
+- **Korrekturen (`custom`) pflegst du dann lokal** – sie wirken beim Import. Damit der Server denselben
+  Stand hat (der Netz-Inspektor zeigt sie an), `custom` gleich mit übertragen:
+  `pg_dump … -n net -n custom` und `pg_restore … -n net -n custom`.
+- Vor dem Einspielen eine Sicherung ziehen (Abschnitt 8). Zurück geht es mit dem vorigen `net`-Dump.
+- Die PostGIS-Version muss auf beiden Seiten passen (beide `postgis/postgis:17-3.5`).
+
+### 4.2 Alternativ: aufbereitete Dateien übertragen, auf dem Server importieren
+
+Wenn der Server selbst importieren soll (z. B. automatisiert), die gefilterten Dateien aus `data/`
+kopieren – zusammen ≈ 300 MB (Standardpfade des Importers): `rail-thueringen.osm.pbf`,
+`buildings-thueringen.osm.pbf`, `context-thueringen.geojsonseq`, `freight-thueringen.geojsonseq`,
+`bus-thueringen.osm.pbf`, `gtfs-thueringen.zip` (optional). Dann:
+
+```sh
+docker compose -f docker-compose.prod.yaml run --rm \
+  -v /srv/railtakt/data:/app/data:ro --entrypoint /app/importer server
+docker compose -f docker-compose.prod.yaml restart server
+```
+
+Hier liest der Importer die Korrekturen aus dem `custom` **des Servers**. Der Import braucht einige
+Minuten und kurzzeitig deutlich mehr Speicher als der Spielserver (geschätzt 2–4 GB) – während der Spielserver läuft, also Lastspitze.
+
+## 5. Anmeldung (OAuth) und Geheimnisse
+
+`/etc/railtakt/server.env` (Eigentümer root, Rechte `600`):
+
+```sh
+DATABASE_URL=postgres://railtakt:<passwort>@db:5432/railtakt?sslmode=disable
+OAUTH_OSM_ID=…
+OAUTH_OSM_SECRET=…
+OAUTH_GOOGLE_ID=…
+OAUTH_GOOGLE_SECRET=…
+OAUTH_GITHUB_ID=…
+OAUTH_GITHUB_SECRET=…
+OAUTH_DISCORD_ID=…
+OAUTH_DISCORD_SECRET=…
+```
+
+- `PUBLIC_URL=https://railtakt.de` muss exakt stimmen: Daraus entstehen die Rücksprungadressen
+  (`https://railtakt.de/auth/callback/<anbieter>`), und nur bei `https://` setzt der Server das
+  `Secure`-Flag der Cookies.
+- Bei jedem Anbieter die Produktionsadresse als Rücksprungadresse eintragen. GitHub erlaubt je
+  OAuth-App nur eine Adresse → eigene App für Produktion, eigene für lokal.
+- Google: App vom Testmodus auf „In Produktion“ stellen; dafür Startseite, Datenschutzerklärung und die
+  in der Google Search Console bestätigte Domain (DNS-TXT-Eintrag) hinterlegen. Erlaubter Bereich nur `openid`.
+- Produktiv- und Entwicklungs-Zugangsdaten trennen (eigene Apps bzw. Clients); Secrets nie ins Repo,
+  nicht in Images backen, nicht ins Log.
+- Anbieter ohne Zugangsdaten werden nicht angeboten; das Log zeigt beim Start
+  `Anmeldung: osm, google, github, discord über https://railtakt.de`.
+- Ein geleaktes Secret beim Anbieter neu erzeugen und `server.env` tauschen; alle Sitzungen beenden
+  bei Bedarf mit `DELETE FROM game.session;`.
+
+## 6. nginx
+
+### 6.1 Weiterleitungen
+
+```nginx
+# http → https, railtakt.com und www → railtakt.de
+server {
+    listen 80;  listen [::]:80;
+    server_name railtakt.de www.railtakt.de railtakt.com www.railtakt.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://railtakt.de$request_uri; }
+}
+server {
+    listen 443 ssl;  listen [::]:443 ssl;
+    http2 on;
+    server_name www.railtakt.de railtakt.com www.railtakt.com;
+    ssl_certificate     /etc/letsencrypt/live/railtakt.de/fullchain.pem;   # Zertifikat für alle vier Namen
+    ssl_certificate_key /etc/letsencrypt/live/railtakt.de/privkey.pem;
+    return 301 https://railtakt.de$request_uri;
+}
+```
+
+### 6.2 Hauptseite
+
+```nginx
+# in http { … } (z. B. /etc/nginx/conf.d/railtakt-limits.conf)
+limit_req_zone $binary_remote_addr zone=rt_auth:10m rate=10r/m;   # Anmelden
+limit_req_zone $binary_remote_addr zone=rt_api:10m  rate=20r/s;   # Spiel-API (Karte pollt alle 2 s)
+limit_conn_zone $binary_remote_addr zone=rt_conn:10m;
+
+upstream railtakt { server 127.0.0.1:8080; keepalive 16; }
+
+server {
+    listen 443 ssl;  listen [::]:443 ssl;
+    http2 on;
+    server_name railtakt.de;
+
+    ssl_certificate     /etc/letsencrypt/live/railtakt.de/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/railtakt.de/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_tickets off;
+
+    server_tokens off;
+    client_max_body_size 2m;            # größte Anfragen: Zugläufe/Umläufe als JSON
+    limit_conn rt_conn 30;
+
+    include /etc/nginx/snippets/railtakt-headers.conf;   # Abschnitt 6.3
+
+    # Kompression für statische Dateien (die API komprimiert der Server selbst)
+    gzip on;
+    gzip_types text/css application/javascript image/svg+xml application/json;
+
+    location / {
+        proxy_pass http://railtakt;
+        include /etc/nginx/snippets/railtakt-proxy.conf;
+    }
+    location /api/ {
+        limit_req zone=rt_api burst=60 nodelay;
+        proxy_pass http://railtakt;
+        include /etc/nginx/snippets/railtakt-proxy.conf;
+    }
+    location ~ ^/(auth/|api/auth/) {
+        limit_req zone=rt_auth burst=10 nodelay;
+        proxy_pass http://railtakt;
+        include /etc/nginx/snippets/railtakt-proxy.conf;
+    }
+    # gebaute Frontend-Dateien tragen einen Hash im Namen → lange zwischenspeichern
+    location /play/assets/ {
+        proxy_pass http://railtakt;
+        include /etc/nginx/snippets/railtakt-proxy.conf;
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        include /etc/nginx/snippets/railtakt-headers.conf;   # add_header hier → Header erneut einbinden
+    }
+    # Entwicklerfunktionen sind ohne DEV_MODE ohnehin aus – zusätzlich sperren
+    location /api/dev/ { return 404; }
+}
+```
+
+`/etc/nginx/snippets/railtakt-proxy.conf`:
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+proxy_set_header Host $host;                 # PFLICHT: der Server vergleicht Origin mit Host (Schutz vor fremden Seiten)
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_read_timeout 30s;
+proxy_send_timeout 30s;
+```
+
+**Ohne `proxy_set_header Host $host`** sieht der Server den Host `railtakt` (Upstream-Name) und lehnt
+jeden schreibenden Aufruf aus dem Browser mit 403 „fremde Herkunft“ ab.
+
+### 6.3 Sicherheitsheader
+
+`/etc/nginx/snippets/railtakt-headers.conf`:
+
+```nginx
+add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self'; worker-src 'self' blob:; child-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.stadtplan-ilmenau.de https://vtile.stadtplan-ilmenau.de; connect-src 'self' https://vtile.stadtplan-ilmenau.de https://*.tile.stadtplan-ilmenau.de; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+```
+
+Zur CSP:
+- MapLibre startet seine Worker aus `blob:`-Adressen und setzt Inline-Styles → `worker-src blob:` und
+  `style-src 'unsafe-inline'` sind nötig. Inline-Skripte gibt es nicht (`script-src 'self'` reicht).
+- Kartenstil, Schriften (Glyphs), Sprites und Kacheln kommen vom Kachelserver → `connect-src`/`img-src`.
+- Die Anmeldung verlässt die Seite per Link bzw. Weiterleitung (`/auth/login/…` → Anbieter); das
+  regelt die CSP nicht, `form-action 'self'` stört also nicht.
+- **Erst testen:** zunächst als `Content-Security-Policy-Report-Only` ausliefern, Spiel und
+  Netz-Inspektor durchklicken, Browserkonsole auf Verstöße prüfen, dann scharf schalten.
+- HSTS mit `includeSubDomains` erst setzen, wenn alle Subdomains https können; `preload` nur bewusst.
+
+### 6.4 Protokolle und Datenschutz
+
+nginx-Zugriffsprotokolle enthalten IP-Adressen. Die Datenschutzerklärung (`web/datenschutz.html`,
+Abschnitt 3) nennt Speicherdauer und Zweck – beides muss zur Konfiguration passen, z. B.:
+- logrotate täglich, `rotate 7`, danach löschen; oder
+- IP-Adressen kürzen (`map $remote_addr $anon_ip { … }` und eigenes `log_format`).
+
+Der Spielserver selbst protokolliert keine IP-Adressen.
+
+## 7. Host absichern
+
+- **SSH:** nur Schlüssel (`PasswordAuthentication no`), kein Root-Login (`PermitRootLogin no`),
+  ggf. eigener Port oder Zugriff nur über VPN/Bastion; fail2ban oder sshguard.
+- **Firewall:** eingehend nur 22 (bzw. SSH-Port), 80, 443. Docker-Ports zusätzlich nur an 127.0.0.1
+  binden (siehe 3.2) – die Firewall allein reicht wegen Docker nicht.
+- **Updates:** `unattended-upgrades` (Sicherheitsupdates), Docker-Images regelmäßig neu bauen
+  (`docker compose build --pull`), PostGIS-Minor-Updates einspielen. Major-Updates von PostgreSQL
+  (17 → 18) brauchen Dump/Restore oder `pg_upgrade` – nie einfach das Image-Tag hochsetzen.
+- **Container:** läuft als Nutzer `railtakt` (UID 10001), schreibgeschütztes Dateisystem, keine
+  Capabilities, `no-new-privileges`, Speicher- und Prozesslimit (siehe 3.2). Kein Docker-Socket in
+  Container einbinden.
+- **Geheimnisse:** `/etc/railtakt/` nur für root lesbar; die Automatisierung legt Secrets aus einem
+  Tresor (Ansible Vault, sops, …) ab, nicht aus dem Repo.
+- **Zeit:** NTP/chrony aktiv – Spielzeit, Sitzungsablauf und Takt hängen an der Uhr.
+- **Entwicklerfunktionen:** `DEV_MODE` darf produktiv nie gesetzt sein (Geld aufs Konto, Neuplanung,
+  Profiler auf Port 6060). Prüfen: `curl -s -o /dev/null -w '%{http_code}' -X POST https://railtakt.de/api/dev/grant` → 404.
+
+## 8. Sicherung und Wiederherstellung
+
+Zu sichern sind die Schemata `game` (Spielstand, Konten, Anmeldungen, Sitzungen) und `custom` (eigene
+Netzkorrekturen). `net` lässt sich jederzeit neu importieren.
+
+```sh
+# täglich, z. B. per systemd-Timer oder cron
+docker compose -f docker-compose.prod.yaml exec -T db \
+  pg_dump -U railtakt -d railtakt -n game -n custom -Fc > /srv/backup/railtakt-$(date +%F).dump
+find /srv/backup -name 'railtakt-*.dump' -mtime +14 -delete
+```
+
+- Sicherungen verschlüsselt **außerhalb** des Servers ablegen (restic, borg, …).
+- Wiederherstellung regelmäßig testen: neue Datenbank, `pg_restore -d … railtakt-<datum>.dump`,
+  Netz importieren, Server starten.
+- Gelöschte Konten (Art. 17 DSGVO) verschwinden aus den Sicherungen erst mit deren Ablauf – die
+  Datenschutzerklärung (Abschnitt 4) nennt die Frist.
+
+## 9. Aktualisieren (Deployment)
+
+```sh
+git pull                                              # oder fertiges Image aus der Registry
+docker compose -f docker-compose.prod.yaml build --pull server
+docker compose -f docker-compose.prod.yaml up -d server
+docker compose -f docker-compose.prod.yaml logs -f server   # bis "Server läuft auf …"
+```
+
+- Das Spielschema migriert der Server beim Start selbst (`CREATE … IF NOT EXISTS`, `ALTER … ADD
+  COLUMN IF NOT EXISTS`). Vor Updates trotzdem sichern.
+- Beim Stoppen sichert der Server das Fahrgast- und Gütermodell → `stop_grace_period` nicht verkürzen,
+  Container nie mit `kill -9` beenden. Fahrende Züge laufen nach dem Neustart weiter (sie stehen in der DB).
+- Während des Neustarts (Netz laden, ≈ 20–60 s) antwortet der Server nicht; nginx liefert 502. Wer das
+  vermeiden will, hinterlegt eine statische Wartungsseite (`error_page 502 /wartung.html`).
+
+## 10. Überwachung
+
+- Healthcheck des Containers (siehe 3.2) und ein externer Prüfdienst auf `https://railtakt.de/`.
+- Log beobachten auf `Fehler:`, `Betrieb:`, `Takt:`, `Anmeldung …` (z. B. mit Loki/Promtail oder
+  einfach `docker compose logs`).
+- Datenbank: `pg_stat_statements` zeigt teure Abfragen; Plattenplatz von `pgdata` und Sicherungen.
+- Zertifikatsablauf (certbot erneuert automatisch, `certbot renew --dry-run` testen).
+
+## 11. Checkliste vor dem Start
+
+- [ ] `PUBLIC_URL=https://railtakt.de`, kein `DEV_MODE`
+- [ ] Datenbank ohne veröffentlichten Port, eigenes starkes Passwort
+- [ ] Server-Port nur an 127.0.0.1
+- [ ] nginx: `Host $host` weitergereicht, http→https, railtakt.com→railtakt.de, Sicherheitsheader, CSP getestet
+- [ ] OAuth: Produktions-Rücksprungadressen bei allen vier Anbietern, Google-App „In Produktion“, Domain bestätigt
+- [ ] Impressum und Datenschutzerklärung ausgefüllt (Platzhalter, Hosting, Log-Speicherdauer, Sicherungsfrist)
+- [ ] Sicherung läuft, Wiederherstellung einmal getestet
+- [ ] Firewall: nur SSH, 80, 443; SSH nur mit Schlüssel
+- [ ] `POST /api/dev/grant` liefert 404
+- [ ] Anmeldung mit jedem Anbieter einmal durchgespielt

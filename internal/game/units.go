@@ -49,6 +49,7 @@ type UnitType struct {
 	BatteryKm float64 `json:"battery_km,omitempty"`
 	Part      string  `json:"part,omitempty"`     // Teil eines Gelenkfahrzeugs: kopf, mitte, ende (siehe modules.go)
 	Historic  bool    `json:"historic,omitempty"` // historisches Fahrzeug (gesetzt aus historic.go)
+	Museum    bool    `json:"museum,omitempty"`   // Museumsfahrzeug (Zuschlag, doppelter Verschleiß) – sonst Nostalgie
 }
 
 const (

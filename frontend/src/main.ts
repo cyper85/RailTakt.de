@@ -240,8 +240,17 @@ function accountPageHTML(): string {
       <tr><td>Zugläufe · Umläufe</td><td>${s.routes} · ${s.schedules}</td></tr>
     </table>
     <h2>Anmeldung</h2>
-    <p class="muted">Bisher nur mit Namen, ohne Passwort. Später meldest du dich über ein bestehendes Konto
-      (OpenStreetMap, GitHub oder Google) an.</p>
+    <p class="muted">Du meldest dich über ein bestehendes Konto an. Wir erfahren davon nur eine Kennung – keinen
+      Namen, keine E-Mail. Mehrere verknüpfte Konten: Anmelden geht mit jedem.</p>
+    <table class="stats">${account.providers
+      .map((pr) =>
+        account!.linked.includes(pr.key)
+          ? `<tr><td>${providerLogo(pr.key)}${esc(pr.label)}</td><td>✓ verknüpft${
+              account!.linked.length > 1 ? ` · <button class="link" data-unlink="${esc(pr.key)}">lösen</button>` : ''
+            }</td></tr>`
+          : `<tr><td>${providerLogo(pr.key)}${esc(pr.label)}</td><td><a href="${api.loginURL(pr.key, true)}">verknüpfen</a></td></tr>`,
+      )
+      .join('')}</table>
     <h2>Konto löschen</h2>
     <p class="muted">Löscht dein Konto mit allem, was dazugehört: Basen, Züge, auch fahrende, Zugläufe, Umläufe,
       Freischaltungen und Buchungen. Das lässt sich nicht rückgängig machen.</p>
@@ -284,7 +293,9 @@ Promise.all([loadNetworkData(), new Promise((resolve) => map.on('load', resolve)
     setCatalog(cat);
     resaleShare = cat.resale_share ?? resaleShare;
     await loadUnitImages();
-    if (api.storedPlayerId() !== null) await refreshMe().catch(() => api.setPlayer(null));
+    await refreshMe().catch(() => {}); // ohne gültige Sitzung: Anmeldeseite
+    if (!me) await loadAuthState();
+    cleanAuthParams();
     await refreshRuns();
     if (me) saved = await api.listRoutes();
     render();
@@ -328,6 +339,37 @@ async function loadUnitImages() {
         }),
     ),
   );
+}
+
+/** Logo eines Anmelde-Anbieters (lokal ausgeliefert, offizielle Datei, unverändert). */
+const providerLogo = (key: string, cls = 'provider-logo') =>
+  `<img${cls ? ` class="${cls}"` : ''} src="${import.meta.env.BASE_URL}auth/${encodeURIComponent(key)}.svg" alt="">`;
+
+// Anmeldung: angebotene Anbieter und angefangene Erstanmeldung (nach der Rückkehr vom Anbieter).
+let authList: api.AuthProvider[] | null = null;
+let signupPending: api.AuthProvider | null = null;
+
+/** Rückkehr vom Anbieter auswerten (?signup=1, ?auth_error=…, ?linked=…) und die Adresse aufräumen. */
+async function loadAuthState() {
+  const q = new URLSearchParams(location.search);
+  const err = q.get('auth_error');
+  if (err) message = { text: err, error: true };
+  authList = await api.authProviders().catch(() => []);
+  signupPending = q.has('signup') ? await api.authPending().catch((e: Error) => {
+    message = { text: e.message, error: true };
+    return null;
+  }) : null;
+}
+
+function cleanAuthParams() {
+  const q = new URLSearchParams(location.search);
+  if (!['signup', 'auth_error', 'linked'].some((k) => q.has(k))) return;
+  const linked = q.get('linked');
+  if (linked && me) {
+    message = { text: 'Anmeldung verknüpft.' };
+    accountOpen = true;
+  } else if (q.get('auth_error') && me) message = { text: q.get('auth_error')!, error: true };
+  history.replaceState(null, '', location.pathname + location.hash);
 }
 
 async function refreshMe() {
@@ -641,10 +683,10 @@ async function act(fn: () => Promise<unknown>, success?: string) {
   render();
 }
 
-async function onLogin(name: string) {
+async function onSignup(name: string) {
   try {
-    const p = await api.login(name);
-    api.setPlayer(p.id);
+    await api.signup(name);
+    signupPending = null;
     await refreshMe();
     saved = await api.listRoutes();
     message = null;
@@ -655,8 +697,8 @@ async function onLogin(name: string) {
   render();
 }
 
-function onLogout() {
-  api.setPlayer(null);
+function onLogout(server = true) {
+  if (server) void api.logout().catch(() => {});
   me = null;
   saved = [];
   myPresets = null;
@@ -869,13 +911,30 @@ function loadText(run: api.Run): string {
 // ── Darstellung: Panel ───────────────────────────────────────────────────────
 
 function loginHTML(): string {
+  if (signupPending)
+    return `
+    ${messageHTML()}
+    <p>Willkommen bei RailTakt! Du hast dich über <b>${esc(signupPending.label)}</b> angemeldet.
+      Wähle jetzt deinen Spielernamen – ihn sehen die anderen Spieler.</p>
+    <form id="signup" class="row">
+      <input name="name" placeholder="Spielername" required maxlength="40" autofocus>
+      <button type="submit">Konto anlegen</button>
+    </form>`;
+  const list = authList ?? [];
   return `
     ${messageHTML()}
-    <p>Willkommen! Wähle einen Spielernamen. (Vorerst ohne Passwort.)</p>
-    <form id="login" class="row">
-      <input name="name" placeholder="Spielername" required maxlength="40">
-      <button type="submit">Los</button>
-    </form>`;
+    <p>Willkommen bei RailTakt! Melde dich mit einem bestehenden Konto an – ein eigenes Passwort gibt es nicht.</p>
+    <div class="login-providers">${
+      list.length
+        ? list
+            .map(
+              (p) =>
+                `<a class="login-btn" href="${api.loginURL(p.key)}">${providerLogo(p.key, '')}<span>Mit ${esc(p.label)} anmelden</span></a>`,
+            )
+            .join('')
+        : '<p class="muted">Gerade ist keine Anmeldung möglich (kein Anbieter eingerichtet).</p>'
+    }</div>
+    <p class="muted">Wir erfahren vom Anbieter nur eine Kennung – keinen Namen, keine E-Mail.</p>`;
 }
 
 // ── Statusleiste oben rechts: Konto, Kontostand, Spielzeit, Störungen ─────────
@@ -1900,11 +1959,20 @@ function registerActions() {
   const selected = (attr: string, id: string) =>
     content.querySelector<HTMLSelectElement>(`[${attr}="${id}"]`)?.value ?? '';
 
-  onEvent('submit', '#login', (_, e) => {
+  onEvent('submit', '#signup', (_, e) => {
     e.preventDefault();
-    void onLogin(String(new FormData(e.target as HTMLFormElement).get('name') ?? '').trim());
+    void onSignup(String(new FormData(e.target as HTMLFormElement).get('name') ?? '').trim());
   });
-  on('[data-logout]', onLogout);
+  on('[data-logout]', () => onLogout());
+  on('[data-unlink]', (el) => {
+    const key = el.dataset.unlink!;
+    const label = account?.providers.find((p) => p.key === key)?.label ?? key;
+    if (!confirm(`Anmeldung über ${label} lösen?`)) return;
+    void act(async () => {
+      await api.unlinkIdentity(key);
+      account = null;
+    }, `${label} ist nicht mehr verknüpft.`);
+  });
   on('[data-open]', (el) => {
     const id = Number(el.dataset.open);
     openDetail(detailVehicle === id ? null : id);
@@ -1940,7 +2008,8 @@ function registerActions() {
       return;
     }
     accountOpen = false;
-    onLogout();
+    onLogout(false); // Sitzung ist mit dem Konto gelöscht
+    await loadAuthState();
     message = { text: `Das Konto „${name}“ wurde gelöscht.` };
     await refreshRuns().catch(() => {});
     render();
@@ -2179,6 +2248,9 @@ function registerActions() {
     );
   });
   on('[data-fix]', (el) => {
+    // sofort sichtbar reagieren – der Server rechnet den Fahrtverlauf neu
+    (el as HTMLButtonElement).disabled = true;
+    el.textContent = 'Entstöre …';
     void act(async () => {
       await api.fixRun(Number(el.dataset.fix));
       await refreshRuns();

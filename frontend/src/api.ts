@@ -1,37 +1,25 @@
 import type { GraphJSON, LngLat, Step, StopInfo } from './graph';
 
 // ── Anmeldung ────────────────────────────────────────────────────────────────
-// Vorerst nur mit Namen; die Spieler-ID merkt sich der Browser und schickt sie mit.
+// Über OAuth-Anbieter (OpenStreetMap, Google, GitHub, Discord); die Sitzung hält ein Cookie, das der
+// Browser von selbst mitschickt. Der Weg zum Anbieter ist ein normaler Seitenwechsel (/auth/login/…).
 
-const PLAYER_KEY = 'trainsim.player';
-
-export function storedPlayerId(): number | null {
-  try {
-    const v = localStorage.getItem(PLAYER_KEY);
-    return v ? Number(v) : null;
-  } catch {
-    return null;
-  }
+export interface AuthProvider {
+  key: string;
+  label: string;
 }
-
-export function storePlayerId(id: number | null) {
-  try {
-    if (id === null) localStorage.removeItem(PLAYER_KEY);
-    else localStorage.setItem(PLAYER_KEY, String(id));
-  } catch {
-    /* privater Modus o. Ä. – dann eben nur für diese Sitzung */
-  }
-}
-
-let playerId: number | null = storedPlayerId();
-export const setPlayer = (id: number | null) => {
-  playerId = id;
-  storePlayerId(id);
-};
+export const authProviders = () => request<AuthProvider[]>('/api/auth/providers');
+/** Angefangene Erstanmeldung (Anbieter hat bestätigt, Name fehlt) – wirft, wenn keine. */
+export const authPending = () => request<AuthProvider>('/api/auth/pending');
+export const signup = (name: string) => post<Player>('/api/auth/signup', { name });
+export const logout = () => request<void>('/api/auth/logout', { method: 'POST' });
+export const unlinkIdentity = (provider: string) =>
+  request<void>(`/api/auth/identities/${encodeURIComponent(provider)}`, { method: 'DELETE' });
+export const loginURL = (provider: string, link = false) =>
+  `/auth/login/${encodeURIComponent(provider)}${link ? '?link=1' : ''}`;
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (playerId !== null) headers.set('X-Player', String(playerId));
   if (init.body) headers.set('Content-Type', 'application/json');
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
@@ -148,6 +136,7 @@ export interface UnitType {
   coupling?: string; // Kupplungsfamilie
   part?: 'kopf' | 'mitte' | 'ende'; // Teil eines Gelenkfahrzeugs
   historic?: boolean; // historisches Fahrzeug (ein Zug nur aus solchen ist ein historischer Zug)
+  museum?: boolean; // Museumsfahrzeug (Betriebszuschlag, doppelter Verschleiß); historisch ohne museum = Nostalgie
 }
 
 export interface Preset {
@@ -272,7 +261,6 @@ export interface Run {
   fix_price?: number; // Cent
 }
 
-export const login = (name: string) => post<Player>('/api/login', { name });
 export const loadMe = () => request<Me>('/api/me');
 export const loadUnits = () =>
   request<{ units: UnitType[]; presets: Preset[]; game_speed: number; resale_share: number; goods: Good[] }>('/api/units');
@@ -528,6 +516,8 @@ export const checkSchedule = (routes: number[], vehicles: number[], id?: number)
 export interface AccountInfo {
   player: Player;
   stats: { runs: number; passengers: number; revenue: number; vehicles: number; bases: number; routes: number; schedules: number };
+  linked: string[]; // verknüpfte Anbieter
+  providers: AuthProvider[]; // angebotene Anbieter
 }
 export const loadAccount = () => request<AccountInfo>('/api/account');
 export const deleteAccount = (confirm: string) =>

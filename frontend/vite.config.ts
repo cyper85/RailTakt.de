@@ -17,6 +17,7 @@ export default defineConfig({
     watch: { usePolling: true, interval: 300 },
     proxy: {
       '/api': process.env.API_URL ?? 'http://localhost:8080',
+      '/auth': process.env.API_URL ?? 'http://localhost:8080', // Anmeldung über OAuth-Anbieter
     },
   },
 });

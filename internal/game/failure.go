@@ -20,8 +20,9 @@ const (
 	BreakdownDuration = 10 * time.Minute // echte Zeit, bis ein liegengebliebener Zug abgeschleppt wird
 )
 
-// Verschleiß je Kilometer: alte Einsteigerfahrzeuge viermal so schnell.
-var wearPerKm = map[string]float64{"ferkeltaxi": 0.002, "t57": 0.002, "b57": 0.002}
+// Verschleiß je Kilometer: alte Einsteigerfahrzeuge (und die Tatra-Bahnen, gleich behandelt) viermal so schnell.
+var wearPerKm = map[string]float64{"ferkeltaxi": 0.002, "t57": 0.002, "b57": 0.002,
+	"t4d": 0.002, "b4d": 0.002, "t6a2": 0.002, "b6a2": 0.002}
 
 const defaultWearPerKm = 0.0005
 
@@ -33,7 +34,7 @@ func (t Train) WearPerKm() float64 {
 			w = math.Max(w, x)
 		}
 	}
-	if t.Historic() {
+	if t.Museum() {
 		w *= historicWear
 	}
 	return w

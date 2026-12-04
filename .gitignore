@@ -7,3 +7,6 @@
 # Gebautes Spiel-Frontend (npm run build)
 /web/play/
 /frontend/node_modules/
+
+# Zugangsdaten (OAuth-Anbieter) – Vorlage: .env.example
+.env

@@ -21,7 +21,16 @@ func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 			return
 		}
 		stats.Passengers = math.Floor(stats.Passengers)
-		writeJSON(w, http.StatusOK, map[string]any{"player": p, "stats": stats})
+		linked, err := store.Identities(r.Context(), pool, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		providers := []map[string]string{}
+		for _, k := range auth.order {
+			providers = append(providers, map[string]string{"key": k, "label": auth.providers[k].Label})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"player": p, "stats": stats, "linked": linked, "providers": providers})
 	}))
 
 	// Konto löschen – zur Sicherheit muss der Spielername mitgeschickt werden.
@@ -44,6 +53,7 @@ func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 			serverError(w, err)
 			return
 		}
+		auth.clearCookie(w, sessionCookie, "/")     // Sitzungen sind mit dem Spieler gelöscht
 		go econ.routesChanged(context.Background()) // seine Zugläufe erzeugen keine Fahrgäste mehr
 		w.WriteHeader(http.StatusNoContent)
 	}))

@@ -59,6 +59,16 @@ services:
       DATABASE_URL: postgres://train:train@db:5432/train?sslmode=disable
       LISTEN_ADDR: ":8080"
       DEV_MODE: "1"   # Entwicklerfunktionen (z. B. Geld aufs Konto)
+      # Anmeldung (OAuth): Zugangsdaten aus .env (nicht im Repo, Vorlage .env.example)
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080}
+      OAUTH_OSM_ID: ${OAUTH_OSM_ID:-}
+      OAUTH_OSM_SECRET: ${OAUTH_OSM_SECRET:-}
+      OAUTH_GOOGLE_ID: ${OAUTH_GOOGLE_ID:-}
+      OAUTH_GOOGLE_SECRET: ${OAUTH_GOOGLE_SECRET:-}
+      OAUTH_GITHUB_ID: ${OAUTH_GITHUB_ID:-}
+      OAUTH_GITHUB_SECRET: ${OAUTH_GITHUB_SECRET:-}
+      OAUTH_DISCORD_ID: ${OAUTH_DISCORD_ID:-}
+      OAUTH_DISCORD_SECRET: ${OAUTH_DISCORD_SECRET:-}
       GOFLAGS: -buildvcs=false
       CGO_ENABLED: "0"
     ports:
