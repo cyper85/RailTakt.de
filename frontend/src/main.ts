@@ -10,7 +10,7 @@ import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
-import { openTimetable } from './timetable';
+import { openTimetable, refreshTimetable, setPlannerHooks } from './timetable';
 import { infraHTML, newsHTML } from './infra';
 import { dialogHead, duration, esc, eur, hoursMinutes, km, num, WEEKDAYS } from './format';
 import { OWN } from './colors';
@@ -1377,6 +1377,12 @@ function scheduleFormHTML(s?: api.Schedule): string {
       ? `<div class="row">${draft.parts < MAX_PARTS ? `<button type="button" data-draft-parts="${draft.parts + 1}">+ Zugteil</button>` : ''}
           <button type="button" data-draft-parts="1">Kein Flügelzug</button></div>`
       : `<div class="row"><button type="button" data-draft-parts="2" title="Zugteile: gemeinsam losfahren, flügeln, stehen lassen, vereinigen">Als Flügelzug (Zugteile)</button></div>`;
+  const dup = (v: Vehicle) => {
+    const q = unlocked('planner_plus') ? duplicateQuote(v) : null;
+    return q
+      ? ` <button type="button" class="link" data-dup="${v.id}" ${q.price > m.player.money ? 'disabled' : ''} title="Gleichen Zug an seiner Basis kaufen${q.full ? ' – die Basis ist voll, dazu ein Stellplatz' : ''} und hier zuordnen">${q.full ? 'Stellplatz + Zug' : 'duplizieren'} (${eur(q.price)})</button>`
+      : '';
+  };
   const partSelect = (v: Vehicle) =>
     fluegel()
       ? ` <select name="vpart_${v.id}" title="Zugteil">${Array.from({ length: draft.parts }, (_, j) => `<option value="${j}" ${(draft.vehicleParts[v.id] ?? 0) === j ? 'selected' : ''}>${partName(j)}</option>`).join('')}</select>`
@@ -1405,13 +1411,110 @@ function scheduleFormHTML(s?: api.Schedule): string {
       <p class="muted">Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h (Spielzeit).</p>
       ${operatingFormHTML()}
       <div data-cycle-hint></div>
-      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${partSelect(v)}</label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
+      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${partSelect(v)}${dup(v)}</label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
       <div class="row">
         <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? 'Änderungen speichern' : 'Umlauf anlegen'}</button>
+        ${unlocked('planner_plus') && unlocked('timetable') ? `<button type="submit" data-then-graph ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'} title="Speichern und gleich im Bildfahrplan weiterplanen">Speichern &amp; Bildfahrplan</button>` : ''}
         <button type="button" data-sched-cancel>Abbrechen</button>
       </div>
     </form>`;
 }
+
+/** Taktplaner Plus: Preis eines gleichen Zuges an seiner Heimatbasis (bei voller Basis samt Stellplatz). */
+function duplicateQuote(v: Vehicle): { price: number; full: boolean } | null {
+  const b = me?.bases.find((x) => x.id === v.home_base);
+  if (!b) return null;
+  const train = Math.round(
+    v.composition.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100 * (me?.price_factor ?? 1), // Ereignis: Rabatt/Aufschlag
+  );
+  const full = b.used >= b.slots;
+  return { price: train + (full ? b.slot_price : 0), full };
+}
+
+/** Umlauf ins Formular laden. */
+function editSchedule(s: api.Schedule): void {
+  draft = {
+    id: s.id,
+    name: s.name,
+    interval: s.interval_min,
+    offset: s.offset_min,
+    vehicles: s.vehicles.map((v) => v.vehicle_id),
+    hourFrom: s.hour_from,
+    hourTo: s.hour_to,
+    days: s.days,
+    parts: s.parts ? Math.max(2, ...s.parts.flat().map((j) => j + 1)) : 1,
+    rowParts: s.parts ? s.parts.map((row) => [...row]) : [],
+    vehicleParts: Object.fromEntries(s.vehicles.map((v) => [v.vehicle_id, v.part ?? 0])),
+  };
+  draftRoutes = [...s.routes];
+  schedView = s.id;
+  schedEditing = true;
+  cycleCache = null;
+}
+
+// Taktplaner Plus im Bildfahrplan: Züge je Zugteil, weiteren kaufen und zuordnen, zurück ins Formular
+setPlannerHooks({
+  trains(sid) {
+    if (!me || !unlocked('planner_plus')) return null;
+    if (!schedules) {
+      void api.loadSchedules().then((s) => {
+        schedules = s;
+        refreshTimetable();
+      });
+      return null;
+    }
+    const s = schedules.find((x) => x.id === sid);
+    if (!s) return null;
+    const n = s.parts ? Math.max(2, ...s.parts.flat().map((j) => j + 1)) : 1;
+    return Array.from({ length: n }, (_, part) => {
+      const own = s.vehicles.filter((sv) => !s.parts || (sv.part ?? 0) === part);
+      const src = own.map((sv) => me!.vehicles.find((v) => v.id === sv.vehicle_id)).find((v) => v && duplicateQuote(v));
+      const q = src ? duplicateQuote(src) : null;
+      return {
+        label: s.parts ? partName(part) : '',
+        count: own.length,
+        src: src?.id,
+        name: src?.name,
+        price: q?.price,
+        full: q?.full,
+        affordable: !!q && q.price <= me!.player.money,
+      };
+    });
+  },
+  async add(sid, src) {
+    const s = schedules?.find((x) => x.id === sid);
+    if (!s) throw new Error('Umlauf nicht gefunden');
+    const v = await api.duplicateVehicle(src, true);
+    const part = s.vehicles.find((sv) => sv.vehicle_id === src)?.part ?? 0;
+    try {
+      await api.updateSchedule(sid, {
+        name: s.name,
+        routes: s.routes,
+        interval_min: s.interval_min,
+        offset_min: s.offset_min,
+        vehicles: [...s.vehicles.map((sv) => sv.vehicle_id), v.id],
+        hour_from: s.hour_from,
+        hour_to: s.hour_to,
+        days: s.days,
+        ...(s.parts ? { parts: s.parts, vehicle_parts: [...s.vehicles.map((sv) => sv.part ?? 0), part] } : {}),
+      });
+    } finally {
+      schedules = await api.loadSchedules();
+      await refreshMe().catch(() => {});
+      render();
+    }
+  },
+  edit(sid) {
+    const s = schedules?.find((x) => x.id === sid);
+    if (!s) return;
+    tab = 'takt';
+    detailVehicle = null;
+    routeEdit = null;
+    shownRoute = null;
+    editSchedule(s);
+    render();
+  },
+});
 
 /** Hinweis „flügeln“ bzw. „vereinigen“ vor Zeile i. */
 function couplingBadge(rows: number[][], i: number): string {
@@ -2469,26 +2572,24 @@ function registerActions() {
   on('[data-sched-edit]', (el) => {
     const s = schedules?.find((x) => x.id === Number(el.dataset.schedEdit));
     if (!s) return;
-    draft = {
-      id: s.id,
-      name: s.name,
-      interval: s.interval_min,
-      offset: s.offset_min,
-      vehicles: s.vehicles.map((v) => v.vehicle_id),
-      hourFrom: s.hour_from,
-      hourTo: s.hour_to,
-      days: s.days,
-      parts: s.parts ? Math.max(2, ...s.parts.flat().map((j) => j + 1)) : 1,
-      rowParts: s.parts ? s.parts.map((row) => [...row]) : [],
-      vehicleParts: Object.fromEntries(s.vehicles.map((v) => [v.vehicle_id, v.part ?? 0])),
-    };
-    draftRoutes = [...s.routes];
-    schedView = s.id;
-    schedEditing = true;
-    cycleCache = null;
+    editSchedule(s);
     render();
   });
   on('[data-sched-graph]', (el) => openTimetable(Number(el.dataset.schedGraph)));
+  on('[data-dup]', (el) => {
+    const src = Number(el.dataset.dup);
+    (el as HTMLButtonElement).disabled = true;
+    void act(async () => {
+      const v = await api.duplicateVehicle(src, true);
+      // als angehakter Zug ins Formular – render() liest das Formular vor dem Neuzeichnen ein
+      const part = qa<HTMLSelectElement>(`[name="vpart_${src}"]`)[0]?.value;
+      qa('#schedule')[0]?.insertAdjacentHTML(
+        'beforeend',
+        `<input type="hidden" name="vehicle" value="${v.id}">${part !== undefined ? `<input type="hidden" name="vpart_${v.id}" value="${part}">` : ''}`,
+      );
+      cycleCache = null;
+    }, 'Zug gekauft und angehakt – Umlauf speichern nicht vergessen.');
+  });
   on('[data-sched-cancel]', () => {
     resetDraft();
     if (schedView === 'new') schedView = null;
@@ -2536,6 +2637,7 @@ function registerActions() {
   onEvent('submit', '#schedule', (_, e) => {
     e.preventDefault();
     readDraftForm();
+    const graph = !!(e as SubmitEvent).submitter?.hasAttribute('data-then-graph');
     const req = {
       name: draft.name.trim(),
       routes: [...draftRoutes],
@@ -2555,6 +2657,10 @@ function registerActions() {
         schedView = saved.id; // danach die Details des Umlaufs zeigen
         schedEditing = false;
         schedules = null;
+        if (graph) {
+          schedules = await api.loadSchedules();
+          openTimetable(saved.id);
+        }
       },
       id === null
         ? `Umlauf „${req.name}“ angelegt – die erste Abfahrt kommt mit dem nächsten Takt.`

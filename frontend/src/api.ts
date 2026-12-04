@@ -298,6 +298,8 @@ export const dispatch = (vehicleId: number, routeId: number, attach: number[] = 
 export const loadRuns = () =>
   request<{ runs: Run[]; server_time: string; game_speed: number; game_time: number }>('/api/runs');
 export const devGrant = (euro: number) => post<void>('/api/dev/grant', { euro });
+/** Taktplaner Plus: gleichen Zug an seiner Heimatbasis kaufen (slot: bei voller Basis samt Stellplatz). */
+export const duplicateVehicle = (id: number, slot: boolean) => post<Vehicle>(`/api/vehicles/${id}/duplicate`, { slot });
 export const addSlot = (baseId: number) => post<void>(`/api/bases/${baseId}/slots`, {});
 
 export interface Fee {

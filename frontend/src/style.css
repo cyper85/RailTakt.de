@@ -371,6 +371,7 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 .tt-sym text { fill: #7c3aed; font-size: 11px; pointer-events: none; }
 .tt-dev { font-size: 11px; font-weight: 600; fill: #b45309; }
 .tt-dev.ok { fill: #15803d; }
+.tt-planner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tt-symctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tt-symctl input[type=number] { width: 3.5em; }
 .tt-symctl .ok { color: #15803d; }

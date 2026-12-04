@@ -701,6 +701,16 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
       Knopf **„Symmetrisch ausrichten“** verschiebt die Startminute um die mittlere Abweichung.
     - Reines Planungswerkzeug, kein Einfluss auf Fahrgäste. API `PUT /api/schedules/{id}/symmetry`
       (`scope`: network, schedule, reset); Rechnung in `cmd/server/symmetry.go`.
+  - ✅ **Taktplaner Plus** (Freischaltung 15.000 €, setzt Takt und Bildfahrplan voraus, Dez. 2026):
+    Beim Feinplanen im Bildfahrplan fehlt oft ein Zug – bisher hieß das: Basis, Zug kaufen, Umlauf
+    bearbeiten, Bildfahrplan wieder öffnen. Jetzt:
+    - Formular: **„Speichern & Bildfahrplan“**; hinter jedem Zug **„duplizieren (Preis)“** – kauft einen
+      gleichen Zug an dessen Heimatbasis und hakt ihn an (Flügelzug: gleicher Zugteil). Ist die Basis voll,
+      heißt der Knopf **„Stellplatz + Zug“** und kauft beides mit einem Klick.
+    - Bildfahrplan: Zeile **„Züge im Umlauf“** (je Zugteil) mit **„+ Zug“** – kauft und ordnet sofort zu
+      (Umlauf wird gespeichert, gilt ab der nächsten Taktabfahrt) – und **„Umlauf bearbeiten“** zurück ins Formular.
+    - Ohne Freischaltung bleibt alles wie bisher, damit neue Spieler nicht überfordert sind.
+      API `POST /api/vehicles/{id}/duplicate {slot}`.
 - ✅ **Statistik** (Reiter „Statistik“, Nov. 2026): Im Panel Kennzahlen (Fahrgäste,
   Betriebsergebnis = Fahrgeld + Fracht − Trassen − Werkstatt, Investitionen, Fahrten, Auslastung,
   zurückgelassen, Wartezeit je Fahrt, Störungen) und **Engpässe und Hinweise**; im Fenster daneben
@@ -750,6 +760,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Betriebszeiten | 15.000 € (nach Takt) | Umläufe nur zu bestimmten Uhrzeiten, auch Nachtlinien |
   | Betriebstage | 10.000 € (nach Takt) | Umläufe nur an bestimmten Wochentagen |
   | Bildfahrplan | 20.000 € (nach Takt) | Zeit-Weg-Diagramm je Umlauf, Konflikte, Wartezeiten und Startminute per Ziehen (siehe 3) |
+  | Taktplaner Plus | 15.000 € (nach Takt und Bildfahrplan) | Umlauf ↔ Bildfahrplan springen, Züge duplizieren (samt Stellplatz) im Formular und im Bildfahrplan (siehe 5) |
   | Symmetrieminute | 25.000 € (nach Takt und Bildfahrplan) | Symmetrieachsen und Abweichung im Bildfahrplan, Umlauf symmetrisch ausrichten (siehe 5) |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |

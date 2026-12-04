@@ -2,7 +2,32 @@
 // Zuglaufs, senkrecht die Zeit (nach unten). Jede Fahrt ist eine Linie; senkrecht = Aufenthalt.
 // An Halten des eigenen Umlaufs (Vorschau) lässt sich die planmäßige Wartezeit ziehen.
 import * as api from './api';
-import { esc, hoursMinutes } from './format';
+import { esc, eur, hoursMinutes } from './format';
+
+/** Taktplaner Plus: Züge eines Umlaufs (je Zugteil) und was ein weiterer kostet. */
+export interface PlannerTrains {
+  label: string; // Zugteil, leer ohne Flügelzug
+  count: number;
+  src?: number; // Vorlage zum Duplizieren
+  name?: string;
+  price?: number; // Cent, bei voller Basis samt Stellplatz
+  full?: boolean;
+  affordable?: boolean;
+}
+/** Anbindung an das Hauptfenster (Umläufe, Züge, Geld) – nur mit Freischaltung „Taktplaner Plus“. */
+export interface PlannerHooks {
+  trains(sid: number): PlannerTrains[] | null;
+  add(sid: number, src: number): Promise<void>;
+  edit(sid: number): void;
+}
+let hooks: PlannerHooks | null = null;
+export const setPlannerHooks = (h: PlannerHooks) => {
+  hooks = h;
+};
+/** Neu zeichnen, z. B. wenn das Hauptfenster die Umläufe nachgeladen hat. */
+export const refreshTimetable = () => {
+  if (root && !root.hidden) render();
+};
 
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const SPANS = [2, 4, 8, 12]; // Stunden
@@ -110,6 +135,7 @@ function render(): void {
         <button data-tt-shift="1">1 h ▶</button>
         <select data-tt-span>${SPANS.map((h) => `<option value="${h}" ${h * 3600 === st.span ? 'selected' : ''}>${h} h</option>`).join('')}</select>
       </div>
+      ${d ? plannerHTML() : ''}
       ${d?.symmetry ? symmetryHTML(d) : ''}
       <div class="tt-legend">
         <span><i class="own"></i>bearbeiteter Umlauf</span><span><i class="mine"></i>eigene</span><span><i class="other"></i>andere Spieler</span>
@@ -283,6 +309,23 @@ function shifted(t: api.TimetableTrain): api.TimetableVisit[][] {
 /** Gehört der Zug zum gerade bearbeiteten Umlauf? */
 const editing = (t: api.TimetableTrain) => t.sid !== undefined && t.sid === st.edit;
 
+/** Kopfzeile Taktplaner Plus: Züge des bearbeiteten Umlaufs, weiteren dazukaufen, Rücksprung ins Formular. */
+function plannerHTML(): string {
+  const list = hooks?.trains(st.edit);
+  if (!list) return '';
+  const items = list
+    .map((p) => {
+      const add =
+        p.src !== undefined && p.price !== undefined
+          ? ` <button data-tt-add="${p.src}" ${p.affordable && !st.busy ? '' : 'disabled'} title="Gleichen Zug wie ${esc(p.name ?? '')} an seiner Basis kaufen${p.full ? ' (Basis voll: samt Stellplatz)' : ''} und dem Umlauf zuordnen">+ Zug${p.full ? ' + Stellplatz' : ''} (${eur(p.price)})</button>`
+          : '';
+      return `<span>${p.label ? `${esc(p.label)}: ` : ''}<b>${p.count}</b> ${p.count === 1 ? 'Zug' : 'Züge'}${add}</span>`;
+    })
+    .join(' · ');
+  return `<div class="tt-planner">Züge im Umlauf: ${items}
+      <button data-tt-editsched title="Umlauf-Formular öffnen (Zugläufe, Takt, Züge)">Umlauf bearbeiten</button></div>`;
+}
+
 /** Kopfzeile Symmetrieminute: Minute, eigene für den Umlauf, Ausrichten. */
 function symmetryHTML(d: api.Timetable): string {
   const s = d.symmetry!;
@@ -326,11 +369,33 @@ function saveSymmetry(minute: number, scope?: 'network' | 'schedule' | 'reset'):
 
 function onClick(e: Event): void {
   const el = (e.target as Element).closest<HTMLElement | SVGElement>(
-    '[data-tt-close],[data-tt-shift],[data-tt-now],[data-tt-edit],[data-tt-open],[data-tt-align],[data-sid]',
+    '[data-tt-close],[data-tt-shift],[data-tt-now],[data-tt-edit],[data-tt-open],[data-tt-align],[data-tt-add],[data-tt-editsched],[data-sid]',
   );
   if (!el) return;
   if (el.dataset.ttClose !== undefined) return closeTimetable();
   if (!st.data) return;
+  if (el.dataset.ttEditsched !== undefined && hooks) {
+    const sid = st.edit;
+    closeTimetable();
+    return hooks.edit(sid);
+  }
+  if (el.dataset.ttAdd && hooks) {
+    st.busy = true;
+    render();
+    hooks
+      .add(st.edit, Number(el.dataset.ttAdd))
+      .then(() => {
+        st.msg = '';
+      })
+      .catch((err: Error) => {
+        st.msg = err.message;
+      })
+      .finally(() => {
+        st.busy = false;
+        void load();
+      });
+    return;
+  }
   if (el.dataset.ttAlign) {
     st.busy = true;
     api

@@ -154,35 +154,8 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 			if err != nil {
 				return err
 			}
-			if base.Used >= base.Slots {
-				return userErr("Alle %d Stellplätze in %s sind belegt – vergrößere die Basis oder verkaufe einen Zug",
-					base.Slots, base.StationName)
-			}
-			train, err := buildTrain(req.Units, base)
-			if err != nil {
-				return err
-			}
-			if err := requireUnlocked(r.Context(), tx, p.ID, train.IDs()); err != nil {
-				return err
-			}
-			if name == "" {
-				name = game.TrainName(train.IDs())
-			}
-			vehicles, err := store.ListVehicles(r.Context(), tx, p.ID)
-			if err != nil {
-				return err
-			}
-			stop := base.Stop
-			vehicle = &store.Vehicle{
-				PlayerID: p.ID, Type: "train", Name: fmt.Sprintf("%s %d", name, len(vehicles)+1),
-				Gauge: train.Gauge, Composition: train.IDs(), Location: &stop, LocationName: base.StationName,
-				HomeBase: &base.ID, Condition: 1,
-			}
-			if err := store.InsertVehicle(r.Context(), tx, vehicle); err != nil {
-				return err
-			}
-			price := game.Cents(math.Round(float64(game.UnitsPrice(train.IDs())) * priceFactor(r.Context(), tx))) // Ereignis: Rabatt/Aufschlag
-			return charge(r.Context(), tx, p.ID, price, "vehicle", "Kauf "+vehicle.Name, nil)
+			vehicle, err = buyTrain(r.Context(), tx, p.ID, base, req.Units, name)
+			return err
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -190,6 +163,96 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 		}
 		writeJSON(w, http.StatusCreated, vehicle)
 	}))
+
+	// Taktplaner Plus: einen gleichen Zug an der Heimatbasis kaufen; slot: bei voller Basis zugleich
+	// einen Stellplatz. Zugeordnet wird er vom Umlauf-Formular bzw. Bildfahrplan (Speichern des Umlaufs).
+	mux.HandleFunc("POST /api/vehicles/{id}/duplicate", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
+		var req struct {
+			Slot bool `json:"slot"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		var vehicle *store.Vehicle
+		err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
+			prog, err := store.LoadProgress(r.Context(), tx, p.ID)
+			if err != nil {
+				return err
+			}
+			if !prog.Has(game.UnlockPlannerPlus) {
+				return userErr("Züge duplizieren gehört zur Freischaltung „Taktplaner Plus“")
+			}
+			src, err := ownVehicle(r.Context(), tx, p.ID, pathID(r))
+			if err != nil {
+				return err
+			}
+			if src.HomeBase == nil {
+				return userErr("%s hat keine Heimatbasis", src.Name)
+			}
+			base, err := findBase(r.Context(), tx, p.ID, *src.HomeBase)
+			if err != nil {
+				return err
+			}
+			if base.Used >= base.Slots && req.Slot {
+				if err := store.AddSlot(r.Context(), tx, base.ID); err != nil {
+					return err
+				}
+				if err := charge(r.Context(), tx, p.ID, game.SlotPrice(base.SizeClass, base.Mode), "slot",
+					"Stellplatz in "+base.StationName, nil); err != nil {
+					return err
+				}
+				base.Slots++
+			}
+			vehicle, err = buyTrain(r.Context(), tx, p.ID, base, src.Composition, baseName(src.Name))
+			return err
+		})
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, vehicle)
+	}))
+}
+
+// buyTrain: neuen Zug an einer Basis kaufen (belegt einen Stellplatz); name ohne laufende Nummer.
+func buyTrain(ctx context.Context, tx pgx.Tx, playerID int, base *store.Base, units []string, name string) (*store.Vehicle, error) {
+	if base.Used >= base.Slots {
+		return nil, userErr("Alle %d Stellplätze in %s sind belegt – vergrößere die Basis oder verkaufe einen Zug",
+			base.Slots, base.StationName)
+	}
+	train, err := buildTrain(units, base)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireUnlocked(ctx, tx, playerID, train.IDs()); err != nil {
+		return nil, err
+	}
+	if name == "" {
+		name = game.TrainName(train.IDs())
+	}
+	vehicles, err := store.ListVehicles(ctx, tx, playerID)
+	if err != nil {
+		return nil, err
+	}
+	stop := base.Stop
+	vehicle := &store.Vehicle{
+		PlayerID: playerID, Type: "train", Name: fmt.Sprintf("%s %d", name, len(vehicles)+1),
+		Gauge: train.Gauge, Composition: train.IDs(), Location: &stop, LocationName: base.StationName,
+		HomeBase: &base.ID, Condition: 1,
+	}
+	if err := store.InsertVehicle(ctx, tx, vehicle); err != nil {
+		return nil, err
+	}
+	price := game.Cents(math.Round(float64(game.UnitsPrice(train.IDs())) * priceFactor(ctx, tx))) // Ereignis: Rabatt/Aufschlag
+	return vehicle, charge(ctx, tx, playerID, price, "vehicle", "Kauf "+vehicle.Name, nil)
+}
+
+// baseName: Zugname ohne laufende Nummer („Talent 7“ → „Talent“).
+func baseName(name string) string {
+	if i := strings.LastIndexByte(name, ' '); i > 0 && strings.Trim(name[i+1:], "0123456789") == "" {
+		return name[:i]
+	}
+	return name
 }
 
 func findBase(ctx context.Context, db store.Querier, playerID, baseID int) (*store.Base, error) {

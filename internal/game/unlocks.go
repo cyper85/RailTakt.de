@@ -28,6 +28,7 @@ const (
 	UnlockTramTrain     = "tramtrain"
 	UnlockFluegel       = "fluegel"
 	UnlockSymmetry      = "symmetry"
+	UnlockPlannerPlus   = "planner_plus"
 )
 
 var Unlocks = []Unlock{
@@ -55,6 +56,8 @@ var Unlocks = []Unlock{
 		Description: "Umläufe mit Zugteilen: gemeinsam losfahren, unterwegs flügeln (3 min), Teile stehen lassen und wieder vereinigen (7 min) – wie RB 23/46 Erfurt–Arnstadt–Saalfeld/Ilmenau."},
 	{ID: UnlockSymmetry, Name: "Symmetrieminute", Price: 25000 * 100, Requires: []string{UnlockSchedule, UnlockTimetable},
 		Description: "Integraler Taktfahrplan: Symmetrieachsen im Bildfahrplan, Abweichung je Bahnhof und Ausrichten per Knopf – damit mehrere Takte an Knoten zusammenpassen."},
+	{ID: UnlockPlannerPlus, Name: "Taktplaner Plus", Price: 15000 * 100, Requires: []string{UnlockSchedule, UnlockTimetable},
+		Description: "Schneller planen: zwischen Umlauf und Bildfahrplan hin- und herspringen, Züge direkt im Umlauf oder Bildfahrplan duplizieren (bei voller Basis samt Stellplatz)."},
 }
 
 // unitUnlock: Welche Freischaltung braucht ein Fahrzeug? (nicht aufgeführt = frei)
