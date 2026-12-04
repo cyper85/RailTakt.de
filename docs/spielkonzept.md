@@ -1316,8 +1316,13 @@ auch lokal; ältere Spielstände ohne verknüpften Anbieter sind damit nicht meh
   Google-„G“ aus den Branding-Vorgaben, GitHub- und Discord-Zeichen aus Simple Icons (Discord in Blurple
   #5865F2), OSM-Logo von Wikimedia Commons. Vor der Veröffentlichung die aktuellen Markenrichtlinien prüfen.
 - Test `TestOAuthFlow` spielt den ganzen Ablauf gegen einen nachgebauten Anbieter durch (braucht die Datenbank).
-- **Offen:** Hosting mit https; Impressum und Datenschutzerklärung (Pflicht für die .de-Seite, Google
-  verlangt die Datenschutzerklärung für die Freigabe); Hilfe/FAQ-Seite.
+- ✅ Impressum und Datenschutzerklärung (`web/impressum.html`, `web/datenschutz.html`).
+- ✅ **Hilfeseite** (`web/hilfe.html`, Dez. 2026): Schnellanleitung (die ersten 15 Minuten), ausführliche
+  Anleitungen je Spielbereich (Oberfläche, Basen, Zugläufe, Losschicken, Takt, Fahrgäste, Geld,
+  Störungen, Freischaltungen, historische Züge, Güter, Konto) und FAQ als aufklappbare Fragen. Hier steht
+  auch, dass historische Züge nur ein Bonus sind. Verlinkt im Fuß des Spiels, auf der Startseite, in den
+  Rechtsseiten und in der Sitemap. **Bei Regeländerungen mitpflegen.**
+- **Offen:** Hosting mit https.
 
 ✅ **Seite „Nutzerkonto“** (Klick auf den eigenen Namen oben im Panel, im Seitenfenster): Name,
 Spieler seit, Kennzahlen (Kontostand, Fahrten, beförderte Fahrgäste, Fahrgeld insgesamt, Züge, Basen,
