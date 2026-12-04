@@ -1322,6 +1322,20 @@ auch lokal; ältere Spielstände ohne verknüpften Anbieter sind damit nicht meh
   Störungen, Freischaltungen, historische Züge, Güter, Konto) und FAQ als aufklappbare Fragen. Hier steht
   auch, dass historische Züge nur ein Bonus sind. Verlinkt im Fuß des Spiels, auf der Startseite, in den
   Rechtsseiten und in der Sitemap. **Bei Regeländerungen mitpflegen.**
+- ✅ **Tutorial „Erste Schritte“** (Dez. 2026, `frontend/src/tutorial.ts`, `cmd/server/tutorial.go`):
+  Karte oben im Spielfenster, sperrt nichts. Je ein Schritt mit kurzer Erklärung und Link in die Hilfe;
+  der nächste Reiter bzw. Knopf pulsiert blau. Schritte gelten als erledigt, sobald der Spielstand passt:
+  1. Basis gegründet · 2. ein Zuglauf gespeichert · 3. Rückfahrt (ein Zuglauf beginnt, wo ein anderer
+  endet) · 4. erste Fahrt gestartet · 5. erste Fahrt **angekommen** · 6. zweite Fahrt gestartet ·
+  7. Ausblick (Takt ab 1.000 Fahrgästen, ☺, Statistik) mit „Abschließen“.
+  - **Belohnung 2.000 €** einmal je Spieler (Buchungsart `tutorial`, eindeutiger Index auf `game.ledger`);
+    der Server prüft vorher selbst: Basis, ≥ 2 gestartete und ≥ 1 angekommene Fahrt.
+  - Gespeichert nur `game.player.tutorial` (NULL = läuft, `done`, `skipped`); Fahrtenzahlen liefert
+    `/api/me` (`tutorial`). Spieler von vor der Einführung: `skipped`.
+  - „überspringen“ auf der Karte; im Nutzerkonto **Tutorial neu starten** (Bonus trotzdem nur einmal).
+  - Bei laufendem Tutorial entfällt der Einstiegstext im Reiter Basen.
+  - 🔜 Zweite Stufe (beschlossen): **Hinweise beim ersten Mal** – einmalige Erklärungen beim ersten
+    Öffnen des Takt-Reiters, im ersten Bahnhofsbereich, beim ersten Ausfall usw.
 - **Offen:** Hosting mit https.
 
 ✅ **Seite „Nutzerkonto“** (Klick auf den eigenen Namen oben im Panel, im Seitenfenster): Name,

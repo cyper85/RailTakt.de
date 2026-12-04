@@ -19,6 +19,7 @@ import { app } from './app';
 import { fillRunLoad, openPopup, stationPopupHTML } from './popups';
 import { opHaltCoord, type RouteEdit, routeEditHTML, toggleOpHaltAt } from './route-edit';
 import { addLayers } from './map-layers';
+import { highlightTarget, tutorialHTML, tutorialStep } from './tutorial';
 import { freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
 import {
   applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, goods, powerInfo, presetFits, presetPrice,
@@ -251,6 +252,10 @@ function accountPageHTML(): string {
           : `<tr><td>${providerLogo(pr.key)}${esc(pr.label)}</td><td><a href="${api.loginURL(pr.key, true)}">verknüpfen</a></td></tr>`,
       )
       .join('')}</table>
+    <h2>Tutorial</h2>
+    <p class="muted">${me?.tutorial?.state === 'done' ? 'Die ersten Schritte hast du geschafft.' : me?.tutorial?.state ? 'Das Tutorial „Erste Schritte“ ist ausgeblendet.' : 'Das Tutorial „Erste Schritte“ läuft.'}
+      ${me?.tutorial?.rewarded ? '' : 'Wer es abschließt, bekommt einmalig einen Startbonus.'}</p>
+    ${me?.tutorial?.state ? '<div class="row"><button data-tut-restart>Tutorial neu starten</button></div>' : ''}
     <h2>Konto löschen</h2>
     <p class="muted">Löscht dein Konto mit allem, was dazugehört: Basen, Züge, auch fahrende, Zugläufe, Umläufe,
       Freischaltungen und Buchungen. Das lässt sich nicht rückgängig machen.</p>
@@ -375,6 +380,40 @@ function cleanAuthParams() {
 async function refreshMe() {
   me = await api.loadMe();
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
+  updateTutorial();
+}
+
+/** Tutorial „Erste Schritte“: aktueller Schritt (-1 = aus). */
+const tutStep = () => (me ? tutorialStep(me, saved) : -1);
+let shownTutStep = -1;
+
+/** Nur die Tutorial-Karte neu zeichnen, wenn sich der Schritt geändert hat – ohne das ganze Panel
+ *  (z. B. beim Planen im Reiter Zugläufe). */
+function updateTutorial() {
+  const step = tutStep();
+  if (step === shownTutStep) return;
+  shownTutStep = step;
+  const el = document.getElementById('tutorial');
+  if (el) el.outerHTML = tutorialHTML(step, !me?.tutorial?.rewarded);
+  else if (step >= 0) content.querySelector('nav.tabs')?.insertAdjacentHTML('afterend', tutorialHTML(step, !me?.tutorial?.rewarded));
+  highlightTarget(document, step);
+}
+
+async function onTutorial(action: 'done' | 'skip' | 'restart') {
+  try {
+    const res = await api.tutorialAction(action);
+    if (action === 'done')
+      message = { text: res.rewarded ? `Erste Schritte geschafft – ${eur(res.amount)} gutgeschrieben. Gute Fahrt!` : 'Erste Schritte geschafft. Gute Fahrt!' };
+    if (action === 'restart') {
+      accountOpen = false;
+      tab = 'fleet';
+    }
+    await refreshMe();
+    ledger = null;
+  } catch (err) {
+    message = { text: (err as Error).message, error: true };
+  }
+  render();
 }
 
 async function refreshRuns() {
@@ -758,11 +797,13 @@ function render() {
   view = planner.started ? planner.view() : null;
   renderMap();
   syncFreightVisibility();
-  content.innerHTML = me ? `${headerHTML()}${messageHTML()}${tabHTML()}` : loginHTML();
+  shownTutStep = tutStep();
+  content.innerHTML = me ? `${headerHTML()}${tutorialHTML(shownTutStep, !me.tutorial?.rewarded)}${messageHTML()}${tabHTML()}` : loginHTML();
   if (!me) newsBox.hidden = true;
   renderDialog();
   renderStatus();
   bindPanel();
+  highlightTarget(document, shownTutStep);
 }
 
 function setData(source: string, features: GeoJSON.Feature[]) {
@@ -1039,7 +1080,7 @@ function headerHTML(): string {
 const LEDGER_KIND: Record<string, string> = {
   base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr', reservation: 'Takttrasse',
   fares: 'Fahrgeld', freight: 'Fracht', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt', unlock: 'Freischaltung', event: 'Ereignis',
-  charter: 'Sonderzug', historic: 'Betriebszuschlag',
+  charter: 'Sonderzug', historic: 'Betriebszuschlag', tutorial: 'Tutorial',
 };
 
 function accountHTML(): string {
@@ -1695,7 +1736,7 @@ function basesHTML(): string {
   const dev = m.dev_mode
     ? `<h2>Entwicklung</h2><div class="row"><button data-grant="10000">+10.000 €</button><button data-grant="100000">+100.000 €</button></div>`
     : '';
-  const start = m.bases.length
+  const start = m.bases.length || tutStep() >= 0 // bei laufendem Tutorial erklärt das die Karte oben
     ? ''
     : `<p><b>So geht es los:</b> Gründe deine erste Basis – kostenlos an einem kleinen Bahnhof oder einer kleinen
          Straßenbahnhaltestelle (Klasse 6–7). Dort steht gleich ein Einsteigerzug für dich bereit. Plane im Reiter <b>Zugläufe</b>
@@ -2021,6 +2062,9 @@ function registerActions() {
     closeSchedule();
     openDetail(null);
   });
+  on('[data-tut-skip]', () => void onTutorial('skip'));
+  on('[data-tut-done]', () => void onTutorial('done'));
+  on('[data-tut-restart]', () => void onTutorial('restart'));
   on('[data-tab]', (el) => {
     tab = el.dataset.tab as Tab;
     if (tab === 'stats') statsDialogOpen = true;

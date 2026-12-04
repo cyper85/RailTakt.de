@@ -125,6 +125,7 @@ func main() {
 	registerTimetableAPI(mux, pool, cache)
 	registerTileAPI(mux, pool, cache)
 	registerAccountAPI(mux, pool, econ)
+	registerTutorialAPI(mux, pool)
 	registerPresetAPI(mux, pool)
 	registerFreightAPI(mux, cache, econ)
 	registerStatsAPI(mux, pool, cache)

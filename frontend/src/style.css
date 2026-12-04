@@ -401,3 +401,21 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 #flows .flow-mark { display: inline-block; width: 16px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 3px dashed; }
 #flows .flow-mark.served { border-top-style: solid; }
 @media (max-width: 640px) { #flows { left: 8px; right: 8px; width: auto; bottom: 8px; } }
+
+/* Tutorial „Erste Schritte“ */
+section.tutorial { margin: 0 0 10px; padding: 8px 10px; border: 1px solid #93c5fd; border-radius: 8px; background: #eff6ff; font-size: 13px; }
+section.tutorial p { margin: 4px 0; }
+section.tutorial .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.tut-head { display: flex; align-items: center; gap: 8px; }
+.tut-head b { color: #1e3a8a; }
+.tut-head [data-tut-skip] { margin-left: auto; font-size: 12px; }
+.tut-dots { display: inline-flex; gap: 3px; }
+.tut-dots span { width: 7px; height: 7px; border-radius: 50%; background: #bfdbfe; }
+.tut-dots span.done { background: var(--accent); }
+.tut-dots span.now { background: #fff; box-shadow: 0 0 0 2px var(--accent) inset; }
+.tut-pulse { animation: tut-pulse 1.6s ease-in-out infinite; border-radius: 6px; }
+@keyframes tut-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(29, 78, 216, .55); }
+  50% { box-shadow: 0 0 0 5px rgba(29, 78, 216, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .tut-pulse { animation: none; outline: 2px solid var(--accent); } }

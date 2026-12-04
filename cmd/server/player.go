@@ -125,12 +125,18 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			}
 		}
 		sat, _ := playerSatisfaction(r.Context(), pool, p, time.Now())
+		tut, err := store.LoadTutorial(r.Context(), pool, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"player": p, "bases": outBases, "vehicles": outVehicles,
 			"game_speed": game.GameSpeed, "game_time": gameNow(), "dev_mode": devMode,
 			"satisfaction": map[string]any{"score": sat.Score, "factor": sat.Factor, "no_data": sat.NoData},
 			"price_factor": priceFactor(r.Context(), pool),
 			"progress":     map[string]any{"passengers": math.Floor(prog.Passengers), "unlocked": unlocked},
+			"tutorial":     tut,
 		})
 	}))
 

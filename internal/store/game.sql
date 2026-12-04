@@ -443,3 +443,9 @@ CREATE TABLE IF NOT EXISTS game.auth_pending (
     subject    text NOT NULL,
     expires_at timestamptz NOT NULL
 );
+-- Tutorial „Erste Schritte“ (Dez. 2026): NULL = läuft, 'done' = abgeschlossen, 'skipped' = übersprungen.
+-- Spieler von vorher bekommen es nicht (Standardwert beim Anlegen der Spalte), neue schon.
+ALTER TABLE game.player ADD COLUMN IF NOT EXISTS tutorial text DEFAULT 'skipped';
+ALTER TABLE game.player ALTER COLUMN tutorial SET DEFAULT NULL;
+-- Belohnung höchstens einmal je Spieler – auch nach einem Neustart des Tutorials.
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_tutorial ON game.ledger (player_id) WHERE kind = 'tutorial';

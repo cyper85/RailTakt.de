@@ -217,7 +217,18 @@ export interface Me {
   progress: { passengers: number; unlocked: string[] };
   satisfaction?: { score: number; factor: number; no_data?: boolean }; // Kundenzufriedenheit (Statusleiste)
   price_factor?: number; // Ereignis: Faktor auf Fahrzeugpreise (1 = keins)
+  tutorial?: TutorialState;
 }
+
+/** Tutorial „Erste Schritte“: Zustand und Fahrten (Fortschritt im Browser abgeleitet). */
+export interface TutorialState {
+  state: '' | 'done' | 'skipped';
+  rewarded: boolean;
+  runs_started: number;
+  runs_arrived: number;
+}
+export const tutorialAction = (action: 'done' | 'skip' | 'restart') =>
+  post<{ rewarded: boolean; amount: number }>('/api/tutorial', { action });
 
 export interface Profile {
   points: { d: number; t: number }[];
