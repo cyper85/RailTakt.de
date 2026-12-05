@@ -36,11 +36,14 @@ func main() {
 	busGTFS := flag.String("gtfs", "data/gtfs-thueringen.zip", "GTFS-Fahrplan (ZIP oder Verzeichnis) für die Bus-Zubringer (optional, scripts/prepare-bus.sh)")
 	gtfsDay := flag.String("gtfs-day", "", "Stichtag JJJJMMTT (leer: Dienstag mit den meisten Busfahrten)")
 	busOnly := flag.Bool("bus-only", false, "nur die Bus-Zubringer neu berechnen (Netz bleibt)")
+	core := flag.String("core", "", "Kerngebiet einer Spielwelt (GeoJSON oder .poly): nur Bahnhöfe darin spielbar, Übergabebahnhöfe an der Grenze "+
+		"(leer: Rechteck -bbox; -region germany: data/core-germany.geojson von scripts/prepare-data.sh)")
+	margin := flag.Float64("margin", 15, "Rand jenseits des Kerngebiets in km, bis zu dem Gleise bleiben")
 	region := flag.String("region", "thueringen", "Importgebiet: thueringen oder germany – setzt Dateien (data/*-<region>.*) und -bbox, "+
 		"soweit nicht einzeln angegeben (Dateien von scripts/prepare-*.sh mit REGION=<region>)")
 	flag.Parse()
 	if err := applyRegion(*region, map[string]*string{
-		"in": in, "bbox": bbox, "buildings": buildings, "context": contextData, "freight": freightData, "bus": busOSM, "gtfs": busGTFS,
+		"in": in, "bbox": bbox, "core": core, "buildings": buildings, "context": contextData, "freight": freightData, "bus": busOSM, "gtfs": busGTFS,
 	}); err != nil {
 		log.Fatalf("-region: %v", err)
 	}
@@ -48,6 +51,14 @@ func main() {
 
 	if err := parseBBox(*bbox, &opts.BBox); err != nil {
 		log.Fatalf("-bbox: %v", err)
+	}
+	if *core != "" {
+		a, err := geo.LoadArea(*core)
+		if err != nil {
+			log.Fatalf("-core: %v", err)
+		}
+		opts.Core, opts.Margin = a, *margin*1000
+		log.Printf("Spielwelt: Kerngebiet %s, Rand %.0f km", *core, *margin)
 	}
 
 	ctx := context.Background()
@@ -99,6 +110,13 @@ func main() {
 	}
 
 	printStats(net.Stats)
+	if opts.Core != nil {
+		fmt.Println("── Übergabebahnhöfe ───────────────────────")
+		for _, l := range net.WorldSummary() {
+			fmt.Println("  " + l)
+		}
+		fmt.Println()
+	}
 
 	if *dryRun {
 		return
@@ -133,8 +151,8 @@ func computeSizes(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 	}
 	var stations []demand.Station
 	for _, st := range net.Stations {
-		if st.Kind == "freight" {
-			continue // Güterkunden haben keine Fahrgäste
+		if st.Kind != "" {
+			continue // Güterkunden und Übergabebahnhöfe: keine Fahrgäste aus der Umgebung
 		}
 		pts := points[st.ID]
 		if len(pts) == 0 {
@@ -155,7 +173,7 @@ func computeSizes(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		net.Stats["size."+k] = v
 	}
 	for _, st := range net.Stations {
-		if st.Kind == "freight" {
+		if st.Kind != "" {
 			continue
 		}
 		r := results[st.ID]
@@ -216,6 +234,9 @@ var regionBBox = map[string]string{
 	"germany":    "5.5,47.0,15.5,55.2",
 }
 
+// regionCore: Kerngebiet je Gebiet (leer: nur das Rechteck).
+var regionCore = map[string]string{"germany": "data/core-germany.geojson"}
+
 // applyRegion setzt die Standarddateien und das Rechteck eines Gebiets – nur für Flags, die nicht
 // ausdrücklich angegeben wurden.
 func applyRegion(region string, flags map[string]*string) error {
@@ -228,6 +249,7 @@ func applyRegion(region string, flags map[string]*string) error {
 	defaults := map[string]string{
 		"in":        "data/rail-" + region + ".osm.pbf",
 		"bbox":      bb,
+		"core":      regionCore[region],
 		"buildings": "data/buildings-" + region + ".osm.pbf",
 		"context":   "data/context-" + region + ".geojsonseq",
 		"freight":   "data/freight-" + region + ".geojsonseq",

@@ -42,6 +42,10 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 			clientError(w, "An einer Ladestelle kann man keine Basis gründen – nur an Bahnhöfen und Haltestellen")
 			return
 		}
+		if g.StationAt(req.StopNode).IsHandover() {
+			clientError(w, "Übergabebahnhöfe liegen außerhalb des Spielgebiets – dort kann man keine Basis gründen")
+			return
+		}
 		class := 7
 		if st := g.StationAt(req.StopNode); st != nil {
 			class = st.Class

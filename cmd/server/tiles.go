@@ -42,7 +42,8 @@ p AS (
 s AS (
   SELECT ST_AsMVTGeom(ST_Transform(t.geom, 3857), env.e, 4096, 16, true) AS geom,
          t.node_id AS node, t.station_id AS station, coalesce(t.track_ref, '') AS track,
-         t.source = 'freight' AS freight
+         t.source = 'freight' AS freight,
+         coalesce((SELECT st.kind = 'handover' FROM net.station st WHERE st.id = t.station_id), false) AS handover
   FROM net.stop_position t, env
   WHERE $1 >= $5 AND t.geom && env.q)
 SELECT coalesce((SELECT ST_AsMVT(p, 'paths', 4096, 'geom') FROM p WHERE p.geom IS NOT NULL), ''::bytea)

@@ -247,6 +247,17 @@ docker compose -f docker-compose.prod.yaml run --rm \
 docker compose -f docker-compose.prod.yaml restart server
 ```
 
+- **Spielwelt Deutschland mit Übergabebahnhöfen** (docs/spielkonzept.md, 11a-2): `prepare-data.sh` mit
+  `REGION=germany` schreibt zusätzlich `data/core-germany.geojson` (Staatsgrenze) und lädt die
+  Nachbarregionen von Geofabrik (≈ 5 GB nach `data/raw/neighbors/`, beim nächsten Lauf wiederverwendet).
+  Der Importer mit `-region germany` nimmt beide Dateien von selbst (Rand 15 km, `-margin`) und listet
+  am Ende alle Übergabebahnhöfe. Statt auf dem Server aufzubereiten, reicht es, die beiden Dateien vom
+  Entwicklungsrechner zu kopieren (≈ 130 MB) – Gebäude, Flächen, Güterkunden und Busse bleiben die vom
+  letzten Import:
+  ```sh
+  scp data/rail-germany.osm.pbf data/core-germany.geojson server:/srv/railtakt/data/
+  ```
+  Nach dem Import das neue Server-Image starten (Spalte `net.station.handover`, Kennzeichnung im Spiel).
 - Der Importer protokolliert Gebiet, Dateien und Laufzeiten; fehlt eine Zusatzdatei, überspringt er
   den Teil mit einer Meldung (dann ohne Bahnhofsgrößen bzw. Busse).
 - Speicher beobachten: `docker stats` in einem zweiten Fenster. Nach dem Neustart braucht der

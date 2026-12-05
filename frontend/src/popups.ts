@@ -149,7 +149,8 @@ export function stationPopupHTML(info: StationInfo, o: StationContext): string {
   const w = info.waiting;
   const dests = w.by_destination ?? [];
   let base = '';
-  if (o.money !== null) {
+  if (info.handover) base = '';
+  else if (o.money !== null) {
     if (info.has_base) base = `<p class="muted">Hier hast du schon eine ${esc(MODE_LABEL[info.mode] ?? '')}-Basis.</p>`;
     else if (info.first_base && !info.free_start)
       base = `<p class="warn">Die erste Basis muss an einem kleinen Bahnhof liegen (Klasse 6–7).</p>`;
@@ -170,6 +171,10 @@ export function stationPopupHTML(info: StationInfo, o: StationContext): string {
          : ''}
        ${(w.excursionists ?? 0) >= 0.5
          ? `<div class="muted">davon ${num(Math.round(w.excursionists!))} Ausflügler – fahren nur mit historischen Zügen (Nostalgiezuschlag)</div>`
+         : ''}
+       ${info.handover
+         ? `<div class="handover">⇄ <b>Übergabebahnhof</b> – hier endet das Spielgebiet. Züge können enden und wenden, eine Basis gibt es hier nicht. ${
+             info.handover === 'all' ? 'Hauptstrecke: Übergabe von Fahrgästen, Gütern und Fernverkehr.' : 'Übergabe von Fahrgästen.'}</div>`
          : ''}
        ${demandHTML(w, info.bus, info.mode)}
        ${eventsHTML(w.events ?? [], o.gameNow)}

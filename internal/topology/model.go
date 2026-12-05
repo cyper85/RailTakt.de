@@ -137,7 +137,9 @@ type Station struct {
 	Venues []demand.Venue
 
 	// Güterkunde (Kind = "freight"): Kundenart und Fläche. Sonst leer.
+	// Übergabebahnhof (Kind = "handover", siehe world.go): Handover = passengers | all.
 	Kind          string
+	Handover      string
 	FreightCat    string
 	FreightAreaHa float64
 }

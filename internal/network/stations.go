@@ -30,7 +30,9 @@ type Station struct {
 	Venues []Venue
 
 	// Güterkunde (Kind == "freight"): Kundenart und Fläche, siehe internal/freight.
+	// Übergabebahnhof (Kind == "handover", Ende des Spielgebiets): Handover = passengers | all.
 	Kind          string
+	Handover      string
 	FreightCat    string
 	FreightAreaHa float64
 	// Isolated: Kein Gleis verbindet die Station mit dem übrigen Netz (z. B. ein einzeln erfasstes
@@ -59,7 +61,7 @@ func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, er
 	rows, err := pool.Query(ctx, `
 		SELECT id, coalesce(osm_type, ''), coalesce(osm_id, 0), coalesce(name, ''), mode, ST_X(geom), ST_Y(geom),
 		       coalesce(residents, 0), coalesce(jobs, 0), coalesce(leisure, 0), coalesce(size_class, 7),
-		       kind, coalesce(freight_cat, ''), coalesce(freight_area_ha, 0),
+		       kind, coalesce(freight_cat, ''), coalesce(freight_area_ha, 0), coalesce(to_jsonb(s)->>'handover', ''),
 		       coalesce(b.feeders, 0), coalesce(b.lines, 0), coalesce(b.source, '')
 		FROM net.station s LEFT JOIN net.station_bus b ON b.station_id = s.id`)
 	if err != nil {
@@ -72,7 +74,7 @@ func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, er
 		var osmType string
 		var osmID int64
 		if err := rows.Scan(&s.ID, &osmType, &osmID, &s.Name, &s.Mode, &s.Lon, &s.Lat,
-			&s.Residents, &s.Jobs, &s.Leisure, &s.Class, &s.Kind, &s.FreightCat, &s.FreightAreaHa,
+			&s.Residents, &s.Jobs, &s.Leisure, &s.Class, &s.Kind, &s.FreightCat, &s.FreightAreaHa, &s.Handover,
 			&s.BusFeeders, &s.BusLines, &s.BusSource); err != nil {
 			return nil, err
 		}
@@ -137,6 +139,9 @@ func (g *Graph) HaltStations(r Route) []*Station {
 
 // Freight: Ist die Station ein Güterkunde (Ladestelle an einem Anschlussgleis)?
 func (s *Station) Freight() bool { return s != nil && s.Kind == "freight" }
+
+// IsHandover: Übergabebahnhof am Rand des Spielgebiets (enden, wenden, keine Basis).
+func (s *Station) IsHandover() bool { return s != nil && s.Kind == "handover" }
 
 // isolatedMinStops: So viele Fahrgast-Haltepositionen braucht ein zusammenhängendes Gleisnetz,
 // damit es als befahrbar gilt. Kleinere Stücke sind einzeln erfasste Anschluss- oder

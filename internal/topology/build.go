@@ -21,6 +21,10 @@ type Options struct {
 	MinTransitionAngle float64
 	// FreightSites: mögliche Güterkunden; ihre Anschlussgleis-Enden werden Ladestellen.
 	FreightSites []FreightSite
+	// Core: Kerngebiet einer Spielwelt (z. B. Deutschland). Gesetzt, gilt statt des Rechtecks: spielbar
+	// nur Bahnhöfe darin, Gleise bis Margin Meter jenseits der Grenze, Übergabebahnhöfe (world.go).
+	Core   *geo.Area
+	Margin float64
 }
 
 func DefaultOptions() Options {
@@ -138,6 +142,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 	b.resolveStations()
 	b.resolveFreight()
 	b.buildAdjacency()
+	b.applyWorld()
 	b.classifyNodes()
 	b.buildPaths()
 	b.checkFreightIsolated()
@@ -247,7 +252,11 @@ func (b *builder) buildAdjacency() {
 	}
 }
 
+// inBBox: im Importgebiet – bei einer Spielwelt im Kerngebiet.
 func (b *builder) inBBox(p geo.Point) bool {
+	if b.opts.Core != nil {
+		return b.opts.Core.Contains(p)
+	}
 	bb := b.opts.BBox
 	return p.Lon >= bb[0] && p.Lat >= bb[1] && p.Lon <= bb[2] && p.Lat <= bb[3]
 }

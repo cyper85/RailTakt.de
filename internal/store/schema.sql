@@ -56,7 +56,8 @@ CREATE TABLE net.station (
     top_leisure text,
     size_score  double precision,
     size_class  int,                         -- 1 sehr groß … 7 sehr klein
-    kind        text NOT NULL DEFAULT 'passenger', -- passenger | freight (Güterkunde)
+    kind        text NOT NULL DEFAULT 'passenger', -- passenger | freight (Güterkunde) | handover (Übergabebahnhof)
+    handover    text,                        -- Übergabebahnhof: passengers | all (auch Güter und Fernverkehr)
     freight_cat text,                        -- Kundenart (siehe internal/freight)
     freight_area_ha double precision,        -- Fläche des Kunden
     geom     geometry(Point, 4326) NOT NULL

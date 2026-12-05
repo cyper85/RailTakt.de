@@ -1504,7 +1504,7 @@ Flächen, Güterkunden und Busse; das Spiel blieb unberührt).
   Netz zeichnet das Spiel selbst. Ist der Server nicht erreichbar, nimmt das Frontend die bisherige
   entsättigte Rasterkarte.
 
-## 11a-2. Spielwelten und Übergabebahnhöfe (geplant, Dez. 2026)
+## 11a-2. Spielwelten und Übergabebahnhöfe (Dez. 2026, Stufe 1 umgesetzt)
 
 Statt eines riesigen Netzes (Lissabon – Shanghai wäre möglich, aber unrealistisch) gibt es **regionale
 Spielwelten mit kuratiertem Netz**. Deutschland bleibt eine Welt (nicht weiter aufteilen); weitere Welten
@@ -1529,6 +1529,30 @@ Spielwelten mit kuratiertem Netz**. Deutschland bleibt eine Welt (nicht weiter a
   überschreibbar. Später: Übergabe von Zügen an eine Nachbarwelt.
 - **Weltkonfiguration** je Welt statt `REGION=`: Kerngebiet (Polygon), Rand (15 km), optionale Korridore,
   Datenquellen (GTFS nur, wo vorhanden; sonst Fahrgäste aus OSM-Gebäuden).
+- **Umgesetzt (Stufe 1, Dez. 2026) – Netz und Kennzeichnung:**
+  - `scripts/prepare-data.sh` mit `REGION=germany`: Kerngebiet = Grenzrelation 51477 aus dem
+    Deutschland-Auszug (`data/core-germany.geojson`); Bahnobjekte aus 17 Geofabrik-Teilregionen der
+    Nachbarn (AT, CH, CZ, DK, LU, BE ganz; NL-Grenzprovinzen; Elsass, Lothringen; drei westpolnische
+    Woiwodschaften – zusammen ≈ 5 GB, zwischengespeichert in `data/raw/neighbors/`) werden mit Deutschland
+    zusammengeführt.
+  - Importer (`-core`, `-margin 15`; `-region germany` setzt beides; `internal/topology/world.go`):
+    Gleise jenseits des Rands werden abgeschnitten. Von jedem Grenzübergang (Gleisabschnitt vom
+    Kerngebiet nach draußen) läuft die Suche nach außen bis zum ersten Bahnhof – Gleise im Umkreis von
+    200 m um dessen Haltepositionen zählen dazu, damit Durchfahrgleise nicht vorbeiführen. Dieser
+    Bahnhof wird Übergabebahnhof (`net.station.kind = 'handover'`, `handover = passengers | all`; „all“,
+    wenn an einer seiner Haltepositionen eine Hauptstrecke `usage=main` liegt). Kommt bis zum Rand kein
+    Bahnhof, entsteht am ersten Knoten jenseits der Grenze ein künstlicher („Grenze bei <nächster
+    Bahnhof>“). Alle anderen Bahnhöfe draußen entfallen; Stummel draußen ohne Übergabebahnhof und
+    Teilnetze ohne Verbindung ins Kerngebiet werden abgebaut. Das Protokoll listet alle
+    Übergabebahnhöfe zum Prüfen.
+  - Im Spiel: violett umrandete Haltepunkte, Hinweis im Bahnhofsfenster, keine Basis (Server lehnt ab).
+    Enden und Wenden geht wie an jedem Bahnhof. Fahrgäste und Güter von dort („Rest der Welt“) kommen
+    in Stufe 2 – dazu gehören auch die Güter-Übergabepunkte, die bisher nur für Thüringen von Hand
+    gesetzt sind (`internal/freight/nodes.go`).
+  - Bekannte Grenzfälle: Strecken, die nur kurz durchs Ausland führen (Singen – Schaffhausen –
+    Erzingen), bekommen an beiden Grenzen einen Übergabebahnhof (Thayngen bzw. Trasadingen); die
+    Gleise dazwischen bleiben befahrbar. Ausnahmen je Welt (Liste in der Weltkonfiguration) folgen bei
+    Bedarf.
 - **Betrieb (Vorschlag, noch nicht entschieden):** ein Server-Image, je Welt ein eigener Container (Prozess)
   mit eigener Datenbank in einem gemeinsamen PostgreSQL; davor ein Reverse-Proxy (Subdomain je Welt). Welten im
   selben Prozess müssten jede Abfrage, jeden Takt-Durchlauf und alle Caches um eine Welt erweitern.

@@ -61,10 +61,10 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 	}
 	for _, s := range net.Stations {
 		w.add(`INSERT INTO net.station (id, osm_type, osm_id, name, mode, db_category, residents, jobs, leisure,
-		       top_leisure, size_score, size_class, kind, freight_cat, freight_area_ha, geom)
-		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, ST_GeomFromText($16, 4326))`,
+		       top_leisure, size_score, size_class, kind, freight_cat, freight_area_ha, handover, geom)
+		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, ST_GeomFromText($17, 4326))`,
 			s.ID, null(s.OSMType), nullID(s.OSMID), null(s.Name), s.Mode, nullID(int64(s.Category)),
-			s.Residents, s.Jobs, s.Leisure, null(s.TopLeisure), s.SizeScore, nullID(int64(s.SizeClass)), stationKind(s.Kind), null(s.FreightCat), s.FreightAreaHa, pointWKT(s.Point))
+			s.Residents, s.Jobs, s.Leisure, null(s.TopLeisure), s.SizeScore, nullID(int64(s.SizeClass)), stationKind(s.Kind), null(s.FreightCat), s.FreightAreaHa, null(s.Handover), pointWKT(s.Point))
 	}
 	if err := w.flush(); err != nil {
 		return err

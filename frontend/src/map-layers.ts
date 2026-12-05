@@ -106,8 +106,11 @@ export function addLayers(map: maplibregl.Map, version: string) {
   map.addLayer({
     id: 'stops', type: 'circle', source: 'network', 'source-layer': 'stops', minzoom: 10, filter: ['!=', ['get', 'freight'], true],
     paint: {
-      'circle-color': '#fff', 'circle-stroke-color': '#111827', 'circle-stroke-width': 1.5,
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 6],
+      // Übergabebahnhöfe (Ende des Spielgebiets): violetter, breiter Rand
+      'circle-color': '#fff',
+      'circle-stroke-color': ['case', ['==', ['get', 'handover'], true], '#7c3aed', '#111827'],
+      'circle-stroke-width': ['case', ['==', ['get', 'handover'], true], 3, 1.5],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['case', ['==', ['get', 'handover'], true], 4, 2.5], 16, 6],
     },
   });
   // Eigene Basen: orange, größer und schon bei kleinem Maßstab sichtbar.

@@ -312,6 +312,7 @@ export interface StationInfo {
   base_price: number; // Cent
   bus: { feeders: number; lines: number; source: string; bonus: number };
   has_base?: boolean;
+  handover?: 'passengers' | 'all'; // Übergabebahnhof am Rand des Spielgebiets
   free_start?: boolean;
   first_base?: boolean;
   waiting: {
