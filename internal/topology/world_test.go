@@ -52,6 +52,15 @@ func TestWorldHandover(t *testing.T) {
 	td.node(42, 10.99, 51.3)
 	td.node(43, 11.03, 51.3, "railway", "buffer_stop")
 	td.way(40, []int64{41, 42, 43}, "railway", "rail")
+	// F: Übergabebahnhof mit zweitem Gleis auf einer Insel – dessen Halteposition entfällt, der Bahnhof bleibt
+	td.node(61, 10.90, 51.9)
+	td.node(62, 10.95, 51.9, stop("Innen vier")...)
+	td.node(63, 11.05, 51.9, stop("Geteilt")...)
+	td.node(64, 11.07, 51.9)
+	td.way(60, []int64{61, 62, 63, 64}, "railway", "rail")
+	td.node(65, 11.05, 51.9005, stop("Geteilt")...)
+	td.node(66, 11.07, 51.9005)
+	td.way(65, []int64{65, 66}, "railway", "rail")
 
 	core, err := geo.NewArea([][]geo.Point{{{Lon: 10, Lat: 50}, {Lon: 11, Lat: 50}, {Lon: 11, Lat: 52}, {Lon: 10, Lat: 52}}})
 	if err != nil {
@@ -108,10 +117,19 @@ func TestWorldHandover(t *testing.T) {
 			}
 		}
 	}
-	// Haltepositionen zeigen auf gültige Stationen
-	for _, sp := range net.Stops {
+	if st := byName["Geteilt"]; st == nil || st.Kind != "handover" {
+		t.Errorf("Geteilt: %+v", st)
+	}
+	// Haltepositionen zeigen auf gültige Stationen und vorhandene Knoten (Fremdschlüssel beim Schreiben)
+	for i, sp := range net.Stops {
+		if sp.ID != i+1 {
+			t.Errorf("Halteposition an Stelle %d hat id %d", i, sp.ID)
+		}
 		if sp.Station < 1 || sp.Station > len(net.Stations) || net.Stations[sp.Station-1].ID != sp.Station {
 			t.Errorf("Halteposition %d → Station %d", sp.ID, sp.Station)
+		}
+		if net.Nodes[sp.Node] == nil {
+			t.Errorf("Halteposition %d → Knoten %d fehlt im Netz", sp.ID, sp.Node)
 		}
 	}
 }

@@ -337,19 +337,7 @@ func (b *builder) applyWorld() {
 		}
 	}
 	b.removeNodes(islands)
-	// Übergabebahnhöfe, deren Gleise mit abgebaut wurden (Insel), entfallen ebenfalls
-	lost := make(map[int]bool)
-	for _, sp := range b.net.Stops {
-		if _, ok := b.adj[sp.Node]; !ok && handover[sp.Station] {
-			lost[sp.Station] = true
-		}
-	}
-	for _, sp := range b.net.Stops {
-		if _, ok := b.adj[sp.Node]; ok {
-			delete(lost, sp.Station) // mindestens eine Halteposition ist noch am Netz
-		}
-	}
-	b.dropStations(lost)
+	lost, stopsLost := b.dropDetachedStops()
 
 	n := 0
 	for _, st := range b.net.Stations {
@@ -362,6 +350,7 @@ func (b *builder) applyWorld() {
 	b.net.Stats["world.handover"] = n
 	b.net.Stats["world.handover_artificial"] = artificial
 	b.net.Stats["world.stations_dropped"] = len(drop) + len(lost)
+	b.net.Stats["world.stops_detached"] = stopsLost
 	b.net.Stats["world.stub_nodes_pruned"] = pruned
 	b.net.Stats["world.island_nodes_removed"] = len(islands)
 }
@@ -388,6 +377,35 @@ func (b *builder) removeNodes(set map[int64]bool) {
 		delete(b.stopNodes, id)
 		delete(b.freightNodes, id)
 	}
+}
+
+// dropDetachedStops entfernt Haltepositionen, deren Knoten beim Zuschneiden weggefallen ist (jenseits
+// des Rands, Stummel, Insel oder ohne Gleise übrig geblieben). Bahnhöfe, die dadurch keine
+// Halteposition mehr haben, entfallen ebenfalls. Liefert die entfallenen Bahnhöfe und die Zahl der
+// entfernten Haltepositionen.
+func (b *builder) dropDetachedStops() (map[int]bool, int) {
+	lost := make(map[int]bool)
+	var stops []*StopPosition
+	for _, sp := range b.net.Stops {
+		if _, ok := b.adj[sp.Node]; ok {
+			stops = append(stops, sp)
+			continue
+		}
+		lost[sp.Station] = true
+		delete(b.stopNodes, sp.Node)
+		delete(b.freightNodes, sp.Node)
+	}
+	removed := len(b.net.Stops) - len(stops)
+	if removed == 0 {
+		return lost, 0
+	}
+	for i, sp := range stops {
+		sp.ID = i + 1
+		delete(lost, sp.Station) // mindestens eine Halteposition ist noch am Netz
+	}
+	b.net.Stops = stops
+	b.dropStations(lost)
+	return lost, removed
 }
 
 // dropStations entfernt Stationen samt Haltepositionen und nummeriert neu (ids = Position + 1).
