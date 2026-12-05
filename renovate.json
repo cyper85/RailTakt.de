@@ -1,0 +1,38 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard", ":semanticCommitsDisabled"],
+  "timezone": "Europe/Berlin",
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 5,
+  "labels": ["abhängigkeiten"],
+  "postUpdateOptions": ["gomodTidy"],
+  "packageRules": [
+    {
+      "description": "Go-Version überall gemeinsam: go.mod und golang-Images (Compose, Dockerfile)",
+      "matchPackageNames": ["go", "golang"],
+      "groupName": "Go"
+    },
+    {
+      "description": "Vite und Vitest zusammen aktualisieren",
+      "matchPackageNames": ["vite", "vitest", "@vitest/**"],
+      "groupName": "Vite/Vitest"
+    },
+    {
+      "description": "Gitea-Actions zusammen",
+      "matchManagers": ["github-actions"],
+      "groupName": "CI-Actions"
+    },
+    {
+      "description": "PostgreSQL/PostGIS: neue Hauptversion braucht Dump/Restore der Datenbank – nur nach Freigabe im Dashboard",
+      "matchPackageNames": ["postgis/postgis"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Kartenbibliothek: Hauptversionen nur nach Freigabe (API-Änderungen)",
+      "matchPackageNames": ["maplibre-gl"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ]
+}

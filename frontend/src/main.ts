@@ -346,7 +346,7 @@ Promise.all([loadNetworkData(), basemapReady, catalogReady])
     if (!me) await loadAuthState();
     cleanAuthParams();
     await refreshRuns();
-    if (me) saved = await api.listRoutes();
+    if (me) await loadSaved();
     render();
     setInterval(updateCountdowns, 1000);
     setInterval(() => void poll(), 10000);
@@ -360,10 +360,24 @@ Promise.all([loadNetworkData(), basemapReady, catalogReady])
   });
 
 async function loadNetworkData() {
-  const net = await api.loadNetwork();
-  graph = app.graph = new Graph(net.stops, net.graph);
+  // Netz in Kacheln (cmd/server/nettiles.go): beim Start nur der Netzstand, alles Weitere bei Bedarf
+  graph = app.graph = await Graph.open();
+  graph.onVersionChange = () => location.reload(); // neuer Import: Kacheln passen nicht mehr zusammen
   planner = new Planner(graph);
   live = new LiveTrains(graph);
+}
+
+/** Eigene Zugläufe laden – samt Netz-Kacheln entlang ihrer Fahrwege (Halte, Bereiche). */
+async function loadSaved() {
+  const list = await api.listRoutes();
+  await graph.ensureSteps(list.flatMap((r) => r.route.steps)).catch((e) => console.warn(e));
+  saved = list;
+}
+
+/** Beim Zeichnen bemerkte, noch fehlende Netz-Kacheln laden und dann neu zeichnen. */
+function loadMissingTiles() {
+  const keys = graph.takeMissing();
+  if (keys.length) void graph.ensureTiles(keys).then((fresh) => fresh && render());
 }
 
 /** Draufsichten (SVG) laden und mit PPM Pixeln je Meter rastern. */
@@ -424,6 +438,8 @@ function cleanAuthParams() {
 async function refreshMe(pending?: ReturnType<typeof api.loadMe>) {
   me = await (pending ?? api.loadMe());
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
+  // Netz um die eigenen Basen (Halteposition, Bereich)
+  await graph.ensureNodes(me.bases.flatMap((b) => (b.stop_node ? [b.stop_node] : []))).catch((e) => console.warn(e));
   updateTutorial();
   updateHint();
 }
@@ -508,7 +524,8 @@ async function refreshRuns() {
     api.loadWaiting().catch(() => null),
     api.loadFreightCustomers().catch(() => null),
   ]);
-  // Geometrie der fahrenden Züge vorher laden (der Zug fährt die echte Linie, nicht die Gerade)
+  // Gleisstücke und Geometrie der fahrenden Züge vorher laden (der Zug fährt die echte Linie, nicht die Gerade)
+  await graph.ensurePaths(res.runs.flatMap((r) => r.route.steps.map((s) => s.path)));
   await graph.ensureGeometry(res.runs.flatMap((r) => r.route.steps));
   live.update(res.runs, res.server_time, res.game_speed);
   if (freight && overlay) {
@@ -633,9 +650,17 @@ function onMapClick(e: MapMouseEvent) {
   if (!planner.started) {
     const stop = map.queryRenderedFeatures(box, { layers: ['stops', 'freight-stops'] })[0];
     if (stop) {
-      planner.start(stop.properties.node);
-      message = null;
-      render();
+      const node = stop.properties.node as number;
+      // Netz rund um den Halt laden, bevor geplant wird
+      void graph
+        .ensureNodes([node])
+        .then(() => graph.ensureAround(e.lngLat.lng, e.lngLat.lat))
+        .then(() => {
+          if (planner.started || !graph.stopAt(node)) return;
+          planner.start(node);
+          message = null;
+          render();
+        });
     }
     return;
   }
@@ -814,7 +839,7 @@ async function onSignup(name: string) {
     await api.signup(name);
     signupPending = null;
     await refreshMe();
-    saved = await api.listRoutes();
+    await loadSaved();
     message = null;
     tab = me!.bases.length ? 'fleet' : 'bases';
   } catch (err) {
@@ -861,7 +886,7 @@ async function onSave(name: string, asVariant = false) {
   if (edit && asVariant && name.trim() === edit.name) name = `${name.trim()} (Variante)`;
   try {
     const rec = edit && !asVariant ? await api.replaceRoute(edit.id, name, result) : await api.saveRoute(name, result);
-    saved = await api.listRoutes();
+    await loadSaved();
     planner.reset();
     shownRoute = rec.id;
     message = { text: `„${rec.name}“ gespeichert.` };
@@ -875,7 +900,7 @@ async function onDeleteRoute(id: number) {
   const r = saved.find((s) => s.id === id);
   if (!r || !confirm(`Zuglauf „${r.name}“ löschen?`)) return;
   await act(() => api.deleteRoute(id));
-  saved = await api.listRoutes();
+  await loadSaved();
   if (shownRoute === id) shownRoute = null;
   render();
 }
@@ -898,6 +923,7 @@ function render() {
   renderStatus();
   bindPanel();
   highlightTarget(document, shownTutStep);
+  loadMissingTiles();
 }
 
 function setData(source: string, features: GeoJSON.Feature[]) {
@@ -1569,7 +1595,7 @@ function tabHTML(): string {
 /** Kann dieser Zug den Zuglauf fahren? (Gleisart; Spurweite, Fahrdraht und Wenden prüft der Server.) */
 function compatible(v: Vehicle, r: SavedRoute): boolean {
   const kinds = v.composition.map((id) => catalog.get(id));
-  return r.route.steps.every((s) => kinds.every((u) => u?.railways.includes(graph.path(s.path).railway)));
+  return r.route.steps.every((s) => !graph.hasPath(s.path) || kinds.every((u) => u?.railways.includes(graph.path(s.path).railway)));
 }
 
 /** Zugliste: eine kompakte Zeile je Zug (feste Höhe, Werte ändern sich nur im Text).
@@ -2133,7 +2159,7 @@ async function onSaveRouteEdit() {
     `Zuglauf „${name}“ gespeichert.`,
   );
   if (failed) return; // Fenster offen lassen, Meldung steht im Panel
-  saved = await api.listRoutes();
+  await loadSaved();
   openRouteEdit(null);
 }
 
@@ -2278,7 +2304,7 @@ function planningHTML(): string {
  * Stromsystem nur mit bestimmten Fahrzeugen befahrbar sind (Regeln wie game.Train.Check im Server).
  */
 function powerHTML(steps: { path: number }[]): string {
-  const ps = steps.map((s) => graph.paths.get(s.path)).filter((p): p is NonNullable<typeof p> => !!p);
+  const ps = steps.filter((s) => graph.hasPath(s.path)).map((s) => graph.path(s.path));
   if (!ps.length || ps.some((p) => p.power === '?')) return ''; // Netz ohne Fahrdraht-Angaben geladen
   const tram = ps[0].railway === 'tram';
   const own = tram || ps[0].railway === 'narrow_gauge' ? 'dc' : 'ac'; // übliches Stromsystem der Verkehrsart

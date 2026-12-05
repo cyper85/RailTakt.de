@@ -92,7 +92,6 @@ func main() {
 			return body, err
 		}
 	}
-	nj.warm("/api/layer/stops", layerJSON(layers["stops"]))
 
 	// Seit Go 1.22 kann der Standard-Router Methoden und Platzhalter wie {name}.
 	mux.HandleFunc("GET /api/layer/{name}", func(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +132,7 @@ func main() {
 		log.Fatalf("Fahrgastmodell: %v", err)
 	}
 	registerRouteAPI(mux, pool, cache, econ, nj)
+	registerNetTileAPI(mux, pool)
 	registerFleetAPI(mux, pool, cache, econ)
 	registerScheduleAPI(mux, pool, cache)
 	registerTimetableAPI(mux, pool, cache)
@@ -204,7 +204,7 @@ func writeRaw(w http.ResponseWriter, body []byte, err error) {
 func gzipMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Nur die API: Der Dateiserver setzt Content-Length, das passt nach dem Komprimieren nicht mehr.
-		if !strings.HasPrefix(r.URL.Path, "/api/") || precompressed[r.URL.Path] || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if !strings.HasPrefix(r.URL.Path, "/api/") || isPrecompressed(r.URL.Path) || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			next.ServeHTTP(w, r)
 			return
 		}

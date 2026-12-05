@@ -1,5 +1,5 @@
 import type { Family } from './parts';
-import type { GraphJSON, LngLat, Step, StopInfo } from './graph';
+import type { Step } from './graph';
 
 // ── Anmeldung ────────────────────────────────────────────────────────────────
 // Über OAuth-Anbieter (OpenStreetMap, Google, GitHub, Discord); die Sitzung hält ein Cookie, das der
@@ -37,33 +37,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
-// ── Netz ─────────────────────────────────────────────────────────────────────
 
-interface Feature<G, P> {
-  geometry: G;
-  properties: P;
-}
-interface FC<G, P> {
-  features: Feature<G, P>[];
-}
-
-export async function loadNetwork(): Promise<{ stops: StopInfo[]; graph: GraphJSON }> {
-  // Nur Topologie und Haltepositionen – Gleisgeometrie zeigt die Karte als Vektorkacheln, der Planer
-  // lädt sie bei Bedarf (Graph.ensureGeometry).
-  const [stopsFC, graph] = await Promise.all([
-    request<FC<{ coordinates: LngLat }, Record<string, any>>>('/api/layer/stops'),
-    request<GraphJSON>('/api/graph'),
-  ]);
-  const stops = stopsFC.features.map(({ geometry, properties: p }) => ({
-    id: p.id,
-    node: p.node_id,
-    station: p.station ?? '(ohne Namen)',
-    trackRef: p.track_ref,
-    source: p.source,
-    coord: geometry.coordinates,
-  }));
-  return { stops, graph };
-}
 
 // ── Zugläufe ─────────────────────────────────────────────────────────────────
 

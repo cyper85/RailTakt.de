@@ -1504,6 +1504,35 @@ Flächen, Güterkunden und Busse; das Spiel blieb unberührt).
   Netz zeichnet das Spiel selbst. Ist der Server nicht erreichbar, nimmt das Frontend die bisherige
   entsättigte Rasterkarte.
 
+## 11a-2. Spielwelten und Übergabebahnhöfe (geplant, Dez. 2026)
+
+Statt eines riesigen Netzes (Lissabon – Shanghai wäre möglich, aber unrealistisch) gibt es **regionale
+Spielwelten mit kuratiertem Netz**. Deutschland bleibt eine Welt (nicht weiter aufteilen); weitere Welten
+(z. B. Alpen, Benelux) nach demselben Muster.
+
+- **Nur Bahnhöfe der Region sind spielbar.** Das heutige Rechteck (Thüringen + 20 km) lässt weit in die
+  Nachbarregionen schauen und fahren – künftig gilt das Regionspolygon.
+- **Rand von 15 km nur für Gleise:** Strecken, die die Grenze kreuzen, bleiben ganz (Ausschnitt mit
+  `complete_ways` aus Region + Nachbarauszügen statt des an der Staatsgrenze geschnittenen Geofabrik-Auszugs –
+  behebt die zerhackten Strecken z. B. an der Schweizer und tschechischen Grenze). Teilnetze ohne Anschluss ans
+  Kernnetz und Stummel ohne Bahnhof am Rand fallen weg.
+- **Übergabebahnhöfe** am Ende von Strecken ins Ausland bzw. in die Nachbarregion, im Spiel erkennbar:
+  1. der erste Bahnhof jenseits der Grenze, wenn er im 15-km-Rand liegt (Venlo, Salzburg, Kufstein, Forbach,
+     Cheb, Basel, Straßburg …);
+  2. sonst ein künstlicher Übergabepunkt an der Grenze („Grenze bei …“);
+  3. Strecken, die nur durchs Ausland führen und wieder in die Region zurückkommen (Singen – Schaffhausen –
+     Erzingen, Zittau über Polen), haben keinen Übergabebahnhof – die Bahnhöfe dort sind nur Durchfahrt bzw.
+     Betriebshalt.
+- **Was ein Übergabebahnhof kann:** enden und wenden, keine Basis. Er steht für „den Rest der Welt“ als Quelle
+  und Ziel: auf Nebenstrecken, Straßen- und Stadtbahnen (z. B. Straßburg – Kehl) **nur Fahrgäste**, auf
+  Hauptstrecken (`usage=main`) **auch Güter und Fernverkehr**. Je Übergabebahnhof in der Weltkonfiguration
+  überschreibbar. Später: Übergabe von Zügen an eine Nachbarwelt.
+- **Weltkonfiguration** je Welt statt `REGION=`: Kerngebiet (Polygon), Rand (15 km), optionale Korridore,
+  Datenquellen (GTFS nur, wo vorhanden; sonst Fahrgäste aus OSM-Gebäuden).
+- **Betrieb (Vorschlag, noch nicht entschieden):** ein Server-Image, je Welt ein eigener Container (Prozess)
+  mit eigener Datenbank in einem gemeinsamen PostgreSQL; davor ein Reverse-Proxy (Subdomain je Welt). Welten im
+  selben Prozess müssten jede Abfrage, jeden Takt-Durchlauf und alle Caches um eine Welt erweitern.
+
 ## 11b. Aufräumen und Vereinheitlichen (Dezember 2026)
 
 Bestandsaufnahme: rund 22.700 Zeilen Go, 6.900 Zeilen TypeScript, 4.300 Zeilen Tests. Vorgehen in Schritten,
@@ -1596,8 +1625,35 @@ JSON-Parsen 0,5 s, Aufbau des Graphen im Browser 1,5 s, dazu zweimal rund 2 s Cy
   mit dem Netz statt danach.
 - **Graph im Browser:** Übergänge mit Zahlenschlüssel (Pfad·2 + Ende) statt Zeichenketten – weniger
   Objekte, weniger Arbeit für Speicherbereinigung und Cycle Collector.
-- Offen, falls es noch nicht reicht: kompaktes Binärformat (Typed Arrays) für Knoten, Pfade und Übergänge;
-  Graph in einem Web Worker aufbauen.
+- ✅ **Binärformat** (`cmd/server/graphbin.go`, `frontend/src/graph.ts` `decodeChunk`): Knoten, Gleisstücke
+  und Übergänge als typisierte Arrays („RTG1“: Kopf, Metadaten-JSON mit Zeichenketten, Bereichen und
+  Haltepositionen, dann je Spalte ein auf 8 Byte ausgerichtetes Array). Kein JSON.parse, der Graph liegt in
+  flachen Arrays (Gleisstück-Index = id, Knoten über einen Platz-Index) statt Hunderttausender Objekte.
+  Thüringen: 2,2 MB roh / 0,97 MB gezippt (JSON 4,4 / 1,06 MB), Aufbau 150 ms statt 373 ms ohne Parsen;
+  Vergleich Binär = JSON für alle Gleisstücke und Knoten bestanden. `/api/graph.json` bleibt zum Vergleich.
+- ✅ **Netz-Kacheln** (`cmd/server/nettiles.go`): Das Netz ist in Zellen von 0,5° × 0,5° geteilt. Eine Kachel
+  enthält die Knoten der Zelle vollständig (alle Anschlüsse, Übergänge, Haltepositionen), die angrenzenden
+  Gleisstücke und deren Endknoten jenseits der Grenze als Stummel (mit ihrer Kachel), dazu die Bahnhofsbereiche
+  mit Knoten in der Zelle samt Liste ihrer Kacheln. Die Kacheln werden je Netzstand einmal gebaut und gezippt
+  gehalten; `GET /api/net` liefert Netzstand und Zellgröße, `GET /api/net/{Netzstand}/{Kachel}` die Kachel
+  (dauerhaft cachebar, bei altem Netzstand 404 → Seite lädt neu), `POST /api/net/lookup` einzelne Gleisstücke
+  bzw. Knoten als Stummel.
+  - Das Frontend lädt beim Start nur den Netzstand, dann: die Gleisstücke fahrender Züge (einzeln, ohne
+    Kacheln), die Kacheln um die eigenen Basen und entlang der eigenen Zugläufe, beim Klick auf einen Halt die
+    3 × 3 Kacheln darum. Stößt eine Abfrage beim Zeichnen (Fortsetzungen, Abfahrten, Bereich) auf eine noch
+    fehlende Kachel, merkt der Graph sie vor (`takeMissing`); das Hauptfenster lädt sie und zeichnet neu.
+    Zugspitzen fremder Züge laden nichts nach.
+  - Thüringen: 28 Kacheln, zusammen 2,6 MB (gezippt 1,16 MB; etwas mehr als ein Block wegen der Stummel);
+    Testspieler mit zwei Zugläufen Erfurt–Saalfeld: 9 Kacheln, rund 460 kB. Vergleich alle Kacheln = ganzer
+    Block (30.810 Gleisstücke, 26.367 Knoten, 5.005 Halte) bestanden.
+  - Für ganz Deutschland heißt das: Der Start hängt nicht mehr an der Netzgröße, sondern an dem, was ein
+    Spieler betreibt. Gleise und Haltepunkte auf der Karte kommen wie bisher als Vektorkacheln.
+- Offen: Graph in einem Web Worker aufbauen (bei Kacheln vermutlich unnötig).
+- **Schwache Rechner** (5. 12. 2026, Chromium mit CPU-Drosselung gegen railtakt.de, ohne GPU – absolute
+  Zeiten daher zu hoch): Spiel bereit nach 10 s (1×), 28 s (4×), 46–53 s (6×). Allein das Netz
+  (36,9 MB JSON, 247.000 Pfade, 205.000 Knoten, 280.000 Übergänge): JSON.parse 0,7 / 2,8 / 5,2 s, Aufbau
+  der Maps 1,1 / 4,9 / 10,2 s; JS-Heap rund 240 MB. Bei 6× sind das 15 von 46 s – lohnt also für schwache
+  Rechner (Typed Arrays bzw. Netz-Kacheln).
 
 ## 12. Fahrplan der Entwicklung
 

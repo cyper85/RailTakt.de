@@ -1,0 +1,57 @@
+# Tests bei jedem Push und Pull Request (Gitea Actions).
+# Wie lokal (docker compose run --rm go … / frontend …), nur ohne Datenbank: Tests, die DATABASE_URL
+# brauchen (z. B. cmd/server/auth_test.go), überspringen sich selbst.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ gitea.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go (gofmt, vet, Tests, Build)
+    runs-on: docker-host
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out="$(gofmt -l cmd internal)"
+          if [ -n "$out" ]; then echo "Nicht formatiert (gofmt -w):"; echo "$out"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+      - name: Build
+        run: go build -o /dev/null ./cmd/...
+
+  frontend:
+    name: Frontend (tsc, vitest, Build)
+    runs-on: docker-host
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Typen
+        run: npx tsc --noEmit
+      - name: Tests
+        run: npx vitest run
+      - name: Build
+        run: npx vite build

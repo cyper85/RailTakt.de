@@ -535,3 +535,15 @@ docker compose -f docker-compose.prod.yaml logs -f server   # bis "Server läuft
 - [ ] `POST /api/dev/grant` liefert 404
 - [ ] Anmeldung mit jedem Anbieter einmal durchgespielt
 - [ ] Google Search Console: Domain bestätigt, `https://railtakt.de/sitemap.xml` eingereicht; strukturierte Daten mit dem Rich-Results-Test geprüft
+
+## 12. Tests (Gitea Actions) und Abhängigkeiten (Renovate)
+
+- **CI:** `.gitea/workflows/ci.yaml` läuft bei jedem Push auf `main` und bei jedem Pull Request auf dem Runner
+  mit dem Label `docker-host`. Zwei Jobs: Go (`gofmt`, `go vet ./...`, `go test ./...`, Build) und Frontend
+  (`npm ci`, `tsc`, `vitest`, `vite build`). Ohne Datenbank: Tests mit `DATABASE_URL` überspringen sich.
+  Voraussetzung: Actions im Repo aktiviert (Einstellungen → Actions), der Runner braucht Internetzugang für
+  `setup-go`/`setup-node`.
+- **Renovate:** `renovate.json` im Repo. Der Bot braucht Schreibrechte am Repo (Mitarbeiter) und muss das
+  Repo kennen (Liste `repositories` oder `autodiscover`). Läuft montags früh, höchstens 5 offene PRs, Go-Version
+  (go.mod + golang-Images) und Vite/Vitest jeweils gebündelt; neue Hauptversionen von PostGIS (Dump/Restore!)
+  und MapLibre erst nach Freigabe im Dependency Dashboard (Issue im Repo). Nichts wird automatisch gemergt.

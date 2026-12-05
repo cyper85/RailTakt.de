@@ -70,10 +70,16 @@ func graphJSON(ctx context.Context, pool *pgxpool.Pool) ([]byte, error) {
 }
 
 func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy, nj *netJSON) {
-	build := func(ctx context.Context) ([]byte, error) { return graphJSON(ctx, pool) }
-	nj.warm("/api/graph", build)
+	// ganze Topologie als ein Binärblock (graphbin.go) – der Browser lädt Kacheln (nettiles.go);
+	// das hier nur zur Fehlersuche und zum Vergleich, auf Anfrage gebaut
+	build := func(ctx context.Context) ([]byte, error) { return graphBin(ctx, pool) }
 	mux.HandleFunc("GET /api/graph", func(w http.ResponseWriter, r *http.Request) {
 		nj.serve(w, r, "/api/graph", build)
+	})
+	// dieselbe Topologie als JSON (Fehlersuche, Vergleich) – nur auf Anfrage gebaut
+	buildJSON := func(ctx context.Context) ([]byte, error) { return graphJSON(ctx, pool) }
+	mux.HandleFunc("GET /api/graph.json", func(w http.ResponseWriter, r *http.Request) {
+		nj.serve(w, r, "/api/graph.json", buildJSON)
 	})
 
 	// Geometrie von Gleisstücken bei Bedarf (Planer, Zugläufe, fahrende Züge) – das Frontend lädt beim

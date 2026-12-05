@@ -135,7 +135,7 @@ export class LiveTrains {
       seen.add(key);
       out.push(s);
       length += this.graph.path(s.path).length;
-      options = this.graph.continuations(s);
+      options = this.graph.continuations(s, false); // keine Kacheln für fremde Zugspitzen nachladen
     }
     return out;
   }

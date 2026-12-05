@@ -22,7 +22,12 @@ import (
 )
 
 // precompressed: Pfade, die ihre Antwort selbst komprimieren (die gzip-Middleware lässt sie aus).
-var precompressed = map[string]bool{"/api/graph": true, "/api/layer/stops": true}
+var precompressed = map[string]bool{"/api/graph": true, "/api/graph.json": true, "/api/layer/stops": true}
+
+// isPrecompressed: dazu die Netz-Kacheln (GET /api/net/{v}/{key}, schon gezippt vorbereitet).
+func isPrecompressed(path string) bool {
+	return precompressed[path] || strings.HasPrefix(path, "/api/net/") && path != "/api/net/lookup"
+}
 
 type netJSONEntry struct {
 	mu      sync.Mutex
@@ -88,7 +93,11 @@ func (n *netJSON) serve(w http.ResponseWriter, r *http.Request, name string, bui
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	h.Set("Content-Type", "application/json")
+	if strings.HasSuffix(name, "/api/graph") {
+		h.Set("Content-Type", "application/octet-stream")
+	} else {
+		h.Set("Content-Type", "application/json")
+	}
 	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		h.Set("Content-Encoding", "gzip")
 		w.Write(gz)
