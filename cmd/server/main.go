@@ -24,12 +24,13 @@ import (
 	"trainsimulator/internal/store"
 )
 
-// layers: Name → SQL. Jede Abfrage liefert genau eine Zeile mit einer fertigen
-// GeoJSON-FeatureCollection. ST_AsGeoJSON(t.*) macht aus jeder Zeile ein Feature,
-// alle Nicht-Geometrie-Spalten landen in "properties".
+// layers: Name → SQL. Jede Abfrage liefert eine Zeile je Element mit der Spalte geom; daraus werden
+// eine GeoJSON-FeatureCollection (/api/layer/{name}: ST_AsGeoJSON(t.*), alle Nicht-Geometrie-Spalten
+// landen in "properties") und die Vektorkacheln des Netz-Inspektors (inspector.go).
 var layers = map[string]string{
 	"paths": `SELECT id, from_node, to_node, railway, gauge, electrified, voltage, service, usage,
-	                 maxspeed, name, ref, round(length_m::numeric, 1) AS length_m, osm_ways, construction, geom
+	                 maxspeed, name, ref, round(length_m::numeric, 1) AS length_m,
+	                 array_to_json(osm_ways)::text AS osm_ways, construction, geom
 	          FROM net.path`,
 	"nodes": `SELECT id, kind, degree, can_reverse, tagged, geom FROM net.node WHERE kind <> 'stop'`,
 	"stations": `SELECT s.id, s.osm_type, s.osm_id, s.name, s.mode,
@@ -138,6 +139,7 @@ func main() {
 	registerTimetableAPI(mux, pool, cache)
 	registerSymmetryAPI(mux, pool)
 	registerTileAPI(mux, pool, cache)
+	registerInspectorAPI(mux, pool, cache)
 	registerAccountAPI(mux, pool, econ)
 	registerTutorialAPI(mux, pool)
 	registerPresetAPI(mux, pool)

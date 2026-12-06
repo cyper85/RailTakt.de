@@ -9,6 +9,7 @@ package main
 // dürfen sie also unbegrenzt zwischenspeichern.
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"sync"
@@ -23,12 +24,6 @@ const (
 	tileServiceMinZoom = 10 // Nebengleise (Abstell-, Anschluss-, Rangiergleise) erst ab hier
 	tileCacheMax       = 4000
 )
-
-var tileCache = struct {
-	sync.Mutex
-	version string
-	m       map[string][]byte
-}{m: map[string][]byte{}}
 
 const tileSQL = `
 WITH env AS (
@@ -50,44 +45,62 @@ SELECT coalesce((SELECT ST_AsMVT(p, 'paths', 4096, 'geom') FROM p WHERE p.geom I
     || coalesce((SELECT ST_AsMVT(s, 'stops', 4096, 'geom') FROM s WHERE s.geom IS NOT NULL), ''::bytea)`
 
 func registerTileAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
+	tiles := &mvtCache{}
 	mux.HandleFunc("GET /api/tiles/{version}/{z}/{x}/{y}", func(w http.ResponseWriter, r *http.Request) {
-		z, err1 := strconv.Atoi(r.PathValue("z"))
-		x, err2 := strconv.Atoi(r.PathValue("x"))
-		y, err3 := strconv.Atoi(r.PathValue("y"))
-		if err1 != nil || err2 != nil || err3 != nil || z < 0 || z > 22 || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
-			http.NotFound(w, r)
-			return
-		}
-		g, err := cache.get(r.Context())
-		if err != nil {
+		serveMVT(w, r, cache, tiles, func(ctx context.Context, z, x, y int) ([]byte, error) {
+			var tile []byte
+			err := pool.QueryRow(ctx, tileSQL, z, x, y, tileServiceMinZoom, tileStopsMinZoom).Scan(&tile)
+			return tile, err
+		})
+	})
+}
+
+// mvtCache: fertige Kacheln eines Netzstands im Speicher.
+type mvtCache struct {
+	sync.Mutex
+	version string
+	m       map[string][]byte
+}
+
+// serveMVT liefert die Kachel {z}/{x}/{y} der Anfrage aus dem Zwischenspeicher oder baut sie mit build.
+func serveMVT(w http.ResponseWriter, r *http.Request, cache *graphCache, tiles *mvtCache,
+	build func(ctx context.Context, z, x, y int) ([]byte, error)) {
+	z, err1 := strconv.Atoi(r.PathValue("z"))
+	x, err2 := strconv.Atoi(r.PathValue("x"))
+	y, err3 := strconv.Atoi(r.PathValue("y"))
+	if err1 != nil || err2 != nil || err3 != nil || z < 0 || z > 22 || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
+		http.NotFound(w, r)
+		return
+	}
+	g, err := cache.get(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	key := r.PathValue("z") + "/" + r.PathValue("x") + "/" + r.PathValue("y")
+	tiles.Lock()
+	if tiles.m == nil || tiles.version != g.Version { // neuer Import: alte Kacheln verwerfen
+		tiles.version, tiles.m = g.Version, map[string][]byte{}
+	}
+	tile, ok := tiles.m[key]
+	tiles.Unlock()
+	if !ok {
+		if tile, err = build(r.Context(), z, x, y); err != nil {
 			serverError(w, err)
 			return
 		}
-		key := r.PathValue("z") + "/" + r.PathValue("x") + "/" + r.PathValue("y")
-		tileCache.Lock()
-		if tileCache.version != g.Version { // neuer Import: alte Kacheln verwerfen
-			tileCache.version, tileCache.m = g.Version, map[string][]byte{}
+		tiles.Lock()
+		if len(tiles.m) >= tileCacheMax {
+			tiles.m = map[string][]byte{} // einfach leeren – Kacheln sind schnell neu gerechnet
 		}
-		tile, ok := tileCache.m[key]
-		tileCache.Unlock()
-		if !ok {
-			if err := pool.QueryRow(r.Context(), tileSQL, z, x, y, tileServiceMinZoom, tileStopsMinZoom).Scan(&tile); err != nil {
-				serverError(w, err)
-				return
-			}
-			tileCache.Lock()
-			if len(tileCache.m) >= tileCacheMax {
-				tileCache.m = map[string][]byte{} // einfach leeren – Kacheln sind schnell neu gerechnet
-			}
-			tileCache.m[key] = tile
-			tileCache.Unlock()
-		}
-		w.Header().Set("Content-Type", "application/vnd.mapbox-vector-tile")
-		if r.PathValue("version") == g.Version {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache") // veralteter Stand in der URL: nicht festhalten
-		}
-		_, _ = w.Write(tile)
-	})
+		tiles.m[key] = tile
+		tiles.Unlock()
+	}
+	w.Header().Set("Content-Type", "application/vnd.mapbox-vector-tile")
+	if r.PathValue("version") == g.Version {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache") // veralteter Stand in der URL: nicht festhalten
+	}
+	_, _ = w.Write(tile)
 }

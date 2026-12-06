@@ -118,6 +118,9 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		CREATE INDEX ON net.path USING gist (geom);
 		CREATE INDEX ON net.node USING gist (geom);
 		CREATE INDEX ON net.stop_position USING gist (geom); -- Vektorkacheln
+		CREATE INDEX ON net.station USING gist (geom);       -- Vektorkacheln des Netz-Inspektors
+		CREATE INDEX ON net.signal USING gist (geom);
+		CREATE INDEX ON net.issue USING gist (geom);
 		CREATE INDEX ON net.transition (node_id);
 		CREATE INDEX ON net.signal (path_id);
 		CREATE INDEX ON net.stop_position (station_id);
@@ -128,6 +131,7 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		UPDATE net.zone z SET geom = (
 		  SELECT ST_Buffer(ST_Collect(p.geom)::geography, 25)::geometry
 		  FROM net.zone_path zp JOIN net.path p ON p.id = zp.path_id WHERE zp.zone_id = z.id);
+		CREATE INDEX ON net.zone USING gist (geom);
 		ANALYZE;`); err != nil {
 		return fmt.Errorf("Indizes anlegen: %w", err)
 	}

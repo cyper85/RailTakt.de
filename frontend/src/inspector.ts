@@ -61,21 +61,33 @@ map.on('load', async () => {
   await addBasemap(map);
   map.addImage('arrow', arrowImage(), { sdf: true });
 
-  for (const name of ['zones', 'paths', 'nodes', 'stations', 'stops', 'signals', 'issues']) {
-    map.addSource(name, { type: 'geojson', data: `/api/layer/${name}` });
+  // Alle Ebenen als Vektorkacheln vom Server (eine Kachel, eine Ebene je Elementart): Der Browser lädt
+  // nur, was sichtbar ist – das ganze Netz als GeoJSON wären bei Deutschland rund 390 MB. Jede Ebene
+  // kommt erst ab der Zoomstufe, ab der sie hier gezeigt wird (cmd/server/inspector.go).
+  let version = '';
+  try {
+    version = ((await (await fetch('/api/net')).json()) as { v: string }).v;
+  } catch {
+    /* ohne Netzstand: Kacheln nur nicht dauerhaft zwischenspeichern */
   }
+  map.addSource('net', {
+    type: 'vector',
+    tiles: [`${location.origin}/api/inspector/tiles/${encodeURIComponent(version || '-')}/{z}/{x}/{y}`],
+    maxzoom: 14,
+  });
+  const src = (name: string) => ({ source: 'net', 'source-layer': name });
 
   // Vorfeld-Zonen unter den Gleisen
   map.addLayer({
-    id: 'zones-fill', type: 'fill', source: 'zones',
+    id: 'zones-fill', type: 'fill', ...src('zones'), minzoom: 10,
     paint: { 'fill-color': '#f59e0b', 'fill-opacity': 0.15 },
   });
   map.addLayer({
-    id: 'zones-line', type: 'line', source: 'zones',
+    id: 'zones-line', type: 'line', ...src('zones'), minzoom: 10,
     paint: { 'line-color': '#d97706', 'line-width': 1.5, 'line-dasharray': [2, 1] },
   });
   map.addLayer({
-    id: 'paths-service', type: 'line', source: 'paths', filter: ['all', isService, ['!', ['to-boolean', ['get', 'construction']]]],
+    id: 'paths-service', type: 'line', ...src('paths'), filter: ['all', isService, ['!', ['to-boolean', ['get', 'construction']]]],
     paint: {
       'line-color': match('railway', COLORS.railway, '#000'),
       'line-opacity': 0.45,
@@ -83,7 +95,7 @@ map.on('load', async () => {
     },
   });
   map.addLayer({
-    id: 'paths-main', type: 'line', source: 'paths', filter: ['all', ['!', isService], ['!', ['to-boolean', ['get', 'construction']]]],
+    id: 'paths-main', type: 'line', ...src('paths'), filter: ['all', ['!', isService], ['!', ['to-boolean', ['get', 'construction']]]],
     paint: {
       'line-color': match('railway', COLORS.railway, '#000'),
       'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 4],
@@ -91,18 +103,18 @@ map.on('load', async () => {
   });
   // Baustellengleis (befahrbar, Langsamfahrstelle): gestrichelt
   map.addLayer({
-    id: 'paths-construction', type: 'line', source: 'paths', filter: ['to-boolean', ['get', 'construction']],
+    id: 'paths-construction', type: 'line', ...src('paths'), filter: ['to-boolean', ['get', 'construction']],
     paint: {
       'line-color': match('railway', COLORS.railway, '#000'), 'line-dasharray': [1.5, 1.5],
       'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 4],
     },
   });
   map.addLayer({
-    id: 'paths-highlight', type: 'line', source: 'paths', filter: ['in', ['get', 'id'], ['literal', []]],
+    id: 'paths-highlight', type: 'line', ...src('paths'), filter: ['in', ['get', 'id'], ['literal', []]],
     paint: { 'line-color': COLORS.highlight, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 8], 'line-opacity': 0.8 },
   });
   map.addLayer({
-    id: 'nodes', type: 'circle', source: 'nodes', minzoom: 12,
+    id: 'nodes', type: 'circle', ...src('nodes'), minzoom: 12,
     paint: {
       'circle-color': match('kind', COLORS.node, '#000'),
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2, 17, 5],
@@ -110,7 +122,7 @@ map.on('load', async () => {
     },
   });
   map.addLayer({
-    id: 'signals', type: 'symbol', source: 'signals', minzoom: 13,
+    id: 'signals', type: 'symbol', ...src('signals'), minzoom: 13,
     layout: {
       'icon-image': 'arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.35, 18, 0.8],
       'icon-rotate': ['coalesce', ['get', 'bearing'], 0], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
@@ -123,7 +135,7 @@ map.on('load', async () => {
     },
   });
   map.addLayer({
-    id: 'stations', type: 'circle', source: 'stations', minzoom: 8,
+    id: 'stations', type: 'circle', ...src('stations'), minzoom: 8,
     paint: {
       // Größenklasse: 1 = sehr groß (großer, dunkler Kreis) … 7 = sehr klein
       'circle-color': ['match', ['coalesce', ['get', 'size_class'], 0], ...SIZE_COLORS.flatMap((c, i) => [i + 1, c]), 'rgba(0,0,0,0)'] as unknown as ExpressionSpecification,
@@ -134,7 +146,7 @@ map.on('load', async () => {
     },
   });
   map.addLayer({
-    id: 'stops', type: 'circle', source: 'stops', minzoom: 10,
+    id: 'stops', type: 'circle', ...src('stops'), minzoom: 10,
     paint: {
       'circle-color': match('source', COLORS.stop, '#000'),
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 17, 7],
@@ -142,7 +154,7 @@ map.on('load', async () => {
     },
   });
   map.addLayer({
-    id: 'issues', type: 'circle', source: 'issues', layout: { visibility: 'none' },
+    id: 'issues', type: 'circle', ...src('issues'), layout: { visibility: 'none' },
     paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': 9, 'circle-stroke-color': '#dc2626', 'circle-stroke-width': 2.5 },
   });
 
