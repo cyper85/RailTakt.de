@@ -49,7 +49,7 @@ func hoursMinutes(min int) string {
 // Takt in Spielminuten je Verkehrsart.
 var intervalBounds = map[string][2]int{game.ModeRail: {60, 1440}, game.ModeNarrowGauge: {60, 1440}, game.ModeTram: {10, 480}}
 
-func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
+func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy) {
 	// Freischaltungen mit Stand des Spielers
 	mux.HandleFunc("GET /api/unlocks", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		prog, err := store.LoadProgress(r.Context(), pool, p.ID)
@@ -373,8 +373,16 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			return
 		}
 		var slot *int64
+		resumed := false
 		for _, s := range list {
 			if s.ID == id && req.Active && !s.Active {
+				if s.Suspended != "" { // ruhender Umlauf: erst prüfen, ob er wieder fahrbar ist
+					if err := checkResume(r.Context(), pool, cache, s); err != nil {
+						writeErr(w, err)
+						return
+					}
+					resumed = true
+				}
 				x := currentSlot(s, gameNow()) // verpasste Abfahrten nicht nachholen
 				slot = &x
 			}
@@ -387,6 +395,10 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		if !found {
 			http.NotFound(w, r)
 			return
+		}
+		if resumed {
+			_ = store.LogSchedule(r.Context(), pool, id, "Wieder aktiviert", true)
+			go econ.routesChanged(context.Background()) // Zugläufe zählen wieder für die Nachfrage
 		}
 		if !req.Active {
 			bookMu.Lock()

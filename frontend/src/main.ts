@@ -189,6 +189,9 @@ function qa<T extends Element = HTMLElement>(sel: string): T[] {
 }
 
 let accountOpen = false; // Seite „Nutzerkonto“ im Seitenfenster
+// Beim Besuch einmal: Neuigkeiten seit dem letzten Besuch und ruhende Umläufe
+let welcomeOpen = false;
+let welcomeShown = false;
 let account: api.AccountInfo | null = null;
 
 /** Seitenfenster zeichnen: Nutzerkonto oder Detailansicht eines Zuges (oder schließen). */
@@ -210,6 +213,11 @@ function renderDialog() {
 }
 
 function renderDialogContent() {
+  if (welcomeOpen && me) {
+    dialog.hidden = false;
+    dialog.innerHTML = welcomeHTML(me);
+    return;
+  }
   if (accountOpen && me) {
     dialog.hidden = false;
     dialog.innerHTML = accountPageHTML();
@@ -250,6 +258,66 @@ function openAccount(open: boolean) {
   accountOpen = open;
   account = null; // frisch laden
   if (open) detailVehicle = null;
+  render();
+}
+
+const SUSPEND_REASON: Record<string, string> = {
+  inactive: 'du warst länger als 14 Tage nicht im Spiel',
+  network: 'ein Zuglauf passt nicht mehr zum Netz',
+};
+
+/** Beim Besuch: ruhende Umläufe (mit „alle aktivieren“) und Neuigkeiten seit dem letzten Besuch. */
+function welcomeHTML(m: api.Me): string {
+  const sus = m.suspended ?? [];
+  const notes = m.release?.unseen ?? [];
+  const title = sus.some((x) => x.reason === 'inactive') ? 'Willkommen zurück' : 'Neu seit deinem letzten Besuch';
+  let html = dialogHead(title, undefined, 'data-welcome-close');
+  if (sus.length) {
+    html += `<h2>Ruhende Umläufe</h2>
+      <p class="muted">Diese Umläufe fahren gerade nicht. Ihre Takttrassen sind freigegeben, die Gebühr ist erstattet –
+        gekostet hat dich das nichts. Beim Aktivieren prüft das Spiel, ob sie wieder fahrbar sind.</p>
+      <ul>${sus.map((x) => `<li><b>${esc(x.name)}</b><br><span class="muted">${esc(x.note || SUSPEND_REASON[x.reason] || '')}</span></li>`).join('')}</ul>
+      <div class="row"><button data-resume-all>Alle prüfen und aktivieren</button></div>`;
+  }
+  if (notes.length) {
+    if (sus.length) html += '<h2>Neuigkeiten</h2>';
+    html += notes.map(releaseNoteHTML).join('');
+  }
+  return `${html}<div class="row"><button data-welcome-close>Verstanden</button>
+    <a href="/neuigkeiten.html" target="_blank" rel="noopener">alle Neuigkeiten</a></div>`;
+}
+
+function releaseNoteHTML(n: api.ReleaseNote): string {
+  const date = new Date(n.date).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+  const badge: Record<string, string> = { neu: 'badge', 'geändert': 'badge warn', behoben: 'badge' };
+  return `<div class="release-note"><b>${esc(n.title)}</b> <span class="muted">${date} · ${esc(n.version)}</span>
+    <ul>${n.items.map((it) => `<li><span class="${badge[it.kind] ?? 'badge'}">${esc(it.kind)}</span> ${esc(it.text)}</li>`).join('')}</ul></div>`;
+}
+
+function closeWelcome() {
+  welcomeOpen = false;
+  if (me?.release?.unseen.length) {
+    me.release.unseen = [];
+    void api.markReleaseSeen().catch(() => {}); // im Zweifel erscheinen sie beim nächsten Besuch noch einmal
+  }
+  render();
+}
+
+/** Ruhende Umläufe wieder aktivieren; was noch nicht fahrbar ist, bleibt mit Begründung stehen. */
+async function resumeAll() {
+  const failed: string[] = [];
+  for (const x of me?.suspended ?? []) {
+    try {
+      await api.setScheduleActive(x.id, true);
+    } catch (e) {
+      failed.push(`${x.name}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+  schedules = null;
+  await refreshMe();
+  if (failed.length) message = { text: `Noch nicht aktiviert – ${failed.join(' · ')}`, error: true };
+  else message = { text: 'Umläufe wieder aktiviert.' };
+  if (!me?.release?.unseen.length) welcomeOpen = false;
   render();
 }
 
@@ -438,6 +506,10 @@ function cleanAuthParams() {
 async function refreshMe(pending?: ReturnType<typeof api.loadMe>) {
   me = await (pending ?? api.loadMe());
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
+  if (!welcomeShown && (me.release?.unseen.length || me.suspended?.length)) {
+    welcomeShown = true; // einmal je Besuch – geschlossen bleibt geschlossen
+    welcomeOpen = true;
+  }
   // Netz um die eigenen Basen (Halteposition, Bereich)
   await graph.ensureNodes(me.bases.flatMap((b) => (b.stop_node ? [b.stop_node] : []))).catch((e) => console.warn(e));
   updateTutorial();
@@ -1285,7 +1357,9 @@ function taktHTML(): string {
   const rows = schedules
     .map((s) => {
       const last = s.log[0];
-      const badge = !s.active
+      const badge = s.suspended
+        ? `<span class="badge warn" title="${esc(s.suspended_note || SUSPEND_REASON[s.suspended])}">ruht</span>`
+        : !s.active
         ? '<span class="badge">angehalten</span>'
         : last && !last.ok
           ? '<span class="badge warn" title="letzte Meldung im Protokoll">⚠</span>'
@@ -1350,11 +1424,13 @@ function scheduleDialogHTML(): string {
     })
     .join('');
   return `${dialogHead(esc(s.name), `alle ${hoursMinutes(s.interval_min)}${s.offset_min ? `, Versatz ${hoursMinutes(s.offset_min)}` : ''}${operatingText(s.hour_from, s.hour_to, s.days)}`)}
-    <div>${s.active ? `nächste Abfahrt <b>${s.next >= 0 ? clockAt(s.next) : '–'}</b>` : '<span class="warn">angehalten</span>'}</div>
+    <div>${s.active ? `nächste Abfahrt <b>${s.next >= 0 ? clockAt(s.next) : '–'}</b>` : s.suspended ? '<span class="warn">ruht</span>' : '<span class="warn">angehalten</span>'}</div>
+    ${s.suspended ? `<p class="muted">Das Spiel lässt diesen Umlauf ruhen, weil ${esc(SUSPEND_REASON[s.suspended])}${s.suspended_note ? ` (${esc(s.suspended_note)})` : ''}.
+      Takttrassen sind freigegeben, Kosten fallen keine an.${s.suspended === 'network' ? ' Korrigiere den Zuglauf, dann hier wieder aktivieren.' : ''}</p>` : ''}
     <div class="row">
       ${unlocked('timetable') ? `<button data-sched-graph="${s.id}" title="Zeit-Weg-Diagramm: alle Züge auf der Strecke, planmäßige Wartezeiten">Bildfahrplan</button>` : ''}
       <button data-sched-edit="${s.id}">Bearbeiten</button>
-      <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? 'Anhalten' : 'Fortsetzen'}</button>
+      <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? 'Anhalten' : s.suspended ? 'Wieder aktivieren' : 'Fortsetzen'}</button>
       <button class="danger" data-sched-delete="${s.id}">Löschen</button>
     </div>
     ${scheduleFinanceHTML(s)}
@@ -2409,6 +2485,8 @@ function registerActions() {
     closeSchedule();
     openDetail(null);
   });
+  on('[data-welcome-close]', () => closeWelcome());
+  on('[data-resume-all]', () => void resumeAll());
   on('[data-tut-skip]', () => void onTutorial('skip'));
   on('[data-tut-done]', () => void onTutorial('done'));
   on('[data-tut-restart]', () => void onTutorial('restart'));

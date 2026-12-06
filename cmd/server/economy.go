@@ -103,6 +103,9 @@ func (e *economy) run(ctx context.Context) {
 			if err := e.charters(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("Sonderzüge: %v", err)
 			}
+			if err := e.suspendSchedules(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("Ruhende Umläufe: %v", err)
+			}
 			if err := store.PurgeAuth(ctx, e.pool); err != nil && ctx.Err() == nil {
 				log.Printf("Abgelaufene Sitzungen löschen: %v", err)
 			}
@@ -178,6 +181,10 @@ func (e *economy) loadRoutes(ctx context.Context, g *network.Graph) error {
 	if err != nil {
 		return err
 	}
+	suspended, err := store.SuspendedRoutes(ctx, e.pool) // nur in ruhenden Umläufen: keine Nachfrage
+	if err != nil {
+		return err
+	}
 	var lists [][]string
 	for _, rec := range routes {
 		if rec.NetworkVersion != g.Version || rec.Plan.Version != network.PlanVersion {
@@ -186,7 +193,7 @@ func (e *economy) loadRoutes(ctx context.Context, g *network.Graph) error {
 				return err
 			}
 		}
-		if rec.Status != "ok" || len(rec.Route.Steps) == 0 {
+		if rec.Status != "ok" || len(rec.Route.Steps) == 0 || suspended[rec.ID] {
 			continue
 		}
 		lists = append(lists, haltKeys(g, rec.Route))

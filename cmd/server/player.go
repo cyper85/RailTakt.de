@@ -16,6 +16,7 @@ import (
 
 	"trainsimulator/internal/freight"
 	"trainsimulator/internal/game"
+	"trainsimulator/internal/release"
 	"trainsimulator/internal/store"
 )
 
@@ -31,6 +32,10 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 
 	// Alles, was der Spieler über sich wissen muss: Konto, Basen, Fahrzeuge.
 	mux.HandleFunc("GET /api/me", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
+		if err := store.TouchPlayer(r.Context(), pool, p.ID); err != nil { // Besuch (ruhende Umläufe)
+			serverError(w, err)
+			return
+		}
 		if err := store.SettleRuns(r.Context(), pool); err != nil {
 			serverError(w, err)
 			return
@@ -114,10 +119,25 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			return
 		}
 		inSchedule := map[int]*store.Schedule{}
+		type suspendedOut struct {
+			ID     int    `json:"id"`
+			Name   string `json:"name"`
+			Reason string `json:"reason"`
+			Note   string `json:"note,omitempty"`
+		}
+		suspended := []suspendedOut{} // ruhende Umläufe (Hinweis beim Besuch)
 		for _, s := range schedules {
 			for _, sv := range s.Vehicles {
 				inSchedule[sv.VehicleID] = s
 			}
+			if s.Suspended != "" {
+				suspended = append(suspended, suspendedOut{s.ID, s.Name, s.Suspended, s.SuspendedNote})
+			}
+		}
+		seen, err := store.SeenRelease(r.Context(), pool, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
 		}
 		for i := range outVehicles {
 			if s := inSchedule[outVehicles[i].ID]; s != nil {
@@ -137,6 +157,8 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			"price_factor": priceFactor(r.Context(), pool),
 			"progress":     map[string]any{"passengers": math.Floor(prog.Passengers), "unlocked": unlocked},
 			"tutorial":     tut,
+			"release":      map[string]any{"current": release.Current(), "unseen": release.Since(seen)},
+			"suspended":    suspended,
 		})
 	}))
 

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neuigkeiten – RailTakt</title>
+  <meta name="description" content="Was sich in RailTakt geändert hat: neue Funktionen, Änderungen und behobene Fehler je Version.">
+  <link rel="canonical" href="https://railtakt.de/neuigkeiten.html">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#1e3a8a">
+  <link rel="stylesheet" href="/legal.css">
+  <style>
+    .kind { display: inline-block; min-width: 68px; font-size: 12px; color: var(--muted); }
+    .release ul { padding-left: 18px; }
+    .release li { margin: 4px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="nav"><a href="/play/">← zum Spiel</a> · <a href="/hilfe.html">Hilfe</a> · <b>Neuigkeiten</b> · <a href="/impressum.html">Impressum</a> · <a href="/datenschutz.html">Datenschutz</a></p>
+
+  <h1>Neuigkeiten</h1>
+  <p>Was sich in RailTakt geändert hat – neueste Version zuerst. Die Versionen zählen nach Datum
+    (Jahr.Monat.Nummer). Im Spiel siehst du beim nächsten Besuch, was seit deinem letzten dazugekommen ist.</p>
+  <div id="notes"><p>Lade …</p></div>
+</main>
+<script>
+  // Einträge aus internal/release (GET /api/releases)
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  fetch('/api/releases')
+    .then((r) => r.json())
+    .then(({ notes }) => {
+      document.getElementById('notes').innerHTML = notes.map((n) => {
+        const date = new Date(n.date).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+        return `<section class="release" id="v${esc(n.version)}"><h2>${esc(n.title)}</h2>
+          <p style="color:var(--muted)">Version ${esc(n.version)} · ${date}</p>
+          <ul>${n.items.map((it) => `<li><span class="kind">${esc(it.kind)}</span>${esc(it.text)}</li>`).join('')}</ul></section>`;
+      }).join('');
+    })
+    .catch(() => { document.getElementById('notes').innerHTML = '<p>Die Neuigkeiten ließen sich gerade nicht laden.</p>'; });
+</script>
+</body>
+</html>

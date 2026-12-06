@@ -468,3 +468,14 @@ ALTER TABLE game.schedule_vehicle ADD COLUMN IF NOT EXISTS part int NOT NULL DEF
 -- Symmetrieminute (Dez. 2026): je Spieler (Netz) und optional je Umlauf (NULL = die des Netzes).
 ALTER TABLE game.player ADD COLUMN IF NOT EXISTS sym_minute int NOT NULL DEFAULT 0;
 ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS sym_minute int;
+-- Neuigkeiten und Besuche (Dez. 2026): seen_release = zuletzt gesehene Spielversion (internal/release;
+-- NULL = noch keine, dann zeigt das Spiel alle Einträge), last_seen_at = letzter Besuch (höchstens
+-- stündlich nachgeführt). Bestehende Spieler beginnen mit „jetzt“ – sonst ruhten ihre Umläufe sofort.
+ALTER TABLE game.player ADD COLUMN IF NOT EXISTS seen_release text;
+ALTER TABLE game.player ADD COLUMN IF NOT EXISTS last_seen_at timestamptz NOT NULL DEFAULT now();
+-- Ruhende Umläufe (Dez. 2026): vom Spiel deaktiviert (active = false), ohne Kosten für den Spieler.
+-- suspended = Grund ('inactive': Spieler länger weg, 'network': Zuglauf nach einem Import nicht fahrbar),
+-- NULL = nicht vom Spiel deaktiviert (vom Spieler angehalten oder aktiv).
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS suspended text;
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS suspended_note text;

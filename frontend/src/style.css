@@ -451,3 +451,9 @@ section.hint [data-hint-off] { margin-left: auto; font-size: 12px; }
 .fl-matrix td:first-child, .fl-matrix th:first-child { text-align: left; }
 .fl-matrix input[type=checkbox] { width: auto; margin: 0; }
 .tt-part { font-size: 11px; font-weight: 600; fill: currentColor; pointer-events: none; }
+
+/* Neuigkeiten (Dialog beim Besuch) */
+.release-note { margin: 10px 0; }
+.release-note ul { margin: 4px 0 0; padding-left: 18px; }
+.release-note li { margin: 3px 0; }
+.release-note .badge { margin-right: 4px; }

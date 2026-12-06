@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"trainsimulator/internal/release"
 )
 
 // Anmeldung: Identitäten bei OAuth-Anbietern, Sitzungen und angefangene Erstanmeldungen.
@@ -78,7 +80,9 @@ func Identities(ctx context.Context, db Querier, playerID int) ([]string, error)
 
 // CreatePlayerWithIdentity legt bei der Erstanmeldung Spieler und Identität an.
 func CreatePlayerWithIdentity(ctx context.Context, db Querier, name, provider, subject string) (*Player, error) {
-	p, err := scanPlayer(db.QueryRow(ctx, `INSERT INTO game.player (name) VALUES ($1) RETURNING `+playerCols, name))
+	// Neue Spieler kennen die aktuelle Version schon (keine Neuigkeiten von früher).
+	p, err := scanPlayer(db.QueryRow(ctx, `INSERT INTO game.player (name, seen_release) VALUES ($1, $2) RETURNING `+playerCols,
+		name, release.Current()))
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return nil, ErrNameTaken

@@ -337,3 +337,22 @@ func LastRunOf(ctx context.Context, db Querier, vehicleID int) (r network.Route,
 	}
 	return r, pushStart, flipStart, version, true, nil
 }
+
+// TouchPlayer: Besuch merken (höchstens stündlich geschrieben).
+func TouchPlayer(ctx context.Context, db Querier, playerID int) error {
+	_, err := db.Exec(ctx, `UPDATE game.player SET last_seen_at = now()
+		WHERE id = $1 AND last_seen_at < now() - interval '1 hour'`, playerID)
+	return err
+}
+
+// SeenRelease: zuletzt gesehene Spielversion ("" = noch keine).
+func SeenRelease(ctx context.Context, db Querier, playerID int) (string, error) {
+	var v string
+	err := db.QueryRow(ctx, `SELECT coalesce(seen_release, '') FROM game.player WHERE id = $1`, playerID).Scan(&v)
+	return v, err
+}
+
+func SetSeenRelease(ctx context.Context, db Querier, playerID int, version string) error {
+	_, err := db.Exec(ctx, `UPDATE game.player SET seen_release = $2 WHERE id = $1`, playerID, version)
+	return err
+}

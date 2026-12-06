@@ -194,7 +194,26 @@ export interface Me {
   satisfaction?: { score: number; factor: number; no_data?: boolean }; // Kundenzufriedenheit (Statusleiste)
   price_factor?: number; // Ereignis: Faktor auf Fahrzeugpreise (1 = keins)
   tutorial?: TutorialState;
+  /** Spielversion und Neuigkeiten seit dem letzten Besuch (neueste zuerst) */
+  release?: { current: string; unseen: ReleaseNote[] };
+  /** Umläufe, die das Spiel ruhen lässt (Spieler länger weg oder Zuglauf passt nicht zum Netz) */
+  suspended?: SuspendedSchedule[];
 }
+
+export interface ReleaseNote {
+  version: string;
+  date: string; // JJJJ-MM-TT
+  title: string;
+  items: { kind: 'neu' | 'geändert' | 'behoben'; text: string }[];
+}
+export interface SuspendedSchedule {
+  id: number;
+  name: string;
+  reason: 'inactive' | 'network';
+  note?: string;
+}
+/** Neuigkeiten gesehen (seen_release = aktuelle Version). */
+export const markReleaseSeen = () => post<void>('/api/releases/seen', {});
 
 /** Tutorial „Erste Schritte“: Zustand und Fahrten (Fortschritt im Browser abgeleitet). */
 export interface TutorialState {
@@ -398,6 +417,9 @@ export interface Schedule {
   interval_min: number;
   offset_min: number;
   active: boolean;
+  /** vom Spiel deaktiviert (ruhender Umlauf): Grund und Erklärung */
+  suspended?: 'inactive' | 'network';
+  suspended_note?: string;
   hour_from: number;
   hour_to: number;
   days: number;

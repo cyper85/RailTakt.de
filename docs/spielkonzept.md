@@ -1679,6 +1679,48 @@ JSON-Parsen 0,5 s, Aufbau des Graphen im Browser 1,5 s, dazu zweimal rund 2 s Cy
   der Maps 1,1 / 4,9 / 10,2 s; JS-Heap rund 240 MB. Bei 6× sind das 15 von 46 s – lohnt also für schwache
   Rechner (Typed Arrays bzw. Netz-Kacheln).
 
+## 11d. Versionen, Neuigkeiten und ruhende Umläufe (6. 12. 2026)
+
+**Spielversion** ✅ nach Datum: `JJJJ.MM.N` (N-te Auslieferung im Monat, z. B. 2026.12.1). Wir liefern
+laufend aus, große Versionssprünge passen nicht. Quelle ist `internal/release/notes.go`, neueste zuerst;
+ein Test prüft Format, Datum, Reihenfolge und Eindeutigkeit.
+
+**Neuigkeiten (Release Notes)** ✅ Jede Auslieferung mit Änderungen, die Spieler bemerken, bekommt einen
+Eintrag – in Spielersprache, mit Punkten der Art *neu*, *geändert*, *behoben*. Rein technische Änderungen
+brauchen keinen. Öffentlich auf `/neuigkeiten.html` (aus `GET /api/releases`).
+
+**Zuletzt gesehene Version** ✅ `game.player.seen_release`. `GET /api/me` liefert die Einträge seitdem; beim
+Besuch zeigt das Spiel sie einmal im Seitenfenster, „Verstanden“ setzt die Version (`POST
+/api/releases/seen`). Neue Spieler beginnen mit der aktuellen Version (keine Historie zum Start).
+
+**Ruhende Umläufe** ✅ Das Spiel deaktiviert Umläufe, ohne dass es den Spieler etwas kostet
+(`game.schedule.suspended`, getrennt vom Anhalten durch den Spieler):
+
+- *Inaktiv:* kein Besuch seit 14 Tagen (`game.player.last_seen_at`, nachgeführt mit `/api/me`, höchstens
+  stündlich). Sonst blockieren verlassene Umläufe mit ihren Takttrassen Strecken für alle anderen.
+- *Netz:* ein Zuglauf des Umlaufs lässt sich im aktuellen Netz nicht fahren (`route.status = review`,
+  meist nach einem OSM-Import). Der Spieler bekommt eine Nachricht.
+- Wirkung: keine neuen Abfahrten (fahrende Züge beenden ihren Zuglauf), reservierte Takttrassen werden
+  freigegeben und erstattet, die Zugläufe zählen nicht für die Nachfrage (nur solche, die ausschließlich in
+  ruhenden Umläufen fahren). Laufende Fixkosten gibt es nicht – Kosten fallen nur je Fahrt an.
+- Wecken: „Wieder aktivieren“ im Reiter Takt bzw. „Alle prüfen und aktivieren“ beim Besuch. Vorher prüft
+  der Server, ob alle Zugläufe zum Netz passen und der Umlauf sich planen lässt. Inzwischen von anderen
+  belegte Trassen sind gewollt: Dann verschiebt der Spieler den Takt oder plant um.
+- Prüfung alle 30 s in der Wirtschaftsschleife (`cmd/server/suspend.go`).
+
+**Idee: Welt auf Zeit (Saisons)** – noch nicht akut, solange wenige spielen. Statt eines Ewigkeitsspiels
+die Welt in größeren Abständen (z. B. vierteljährlich oder halbjährlich) zurücksetzen.
+
+- Dafür: gleiche Chancen für neue Spieler, Balancing-Änderungen ohne Altlasten, verlassene Strecken lösen
+  sich von selbst.
+- Dagegen: Das Spiel lebt von Planungsarbeit (Zugläufe, Taktplaner, Bildfahrplan). Ein Reset wirft genau
+  die weg und schreckt die ab, die am meisten investieren.
+- Mittelwege: (a) *Saisons mit Vorlagen* – Geld, Züge, Basen und Trassen werden zurückgesetzt, Zugläufe,
+  Umläufe und Fahrpläne bleiben als Vorlagen und lassen sich mit neuem Geld wieder aufbauen; Rangliste und
+  Erfolge je Saison. (b) *Parallele Welten* – je Zeitraum eine neue Welt, die alte läuft weiter oder wird
+  eingefroren; mehr Betriebsaufwand, verteilt die Spieler.
+- Erst entscheiden, wenn klar ist, ob ruhende Umläufe das Problem der blockierten Strecken schon lösen.
+
 ## 12. Fahrplan der Entwicklung
 
 | Phase | Inhalt | Status |

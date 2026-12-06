@@ -75,10 +75,14 @@ type Schedule struct {
 	// Parts: Flügelzug – je Zeile (Zuglauf) die Zugteile, die ihn fahren (nil = gewöhnlicher Umlauf)
 	Parts [][]int `json:"parts,omitempty"`
 	// SymMinute: eigene Symmetrieminute (nil = die des Netzes, siehe PlayerSymMinute)
-	SymMinute *int               `json:"sym_minute,omitempty"`
-	LastSlot  *int64             `json:"-"`
-	Vehicles  []ScheduleVehicle  `json:"vehicles"`
-	Log       []ScheduleLogEntry `json:"log"`
+	SymMinute *int   `json:"sym_minute,omitempty"`
+	LastSlot  *int64 `json:"-"`
+	// Suspended: vom Spiel deaktiviert (ruhender Umlauf, siehe SuspendSchedule) – SuspendInactive oder
+	// SuspendNetwork, leer = nicht; SuspendedNote: Grund für den Spieler.
+	Suspended     string             `json:"suspended,omitempty"`
+	SuspendedNote string             `json:"suspended_note,omitempty"`
+	Vehicles      []ScheduleVehicle  `json:"vehicles"`
+	Log           []ScheduleLogEntry `json:"log"`
 }
 
 type ScheduleVehicle struct {
@@ -115,7 +119,8 @@ func InsertSchedule(ctx context.Context, db Querier, s *Schedule) error {
 // den letzten Protokolleinträgen.
 func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, holds, parts, sym_minute
+		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, holds, parts, sym_minute,
+		       coalesce(suspended, ''), coalesce(suspended_note, '')
 		FROM game.schedule WHERE ($1 = 0 AND active) OR player_id = $1 ORDER BY id`, playerID)
 	if err != nil {
 		return nil, err
@@ -125,7 +130,7 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	for rows.Next() {
 		s := &Schedule{Vehicles: []ScheduleVehicle{}, Log: []ScheduleLogEntry{}}
 		var routes, holds, parts []byte
-		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts, &s.SymMinute); err != nil {
+		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts, &s.SymMinute, &s.Suspended, &s.SuspendedNote); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -193,10 +198,92 @@ func SetScheduleSlot(ctx context.Context, db Querier, id int, slot int64) error 
 	return err
 }
 
+// SetScheduleActive: Spieler hält an oder setzt fort. Fortsetzen weckt auch einen ruhenden Umlauf.
 func SetScheduleActive(ctx context.Context, db Querier, id, playerID int, active bool, slot *int64) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE game.schedule SET active = $3, last_slot = coalesce($4, last_slot) WHERE id = $1 AND player_id = $2`,
+	tag, err := db.Exec(ctx, `
+		UPDATE game.schedule SET active = $3, last_slot = coalesce($4, last_slot),
+		       suspended = CASE WHEN $3 THEN NULL ELSE suspended END,
+		       suspended_at = CASE WHEN $3 THEN NULL ELSE suspended_at END,
+		       suspended_note = CASE WHEN $3 THEN NULL ELSE suspended_note END
+		WHERE id = $1 AND player_id = $2`,
 		id, playerID, active, slot)
 	return tag.RowsAffected() > 0, err
+}
+
+// Gründe für ruhende Umläufe (game.schedule.suspended).
+const (
+	SuspendInactive = "inactive" // Spieler länger nicht im Spiel
+	SuspendNetwork  = "network"  // ein Zuglauf lässt sich im aktuellen Netz nicht fahren
+)
+
+// InactiveDays: So lange ohne Besuch, dann ruhen die Umläufe eines Spielers.
+const InactiveDays = 14
+
+// SuspendCandidate: aktiver Umlauf, der ruhen soll.
+type SuspendCandidate struct {
+	ScheduleID int
+	PlayerID   int
+	Name       string
+	Reason     string
+	Note       string
+}
+
+// SuspendCandidates: aktive Umläufe von Spielern, die länger als InactiveDays nicht da waren, und
+// aktive Umläufe mit einem Zuglauf, der im aktuellen Netz nicht passt (route.status <> 'ok').
+func SuspendCandidates(ctx context.Context, db Querier) ([]SuspendCandidate, error) {
+	rows, err := db.Query(ctx, `
+		SELECT s.id, s.player_id, s.name, 'inactive', ''
+		FROM game.schedule s JOIN game.player p ON p.id = s.player_id
+		WHERE s.active AND p.last_seen_at < now() - make_interval(days => $1)
+		UNION ALL
+		SELECT DISTINCT ON (s.id) s.id, s.player_id, s.name, 'network',
+		       'Zuglauf „' || r.name || '“: ' || coalesce(r.problem, 'passt nicht mehr zum Netz')
+		FROM game.schedule s JOIN game.route r ON s.routes @> to_jsonb(r.id)
+		JOIN game.player p ON p.id = s.player_id
+		WHERE s.active AND r.status <> 'ok' AND p.last_seen_at >= now() - make_interval(days => $1)
+		ORDER BY 1`, InactiveDays)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SuspendCandidate
+	for rows.Next() {
+		var c SuspendCandidate
+		if err := rows.Scan(&c.ScheduleID, &c.PlayerID, &c.Name, &c.Reason, &c.Note); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// SuspendSchedule: Umlauf ruht (nur, wenn er noch aktiv ist). Liefert true, wenn er jetzt ruht.
+func SuspendSchedule(ctx context.Context, db Querier, id int, reason, note string) (bool, error) {
+	tag, err := db.Exec(ctx, `
+		UPDATE game.schedule SET active = false, suspended = $2, suspended_at = now(), suspended_note = nullif($3, '')
+		WHERE id = $1 AND active`, id, reason, note)
+	return tag.RowsAffected() > 0, err
+}
+
+// SuspendedRoutes: Zugläufe, die nur in ruhenden Umläufen fahren (zählen nicht für die Nachfrage).
+func SuspendedRoutes(ctx context.Context, db Querier) (map[int]bool, error) {
+	rows, err := db.Query(ctx, `
+		SELECT r.id FROM game.route r
+		WHERE EXISTS (SELECT 1 FROM game.schedule s WHERE s.routes @> to_jsonb(r.id) AND s.suspended IS NOT NULL)
+		  AND NOT EXISTS (SELECT 1 FROM game.schedule s WHERE s.routes @> to_jsonb(r.id) AND s.suspended IS NULL)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 func SetNextIndex(ctx context.Context, db Querier, scheduleID, vehicleID, next int) error {
