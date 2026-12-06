@@ -6,5 +6,5 @@
   <rect x="98" y="9" width="87" height="4" fill="#f1e6c8"/>
   <rect x="93" y="4" width="3" height="14" fill="#1f2937"/>
   <rect x="184" y="4" width="4" height="14" rx="1.5" fill="#0f172a"/>
-  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M85 5 L95 11 L85 17"/><line x1="85" y1="4" x2="85" y2="18"/></g>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><rect x="135" y="6" width="12" height="10"/><line x1="141" y1="4" x2="141" y2="18"/></g>
 </svg>
