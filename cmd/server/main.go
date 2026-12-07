@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	_ "net/http/pprof" // Profiler (nur DEV_MODE, Port 6060 im Docker-Netz)
 	"os"
@@ -152,6 +153,8 @@ func main() {
 
 	// Der Netz-Inspektor ist Teil des Vite-Builds (web/play/inspector/); alte Adresse weiterleiten.
 	mux.Handle("GET /inspector/", http.RedirectHandler("/play/inspector/", http.StatusMovedPermanently))
+	// Das Alpine-Image hat keine /etc/mime.types; ohne diese Zeile käme das PWA-Manifest als text/plain.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	mux.Handle("GET /", http.FileServer(http.Dir("web")))
 
 	addr := os.Getenv("LISTEN_ADDR")

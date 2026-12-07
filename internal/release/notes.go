@@ -9,6 +9,7 @@ var Notes = []Note{
 		Items: []Item{
 			{New, "U-Bahn: In Berlin, Hamburg, München und Nürnberg fährt die U-Bahn als eigene Verkehrsart. Mit der Freischaltung „U-Bahn“ gründest du Basen an U-Bahnhöfen und kaufst C2 (München), G1 (Nürnberg), J und JK (Berlin), DT5 (Hamburg) oder den MF 19 aus Paris. Jeder Zug fährt, wo Stromschiene und Profil passen – siehe Hilfe."},
 			{New, "S-Bahnen mit Stromschiene: BR 481 und 483 für Berlin, BR 474 und 490 für Hamburg (Freischaltung „Elektrozüge“)."},
+			{New, "RailTakt als App: Auf dem Handy über „Zum Startbildschirm hinzufügen“, am Rechner in Chrome oder Edge über das Installieren-Symbol in der Adressleiste. Das Spiel startet dann mit eigenem Symbol in einem eigenen Fenster, ohne Adressleiste. Auf dem iPhone meldest du dich in der App einmal neu an."},
 			{New, "Mehr Sicherheit: Unser Server wehrt Angriffe jetzt mit CrowdSec ab. Was dabei verarbeitet wird, steht in der Datenschutzerklärung."},
 			{Changed, "Die Größenklassen der Bahnhöfe außerhalb Thüringens sind neu berechnet. Große Knoten wie München Hbf oder Leipzig Hbf, die in mehrere Teilstationen zerfallen, zählen jetzt gemeinsam, und kein Bahnhof liegt mehr als eine Klasse unter seiner DB-Preisklasse."},
 			{Changed, "Eine Basis verkauft nur noch Züge, die von dort losfahren können. Die anderen stehen ausgegraut mit dem Grund im Katalog – etwa der C2 an einem Hamburger U-Bahnhof oder ein Elektrotriebzug an einem Bahnhof ohne Fahrdraht. Vorhandene Züge bleiben, wie sie sind."},
