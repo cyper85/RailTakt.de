@@ -89,6 +89,7 @@ var (
 	railways   = []string{"rail", "light_rail"}
 	tramways   = []string{"tram", "light_rail"}
 	narrowways = []string{"narrow_gauge"}
+	subwayways = []string{"subway"}
 	// Stadtbahn (Tram-Train): auch auf Eisenbahn- und Schmalspurgleisen – dort nach deren Regeln
 	// (Blockabstand, Trassenpreis); die Spurklasse muss passen (Basis).
 	tramtrainways = []string{"tram", "light_rail", "rail", "narrow_gauge"}

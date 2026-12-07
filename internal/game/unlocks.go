@@ -29,17 +29,20 @@ const (
 	UnlockFluegel       = "fluegel"
 	UnlockSymmetry      = "symmetry"
 	UnlockPlannerPlus   = "planner_plus"
+	UnlockSubway        = "subway"
 )
 
 var Unlocks = []Unlock{
 	{ID: UnlockSchedule, Name: "Takt", Passengers: 1000,
-		Description: "Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 Stunden, Straßenbahn alle 10–480 Minuten (Spielzeit)."},
+		Description: "Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 Stunden, Straßenbahn alle 10–480 Minuten, U-Bahn alle 5–480 Minuten (Spielzeit)."},
 	{ID: UnlockElectric, Name: "Elektrozüge", Price: 30000 * 100,
-		Description: "E-Loks für den Regionalverkehr, Elektro- und Akkutriebzüge (FLIRT, Talent, Mireo) und moderne Niederflur-Straßenbahnen."},
+		Description: "E-Loks für den Regionalverkehr, Elektro- und Akkutriebzüge (FLIRT, Talent, Mireo), S-Bahnen mit Stromschiene (Berlin, Hamburg) und moderne Niederflur-Straßenbahnen."},
 	{ID: UnlockExpress, Name: "Schnellzüge", Price: 80000 * 100, Requires: []string{UnlockElectric},
 		Description: "Schnellzüge (ICE 4, TGV M, Frecciarossa, Eurostar, Smile, Talgo, Railjet), Fernverkehrsloks und Reisezugwagen über 160 km/h."},
 	{ID: UnlockTramTrain, Name: "Stadtbahn (Tram-Train)", Price: 50000 * 100, Requires: []string{UnlockElectric},
 		Description: "Straßenbahnen, die auch auf Eisenbahn- und Schmalspurstrecken fahren (Combino Duo wie in Nordhausen, Citylink wie in Chemnitz, Zweisystemwagen wie in Karlsruhe) und Akku-Straßenbahnen für Abschnitte ohne Fahrdraht."},
+	{ID: UnlockSubway, Name: "U-Bahn", Price: 60000 * 100, Requires: []string{UnlockElectric},
+		Description: "Basen an U-Bahnhöfen und U-Bahn-Züge aus München (C2), Nürnberg (G1), Berlin (J und JK), Hamburg (DT5) und Paris (MF 19). Jeder Zug fährt, wo Stromschiene und Profil passen."},
 	{ID: UnlockHistoric, Name: "Historische Züge", Price: 40000 * 100,
 		Description: "Dampfloks für Sonderzüge – auch auf der Schmalspur."},
 	{ID: UnlockFreight, Name: "Güterverkehr", Price: 60000 * 100,

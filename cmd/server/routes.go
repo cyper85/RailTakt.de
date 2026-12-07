@@ -53,12 +53,9 @@ func graphJSON(ctx context.Context, pool *pgxpool.Pool) ([]byte, error) {
 			  'version', (SELECT value::text FROM net.import_meta WHERE key = 'imported_at'),
 			  'nodes', (SELECT json_agg(json_build_array(id, kind, can_reverse, round(ST_X(geom)::numeric, 6), round(ST_Y(geom)::numeric, 6))) FROM net.node),
 			  -- Gleisstücke ohne Geometrie (die holt das Frontend bei Bedarf: POST /api/paths/geom)
-			  -- Fahrdraht: '' unbekannt, 'n' keiner, sonst Stromsysteme 'dc'/'ac' (wie network.PowerSystems)
+			  -- Fahrdraht: siehe powerSQL
 			  'paths', (SELECT json_agg(json_build_array(id, from_node, to_node, round(length_m::numeric, 1), `+network.RailwaySQL+`, coalesce(service, ''), coalesce(name, ''),
-			      CASE WHEN coalesce(electrified, '') = '' THEN ''
-			           WHEN electrified IN ('no', 'proposed', 'abandoned') THEN 'n'
-			           ELSE coalesce((SELECT string_agg(DISTINCT CASE WHEN v::int >= 5000 THEN 'ac' ELSE 'dc' END, ';')
-			                          FROM unnest(string_to_array(voltage, ';')) v WHERE v ~ '^\s*[0-9]+\s*$' AND v::int > 0), '') END,
+			      `+powerSQL+`,
 			      construction)) FROM net.path),
 			  -- ohne Knoten: den kennt das Frontend über die Pfadenden
 			  'transitions', (SELECT json_agg(json_build_array(path_a, end_a, path_b, end_b)) FROM net.transition),

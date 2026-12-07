@@ -51,8 +51,9 @@ func Compute(stations []Station, buildingsPath, contextPath string, proj geo.Pro
 		results[s.ID] = &Result{}
 	}
 	indexes := map[string]*stationIndex{
-		ModeRail: newStationIndex(proj, stations, ModeRail, 500),
-		ModeTram: newStationIndex(proj, stations, ModeTram, 250),
+		ModeRail:   newStationIndex(proj, stations, ModeRail, 500),
+		ModeTram:   newStationIndex(proj, stations, ModeTram, 250),
+		ModeSubway: newStationIndex(proj, stations, ModeSubway, 300),
 	}
 	for i, b := range buildings {
 		residents := 0.0

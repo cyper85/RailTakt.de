@@ -82,10 +82,11 @@ type binNet struct {
 	Stops   []binStop
 }
 
-// powerSQL: Fahrdraht wie im JSON-Graphen: ” unbekannt, 'n' keiner, sonst Stromsysteme 'dc'/'ac' (network.PowerSystems).
+// powerSQL: Fahrdraht wie im JSON-Graphen: ” unbekannt, 'n' keiner, sonst Stromsysteme 'dc'/'ac' und
+// 'rail' für Stromschienen (vereinfacht network.PowerSystems – Lage und Spannung prüft der Server).
 const powerSQL = `CASE WHEN coalesce(electrified, '') = '' THEN ''
 	WHEN electrified IN ('no', 'proposed', 'abandoned') THEN 'n'
-	ELSE coalesce((SELECT string_agg(DISTINCT CASE WHEN v::int >= 5000 THEN 'ac' ELSE 'dc' END, ';')
+	ELSE coalesce((SELECT string_agg(DISTINCT CASE WHEN v::int >= 5000 THEN 'ac' WHEN electrified LIKE '%rail%' THEN 'rail' ELSE 'dc' END, ';')
 	               FROM unnest(string_to_array(voltage, ';')) v WHERE v ~ '^\s*[0-9]+\s*$' AND v::int > 0), '') END`
 
 func loadBinNet(ctx context.Context, pool *pgxpool.Pool) (*binNet, error) {

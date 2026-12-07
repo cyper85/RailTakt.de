@@ -31,7 +31,7 @@ export interface PathInfo {
   railway: string;
   service: string | null;
   name: string | null;
-  power: string; // Fahrdraht: '' unbekannt, 'n' keiner, sonst Stromsysteme 'dc', 'ac' (mehrere mit ;); '?' = Netzstand ohne Angabe
+  power: string; // Fahrdraht: '' unbekannt, 'n' keiner, sonst Stromsysteme 'dc', 'ac', 'rail' (Stromschiene; mehrere mit ;); '?' = Netzstand ohne Angabe
   construction?: boolean; // Baustellengleis: befahrbar mit Langsamfahrstelle
 }
 

@@ -29,6 +29,8 @@ type radii struct {
 var radiiByMode = map[string]radii{
 	"rail": {attachStop: 500, attachPlatform: 400, platformTrack: 8, stationTrack: 150, dedupe: 15, mergeNearby: 200, sameName: 300},
 	"tram": {attachStop: 100, attachPlatform: 80, platformTrack: 6, stationTrack: 30, dedupe: 8, mergeNearby: 40, sameName: 300},
+	// U-Bahnhöfe: kurze Bahnsteige, oft mehrere Linien übereinander (Berlin Alexanderplatz)
+	"subway": {attachStop: 200, attachPlatform: 150, platformTrack: 8, stationTrack: 60, dedupe: 15, mergeNearby: 80, sameName: 250},
 }
 
 // element ist ein OSM-Objekt (Node oder Way) mit seiner Geometrie.
@@ -66,7 +68,7 @@ func isStationTags(t map[string]string) bool {
 	}
 	// public_transport=station gibt es auch für Fähren, Seilbahnen und Busbahnhöfe.
 	return t["public_transport"] == "station" &&
-		(t["train"] == "yes" || t["tram"] == "yes" || t["light_rail"] == "yes")
+		(t["train"] == "yes" || t["tram"] == "yes" || t["light_rail"] == "yes" || t["subway"] == "yes")
 }
 
 func isStopPositionTags(t map[string]string) bool {
@@ -81,7 +83,7 @@ func isStopPositionTags(t map[string]string) bool {
 }
 
 func isPlatformTags(t map[string]string) bool {
-	railYes := t["train"] == "yes" || t["tram"] == "yes" || t["light_rail"] == "yes"
+	railYes := t["train"] == "yes" || t["tram"] == "yes" || t["light_rail"] == "yes" || t["subway"] == "yes"
 	if t["railway"] == "platform" {
 		// Manche Bussteige tragen fälschlich railway=platform (z. B. Zella-Mehlis,
 		// node/2379860628 mit bus=yes, train=no). Ausdrücklich reine Bussteige ignorieren.
@@ -97,6 +99,9 @@ func modeFromTags(t map[string]string) string {
 	}
 	if t["station"] == "light_rail" && t["tram"] == "yes" {
 		return "tram"
+	}
+	if t["station"] == "subway" || (t["subway"] == "yes" && t["train"] != "yes") {
+		return "subway" // Stadtbahn-Tunnel mit Fahrdraht: siehe finishGroup
 	}
 	return ""
 }
@@ -241,8 +246,8 @@ func (b *builder) resolveStations() {
 		}
 		pl := platformEls[key]
 		mode := "rail"
-		if modeFromTags(pl.tags) == "tram" {
-			mode = "tram"
+		if m := modeFromTags(pl.tags); m != "" {
+			mode = m
 		}
 		if g := nearestGroup(groups, pl.center, pl.tags["name"], mode, radiiByMode[mode].attachPlatform); g != nil {
 			g.platforms = append(g.platforms, pl)
@@ -282,7 +287,8 @@ func (b *builder) finishGroup(g *stationGroup) {
 	} else {
 		g.center = g.platforms[0].center
 	}
-	if g.mode == "" && len(g.stops) > 0 {
+	if len(g.stops) > 0 && (g.mode == "" || g.mode == "subway" && !b.onSubway[g.stops[0]]) {
+		// U-Bahnhof an einem Stadtbahngleis (Fahrdraht, light_rail): Verkehrsart des Gleises
 		g.mode = b.trackModeAt(g.stops[0])
 	}
 	if g.mode == "" {
@@ -294,6 +300,9 @@ func (b *builder) finishGroup(g *stationGroup) {
 func (b *builder) trackModeAt(nodeID int64) string {
 	if b.onTram[nodeID] {
 		return "tram"
+	}
+	if b.onSubway[nodeID] {
+		return "subway"
 	}
 	return "rail"
 }
@@ -362,7 +371,7 @@ func (b *builder) nearestTrackType(index *segIndex, p geo.Point, radius float64)
 	best, bestDist := "", radius
 	for _, h := range index.nearestPerWay(x, y, radius) {
 		if h.way.Tags["service"] == "" && h.dist <= bestDist {
-			best, bestDist = h.way.Tags["railway"], h.dist
+			best, bestDist = wayRailway(h.way.Tags), h.dist
 		}
 	}
 	return best
@@ -396,11 +405,13 @@ func normalizeName(s string) string {
 
 // modeAllows: darf an einem Gleis dieser Art eine Halteposition für den Modus entstehen?
 func modeAllows(mode string, w *osmdata.Way) bool {
-	switch w.Tags["railway"] {
+	switch wayRailway(w.Tags) {
 	case "tram":
 		return mode == "tram"
+	case "subway":
+		return mode == "subway"
 	case "light_rail":
-		return true
+		return mode != "subway"
 	default:
 		return mode == "rail"
 	}

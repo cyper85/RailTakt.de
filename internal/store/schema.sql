@@ -29,7 +29,9 @@ CREATE TABLE net.path (
     node_ids    bigint[] NOT NULL,           -- alle Nodes entlang des Pfades (für stabile Verankerung von Zugläufen)
     geom        geometry(LineString, 4326) NOT NULL,
     speeds      jsonb,                       -- Höchstgeschwindigkeit je Abschnitt und Richtung (network.SpeedSeg)
-    construction boolean NOT NULL DEFAULT false  -- Baustellengleis (befahrbar, Langsamfahrstelle)
+    construction boolean NOT NULL DEFAULT false, -- Baustellengleis (befahrbar, Langsamfahrstelle)
+    rail_contact text,                       -- Stromschiene: top, side, bottom (OSM electrified:rail)
+    profile      text                        -- U-Bahn-Lichtraumprofil (network.ProfileWidth)
 );
 
 -- Erlaubte Übergänge an einem Knoten (in beide Richtungen befahrbar).

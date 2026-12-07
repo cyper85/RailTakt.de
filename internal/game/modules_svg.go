@@ -39,6 +39,16 @@ var familyStyles = map[string]svgStyle{
 	"smile":        {Body: "#f3f4f6", Stripe: "#dc2626", Stroke: "#9ca3af", Rail: true},
 	"tgvm":         {Body: "#e5e7eb", Stripe: "#7c2d12", Stroke: "#6b7280", Rail: true},
 	"talgo230":     {Body: "#f8fafc", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"br481":        {Body: "#b91c1c", Stripe: "#d97706", Stroke: "#7f1d1d", Rail: true},
+	"br483":        {Body: "#b91c1c", Stripe: "#facc15", Stroke: "#7f1d1d", Rail: true},
+	"br474":        {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"br490":        {Body: "#f3f4f6", Stripe: "#e11d48", Stroke: "#9ca3af", Rail: true},
+	"c2":           {Body: "#e5e7eb", Stripe: "#0065ae", Stroke: "#6b7280", Rail: true},
+	"g1":           {Body: "#f1f5f9", Stripe: "#e2001a", Stroke: "#6b7280", Rail: true},
+	"bvg_j":        {Body: "#facc15", Stripe: "#1f2937", Stroke: "#a16207", Rail: true},
+	"bvg_jk":       {Body: "#facc15", Stripe: "#1f2937", Stroke: "#a16207", Rail: true},
+	"dt5":          {Body: "#e5e7eb", Stripe: "#c8102e", Stroke: "#6b7280", Rail: true},
+	"mf19":         {Body: "#f8fafc", Stripe: "#00a88f", Stroke: "#6b7280", Rail: true},
 }
 
 // ModuleSVGs liefert Dateiname → Inhalt für alle Teile mit eigener Grafik.

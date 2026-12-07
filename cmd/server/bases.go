@@ -70,6 +70,18 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 				}
 			}
 			price := game.BasePrice(class, base.Mode)
+			if base.Mode == game.ModeSubway {
+				if len(existing) == 0 {
+					return userErr("Die erste Basis muss an einem Bahnhof oder einer Straßenbahnhaltestelle liegen – U-Bahn-Basen kommen später dazu")
+				}
+				prog, err := store.LoadProgress(r.Context(), tx, p.ID)
+				if err != nil {
+					return err
+				}
+				if !prog.Has(game.UnlockSubway) {
+					return userErr("Für eine Basis an einem U-Bahnhof brauchst du die Freischaltung „U-Bahn“")
+				}
+			}
 			if len(existing) == 0 {
 				if class < game.StartBaseClass {
 					return userErr("Die erste Basis muss an einem kleinen Bahnhof oder einer kleinen Haltestelle liegen "+

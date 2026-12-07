@@ -22,7 +22,7 @@ type Train struct {
 }
 
 // Höchstlänge je Verkehrsart (m) – längere Züge passen in kaum einen Bahnhof.
-var maxTrainLength = map[string]float64{ModeRail: 740, ModeTram: 75, ModeNarrowGauge: 200}
+var maxTrainLength = map[string]float64{ModeRail: 740, ModeTram: 75, ModeNarrowGauge: 200, ModeSubway: 125}
 
 const (
 	adhesion      = 0.25  // Haftreibungsbeiwert Rad/Schiene für die Anfahrzugkraft
@@ -147,6 +147,8 @@ func (t Train) Dwell() float64 {
 	switch {
 	case t.Mode() == ModeTram:
 		return 20
+	case t.Mode() == ModeSubway:
+		return 25
 	case len(vehicleSpans(t.Units)) == 1:
 		return 30
 	default:
@@ -219,11 +221,22 @@ func (t Train) CanDraw(p *network.Path) bool {
 		return true
 	}
 	for _, s := range t.PowerSystems() {
-		if slices.Contains(have, s) {
-			return true
+		for _, h := range have {
+			if network.PowerMatch(s, h) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// WidthM: Breite des Zuges – der breiteste Wagen zählt (Lichtraumprofil der U-Bahn).
+func (t Train) WidthM() float64 {
+	w := 0.0
+	for _, u := range t.Units {
+		w = math.Max(w, u.WidthM)
+	}
+	return w
 }
 
 func (t Train) Seats() int {
@@ -279,9 +292,9 @@ func (t Train) powerError(p *network.Path, run float64) error {
 	}
 	if have := p.PowerSystems(); len(have) > 0 {
 		if t.OffWireKm() > 0 {
-			return fmt.Errorf("%.1f km am Stück mit fremdem Stromsystem (%s, %s) – der Akku reicht nur %.0f km", run/1000, network.PowerNames[have[0]], where, t.OffWireKm())
+			return fmt.Errorf("%.1f km am Stück mit fremdem Stromsystem (%s, %s) – der Akku reicht nur %.0f km", run/1000, network.PowerName(have[0]), where, t.OffWireKm())
 		}
-		return fmt.Errorf("Fahrdraht mit anderem Stromsystem (%s) auf %s – nur mit Zweisystem-, Zweikraft- oder Dieselfahrzeugen", network.PowerNames[have[0]], where)
+		return fmt.Errorf("anderes Stromsystem (%s) auf %s – nur mit Zweisystem-, Zweikraft- oder Dieselfahrzeugen", network.PowerName(have[0]), where)
 	}
 	if t.OffWireKm() > 0 {
 		return fmt.Errorf("%.1f km am Stück ohne Fahrdraht (bis %s) – der Akku reicht nur %.0f km", run/1000, where, t.OffWireKm())
@@ -312,6 +325,10 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 		}
 		if !network.GaugesCompatible(p.Gauge, t.Gauge) {
 			return nil, fmt.Errorf("Spurweite passt nicht (Gleis %s mm, Zug %s mm)", p.Gauge, t.Gauge)
+		}
+		if !p.FitsProfile(t.WidthM()) {
+			return nil, fmt.Errorf("Zug ist zu breit für das %s (%.2f m, erlaubt %.2f m)",
+				network.ProfileNames[p.Profile], t.WidthM(), network.ProfileWidth[p.Profile])
 		}
 		if t.CanDraw(p) {
 			run = 0

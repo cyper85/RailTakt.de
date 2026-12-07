@@ -24,9 +24,9 @@ const (
 	minSlotPrice   Cents = 2000 * 100
 )
 
-// Basispreis nach Größenklasse 1 … 7 (Eisenbahn). Straßenbahn und Schmalspur sind günstiger.
+// Basispreis nach Größenklasse 1 … 7 (Eisenbahn). Straßenbahn, U-Bahn und Schmalspur sind günstiger.
 var basePrices = [8]float64{0, 400000, 200000, 100000, 50000, 25000, 10000, 5000}
-var baseModeFactor = map[string]float64{ModeRail: 1, ModeTram: 0.5, ModeNarrowGauge: 0.6}
+var baseModeFactor = map[string]float64{ModeRail: 1, ModeTram: 0.5, ModeNarrowGauge: 0.6, ModeSubway: 0.7}
 
 // BasePrice: Preis einer Basis an einer Station dieser Klasse.
 func BasePrice(class int, mode string) Cents {
@@ -97,7 +97,7 @@ type Fee struct {
 // Satz je Zugkilometer (Euro) nach Streckenart.
 func trackRate(p *network.Path) float64 {
 	switch {
-	case p.Railway == "tram":
+	case p.Railway == "tram" || p.Railway == "subway": // U-Bahn wie Straßenbahn
 		return 0.6
 	case p.Railway == "narrow_gauge":
 		return 0.8
@@ -110,7 +110,7 @@ func trackRate(p *network.Path) float64 {
 	}
 }
 
-// Stationsentgelt je Halt nach Größenklasse (Euro, Eisenbahn); Straßenbahnhalte ein Fünftel.
+// Stationsentgelt je Halt nach Größenklasse (Euro, Eisenbahn); Straßenbahn- und U-Bahn-Halte ein Fünftel.
 var stationFees = [8]float64{0, 40, 25, 15, 8, 4, 1.5, 0.5}
 
 // TrainFactor: schwere Züge nutzen das Netz stärker ab. Ein leichter Schienenbus kostet
@@ -135,7 +135,7 @@ func TrackFee(g *network.Graph, r network.Route, t Train) Fee {
 			class = max(1, min(7, st.Class))
 		}
 		f := stationFees[class]
-		if t.Mode() == ModeTram && (st == nil || st.Mode != ModeRail) {
+		if (t.Mode() == ModeTram || t.Mode() == ModeSubway) && (st == nil || st.Mode != ModeRail) {
 			f /= 5 // Stadtbahn an einem Eisenbahnhalt zahlt den vollen Satz
 		}
 		stations += f
@@ -155,6 +155,7 @@ func GameTime(t time.Time) float64 { return t.Sub(Epoch).Seconds() * GameSpeed }
 
 // StarterPreset: Mit der ersten Basis bekommt der Spieler einen Einsteigerzug ihrer Verkehrsart
 // (Schmalspur: das „Fischstäbchen“ fährt nur auf Meterspur, an 750-mm-Bahnen gibt es einen Dampfzug).
+// U-Bahn: keiner – sie braucht eine Freischaltung und kann nicht die erste Basis sein.
 func StarterPreset(mode, gauge string) (Preset, bool) {
 	id := map[string]string{ModeRail: "ferkeltaxi", ModeTram: "t57", ModeNarrowGauge: "schmalspur_vt"}[mode]
 	if mode == ModeNarrowGauge && network.GaugeClass(gauge) == network.GaugeNarrow {

@@ -52,7 +52,7 @@ var (
 	// Takt: Abfahrten je Relation → Faktor, siehe taktCurve in takt.go
 	ServiceMin    = 0.1     // Versorgung ohne Bedienung: 10 % des Möglichen
 	ServiceMemory = 86400.0 // s Spielzeit: so lange wirken Abfahrten auf die Versorgung nach
-	maxDistKm     = map[string]float64{"rail": 120, "tram": 25}
+	maxDistKm     = map[string]float64{"rail": 120, "tram": 25, "subway": 30}
 )
 
 // Fahrtzwecke mit Quelle, Ziel und Tagesgang.
@@ -90,10 +90,14 @@ func attraction(p int, s *Station) float64 {
 }
 
 // distanceFactor: Sehr kurze Wege fährt kaum jemand mit der Bahn (da geht man zu Fuß oder nimmt
-// das Rad), lange Wege werden langsam seltener. Die Straßenbahn hat kürzere Wege.
+// das Rad), lange Wege werden langsam seltener. Die Straßenbahn hat kürzere Wege, die U-Bahn
+// liegt dazwischen.
 func distanceFactor(mode string, km float64) float64 {
-	if mode == "tram" {
+	switch mode {
+	case "tram":
 		return (1 - math.Exp(-km/0.8)) * math.Exp(-km/8)
+	case "subway":
+		return (1 - math.Exp(-km/1.2)) * math.Exp(-km/12)
 	}
 	return (1 - math.Exp(-km/3)) * math.Exp(-km/20)
 }

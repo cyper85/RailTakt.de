@@ -24,11 +24,13 @@ type Path struct {
 	From, To    int64
 	Length      float64
 	Service     string
-	Railway     string     // rail, light_rail, tram, narrow_gauge
+	Railway     string     // rail, light_rail, tram, narrow_gauge, subway
 	Gauge       string     // z. B. "1435", "1000" oder "1435;1000"
 	Maxspeed    float64    // km/h aus OSM, 0 = unbekannt
 	Speeds      []SpeedSeg // Höchstgeschwindigkeit je Abschnitt und Richtung (siehe LimitAt)
 	Electrified string     // OSM electrified: contact_line, rail, no, … (leer = unbekannt)
+	RailContact string     // Stromschiene von oben (top), seitlich (side) oder unten (bottom); leer = unbekannt
+	Profile     string     // U-Bahn-Lichtraumprofil (siehe profile.go); leer = unbekannt
 	Voltage     string     // OSM voltage in Volt, ggf. mehrere ("15000;750"; leer = unbekannt)
 	Usage       string     // OSM usage: main, branch, industrial, tourism, … (leer = unbekannt)
 	Name        string     // Streckenname aus OSM (für Meldungen)
@@ -157,16 +159,22 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 
 	var paths []*Path
 	// Geschwindigkeitsabschnitte gibt es erst seit Nov. 2026 (ältere Importe: nur maxspeed)
-	speedsCol := "'[]'::jsonb"
-	var hasSpeeds bool
-	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
-		WHERE table_schema = 'net' AND table_name = 'path' AND column_name = 'speeds')`).Scan(&hasSpeeds); err == nil && hasSpeeds {
-		speedsCol = "coalesce(speeds, '[]'::jsonb)"
+	// Spalten, die ältere Importe noch nicht haben
+	optional := func(col, expr, fallback string) string {
+		var has bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'net' AND table_name = 'path' AND column_name = $1)`, col).Scan(&has); err == nil && has {
+			return expr
+		}
+		return fallback
 	}
+	speedsCol := optional("speeds", "coalesce(speeds, '[]'::jsonb)", "'[]'::jsonb")
+	contactCol := optional("rail_contact", "coalesce(rail_contact, '')", "''")
+	profileCol := optional("profile", "coalesce(profile, '')", "''")
 	rows, err = pool.Query(ctx, `
 		SELECT id, from_node, to_node, length_m, coalesce(service, ''), railway, coalesce(gauge, ''), coalesce(maxspeed, ''), coalesce(electrified, ''), coalesce(voltage, ''), coalesce(name, ''), coalesce(usage, ''),
 		       construction, node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates',
-		       `+speedsCol+`
+		       `+speedsCol+`, `+contactCol+`, `+profileCol+`
 		FROM net.path`)
 	if err != nil {
 		return nil, err
@@ -175,7 +183,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 		p := &Path{}
 		var coords, speeds []byte
 		var maxspeed string
-		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Voltage, &p.Name, &p.Usage, &p.Construction, &p.NodeIDs, &coords, &speeds); err != nil {
+		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Voltage, &p.Name, &p.Usage, &p.Construction, &p.NodeIDs, &coords, &speeds, &p.RailContact, &p.Profile); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(coords, &p.Coords); err != nil {

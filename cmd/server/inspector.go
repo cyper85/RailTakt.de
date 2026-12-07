@@ -34,7 +34,7 @@ type inspectorLayer struct {
 const inspectorDetailZoom = 10
 
 var inspectorLayers = []inspectorLayer{
-	{"paths", "id, from_node, to_node, railway, gauge, electrified, voltage, service, usage, maxspeed, name, ref, length_m, osm_ways, construction",
+	{"paths", "id, from_node, to_node, railway, gauge, electrified, voltage, rail_contact, profile, service, usage, maxspeed, name, ref, length_m, osm_ways, construction",
 		0, 64, "($1 >= 10 OR coalesce(q.service, '') = '')", "id, railway, service, construction"}, // Nebengleise erst ab Zoom 10
 	{"zones", "id, name, switches, stops, ports, track_m", 10, 64, "", ""},
 	{"nodes", "id, kind, degree, can_reverse, tagged", 12, 16, "", ""},

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 129 23" width="129" height="23">
+  <title>U-Bahn Berlin JK (Kleinprofil) – Endteil mit Führerstand, Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1.0" y="1" width="126.0" height="21.0" rx="8" fill="#facc15" stroke="#a16207" stroke-width="1.2"/>
+  <rect x="1.0" y="1" width="28" height="21.0" rx="8" fill="#1f2937"/>
+  <rect x="33.0" y="5.5" width="88.0" height="12.0" rx="2" fill="#d1d5db"/>
+  <rect x="126.0" y="4" width="3" height="15.0" fill="#1f2937"/>
+</svg>

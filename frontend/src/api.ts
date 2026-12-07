@@ -102,7 +102,7 @@ export interface UnitType {
   price: number; // Euro
   railways: string[];
   gauge?: string; // feste Spurweite (mm); fehlt = die der Basis
-  systems?: string; // Stromsysteme (dc, ac; mehrere mit ;), fehlt = üblich für die Verkehrsart
+  systems?: string; // Stromsysteme (dc, ac, rail_<lage>_<volt> für Stromschienen; mehrere mit ;), fehlt = üblich für die Verkehrsart
   battery_km?: number; // Akku: km am Stück ohne Fahrdraht
   image: string;
   unlock?: string; // nötige Freischaltung
