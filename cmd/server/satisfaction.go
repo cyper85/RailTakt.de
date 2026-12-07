@@ -20,15 +20,28 @@ func ageDays(p *store.Player, now time.Time) float64 {
 	return (game.GameTime(now) - game.GameTime(p.CreatedAt)) / 86400
 }
 
-// playerSatisfaction: Zufriedenheit eines Spielers jetzt.
-func playerSatisfaction(ctx context.Context, db store.Querier, p *store.Player, now time.Time) (game.Satisfaction, error) {
+// playerSatisfaction: Zufriedenheit eines Spielers jetzt. withPeaks: im Text auch, wann es meist voll ist
+// (eine Abfrage mehr – nur für die Anzeige).
+func playerSatisfaction(ctx context.Context, db store.Querier, p *store.Player, now time.Time, withPeaks bool) (game.Satisfaction, error) {
 	s, err := store.ServiceTotals(ctx, db, p.ID, satisfactionFrom(now))
 	if err != nil {
 		return game.Satisfaction{}, err
 	}
-	return game.Rate(game.ServiceInput{Runs: s.Runs, StarterRuns: s.StarterRuns, HistoricRuns: s.HistoricRuns, Breakdowns: s.Breakdowns,
-		Boarded: s.Boarded, LeftBehind: s.LeftBehind, DelayS: s.DelayS, PKM: s.PKM, CrowdPKM: s.CrowdPKM,
-		AgeDays: ageDays(p, now)}), nil
+	in := game.ServiceInput{Runs: s.Runs, StarterRuns: s.StarterRuns, HistoricRuns: s.HistoricRuns, Breakdowns: s.Breakdowns,
+		Boarded: s.Boarded, LeftBehind: s.LeftBehind, DelayS: s.DelayS, PKM: s.PKM, CrowdPKM: s.CrowdWPKM, StandPKM: s.CrowdPKM,
+		AgeDays: ageDays(p, now)}
+	if withPeaks {
+		day, err := store.DayProfile(ctx, db, p.ID, satisfactionFrom(now))
+		if err != nil {
+			return game.Satisfaction{}, err
+		}
+		left, crowd := make([]float64, 24), make([]float64, 24)
+		for i, h := range day {
+			left[i], crowd[i] = h.LeftBehind, h.CrowdPKM
+		}
+		in.LeftPeak, in.CrowdPeak = game.PeakHours(left), game.PeakHours(crowd)
+	}
+	return game.Rate(in), nil
 }
 
 // updateSatisfaction: Faktoren aller Spieler mit Fahrten ans Fahrgastmodell.
@@ -45,7 +58,7 @@ func (e *economy) updateSatisfaction(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		s, err := playerSatisfaction(ctx, e.pool, p, now)
+		s, err := playerSatisfaction(ctx, e.pool, p, now, false)
 		if err != nil {
 			log.Printf("Kundenzufriedenheit %d: %v", id, err)
 			continue
@@ -114,7 +127,8 @@ func stationSatisfaction(ctx context.Context, db store.Querier, g *network.Graph
 			in.Breakdowns += t.Breakdowns
 			in.DelayS += t.DelayS
 			in.PKM += t.PKM
-			in.CrowdPKM += t.CrowdPKM
+			in.CrowdPKM += t.CrowdWPKM
+			in.StandPKM += t.CrowdPKM
 		}
 		sat := game.Rate(in)
 		ss := stationSat{Key: s.Key, Name: names[s.Key], Score: sat.Score, Detail: sat}

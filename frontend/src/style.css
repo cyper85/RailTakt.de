@@ -259,6 +259,21 @@ ul.stat-hints li { display: flex; gap: 6px; padding: 5px 0; border-bottom: 1px s
 ul.stat-hints li.hint-bad b { color: var(--error); }
 ul.stat-hints li.hint-warn b { color: var(--warn); }
 .stat-chart { width: 100%; height: 140px; display: block; }
+.stat-chart-small { height: 46px; }
+/* Fahrgastfluss: Besetzung je Abschnitt als Balken, Strich bei den Sitzplätzen */
+.flow-controls { gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.flow-controls select { max-width: 100%; }
+table.flow-table td.flow-cell { min-width: 140px; text-align: left; }
+.flow-bar { position: relative; display: inline-block; vertical-align: middle; width: 90px; height: 10px;
+  border-radius: 3px; background: var(--border); overflow: hidden; }
+.flow-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: #257de0; }
+.flow-bar.standing i { background: #f47230; }
+.flow-bar.full i { background: #ec4647; }
+.flow-bar b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--fg); opacity: 0.6; }
+.flow-load { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.departures { margin: 6px 0; }
+.departures div { display: flex; gap: 6px; align-items: baseline; }
+.departures .dep-time { font-variant-numeric: tabular-nums; font-weight: 600; }
 .stat-chart text { font-size: 10px; fill: var(--muted); font-family: inherit; }
 .stats .legend, .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
 .stats .legend i, .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }

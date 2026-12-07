@@ -142,6 +142,9 @@ func (e *economy) save(ctx context.Context) {
 	if err := store.PruneStats(ctx, e.pool, statHour(time.Now()), statKeepHours); err != nil {
 		log.Printf("Statistik aufräumen: %v", err)
 	}
+	if err := store.PruneHaltStats(ctx, e.pool, statHour(time.Now()), haltKeepHours); err != nil {
+		log.Printf("Fahrgastfluss aufräumen: %v", err)
+	}
 }
 
 func gameNow() float64 { return game.GameTime(time.Now()) }
@@ -361,6 +364,9 @@ func round1(x float64) float64 { return math.Round(x*10) / 10 }
 // statKeepHours: so lange (Spielstunden) bleibt die Statistik.
 const statKeepHours = 30 * 24
 
+// haltKeepHours: so lange (Spielstunden) bleibt der Fahrgastfluss je Halt.
+const haltKeepHours = 7 * 24
+
 func statHour(t time.Time) int64 { return int64(math.Floor(game.GameTime(t) / 3600)) }
 
 // haltStats schreibt die Statistik eines Halts: Ein-, Aus- und Stehengebliebene (Zuglauf und
@@ -372,18 +378,19 @@ func haltStats(ctx context.Context, tx pgx.Tx, r *store.PendingRun, ev haltEvent
 	s := store.RouteStat{PlayerID: r.PlayerID, RouteID: r.RouteID, Hour: hour, RouteName: r.RouteName,
 		Boarded: res.Boarded, Alighted: res.Alighted, LeftBehind: res.Left, Fares: fares, Freight: freightRev, Wagons: wagons}
 	i := ev.index
+	load := 0.0
+	for _, g := range res.Load {
+		load += g.N
+	}
+	seats, weight := r.Capacity, 1.0
+	if t, err := game.NewTrain(r.Composition, ""); err == nil {
+		seats, weight = t.Seats(), game.StandingWeight(t)
+	}
 	if i+1 < len(r.HaltD) && r.Capacity > 0 {
 		km := math.Max(0, r.HaltD[i+1]-r.HaltD[i]) / 1000
-		load := 0.0
-		for _, g := range res.Load {
-			load += g.N
-		}
-		seats := r.Capacity
-		if t, err := game.NewTrain(r.Composition, ""); err == nil {
-			seats = t.Seats()
-		}
 		s.PKM, s.CKM = load*km, float64(r.Capacity)*km
 		s.CrowdPKM = math.Max(0, load-float64(seats)) * km
+		s.CrowdWPKM = s.CrowdPKM * weight
 		s.Peak = load / float64(r.Capacity)
 		if i+1 < len(r.HaltNames) {
 			s.PeakAt = r.HaltNames[i] + " – " + r.HaltNames[i+1]
@@ -391,6 +398,22 @@ func haltStats(ctx context.Context, tx pgx.Tx, r *store.PendingRun, ev haltEvent
 	}
 	if err := store.AddRouteStat(ctx, tx, s); err != nil {
 		return err
+	}
+	if r.Capacity > 0 { // Fahrgastfluss je Halt (Güterzüge ohne Plätze nicht)
+		h := store.HaltStat{PlayerID: r.PlayerID, ScheduleID: r.ScheduleID, RouteID: r.RouteID, Idx: i, Hour: hour,
+			Boarded: res.Boarded, Alighted: res.Alighted, LeftBehind: res.Left, Load: load, Seats: seats, Capacity: r.Capacity}
+		if i < len(r.HaltKeys) {
+			h.Key = r.HaltKeys[i]
+		}
+		if i < len(r.HaltNames) {
+			h.Name = r.HaltNames[i]
+		}
+		if i+1 >= len(r.HaltKeys) { // Endhalt: alle steigen aus, niemand fährt weiter
+			h.Load = 0
+		}
+		if err := store.AddHaltStat(ctx, tx, h); err != nil {
+			return err
+		}
 	}
 	if i < len(r.HaltKeys) {
 		return store.AddStationStat(ctx, tx, r.PlayerID, r.HaltKeys[i], hour, res.Boarded, res.Alighted, res.Left)

@@ -33,3 +33,42 @@ func TestRate(t *testing.T) {
 		t.Errorf("Schonfrist: jung %.1f, alt %.1f", young.Score, old.Score)
 	}
 }
+
+func TestPeakHours(t *testing.T) {
+	v := make([]float64, 24)
+	if got := PeakHours(v); got != "" {
+		t.Errorf("ohne Werte: %q", got)
+	}
+	v[7], v[8], v[9], v[10], v[16] = 60, 100, 70, 40, 55
+	if got := PeakHours(v); got != "7–10 Uhr" {
+		t.Errorf("Spitze am Morgen: %q, erwartet 7–10 Uhr", got)
+	}
+}
+
+func TestComfortWeightedText(t *testing.T) {
+	s := Rate(ServiceInput{Runs: 10, Boarded: 1000, PKM: 10000, CrowdPKM: 1000, StandPKM: 4000, CrowdPeak: "7–9 Uhr", AgeDays: 10})
+	c := s.Parts[len(s.Parts)-1]
+	if c.Key != "comfort" || c.Score != 80 {
+		t.Fatalf("Komfort: %+v", c)
+	}
+	if c.Detail != "40 % der Fahrt im Stehen, gewertet 10 %, meist 7–9 Uhr" {
+		t.Errorf("Text: %q", c.Detail)
+	}
+}
+
+func TestStandingWeight(t *testing.T) {
+	for _, c := range []struct {
+		units []UnitType
+		w     float64
+	}{
+		{[]UnitType{{Mode: ModeTram, Seats: 50, Standing: 100}}, 0.25},
+		{[]UnitType{{Mode: ModeSubway, Seats: 50, Standing: 100}}, 0.25},
+		{[]UnitType{{Mode: ModeRail, Seats: 100, Standing: 250}}, 0.5}, // S-Bahn-Bauart
+		{[]UnitType{{Mode: ModeRail, Seats: 120, Standing: 40}}, 1},
+		{nil, 1},
+	} {
+		if got := StandingWeight(Train{Units: c.units}); got != c.w {
+			t.Errorf("%+v: %.2f, erwartet %.2f", c.units, got, c.w)
+		}
+	}
+}

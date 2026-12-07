@@ -49,7 +49,18 @@ func registerStationAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 		if info, ok := econ.cargo.InfoAt(st.Key, gameNow()); ok { // Übergabepunkt bzw. Umschlagplatz
 			out["freight"] = info
 		}
-		if p, err := currentPlayer(r, pool); err == nil {
+		p, perr := currentPlayer(r, pool)
+		pid := 0
+		if perr == nil {
+			pid = p.ID
+		}
+		deps, err := stationDepartures(r.Context(), pool, g, st.Key, pid, gameNow(), 3)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		out["departures"] = deps
+		if perr == nil {
 			bases, err := store.ListBases(r.Context(), pool, p.ID)
 			if err != nil {
 				serverError(w, err)

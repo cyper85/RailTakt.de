@@ -15,7 +15,8 @@ import (
 //   - Störungen (15): je 100 Fahrten; 10 → 0 Punkte.
 //   - Fahrzeuge (15): Anteil der Fahrten mit Einsteiger-Material (Ferkeltaxi, T57/B57) – erst ab dem
 //     7. Spieltag des Spielers (vorher Schonfrist).
-//   - Komfort (20): Anteil Stehender an den Personenkilometern; 50 % → 0 Punkte.
+//   - Komfort (20): Anteil Stehender an den Personenkilometern, gewichtet nach Zugart
+//     (StandingWeight); 50 % → 0 Punkte.
 //
 // Dazu das Ansehen als reiner Bonus (TraditionBonus, historic.go): Fahrten mit historischen Zügen
 // bringen bis zu 5 Punkte obendrauf; ohne sie fehlt nichts.
@@ -30,7 +31,10 @@ type ServiceInput struct {
 	Runs, StarterRuns, Breakdowns int
 	HistoricRuns                  int // Fahrten mit historischen Zügen (Ansehen, nur Bonus)
 	Boarded, LeftBehind           float64
-	DelayS, PKM, CrowdPKM         float64
+	DelayS, PKM                   float64
+	CrowdPKM                      float64 // Stehende, gewichtet nach Zugart – zählt für den Komfort
+	StandPKM                      float64 // Stehende tatsächlich (nur für den Text; 0 = wie CrowdPKM)
+	LeftPeak, CrowdPeak           string  // wann es meist voll ist, z. B. „7–10 Uhr“ (nur für den Text)
 	AgeDays                       float64 // Spieltage seit Spielbeginn des Spielers
 }
 
@@ -82,7 +86,7 @@ func Rate(in ServiceInput) Satisfaction {
 		left = in.LeftBehind / wanted
 	}
 	parts = append(parts, SatPart{Key: "wait", Label: "Warten", Weight: 30, Score: linear(left, 0.3),
-		Detail: fmt.Sprintf("%.0f %% zurückgelassen", left*100)})
+		Detail: fmt.Sprintf("%.0f %% der Wartenden kamen nicht mit (Zug voll)", left*100) + peakText(in.LeftPeak, left >= 0.005)})
 	delay := 0.0
 	if in.Runs > 0 {
 		delay = in.DelayS / float64(in.Runs)
@@ -110,8 +114,17 @@ func Rate(in ServiceInput) Satisfaction {
 	if in.PKM > 0 {
 		crowd = in.CrowdPKM / in.PKM
 	}
-	parts = append(parts, SatPart{Key: "comfort", Label: "Komfort", Weight: 20, Score: linear(crowd, 0.5),
-		Detail: fmt.Sprintf("%.0f %% der Fahrt im Stehen", crowd*100)})
+	comfort := SatPart{Key: "comfort", Label: "Komfort", Weight: 20, Score: linear(crowd, 0.5),
+		Detail: fmt.Sprintf("%.0f %% der Fahrt im Stehen", crowd*100)}
+	if in.StandPKM > 0 && in.PKM > 0 {
+		stand := in.StandPKM / in.PKM
+		comfort.Detail = fmt.Sprintf("%.0f %% der Fahrt im Stehen", stand*100)
+		if math.Round(stand*100) != math.Round(crowd*100) {
+			comfort.Detail += fmt.Sprintf(", gewertet %.0f %%", crowd*100)
+		}
+	}
+	comfort.Detail += peakText(in.CrowdPeak, crowd >= 0.005)
+	parts = append(parts, comfort)
 	sum, w := 0.0, 0.0
 	for _, p := range parts {
 		sum += p.Score * p.Weight
@@ -126,4 +139,52 @@ func Rate(in ServiceInput) Satisfaction {
 	}
 	score = math.Round(score*10) / 10
 	return Satisfaction{Score: score, Factor: SatisfactionFactor(score), Parts: parts, Bonus: bonus}
+}
+
+func peakText(peak string, show bool) string {
+	if !show || peak == "" {
+		return ""
+	}
+	return ", meist " + peak
+}
+
+// StandingWeight: wie sehr Stehen in einem Zug stört. In Straßenbahn und U-Bahn ist es üblich (¼),
+// in Zügen in S-Bahn-Bauart (mindestens so viele Steh- wie Sitzplätze) kaum schlimmer (½), sonst voll.
+func StandingWeight(t Train) float64 {
+	if len(t.Units) == 0 {
+		return 1
+	}
+	switch t.Mode() {
+	case ModeTram, ModeSubway:
+		return 0.25
+	}
+	if seats := t.Seats(); seats > 0 && t.Capacity()-seats >= seats {
+		return 0.5
+	}
+	return 1
+}
+
+// PeakHours: die Stunden um die Spitze eines Tagesprofils (24 Werte), solange sie mindestens halb so
+// hoch sind wie die Spitze – „7–10 Uhr“. Leer ohne Werte.
+func PeakHours(v []float64) string {
+	if len(v) != 24 {
+		return ""
+	}
+	top := 0
+	for i := range v {
+		if v[i] > v[top] {
+			top = i
+		}
+	}
+	if v[top] <= 0 {
+		return ""
+	}
+	from, to := top, top+1
+	for from > 0 && v[from-1] >= v[top]/2 {
+		from--
+	}
+	for to < 24 && v[to] >= v[top]/2 {
+		to++
+	}
+	return fmt.Sprintf("%d–%d Uhr", from, to)
 }

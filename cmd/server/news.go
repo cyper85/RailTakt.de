@@ -182,7 +182,7 @@ func (e *economy) randomEvents(ctx context.Context, inf *store.Infra, now time.T
 		if err != nil {
 			continue
 		}
-		sat, err := playerSatisfaction(ctx, e.pool, p, now)
+		sat, err := playerSatisfaction(ctx, e.pool, p, now, false)
 		if err != nil {
 			continue
 		}

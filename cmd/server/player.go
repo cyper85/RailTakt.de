@@ -144,7 +144,7 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 				outVehicles[i].Schedule, outVehicles[i].ScheduleID = s.Name, s.ID
 			}
 		}
-		sat, _ := playerSatisfaction(r.Context(), pool, p, time.Now())
+		sat, _ := playerSatisfaction(r.Context(), pool, p, time.Now(), false)
 		tut, err := store.LoadTutorial(r.Context(), pool, p.ID)
 		if err != nil {
 			serverError(w, err)

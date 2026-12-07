@@ -46,6 +46,7 @@ type statPoint struct {
 }
 
 func registerStatsAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
+	registerPassengerFlowAPI(mux, pool)
 	mux.HandleFunc("GET /api/statistics", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		ctx := r.Context()
 		days := r.URL.Query().Get("range") == "days"
@@ -73,6 +74,13 @@ func registerStatsAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			return
 		}
 		points := mergeSeries(series, costs, from/bucket, now/bucket)
+		// Tagesprofil: wann es voll ist – über den ganzen Zeitraum, je Tagesstunde (Mittel je Tag)
+		day, err := store.DayProfile(ctx, pool, p.ID, from)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		daySpan := float64(now-max(from, costFrom)+1) / 24
 
 		g, err := cache.get(ctx)
 		if err != nil {
@@ -145,7 +153,7 @@ func registerStatsAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			return bottom[i].LeftShare > bottom[j].LeftShare
 		})
 		// Kundenzufriedenheit (letzte 72 Spielstunden) – gesamt und je Station
-		sat, err := playerSatisfaction(ctx, pool, p, time.Now())
+		sat, err := playerSatisfaction(ctx, pool, p, time.Now(), true)
 		if err != nil {
 			serverError(w, err)
 			return
@@ -164,6 +172,7 @@ func registerStatsAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache)
 			"range": map[bool]string{true: "days", false: "hours"}[days], "now": now / bucket, "bucket": bucket,
 			"series": points, "routes": nonNilSlice(routes), "top_stations": firstN(top, 10), "bottom_stations": firstN(bottom, 10),
 			"hints": statHints(routes, stations, days), "satisfaction": sat, "sat_top": satTop, "sat_bottom": satBottom,
+			"day": day, "day_span": math.Max(daySpan, 1.0/24),
 		})
 	}))
 }

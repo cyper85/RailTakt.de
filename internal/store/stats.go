@@ -16,6 +16,7 @@ type RouteStat struct {
 	Boarded, Alighted  float64
 	LeftBehind         float64
 	PKM, CKM, CrowdPKM float64
+	CrowdWPKM          float64 // Stehende, gewichtet nach Zugart (game.StandingWeight)
 	Peak               float64
 	PeakAt             string
 	Fares, Freight     int64
@@ -29,8 +30,8 @@ type RouteStat struct {
 func AddRouteStat(ctx context.Context, db Querier, s RouteStat) error {
 	_, err := db.Exec(ctx, `
 		INSERT INTO game.stat_route (player_id, route_id, hour, route_name, runs, starter_runs, boarded, alighted,
-		    left_behind, pkm, ckm, crowd_pkm, peak, peak_at, fares, freight, fees, wagons, delay_s, breakdowns, historic_runs)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+		    left_behind, pkm, ckm, crowd_pkm, peak, peak_at, fares, freight, fees, wagons, delay_s, breakdowns, historic_runs, crowd_wpkm)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
 		ON CONFLICT (player_id, route_id, hour) DO UPDATE SET
 		    route_name = CASE WHEN excluded.route_name <> '' THEN excluded.route_name ELSE game.stat_route.route_name END,
 		    runs = game.stat_route.runs + excluded.runs,
@@ -42,6 +43,7 @@ func AddRouteStat(ctx context.Context, db Querier, s RouteStat) error {
 		    pkm = game.stat_route.pkm + excluded.pkm,
 		    ckm = game.stat_route.ckm + excluded.ckm,
 		    crowd_pkm = game.stat_route.crowd_pkm + excluded.crowd_pkm,
+		    crowd_wpkm = game.stat_route.crowd_wpkm + excluded.crowd_wpkm,
 		    peak_at = CASE WHEN excluded.peak > game.stat_route.peak THEN excluded.peak_at ELSE game.stat_route.peak_at END,
 		    peak = GREATEST(game.stat_route.peak, excluded.peak),
 		    fares = game.stat_route.fares + excluded.fares,
@@ -51,7 +53,7 @@ func AddRouteStat(ctx context.Context, db Querier, s RouteStat) error {
 		    delay_s = game.stat_route.delay_s + excluded.delay_s,
 		    breakdowns = game.stat_route.breakdowns + excluded.breakdowns`,
 		s.PlayerID, s.RouteID, s.Hour, s.RouteName, s.Runs, s.StarterRuns, s.Boarded, s.Alighted,
-		s.LeftBehind, s.PKM, s.CKM, s.CrowdPKM, s.Peak, s.PeakAt, s.Fares, s.Freight, s.Fees, s.Wagons, s.DelayS, s.Breakdowns, s.HistoricRuns)
+		s.LeftBehind, s.PKM, s.CKM, s.CrowdPKM, s.Peak, s.PeakAt, s.Fares, s.Freight, s.Fees, s.Wagons, s.DelayS, s.Breakdowns, s.HistoricRuns, s.CrowdWPKM)
 	return err
 }
 
@@ -164,6 +166,7 @@ type RouteTotal struct {
 	PKM          float64 `json:"pkm"`
 	CKM          float64 `json:"ckm"`
 	CrowdPKM     float64 `json:"crowd_pkm"`
+	CrowdWPKM    float64 `json:"-"`
 	Peak         float64 `json:"peak"`
 	PeakAt       string  `json:"peak_at"`
 	Fares        int64   `json:"fares"`
@@ -179,7 +182,7 @@ func RouteTotals(ctx context.Context, db Querier, playerID int, from int64) ([]R
 	rows, err := db.Query(ctx, `
 		SELECT route_id, max(route_name), sum(runs), sum(starter_runs), sum(boarded), sum(left_behind), sum(pkm), sum(ckm),
 		       sum(crowd_pkm), max(peak), coalesce((array_agg(peak_at ORDER BY peak DESC))[1], ''),
-		       sum(fares), sum(freight), sum(fees), sum(wagons), sum(delay_s), sum(breakdowns), sum(historic_runs)
+		       sum(fares), sum(freight), sum(fees), sum(wagons), sum(delay_s), sum(breakdowns), sum(historic_runs), sum(crowd_wpkm)
 		FROM game.stat_route WHERE player_id = $1 AND hour >= $2 AND route_id <> 0
 		GROUP BY route_id`, playerID, from)
 	if err != nil {
@@ -190,7 +193,7 @@ func RouteTotals(ctx context.Context, db Querier, playerID int, from int64) ([]R
 	for rows.Next() {
 		var t RouteTotal
 		if err := rows.Scan(&t.RouteID, &t.RouteName, &t.Runs, &t.StarterRuns, &t.Boarded, &t.LeftBehind, &t.PKM, &t.CKM,
-			&t.CrowdPKM, &t.Peak, &t.PeakAt, &t.Fares, &t.Freight, &t.Fees, &t.Wagons, &t.DelayS, &t.Breakdowns, &t.HistoricRuns); err != nil {
+			&t.CrowdPKM, &t.Peak, &t.PeakAt, &t.Fares, &t.Freight, &t.Fees, &t.Wagons, &t.DelayS, &t.Breakdowns, &t.HistoricRuns, &t.CrowdWPKM); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -247,6 +250,7 @@ type ServiceSums struct {
 	HistoricRuns                  int
 	Boarded, LeftBehind           float64
 	DelayS, PKM, CrowdPKM         float64
+	CrowdWPKM                     float64
 }
 
 func ServiceTotals(ctx context.Context, db Querier, playerID int, from int64) (ServiceSums, error) {
@@ -254,9 +258,9 @@ func ServiceTotals(ctx context.Context, db Querier, playerID int, from int64) (S
 	err := db.QueryRow(ctx, `
 		SELECT coalesce(sum(runs), 0), coalesce(sum(starter_runs), 0), coalesce(sum(breakdowns), 0),
 		       coalesce(sum(boarded), 0), coalesce(sum(left_behind), 0), coalesce(sum(delay_s), 0),
-		       coalesce(sum(pkm), 0), coalesce(sum(crowd_pkm), 0), coalesce(sum(historic_runs), 0)
+		       coalesce(sum(pkm), 0), coalesce(sum(crowd_pkm), 0), coalesce(sum(historic_runs), 0), coalesce(sum(crowd_wpkm), 0)
 		FROM game.stat_route WHERE player_id = $1 AND hour >= $2`, playerID, from).
-		Scan(&s.Runs, &s.StarterRuns, &s.Breakdowns, &s.Boarded, &s.LeftBehind, &s.DelayS, &s.PKM, &s.CrowdPKM, &s.HistoricRuns)
+		Scan(&s.Runs, &s.StarterRuns, &s.Breakdowns, &s.Boarded, &s.LeftBehind, &s.DelayS, &s.PKM, &s.CrowdPKM, &s.HistoricRuns, &s.CrowdWPKM)
 	return s, err
 }
 
@@ -274,6 +278,120 @@ func ActiveStatPlayers(ctx context.Context, db Querier, from int64) ([]int, erro
 			return nil, err
 		}
 		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// HaltStat: ein Halt einer Fahrt (für den Fahrgastfluss je Umlauf und Zuglauf).
+type HaltStat struct {
+	PlayerID, ScheduleID, RouteID, Idx int
+	Hour                               int64
+	Key, Name                          string
+	Boarded, Alighted, LeftBehind      float64
+	Load                               float64 // Fahrgäste im Zug nach dem Halt
+	Seats, Capacity                    int
+}
+
+// AddHaltStat addiert einen Halt.
+func AddHaltStat(ctx context.Context, db Querier, s HaltStat) error {
+	_, err := db.Exec(ctx, `
+		INSERT INTO game.stat_halt (player_id, schedule_id, route_id, idx, hour, station_key, name, runs,
+		                            boarded, alighted, left_behind, load, seats, capacity)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,1,$8,$9,$10,$11,$12,$13)
+		ON CONFLICT (player_id, schedule_id, route_id, idx, hour) DO UPDATE SET
+		    station_key = excluded.station_key, name = excluded.name,
+		    runs = game.stat_halt.runs + 1,
+		    boarded = game.stat_halt.boarded + excluded.boarded,
+		    alighted = game.stat_halt.alighted + excluded.alighted,
+		    left_behind = game.stat_halt.left_behind + excluded.left_behind,
+		    load = game.stat_halt.load + excluded.load,
+		    seats = game.stat_halt.seats + excluded.seats,
+		    capacity = game.stat_halt.capacity + excluded.capacity`,
+		s.PlayerID, s.ScheduleID, s.RouteID, s.Idx, s.Hour, s.Key, s.Name, s.Boarded, s.Alighted, s.LeftBehind,
+		s.Load, float64(s.Seats), float64(s.Capacity))
+	return err
+}
+
+// PruneHaltStats löscht den Fahrgastfluss, der älter als keepHours Spielstunden ist.
+func PruneHaltStats(ctx context.Context, db Querier, nowHour, keepHours int64) error {
+	_, err := db.Exec(ctx, `DELETE FROM game.stat_halt WHERE hour < $1`, nowHour-keepHours)
+	return err
+}
+
+// HaltFlow: Summen eines Halts über einen Zeitraum (geteilt durch Runs: Mittel je Fahrt).
+type HaltFlow struct {
+	ScheduleID int     `json:"-"`
+	RouteID    int     `json:"-"`
+	Idx        int     `json:"idx"`
+	Key        string  `json:"key"`
+	Name       string  `json:"name"`
+	Runs       int     `json:"runs"`
+	Boarded    float64 `json:"boarded"`
+	Alighted   float64 `json:"alighted"`
+	LeftBehind float64 `json:"left_behind"`
+	Load       float64 `json:"load"`
+	Seats      float64 `json:"seats"`
+	Capacity   float64 `json:"capacity"`
+}
+
+// HaltFlows: Halte eines Spielers ab Spielstunde from, nur zu Tagesstunden in [hourFrom, hourTo)
+// (0 und 24: ganzer Tag), sortiert nach Umlauf, Zuglauf und Halt.
+func HaltFlows(ctx context.Context, db Querier, playerID int, from int64, hourFrom, hourTo int) ([]HaltFlow, error) {
+	rows, err := db.Query(ctx, `
+		SELECT schedule_id, route_id, idx, coalesce((array_agg(station_key ORDER BY hour DESC))[1], ''),
+		       coalesce((array_agg(name ORDER BY hour DESC))[1], ''), sum(runs), sum(boarded), sum(alighted),
+		       sum(left_behind), sum(load), sum(seats), sum(capacity)
+		FROM game.stat_halt
+		WHERE player_id = $1 AND hour >= $2 AND (hour % 24) >= $3 AND (hour % 24) < $4
+		GROUP BY schedule_id, route_id, idx
+		ORDER BY schedule_id, route_id, idx`, playerID, from, hourFrom, hourTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []HaltFlow{}
+	for rows.Next() {
+		var h HaltFlow
+		if err := rows.Scan(&h.ScheduleID, &h.RouteID, &h.Idx, &h.Key, &h.Name, &h.Runs, &h.Boarded, &h.Alighted,
+			&h.LeftBehind, &h.Load, &h.Seats, &h.Capacity); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// HourSums: Summen je Tagesstunde (0–23) – wann es voll ist.
+type HourSums struct {
+	Hour       int     `json:"hour"`
+	Boarded    float64 `json:"boarded"`
+	LeftBehind float64 `json:"left_behind"`
+	PKM        float64 `json:"pkm"`
+	CrowdPKM   float64 `json:"crowd_pkm"`
+}
+
+// DayProfile: Zuglauf-Statistik eines Spielers ab Spielstunde from, nach Tagesstunde summiert
+// (immer 24 Einträge).
+func DayProfile(ctx context.Context, db Querier, playerID int, from int64) ([]HourSums, error) {
+	out := make([]HourSums, 24)
+	for i := range out {
+		out[i].Hour = i
+	}
+	rows, err := db.Query(ctx, `
+		SELECT (hour % 24)::int, sum(boarded), sum(left_behind), sum(pkm), sum(crowd_pkm)
+		FROM game.stat_route WHERE player_id = $1 AND hour >= $2 GROUP BY 1`, playerID, from)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h HourSums
+		if err := rows.Scan(&h.Hour, &h.Boarded, &h.LeftBehind, &h.PKM, &h.CrowdPKM); err != nil {
+			return nil, err
+		}
+		if h.Hour >= 0 && h.Hour < 24 {
+			out[h.Hour] = h
+		}
 	}
 	return out, rows.Err()
 }

@@ -345,6 +345,7 @@ export interface StationInfo {
   handover?: 'passengers' | 'all'; // Übergabebahnhof am Rand des Spielgebiets
   free_start?: boolean;
   first_base?: boolean;
+  departures?: Departure[]; // nächste Abfahrten (alle Betreiber)
   waiting: {
     service: number;
     factor: number;
@@ -357,6 +358,16 @@ export interface StationInfo {
     excursion_target?: boolean; // Ausflugsziel: Erlebnistarif für Fahrten von und hierher
     excursionists?: number; // davon wartende Ausflügler (nur historische Züge)
   };
+}
+
+/** Abfahrt an einer Station; eigene Züge mit Zuglauf und Umlauf. */
+export interface Departure {
+  at: number; // Spielsekunden
+  dest: string;
+  own: boolean;
+  route?: string;
+  schedule_id?: number;
+  schedule?: string;
 }
 
 /** Veranstaltung an einer Station (Messe, Konzert, Spiel) – Kalender ist vorhersagbar. */
@@ -764,7 +775,42 @@ export interface Statistics {
   satisfaction: SatisfactionInfo;
   sat_top: StationSat[];
   sat_bottom: StationSat[];
+  day: HourSums[]; // Tagesprofil (24 Stunden), Summen über den Zeitraum
+  day_span: number; // so viele Tage umfasst der Zeitraum (für das Mittel je Tag)
 }
+
+export interface HourSums {
+  hour: number;
+  boarded: number;
+  left_behind: number;
+  pkm: number;
+  crowd_pkm: number;
+}
+
+/** Fahrgastfluss je Halt (Summen über die Fahrten; durch runs geteilt: Mittel je Fahrt). */
+export interface HaltFlow {
+  idx: number;
+  key: string;
+  name: string;
+  runs: number;
+  boarded: number;
+  alighted: number;
+  left_behind: number;
+  load: number; // Fahrgäste nach dem Halt
+  seats: number;
+  capacity: number;
+}
+
+export interface PassengerFlow {
+  targets: { key: string; name: string; boarded: number }[];
+  target: string; // „s:12“ Umlauf, „r:7“ Zuglauf ohne Umlauf
+  routes: { route_id: number; name: string; runs: number; halts: HaltFlow[] }[];
+  hours: [number, number];
+  keep_days: number;
+}
+
+export const loadPassengerFlow = (target: string, hours: string) =>
+  request<PassengerFlow>(`/api/statistics/flow?target=${encodeURIComponent(target)}&hours=${encodeURIComponent(hours)}`);
 
 export const loadStatistics = (range: 'hours' | 'days') => request<Statistics>(`/api/statistics?range=${range}`);
 

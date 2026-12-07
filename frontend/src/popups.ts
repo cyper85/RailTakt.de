@@ -136,6 +136,32 @@ function eventsHTML(events: api.EventInfo[], gameNow: number): string {
   return `<div class="events">${rows}<div class="muted">Anreise vorher, Abreise danach – planbar im Takt (Betriebszeiten/-tage).</div></div>`;
 }
 
+/** Nächste Abfahrten: Uhrzeit, Ziel; eigene Züge mit Zuglauf und Verweis auf den Umlauf. */
+function departuresHTML(deps: api.Departure[] | undefined, gameNow: number, loggedIn: boolean): string {
+  if (!deps?.length) return '';
+  const hhmm = (t: number) => {
+    const sec = ((t % 86400) + 86400) % 86400;
+    return `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+  };
+  const rows = deps
+    .map((d) => {
+      const inMin = Math.max(0, Math.round((d.at - gameNow) / 60));
+      const own = d.own
+        ? d.schedule_id
+          ? ` <button class="link" data-goto-sched="${d.schedule_id}" title="Umlauf öffnen">⟳ ${esc(d.schedule ?? '')}</button>`
+          : d.route
+            ? ` <span class="muted">${esc(d.route)}</span>`
+            : ''
+        : loggedIn
+          ? ' <span class="muted">(anderer Betreiber)</span>'
+          : '';
+      return `<div><span class="dep-time">${hhmm(d.at)}</span> <span>→ ${esc(d.dest)}</span>${own}
+        <span class="muted">${inMin < 60 ? `in ${inMin} min` : ''}</span></div>`;
+    })
+    .join('');
+  return `<div class="departures"><b>Nächste Abfahrten</b>${rows}</div>`;
+}
+
 /** Was die Bahnhofsinfo vom Spielstand braucht. */
 export interface StationContext {
   money: number | null; // Kontostand (null: nicht angemeldet – kein Basis-Angebot)
@@ -176,6 +202,7 @@ export function stationPopupHTML(info: StationInfo, o: StationContext): string {
          ? `<div class="handover">⇄ <b>Übergabebahnhof</b> – hier endet das Spielgebiet. Züge können enden und wenden, eine Basis gibt es hier nicht. ${
              info.handover === 'all' ? 'Hauptstrecke: Übergabe von Fahrgästen, Gütern und Fernverkehr.' : 'Übergabe von Fahrgästen.'}</div>`
          : ''}
+       ${departuresHTML(info.departures, o.gameNow, o.money !== null)}
        ${demandHTML(w, info.bus, info.mode)}
        ${eventsHTML(w.events ?? [], o.gameNow)}
        ${o.night ? `<div class="muted">🌙 ${esc(o.night)}</div>` : ''}

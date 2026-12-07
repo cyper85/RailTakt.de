@@ -10,6 +10,7 @@ import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
+import { flowHTML, setFlowHours, setFlowRedraw, setFlowTarget } from './passenger-flow';
 import { openTimetable, refreshTimetable, setPlannerHooks } from './timetable';
 import { infraHTML, newsHTML } from './infra';
 import { dialogHead, duration, esc, eur, hoursMinutes, km, num, WEEKDAYS } from './format';
@@ -781,6 +782,19 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
   void fillRunLoad(popup.getElement().querySelector('[data-popup-load]'), run.id);
 }
 
+/** Reiter Takt mit dem Fenster eines Umlaufs öffnen. */
+function gotoSchedule(id: number) {
+  tab = 'takt';
+  detailVehicle = null; // Zugdetail schließen – das Fenster zeigt jetzt den Umlauf
+  routeEdit = null;
+  shownRoute = null;
+  schedules = null;
+  schedView = id;
+  schedEditing = false;
+  message = null;
+  render();
+}
+
 /** Bahnhofsinfo bzw. Güterkunde an einem Knoten zeigen. */
 async function showStationPopup(node: number, at: maplibregl.LngLat) {
   let info: StationInfo;
@@ -799,7 +813,13 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
     gameNow: clock.game + ((Date.now() - clock.real) / 1000) * clock.speed,
     night: isNight() ? NIGHT_HINT : null,
   });
-  openPopup(at, '320px', html, { base: () => void onCreateBase(node, info.name) });
+  const popup = openPopup(at, '320px', html, { base: () => void onCreateBase(node, info.name) });
+  popup.getElement().querySelectorAll<HTMLElement>('[data-goto-sched]').forEach((el) =>
+    el.addEventListener('click', () => {
+      popup.remove();
+      gotoSchedule(Number(el.dataset.gotoSched));
+    }),
+  );
 }
 
 // ── Verfolgen-Kamera ─────────────────────────────────────────────────────────
@@ -1461,6 +1481,8 @@ function scheduleDialogHTML(): string {
     <p class="muted">… und dann wieder von vorn.</p>
     <h2>Züge</h2>
     <ul class="sched-trains">${trains}</ul>
+    <h2>Fahrgastfluss</h2>
+    ${flowHTML('sched', `s:${s.id}`)}
     <h2>Protokoll</h2>
     ${s.log.length ? `<div class="schedule-log">${s.log.map((l) => `<div class="${l.ok ? '' : 'warn'}">${esc(l.text)}</div>`).join('')}</div>` : '<p class="muted">Noch keine Abfahrten.</p>'}`;
 }
@@ -2941,16 +2963,15 @@ function registerActions() {
     planner.truncateAt(Number(el.dataset.truncate));
     afterChange();
   });
-  on('[data-goto-sched]', (el) => {
-    tab = 'takt';
-    detailVehicle = null; // Zugdetail schließen – das Fenster zeigt jetzt den Umlauf
-    routeEdit = null;
-    shownRoute = null;
-    schedules = null;
-    schedView = Number(el.dataset.gotoSched);
-    schedEditing = false;
-    message = null;
-    render();
+  on('[data-goto-sched]', (el) => gotoSchedule(Number(el.dataset.gotoSched)));
+  onEvent('change', '[data-flow-target]', (el) =>
+    setFlowTarget(el.dataset.flowTarget as 'stats' | 'sched', (el as HTMLSelectElement).value),
+  );
+  onEvent('change', '[data-flow-hours]', (el) =>
+    setFlowHours(el.dataset.flowHours as 'stats' | 'sched', (el as HTMLSelectElement).value),
+  );
+  setFlowRedraw(() => {
+    if (tab === 'stats' || tab === 'takt') render();
   });
   on('[data-redit-save]', () => void onSaveRouteEdit());
   onEvent('change', '[data-redit-halt]', (el) => {

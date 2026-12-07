@@ -482,3 +482,29 @@ ALTER TABLE game.player ADD COLUMN IF NOT EXISTS last_seen_at timestamptz NOT NU
 ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS suspended text;
 ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
 ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS suspended_note text;
+-- Komfort nach Verkehrsart (Dez. 2026): crowd_wpkm = Stehenden-Personenkilometer, gewichtet nach Zugart
+-- (Straßenbahn/U-Bahn ¼, S-Bahn-Bauart ½, sonst voll; game.StandingWeight) – zählt für die Zufriedenheit.
+-- crowd_pkm bleibt der tatsächliche Wert. Ältere Zeilen übernehmen ihn (Gewicht 1).
+ALTER TABLE game.stat_route ADD COLUMN IF NOT EXISTS crowd_wpkm double precision NOT NULL DEFAULT 0;
+UPDATE game.stat_route SET crowd_wpkm = crowd_pkm WHERE crowd_wpkm = 0 AND crowd_pkm > 0;
+-- Fahrgastfluss (Dez. 2026): je Umlauf (0 = Fahrt ohne Umlauf), Zuglauf, Halt (Index) und Spielstunde.
+-- load/seats/capacity: Summen über die Fahrten (Besetzung nach dem Halt) – geteilt durch runs ergibt
+-- das den Mittelwert je Fahrt. Bleibt 7 Spieltage.
+CREATE TABLE IF NOT EXISTS game.stat_halt (
+    player_id   int NOT NULL REFERENCES game.player ON DELETE CASCADE,
+    schedule_id int NOT NULL DEFAULT 0,
+    route_id    int NOT NULL DEFAULT 0,
+    idx         int NOT NULL,
+    hour        bigint NOT NULL,
+    station_key text NOT NULL DEFAULT '',
+    name        text NOT NULL DEFAULT '',
+    runs        int NOT NULL DEFAULT 0,
+    boarded     double precision NOT NULL DEFAULT 0,
+    alighted    double precision NOT NULL DEFAULT 0,
+    left_behind double precision NOT NULL DEFAULT 0,
+    load        double precision NOT NULL DEFAULT 0,
+    seats       double precision NOT NULL DEFAULT 0,
+    capacity    double precision NOT NULL DEFAULT 0,
+    PRIMARY KEY (player_id, schedule_id, route_id, idx, hour)
+);
+CREATE INDEX IF NOT EXISTS stat_halt_hour ON game.stat_halt (hour);

@@ -1,5 +1,6 @@
 import type { SatisfactionInfo, StatHint, StatPoint, StatRoute, StationSat, StatStation, Statistics } from './api';
 import { dialogHead, esc, eur, eurShort, num, numShort, pct } from './format';
+import { flowHTML } from './passenger-flow';
 
 // Statistikseite: Verlauf (Fahrgäste, Güterwagen, Einnahmen/Ausgaben), Zugläufe, Stationen und
 // Engpass-Hinweise. Diagramme als schlichte SVGs; Farben aus der Referenzpalette (dataviz):
@@ -116,6 +117,59 @@ function svgFrame(st: Statistics, body: string, top: string, bottom: string, cen
     <text x="${PAD_L - 4}" y="12" text-anchor="end">${esc(top)}</text>
     <text x="${PAD_L - 4}" y="${H - PAD_B}" text-anchor="end">${esc(bottom)}</text>
     ${body}${ticks}</svg>`;
+}
+
+/** Tagesprofil: Fahrgäste je Tagesstunde (Mittel je Tag), darauf die Zurückgelassenen, darunter der
+ *  Anteil Stehender – wann es voll ist. */
+function dayChart(st: Statistics): string {
+  const days = Math.max(st.day_span, 1 / 24);
+  const boarded = st.day.map((h) => h.boarded / days);
+  const left = st.day.map((h) => h.left_behind / days);
+  const max = Math.max(1, ...boarded.map((b, i) => b + left[i]));
+  const slot = (W - PAD_L) / 24;
+  const bw = Math.max(2, slot - 3);
+  const ph = H - PAD_B - 6;
+  const bars = st.day
+    .map((h, i) => {
+      const x = PAD_L + i * slot + 1;
+      const hb = (boarded[i] / max) * ph;
+      const hl = (left[i] / max) * ph;
+      const base = H - PAD_B;
+      const crowd = h.pkm > 0 ? h.crowd_pkm / h.pkm : 0;
+      const tip = `${h.hour}–${h.hour + 1} Uhr (Ø je Tag)
+${num(boarded[i])} Fahrgäste, ${num(left[i])} zurückgelassen
+${pct(crowd)} der Fahrt im Stehen`;
+      return `<g><title>${esc(tip)}</title><rect x="${x}" y="6" width="${slot}" height="${ph}" fill="transparent"/>
+        ${hb > 0.5 ? `<rect x="${x}" y="${base - hb}" width="${bw}" height="${hb}" fill="${BLUE}"/>` : ''}
+        ${hl > 0.5 ? `<rect x="${x}" y="${base - hb - hl}" width="${bw}" height="${hl}" fill="${RED}"/>` : ''}</g>`;
+    })
+    .join('');
+  const ticks = st.day
+    .map((h, i) => (i % 3 === 0 ? `<text x="${PAD_L + i * slot + slot / 2}" y="${H - 4}" text-anchor="middle">${h.hour}</text>` : ''))
+    .join('');
+  const chart = `<svg class="stat-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img">
+    <line x1="${PAD_L}" x2="${W}" y1="6" y2="6" stroke="var(--border)" stroke-dasharray="2 3"/>
+    <line x1="${PAD_L}" x2="${W}" y1="${H - PAD_B}" y2="${H - PAD_B}" stroke="var(--border)"/>
+    <text x="${PAD_L - 4}" y="12" text-anchor="end">${esc(numShort(max))}</text>
+    <text x="${PAD_L - 4}" y="${H - PAD_B}" text-anchor="end">0</text>${bars}${ticks}</svg>`;
+  // Stehende: schmale Leiste, Höhe = Anteil (100 % oben)
+  const SH = 46;
+  const crowdBars = st.day
+    .map((h, i) => {
+      const c = h.pkm > 0 ? h.crowd_pkm / h.pkm : 0;
+      const hh = c * (SH - 14);
+      const x = PAD_L + i * slot + 1;
+      return `<g><title>${esc(`${h.hour}–${h.hour + 1} Uhr: ${pct(c)} der Fahrt im Stehen`)}</title>
+        <rect x="${x}" y="2" width="${slot}" height="${SH - 14}" fill="transparent"/>
+        ${hh > 0.5 ? `<rect x="${x}" y="${SH - 12 - hh}" width="${bw}" height="${hh}" fill="${ORANGE}"/>` : ''}</g>`;
+    })
+    .join('');
+  const crowd = `<svg class="stat-chart stat-chart-small" viewBox="0 0 ${W} ${SH}" preserveAspectRatio="none" role="img">
+    <line x1="${PAD_L}" x2="${W}" y1="${SH - 12}" y2="${SH - 12}" stroke="var(--border)"/>
+    <text x="${PAD_L - 4}" y="10" text-anchor="end">100 %</text>
+    <text x="${PAD_L - 4}" y="${SH - 12}" text-anchor="end">0</text>${crowdBars}</svg>`;
+  return `<div class="legend"><span><i style="background:${BLUE}"></i>Fahrgäste</span><span><i style="background:${RED}"></i>zurückgelassen</span><span><i style="background:${ORANGE}"></i>Anteil im Stehen</span></div>
+    ${chart}${crowd}`;
 }
 
 // ── Seitenteile ──────────────────────────────────────────────────────────────
@@ -245,8 +299,12 @@ export function statsDialogHTML(st: Statistics): string {
       <h2>Einnahmen und Ausgaben ${per}</h2>
       <div class="legend"><span><i style="background:${BLUE}"></i>Einnahmen</span><span><i style="background:${RED}"></i>Ausgaben</span></div>
       ${financeChart(st)}
+      <h2>Tagesverlauf <span class="muted">(Ø je Tag, Uhrzeit)</span></h2>
+      ${dayChart(st)}
       <h2>Zugläufe</h2>
       ${routesTable(st.routes, span)}
+      <h2>Fahrgastfluss je Umlauf</h2>
+      ${flowHTML('stats')}
       <div class="stat-cols">
         <div><h2>Top 10: meiste Fahrgäste</h2>${stationList(st.top_stations, 'top')}</div>
         <div><h2>Bottom 10: zurückgelassen</h2>${stationList(st.bottom_stations, 'bottom')}</div>

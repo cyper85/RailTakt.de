@@ -727,6 +727,17 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - Hinweise: voller Zuglauf (Spitze ≥ 95 % und > 5 % zurückgelassen), viele Stehende (> 30 %),
     ≥ 2 Störungen, > 5 min Wartezeit je Fahrt, schwach ausgelastet (< 12 %), Verlust; Stationen mit
     vielen Zurückgelassenen (> 10 %). Nach Wirkung sortiert, höchstens 12.
+  - ✅ **Tagesverlauf** (Dez. 2026): Fahrgäste und Zurückgelassene je Tagesstunde (Mittel je Tag über
+    den gewählten Zeitraum), darunter der Anteil Stehender – wann es voll ist.
+  - ✅ **Fahrgastfluss je Umlauf** (Dez. 2026, `game.stat_halt`, je Umlauf × Zuglauf × Halt ×
+    Spielstunde, 7 Spieltage aufbewahrt): Ø Ein-, Aus- und Zurückgelassene je Fahrt und die
+    Besetzung bis zum nächsten Halt als Balken (Strich = Sitzplätze; orange = es wird gestanden,
+    rot = ≥ 95 %). Filter Tageszeit: ganzer Tag, Berufsverkehr früh (6–9) / nachmittags (15–19),
+    einzelne Stunde. Im Statistik-Fenster mit Auswahl (Umläufe und Zugläufe ohne Umlauf), im
+    Umlauf-Fenster für diesen Umlauf. API `GET /api/statistics/flow?target=s:ID|r:ID&hours=…`.
+- ✅ **Nächste Abfahrten in der Bahnhofsinfo** (Dez. 2026): die nächsten drei Abfahrten aller
+  Betreiber (fahrende Züge, die dort noch halten, und reservierte Takttrassen der nächsten Stunden),
+  mit Uhrzeit und Ziel; eigene Züge mit Zuglauf und Verweis auf den Umlauf.
 
 ## 6. Wirtschaft ✅
 
@@ -1011,7 +1022,14 @@ auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende
   | Pünktlichkeit (Wartezeit gegenüber Plan je Fahrt) | 20 | 0 min | ≥ 15 min |
   | Störungen | 15 | keine | ≥ 10 je 100 Fahrten |
   | Fahrzeuge (Fahrten mit Einsteiger-Material: Ferkeltaxi, T57/B57) | 15 | 0 % | 100 % – erst ab Spieltag 7 |
-  | Komfort (Anteil Stehender an den Personenkilometern) | 20 | 0 % | ≥ 50 % |
+  | Komfort (Anteil Stehender an den Personenkilometern, gewichtet nach Zugart) | 20 | 0 % | ≥ 50 % |
+
+  Komfort-Gewichtung (Dez. 2026, `game.StandingWeight`): Stehen in Straßenbahn und U-Bahn zählt ¼,
+  in Zügen in S-Bahn-Bauart (mindestens so viele Steh- wie Sitzplätze) ½, sonst voll. Die Statistik
+  führt beides (`crowd_pkm` tatsächlich, `crowd_wpkm` gewertet). Warten und Komfort nennen im Text die
+  Stunden, in denen es meist voll ist („meist 7–10 Uhr“: um die Spitze, solange ≥ halb so hoch). Die
+  Anteile beziehen sich auf Fahrgäste bzw. Personenkilometer, nicht auf die Tageszeit – ein voller
+  Berufsverkehr prägt sie deshalb stark.
 
   **Wirkung:** Nachfrage × 0,3 (0 Punkte) … × 1,0 (50) … × 1,5 (100), dazwischen linear. Sie gilt
   je Verbindung für die Spieler, die sie bedienen – gewichtet nach ihren direkten Abfahrten (das
