@@ -247,15 +247,17 @@ var artFamilies = []artFamily{
 		Image: "m_br490", Legacy: "br490", LegacyName: "S-Bahn Hamburg BR 490"},
 	// ── U-Bahn (Freischaltung „U-Bahn“) ──
 	// Jeder Zug fährt überall, wo Spurweite, Stromschiene und Lichtraumprofil (Breite) passen.
-	// Siemens C2 (München): 6 Wagen durchgängig, 115 m, 2,90 m breit, Stromschiene 750 V von unten.
+	// Siemens C2 (München): 6 Wagen durchgängig, 115 m, 2,90 m breit, Stromschiene 750 V seitlich
+	// angeordnet, von unten bestrichen. In OSM ist München durchweg als „side“ erfasst – daher beides.
 	{ID: "c2", Name: "U-Bahn München C2", Mode: ModeSubway, Traction: "electric", Railways: subwayways, Gauge: "1435", Unlock: UnlockSubway,
-		Systems:  "rail_bottom_750",
+		Systems:  "rail_bottom_750;rail_side_750",
 		Sections: []int{6}, Head: 19.6, Mid: 18.9, Tails: tailCab, DefaultCab: true, Ref: 6,
 		Seats: 228, Standing: 712, MassT: 170, PowerKW: 3000, Price: 95000, VmaxKmh: 80, WidthM: 2.9, MaxVeh: 1,
 		Image: "m_c2", Legacy: "c2", LegacyName: "U-Bahn München C2"},
-	// Siemens G1 (Nürnberg): 4 Wagen durchgängig, 76 m, 2,90 m breit, Stromschiene 750 V von unten.
+	// Siemens G1 (Nürnberg): 4 Wagen durchgängig, 76 m, 2,90 m breit, Stromschiene 750 V seitlich
+	// angeordnet, von unten bestrichen (wie München; in OSM „side“ oder „bottom“).
 	{ID: "g1", Name: "U-Bahn Nürnberg G1", Mode: ModeSubway, Traction: "electric", Railways: subwayways, Gauge: "1435", Unlock: UnlockSubway,
-		Systems:  "rail_bottom_750",
+		Systems:  "rail_bottom_750;rail_side_750",
 		Sections: []int{4}, Head: 19.4, Mid: 18.6, Tails: tailCab, DefaultCab: true, Ref: 4,
 		Seats: 132, Standing: 470, MassT: 115, PowerKW: 2000, Price: 70000, VmaxKmh: 80, WidthM: 2.9, MaxVeh: 1,
 		Image: "m_g1", Legacy: "g1", LegacyName: "U-Bahn Nürnberg G1"},

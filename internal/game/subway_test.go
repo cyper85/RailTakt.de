@@ -28,6 +28,13 @@ func TestSubwayProfileAndRail(t *testing.T) {
 	if _, err := c2.Check(munich, routeAC); err != nil {
 		t.Errorf("C2 in München: %v", err)
 	}
+	// So ist München in OSM erfasst: Stromschiene seitlich (electrified:rail=side)
+	if _, err := c2.Check(subwayGraph("rail", "750", "side", "München"), routeAC); err != nil {
+		t.Errorf("C2 in München (OSM: side): %v", err)
+	}
+	if _, err := train(t, "g1").Check(subwayGraph("rail", "750", "side", "München"), routeAC); err != nil {
+		t.Errorf("G1 auf seitlicher Stromschiene: %v", err)
+	}
 	// JK (Kleinprofil, Stromschiene von oben) passt in der Breite, nicht beim Stromabnehmer
 	if _, err := jk.Check(munich, routeAC); err == nil || !strings.Contains(err.Error(), "Stromsystem") {
 		t.Errorf("JK in München: %v", err)

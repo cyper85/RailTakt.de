@@ -3,6 +3,14 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.3",
+		Date:    "2026-12-08",
+		Title:   "Münchner U-Bahn",
+		Items: []Item{
+			{Fixed, "Den Münchner C2 und den Nürnberger G1 kannst du an Münchner U-Bahnhöfen wieder kaufen. Sie scheiterten an der Stromschiene, die in München seitlich liegt und von unten abgegriffen wird."},
+		},
+	},
+	{
 		Version: "2026.12.2",
 		Date:    "2026-12-07",
 		Title:   "U-Bahn und Größenklassen der Bahnhöfe",
