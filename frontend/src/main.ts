@@ -25,7 +25,7 @@ import { JOIN_MIN, MAX_PARTS, SPLIT_MIN, coupling, normalizeRows, partLetter, pa
 import { articulated, type Family, partsFee, partsRebuild, withVehicle } from './parts';
 import { freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
 import {
-  applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, goods, powerInfo, presetFits, presetPrice,
+  applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, fitReason, goods, powerInfo, presetFits, presetPrice,
   presets, presetUnlocked, setCatalog, specHTML, stripHTML, trainDir, units, unitURL,
 } from './catalog-ui';
 
@@ -50,7 +50,23 @@ let routeEdit: RouteEdit | null = null;
 // Zug im Umbau (vehicleId) bzw. neuer Zug im Editor an einer Basis (baseId, vehicleId = 0)
 let editing: { vehicleId: number; units: string[]; baseId?: number } | null = null;
 let myPresets: api.PlayerPreset[] | null = null; // eigene Schnellauswahl (null = neu laden)
-const trainChecks = new Map<string, string | null | 'loading'>(); // Prüfergebnis je Zusammenstellung
+const trainChecks = new Map<string, string | null | 'loading'>(); // Prüfergebnis je Zusammenstellung (und Basis)
+const baseFits = new Map<number, api.BaseFit | 'loading'>(); // was an einer Basis nicht losfahren kann
+
+/** Was an der Basis nicht fahren kann (lädt beim ersten Mal nach und zeichnet dann neu). */
+function baseFit(baseId: number | undefined): api.BaseFit | undefined {
+  if (!baseId) return undefined;
+  const f = baseFits.get(baseId);
+  if (f === 'loading') return undefined;
+  if (f) return f;
+  baseFits.set(baseId, 'loading');
+  void api
+    .loadBaseFit(baseId)
+    .then((r) => baseFits.set(baseId, r))
+    .catch(() => baseFits.delete(baseId)) // im Zweifel entscheidet der Server beim Kauf
+    .then(() => render());
+  return undefined;
+}
 
 // Draufsichten: SVGs werden einmal mit PPM Pixeln je Meter gerastert und dann von der
 // Zeichenfläche (overlay.ts) maßstäblich auf die Karte gezeichnet.
@@ -1831,7 +1847,7 @@ function vehicleDetailHTML(v: Vehicle): string {
 function editorHTML(v: Vehicle): string {
   const ids = editing!.units;
   const mode = v.spec?.mode ?? catalog.get(ids[0])?.mode;
-  const check = trainCheck(ids);
+  const check = trainCheck(ids, v.home_base);
   return `
     <p class="muted">Zug umbauen – vorne ist links. Fahrzeuge mit ◀ ▶ verschieben, mit ✕ abhängen.</p>
     ${stripHTML(ids, true)}
@@ -1844,7 +1860,7 @@ function editorHTML(v: Vehicle): string {
       <button data-edit-cancel>Abbrechen</button>
     </div>
     <h2>Fahrzeuge anhängen</h2>
-    ${catalogHTML(mode, v.gauge)}
+    ${catalogHTML(mode, v.gauge, baseFit(v.home_base))}
     <h2>Schnellauswahl</h2>
     ${savePresetHTML(check === null)}`;
 }
@@ -1863,14 +1879,14 @@ function ensureMyPresets(): api.PlayerPreset[] {
 }
 
 /** Prüft eine Zusammenstellung beim Server (Kupplung, Länge, Antrieb). null = in Ordnung. */
-function trainCheck(ids: string[]): string | null | 'loading' {
+function trainCheck(ids: string[], baseId?: number): string | null | 'loading' {
   if (!ids.length) return 'Noch kein Fahrzeug gewählt.';
-  const key = ids.join(',');
+  const key = `${baseId ?? 0}:${ids.join(',')}`;
   const cached = trainChecks.get(key);
   if (cached !== undefined) return cached;
   trainChecks.set(key, 'loading');
   void api
-    .checkTrain(ids)
+    .checkTrain(ids, baseId)
     .then((r) => trainChecks.set(key, r.error ?? null))
     .catch(() => trainChecks.set(key, null)) // im Zweifel entscheidet der Server beim Kauf
     .then(() => render());
@@ -1894,7 +1910,7 @@ function composeHTML(): string {
   const head = dialogHead('Zug zusammenstellen', b && `Basis ${esc(b.station_name)} · ${esc(baseModeLabel(b))}`);
   if (!b) return `${head}<p class="muted">Basis nicht gefunden.</p>`;
   const ids = e.units;
-  const check = trainCheck(ids);
+  const check = trainCheck(ids, b.id);
   const ok = check === null;
   const price = Math.round(ids.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100 * (me?.price_factor ?? 1)); // Ereignis: Rabatt/Aufschlag
   const locked = ids.some((id) => !unlocked(catalog.get(id)?.unlock));
@@ -1926,7 +1942,7 @@ function composeHTML(): string {
       ${reason && ids.length ? `<span class="warn">${reason}</span>` : ''}
     </div>
     <h2>Vorlage wählen oder Fahrzeuge anhängen</h2>
-    ${catalogHTML(b.mode, b.gauge)}
+    ${catalogHTML(b.mode, b.gauge, baseFit(b.id))}
     <h2>Schnellauswahl</h2>
     ${savePresetHTML(ok)}
     ${mineList}`;
@@ -2119,12 +2135,17 @@ function basesHTML(): string {
       // fertige Züge (wenige je Verkehrsart) und die eigene Schnellauswahl
       const options = presets.filter((p) => p.shop && presetFits(p, b.mode, b.gauge));
       const mine = ensureMyPresets().filter((p) => presetFits(p, b.mode, b.gauge));
-      const option = (value: string, p: { name: string; units: string[] }) => {
-        const ok = presetUnlocked(p);
+      const fit = baseFit(b.id);
+      const option = (value: string, p: { id?: string | number; name: string; units: string[] }) => {
+        // eigene Züge (Zahl-IDs) nach ihren Fahrzeugen, Vorlagen nach der Prüfung des Servers
+        const unfit = fitReason(fit, typeof p.id === 'string' ? { id: p.id, units: p.units } : { units: p.units });
+        const ok = presetUnlocked(p) && !unfit;
         const us = p.units.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
         const dir = us.length ? `${trainDir(us).key === 'both' ? '↔' : '→'} ` : '';
         const power = powerInfo(us);
-        return `<option value="${value}" ${ok ? '' : 'disabled'} ${value === chosen ? 'selected' : ''} ${power ? `title="${esc(power.title)}"` : ''}>${ok ? '' : '🔒 '}${dir}${power ? `${power.icon} ` : ''}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
+        const title = unfit ? `fährt hier nicht: ${unfit}` : power?.title ?? '';
+        const mark = unfit ? '⛔ ' : presetUnlocked(p) ? '' : '🔒 ';
+        return `<option value="${value}" ${ok ? '' : 'disabled'} ${value === chosen ? 'selected' : ''} ${title ? `title="${esc(title)}"` : ''}>${mark}${dir}${power ? `${power.icon} ` : ''}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
       };
       const full = b.used >= b.slots;
       const open =baseOpen.get(b.id) ?? m.bases.length === 1;

@@ -427,3 +427,62 @@ func (t Train) EndFlipped(revs []Reversal) bool {
 	}
 	return f
 }
+
+// ── Passt der Zug zur Basis? ─────────────────────────────────────────────────
+// Eine Basis verkauft nur Züge, die von ihr losfahren können: Gleisart, Lichtraumprofil und
+// Stromsystem der Gleise an ihrer Halteposition (die Spurweite prüft schon die Basis selbst).
+// Unbekannte Angaben zählen wie beim Zuglauf als passend.
+
+// TrackFit: Grund, warum der Zug auf diesem Gleis nicht fahren kann ("" = er kann).
+func (t Train) TrackFit(p *network.Path) string {
+	for _, u := range t.Units {
+		if !slices.Contains(u.Railways, p.Railway) {
+			return fmt.Sprintf("%s fährt nicht auf diesen Gleisen", u.Name)
+		}
+	}
+	if !p.FitsProfile(t.WidthM()) {
+		return fmt.Sprintf("zu breit für das %s", network.ProfileNames[p.Profile])
+	}
+	if !t.CanDraw(p) && t.OffWireKm() == 0 {
+		return powerMismatch(p)
+	}
+	return ""
+}
+
+// UnitTrackFit: wie TrackFit für ein einzelnes Fahrzeug (Katalog). Wagen ohne Antrieb prüft nur
+// Gleisart und Profil; ein Triebfahrzeug mit reinem Elektroantrieb braucht passenden Strom.
+func UnitTrackFit(u UnitType, p *network.Path) string {
+	if !slices.Contains(u.Railways, p.Railway) {
+		return "fährt nicht auf diesen Gleisen"
+	}
+	if !p.FitsProfile(u.WidthM) {
+		return fmt.Sprintf("zu breit für das %s", network.ProfileNames[p.Profile])
+	}
+	if u.Powered() && u.Traction == "electric" && !(Train{Units: []UnitType{u}}).CanDraw(p) {
+		return powerMismatch(p)
+	}
+	return ""
+}
+
+func powerMismatch(p *network.Path) string {
+	if have := p.PowerSystems(); len(have) > 0 {
+		return "anderes Stromsystem an der Basis (" + network.PowerName(have[0]) + ")"
+	}
+	return "kein Fahrdraht an der Basis"
+}
+
+// FitAny: "" wenn fit für mindestens eines der Gleise passt (oder keine Gleise bekannt sind),
+// sonst der Grund für das erste.
+func FitAny(paths []*network.Path, fit func(*network.Path) string) string {
+	reason := ""
+	for i, p := range paths {
+		r := fit(p)
+		if r == "" {
+			return ""
+		}
+		if i == 0 {
+			reason = r
+		}
+	}
+	return reason
+}

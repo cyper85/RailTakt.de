@@ -12,11 +12,12 @@ import (
 )
 
 // Zug-Editor an der Basis: Zusammenstellung prüfen und als persönliche Schnellauswahl speichern.
-func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
+func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache) {
 	// Prüft eine Zusammenstellung (Kupplung, Länge, Antrieb) – für den Editor, ohne zu kaufen.
 	mux.HandleFunc("POST /api/trains/check", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Units []string `json:"units"`
+			Units  []string `json:"units"`
+			BaseID int      `json:"base_id"` // optional: auch prüfen, ob der Zug von dieser Basis losfahren kann
 		}
 		if !decode(w, r, &req) {
 			return
@@ -25,6 +26,18 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]string{"error": err.Error()})
 			return
+		}
+		if req.BaseID != 0 {
+			if p, err := currentPlayer(r, pool); err == nil {
+				if base, err := findBase(r.Context(), pool, p.ID, req.BaseID); err == nil {
+					if g, err := cache.get(r.Context()); err == nil && t.Mode() == base.Mode {
+						if err := checkBaseFit(g, base, t); err != nil {
+							writeJSON(w, http.StatusOK, map[string]string{"error": err.Error()})
+							return
+						}
+					}
+				}
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"mode": t.Mode(), "name": game.TrainName(t.IDs())})
 	})

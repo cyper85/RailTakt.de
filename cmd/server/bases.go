@@ -143,6 +143,21 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 
 	// Neuen Zug an einer Basis kaufen – aus einer Vorlage oder einer eigenen Zusammenstellung.
 	// Der Zug belegt einen Stellplatz der Basis.
+	// Was kann von dieser Basis nicht losfahren? Für den Katalog (ausgegraut mit Grund).
+	mux.HandleFunc("GET /api/bases/{id}/fit", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
+		base, err := findBase(r.Context(), pool, p.ID, pathID(r))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		g, err := cache.get(r.Context())
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, baseFit(g, base))
+	}))
+
 	mux.HandleFunc("POST /api/bases/{id}/vehicles", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		var req struct {
 			Preset string   `json:"preset"`
@@ -170,7 +185,11 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 			if err != nil {
 				return err
 			}
-			vehicle, err = buyTrain(r.Context(), tx, p.ID, base, req.Units, name)
+			g, err := cache.get(r.Context())
+			if err != nil {
+				return err
+			}
+			vehicle, err = buyTrain(r.Context(), tx, g, p.ID, base, req.Units, name)
 			return err
 		})
 		if err != nil {
@@ -219,7 +238,11 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 				}
 				base.Slots++
 			}
-			vehicle, err = buyTrain(r.Context(), tx, p.ID, base, src.Composition, baseName(src.Name))
+			g, err := cache.get(r.Context())
+			if err != nil {
+				return err
+			}
+			vehicle, err = buyTrain(r.Context(), tx, g, p.ID, base, src.Composition, baseName(src.Name))
 			return err
 		})
 		if err != nil {
@@ -231,13 +254,16 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 }
 
 // buyTrain: neuen Zug an einer Basis kaufen (belegt einen Stellplatz); name ohne laufende Nummer.
-func buyTrain(ctx context.Context, tx pgx.Tx, playerID int, base *store.Base, units []string, name string) (*store.Vehicle, error) {
+func buyTrain(ctx context.Context, tx pgx.Tx, g *network.Graph, playerID int, base *store.Base, units []string, name string) (*store.Vehicle, error) {
 	if base.Used >= base.Slots {
 		return nil, userErr("Alle %d Stellplätze in %s sind belegt – vergrößere die Basis oder verkaufe einen Zug",
 			base.Slots, base.StationName)
 	}
 	train, err := buildTrain(units, base)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkBaseFit(g, base, train); err != nil {
 		return nil, err
 	}
 	if err := requireUnlocked(ctx, tx, playerID, train.IDs()); err != nil {

@@ -250,25 +250,36 @@ export function presetFits(p: { mode: string; units: string[] }, mode: string | 
   return p.mode === mode && p.units.every((id) => { const u = catalog.get(id); return !u || fitsGauge(u, gauge); });
 }
 
-/** Katalog: Vorlagen (fertige Züge) und einzelne Fahrzeuge, filterbar – gemeinsam für Umbau und Kauf. */
-export function catalogHTML(mode: string | undefined, gauge?: string): string {
+/** Grund, warum eine Zusammenstellung nicht von der Basis losfahren kann ("" = passt). Vorlagen kennt
+ *  der Server direkt, eigene Züge gelten als unpassend, sobald ein Fahrzeug nicht passt. */
+export function fitReason(fit: api.BaseFit | undefined, p: { id?: string; units: string[] }): string {
+  if (!fit) return '';
+  if (p.id && fit.presets[p.id] !== undefined) return fit.presets[p.id];
+  for (const id of p.units) if (fit.units[id]) return fit.units[id];
+  return '';
+}
+
+/** Katalog: Vorlagen (fertige Züge) und einzelne Fahrzeuge, filterbar – gemeinsam für Umbau und Kauf.
+ *  fit: was an der Basis nicht fahren kann – ausgegraut mit Grund. */
+export function catalogHTML(mode: string | undefined, gauge?: string, fit?: api.BaseFit): string {
   const list = units.filter((u) => u.mode === mode && fitsGauge(u, gauge));
   const tpl = presets.filter((p) => presetFits(p, mode, gauge));
   const makers = [...new Set([...list.map((u) => makerOf(u.name))])];
   const unitRows = list
     .map((u) => {
       const d = unitDir(u);
-      const open = app.unlocked(u.unlock);
+      const unfit = fit?.units[u.id] ?? '';
+      const open = app.unlocked(u.unlock) && !unfit;
       const w = Math.min(110, u.length_m * 3);
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(u.name.toLowerCase())}" data-dir="${d.key}"
           data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}" data-power="${powerKey([u])}" data-freight="${freightKey([u], true)}">
         <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="width:${w.toFixed(0)}px"></span>
-        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}${historicBadge([u])}
-          <br><span class="muted">${unitFacts(u)}</span></span>
+        <span class="cat-main"><b>${app.unlocked(u.unlock) ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}${historicBadge([u])}
+          <br><span class="muted">${unitFacts(u)}</span>${unfit ? `<br><span class="warn">⛔ fährt hier nicht: ${esc(unfit)}</span>` : ''}</span>
         <span class="cat-add">${open
           ? `<button class="icon" data-add="front" data-add-id="${u.id}" title="vorne anhängen">◀ +</button>
              <button class="icon" data-add="back" data-add-id="${u.id}" title="hinten anhängen">+ ▶</button>`
-          : '<span class="muted">gesperrt</span>'}</span>
+          : `<span class="muted">${unfit ? 'passt nicht' : 'gesperrt'}</span>`}</span>
       </li>`;
     })
     .join('');
@@ -277,16 +288,18 @@ export function catalogHTML(mode: string | undefined, gauge?: string): string {
       const us = p.units.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
       if (!us.length) return '';
       const d = trainDir(us);
-      const open = presetUnlocked(p);
+      const unfit = fitReason(fit, p);
+      const unlockedP = presetUnlocked(p);
+      const open = unlockedP && !unfit;
       const seats = us.reduce((s, u) => s + (u.seats ?? 0), 0);
       const standing = us.reduce((s, u) => s + (u.standing ?? 0), 0);
       const length = us.reduce((s, u) => s + u.length_m, 0);
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(p.name.toLowerCase())}" data-dir="${d.key}"
           data-maker="${makerOf(us[0].name)}" data-avail="${open ? 1 : 0}" data-power="${powerKey(us)}" data-freight="${freightKey(us, false)}">
         <span class="cat-img">${stripHTML(p.units, false, Math.min(3, 108 / length))}</span>
-        <span class="cat-main"><b>${open ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)} ${powerBadge(us)}${historicBadge(us)}
-          <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${seats} + ${standing} Plätze · ` : ''}${eur(presetPrice(p))}</span></span>
-        <span class="cat-add">${open ? `<button data-preset-use="${p.id}">übernehmen</button>` : '<span class="muted">gesperrt</span>'}</span>
+        <span class="cat-main"><b>${unlockedP ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)} ${powerBadge(us)}${historicBadge(us)}
+          <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${seats} + ${standing} Plätze · ` : ''}${eur(presetPrice(p))}</span>${unfit ? `<br><span class="warn">⛔ fährt hier nicht: ${esc(unfit)}</span>` : ''}</span>
+        <span class="cat-add">${open ? `<button data-preset-use="${p.id}">übernehmen</button>` : `<span class="muted">${unfit ? 'passt nicht' : 'gesperrt'}</span>`}</span>
       </li>`;
     })
     .join('');

@@ -282,3 +282,12 @@ func (g *Graph) ZoneOf(node int64) *Zone { return g.zoneOfNode[node] }
 
 // StopAt liefert die Halteposition an einem Knoten (oder nil).
 func (g *Graph) StopAt(node int64) *Stop { return g.stopsByNode[node] }
+
+// PathsAt: Gleise, die an einem Knoten beginnen oder enden.
+func (g *Graph) PathsAt(node int64) []*Path {
+	var out []*Path
+	for _, e := range g.nodeEnds[node] {
+		out = append(out, g.Paths[e.Path])
+	}
+	return out
+}

@@ -143,7 +143,7 @@ func main() {
 	registerReleaseAPI(mux, pool)
 	registerAccountAPI(mux, pool, econ)
 	registerTutorialAPI(mux, pool)
-	registerPresetAPI(mux, pool)
+	registerPresetAPI(mux, pool, cache)
 	registerFreightAPI(mux, cache, econ)
 	registerStatsAPI(mux, pool, cache)
 	registerNewsAPI(mux, pool)

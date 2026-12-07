@@ -44,6 +44,13 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			if err != nil {
 				return err
 			}
+			// Nur neue Unverträglichkeiten verhindern: Ein Zug, der hier schon vorher nicht fahren
+			// konnte (gekauft vor dieser Regel), darf weiter umgebaut werden.
+			if g, err := cache.get(r.Context()); err == nil && checkBaseFit(g, base, old) == nil {
+				if err := checkBaseFit(g, base, train); err != nil {
+					return err
+				}
+			}
 			if added, _ := game.Diff(old.IDs(), train.IDs()); len(added) > 0 {
 				if err := requireUnlocked(r.Context(), tx, p.ID, added); err != nil {
 					return err
@@ -284,6 +291,59 @@ func buildTrain(ids []string, base *store.Base) (game.Train, error) {
 			network.GaugeClassNames[network.GaugeClass(train.Gauge)], network.GaugeClassNames[network.GaugeClass(base.Gauge)])
 	}
 	return train, nil
+}
+
+// baseTracks: Gleise an der Halteposition der Basis (leer, wenn sie im Netz nicht mehr zu finden ist).
+func baseTracks(g *network.Graph, base *store.Base) []*network.Path {
+	node, ok := g.FindStop(base.Stop)
+	if !ok {
+		return nil
+	}
+	return g.PathsAt(node)
+}
+
+// checkBaseFit: Kann der Zug von der Basis losfahren (Gleisart, Profil, Stromsystem)?
+func checkBaseFit(g *network.Graph, base *store.Base, t game.Train) error {
+	if why := game.FitAny(baseTracks(g, base), t.TrackFit); why != "" {
+		return userErr("%s kann in %s nicht fahren: %s", game.TrainName(t.IDs()), base.StationName, why)
+	}
+	return nil
+}
+
+// baseFitJSON: Fahrzeuge und Vorlagen der Verkehrsart, die von der Basis nicht losfahren können
+// (ID → Grund). Fehlt eine ID, passt sie.
+type baseFitJSON struct {
+	Units   map[string]string `json:"units"`
+	Presets map[string]string `json:"presets"`
+}
+
+func baseFit(g *network.Graph, base *store.Base) baseFitJSON {
+	out := baseFitJSON{Units: map[string]string{}, Presets: map[string]string{}}
+	tracks := baseTracks(g, base)
+	if len(tracks) == 0 {
+		return out
+	}
+	for _, u := range game.UnitTypes {
+		if u.Mode != base.Mode {
+			continue
+		}
+		if why := game.FitAny(tracks, func(p *network.Path) string { return game.UnitTrackFit(u, p) }); why != "" {
+			out.Units[u.ID] = why
+		}
+	}
+	for _, p := range game.Presets {
+		if p.Mode != base.Mode {
+			continue
+		}
+		t, err := buildTrain(p.Units, base)
+		if err != nil {
+			continue // passt ohnehin nicht (Spurweite) – zeigt der Katalog gar nicht erst
+		}
+		if why := game.FitAny(tracks, t.TrackFit); why != "" {
+			out.Presets[p.ID] = why
+		}
+	}
+	return out
 }
 
 var modeLabel = map[string]string{game.ModeRail: "Eisenbahn", game.ModeTram: "Straßenbahn", game.ModeNarrowGauge: "Schmalspur", game.ModeSubway: "U-Bahn"}

@@ -132,8 +132,15 @@ export interface PlayerPreset {
 export const loadMyPresets = () => request<PlayerPreset[]>('/api/presets/mine');
 export const saveMyPreset = (name: string, units: string[]) => post<PlayerPreset>('/api/presets/mine', { name, units });
 export const deleteMyPreset = (id: number) => request<void>(`/api/presets/mine/${id}`, { method: 'DELETE' });
-export const checkTrain = (units: string[]) =>
-  post<{ error?: string; mode?: string; name?: string }>('/api/trains/check', { units });
+/** baseId: auch prüfen, ob der Zug von dieser Basis losfahren kann (Profil, Stromsystem). */
+export const checkTrain = (units: string[], baseId?: number) =>
+  post<{ error?: string; mode?: string; name?: string }>('/api/trains/check', { units, base_id: baseId ?? 0 });
+/** Was kann von der Basis nicht losfahren? ID → Grund (fehlt = passt). */
+export interface BaseFit {
+  units: Record<string, string>;
+  presets: Record<string, string>;
+}
+export const loadBaseFit = (baseId: number) => request<BaseFit>(`/api/bases/${baseId}/fit`);
 
 export interface TrainSpec {
   summary: string;

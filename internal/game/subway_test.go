@@ -77,3 +77,32 @@ func TestSBahnThirdRail(t *testing.T) {
 		t.Error("BR 474 unter 15 kV zugelassen")
 	}
 }
+
+func TestTrackFitAtBase(t *testing.T) {
+	hamburg := &network.Path{Railway: "subway", Electrified: "rail", Voltage: "750", RailContact: "side", Profile: "Hamburg"}
+	if why := train(t, "dt5").TrackFit(hamburg); why != "" {
+		t.Errorf("DT5 in Hamburg: %s", why)
+	}
+	if why := train(t, "c2").TrackFit(hamburg); !strings.Contains(why, "zu breit für das Profil Hamburg") {
+		t.Errorf("C2 in Hamburg: %q", why)
+	}
+	if why := train(t, "bvg_jk").TrackFit(hamburg); !strings.Contains(why, "Stromsystem") {
+		t.Errorf("JK in Hamburg: %q", why)
+	}
+	c2, _ := UnitByID("c2_kopf")
+	if why := UnitTrackFit(c2, hamburg); why == "" {
+		t.Error("C2-Kopfteil in Hamburg passt angeblich")
+	}
+	// Eisenbahn: E-Triebzug ohne Fahrdraht nicht, Diesel überall
+	diesel := &network.Path{Railway: "rail", Electrified: "no"}
+	if why := train(t, "rb_et").TrackFit(diesel); why != "kein Fahrdraht an der Basis" {
+		t.Errorf("FLIRT ohne Fahrdraht: %q", why)
+	}
+	if why := train(t, "ferkeltaxi").TrackFit(diesel); why != "" {
+		t.Errorf("Ferkeltaxi: %s", why)
+	}
+	// unbekannte Angaben passen; eine von mehreren Gleisen reicht
+	if why := FitAny([]*network.Path{diesel, {Railway: "rail"}}, train(t, "rb_et").TrackFit); why != "" {
+		t.Errorf("FitAny: %s", why)
+	}
+}
