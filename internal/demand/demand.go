@@ -23,7 +23,11 @@ const (
 type Station struct {
 	ID     int
 	Mode   string
-	Points []geo.Point
+	Points []geo.Point // Haltepositionen; ohne (z. B. U-Bahnhof ohne Gleis im Netz) zählt die Station nicht
+	// Für Bahnhofsgruppen und die Untergrenze der Klasse (groups.go):
+	Name     string
+	Zones    []int // Bahnhofsbereiche der Haltepositionen
+	Category int   // DB-Preisklasse (0 = unbekannt)
 }
 
 // Result ist die geschätzte Größe einer Station.

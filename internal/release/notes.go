@@ -3,6 +3,14 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.2",
+		Date:    "2026-12-07",
+		Title:   "Größenklassen der Bahnhöfe",
+		Items: []Item{
+			{Changed, "Die Größenklassen der Bahnhöfe außerhalb Thüringens sind neu berechnet. Große Knoten wie München Hbf oder Leipzig Hbf, die in mehrere Teilstationen zerfallen, zählen jetzt gemeinsam, und kein Bahnhof liegt mehr als eine Klasse unter seiner DB-Preisklasse."},
+		},
+	},
+	{
 		Version: "2026.12.1",
 		Date:    "2026-12-06",
 		Title:   "Neuigkeiten und ruhende Umläufe",

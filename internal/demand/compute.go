@@ -116,8 +116,8 @@ func Compute(stations []Station, buildingsPath, contextPath string, proj geo.Pro
 		r.Residents = math.Round(r.Residents)
 		r.Jobs = math.Round(r.Jobs)
 		r.Score = r.Residents + jobWeight*r.Jobs + r.Leisure
-		r.Class = classOf(r.Score, s.Mode)
 	}
+	stats["groups.stations"] = applyGroups(stations, results, proj) // Klasse je Gruppe, DB-Preisklasse als Untergrenze
 	stats["buildings.total_used"] = len(buildings)
 	return results, stats, nil
 }

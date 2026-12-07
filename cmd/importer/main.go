@@ -145,20 +145,29 @@ func computeSizes(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		}
 	}
 	t := time.Now()
+	zoneOf := make(map[int64]int) // Halteposition (Knoten) → Bahnhofsbereich
+	for _, z := range net.Zones {
+		for _, n := range z.Nodes {
+			zoneOf[n] = z.ID
+		}
+	}
 	points := make(map[int][]geo.Point)
+	zones := make(map[int][]int)
 	for _, s := range net.Stops {
 		points[s.Station] = append(points[s.Station], s.Point)
+		if z, ok := zoneOf[s.Node]; ok && !slices.Contains(zones[s.Station], z) {
+			zones[s.Station] = append(zones[s.Station], z)
+		}
 	}
 	var stations []demand.Station
 	for _, st := range net.Stations {
 		if st.Kind != "" {
 			continue // Güterkunden und Übergabebahnhöfe: keine Fahrgäste aus der Umgebung
 		}
-		pts := points[st.ID]
-		if len(pts) == 0 {
-			pts = []geo.Point{st.Point}
-		}
-		stations = append(stations, demand.Station{ID: st.ID, Mode: st.Mode, Points: pts})
+		// Ohne Halteposition (z. B. U-Bahnhof, dessen Gleise nicht im Netz sind) nimmt die Station
+		// den anderen kein Umland weg – sie hat Points = nil und bleibt bei null.
+		stations = append(stations, demand.Station{ID: st.ID, Mode: st.Mode, Points: points[st.ID],
+			Name: st.Name, Zones: zones[st.ID], Category: st.Category})
 	}
 	proj := geo.NewProjection((opts.BBox[0]+opts.BBox[2])/2, (opts.BBox[1]+opts.BBox[3])/2)
 	overrides, err := loadLeisureOverrides(ctx, pool)
