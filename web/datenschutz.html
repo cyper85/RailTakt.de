@@ -18,7 +18,7 @@
   <p class="nav"><a href="/play/">← zum Spiel</a> · <a href="/hilfe.html">Hilfe</a> · <a href="/impressum.html">Impressum und Lizenzen</a> · <b>Datenschutz</b></p>
 
   <h1>Datenschutzerklärung</h1>
-  <p class="muted">Stand: 4. Dezember 2026</p>
+  <p class="muted">Stand: 7. Dezember 2026</p>
 
   <h2>1. Verantwortlicher</h2>
   <p>Andreas Neumann, Obertorstraße 11, 98693 Ilmenau, E-Mail: <span data-mail="retsambew|ed.uanemli-nalptdats">webmaster [at] stadtplan-ilmenau [punkt] de</span> – siehe
@@ -41,8 +41,25 @@
   <p>Der vorgeschaltete Webserver protokolliert Zugriffe nur mit <b>gekürzter IP-Adresse</b> (IPv4: das
     letzte Byte wird auf 0 gesetzt, IPv6: nur die ersten 48 Bit bleiben), dazu Datum und Uhrzeit, die
     aufgerufene Adresse ohne Parameter, den Statuscode und die Browserkennung. Nur bei technischen
-    Fehlern kann das Fehlerprotokoll die vollständige IP-Adresse enthalten. Alle Protokolle werden
-    <b>nach 7 Tagen gelöscht</b>. Der Spielserver selbst speichert keine IP-Adressen.</p>
+    Fehlern kann das Fehlerprotokoll die vollständige IP-Adresse enthalten. Diese Protokolle werden
+    <b>nach 7 Tagen gelöscht</b>. Für den Schutz vor Angriffen gibt es zusätzlich ein Protokoll mit
+    vollständiger IP-Adresse, das <b>nach einem Tag gelöscht</b> wird (Abschnitt 3a). Der Spielserver
+    selbst speichert keine IP-Adressen.</p>
+
+  <h2>3a. Schutz vor Angriffen (CrowdSec)</h2>
+  <p>Zum Schutz vor Angriffen – etwa automatisierten Einbruchs- und Suchversuchen oder massenhaften
+    Anfragen – setzen wir auf unserem Server die Open-Source-Software <b>CrowdSec</b> ein. Sie prüft die
+    Zugriffe auf den Server auf typische Angriffsmuster und sperrt auffällige IP-Adressen für eine
+    begrenzte Zeit. Dafür wertet CrowdSec ein Zugriffsprotokoll mit <b>vollständiger IP-Adresse</b>,
+    Zeitpunkt und aufgerufener Adresse aus; es wird <b>nach einem Tag gelöscht</b>. Gesperrte Adressen
+    speichert CrowdSec darüber hinaus nur für die Dauer der Sperre.</p>
+  <p>Wird eine Adresse wegen eines Angriffs gesperrt, meldet CrowdSec die <b>IP-Adresse, den Zeitpunkt
+    und die Art des erkannten Angriffs</b> an die CrowdSec SAS, 12 rue de Rochechouart, 75009 Paris,
+    Frankreich. Aus diesen Meldungen vieler Server entsteht eine gemeinsame Sperrliste, die auch unser
+    Server erhält, um bekannte Angreifer vorab abzuweisen. Gewöhnliche Zugriffe werden nicht gemeldet.
+    Rechtsgrundlage ist unser berechtigtes Interesse an einem sicheren Betrieb (Art. 6 Abs. 1 lit. f
+    DSGVO); siehe auch die <a href="https://www.crowdsec.net/privacy-policy">Datenschutzerklärung von
+    CrowdSec</a>.</p>
 
   <h2>4. Spielkonto und Spielstand</h2>
   <p>Für dein Spielkonto speichern wir den <b>Spielernamen</b>, den du wählst, den Zeitpunkt der

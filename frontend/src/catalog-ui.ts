@@ -20,7 +20,7 @@ export function setCatalog(cat: { units: UnitType[]; presets: Preset[]; goods?: 
   for (const g of cat.goods ?? []) goods.set(g.id, g);
 }
 
-export const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur' };
+export const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur', subway: 'U-Bahn' };
 
 export const presetUnlocked = (p: { units: string[] }) => p.units.every((id) => app.unlocked(catalog.get(id)?.unlock));
 export const presetPrice = (p: { units: string[] }) => p.units.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100;
@@ -91,7 +91,7 @@ export function specHTML(ids: string[]): string {
       : us.some((u) => u.historic)
         ? `nicht komplett historisch (${us.filter((u) => !u.historic).map((u) => u.name).filter((v, i, a) => a.indexOf(v) === i).join(', ')}) – zählt als normaler Zug`
         : '',
-    powered.length && powered.every((u) => u.systems?.includes(';')) ? 'Zweisystem: Straßenbahn- und Bahnstrom' : '',
+    powered.length && powered.every((u) => u.systems?.includes(';')) ? `Zweisystem: ${systemsPair(powered[0].systems)}` : '',
     powered.length ? '' : '⚠ ohne Antrieb',
   ].filter(Boolean);
   const hint =
@@ -173,7 +173,8 @@ export function powerInfo(us: UnitType[]): { icon: string; title: string } | nul
   const powered = us.filter((u) => u.kind === 'loco' || u.kind === 'mu');
   if (!powered.length) return null;
   const tr = new Set(powered.map((u) => u.traction ?? ''));
-  const two = powered.every((u) => u.systems?.includes(';')) ? ' (Zweisystem: Straßenbahn- und Bahnstrom)' : '';
+  const two = powered.every((u) => u.systems?.includes(';')) ? ` (Zweisystem: ${systemsPair(powered[0].systems)})` : '';
+  const rail = powered.every((u) => u.systems?.startsWith('rail_') && !u.systems.includes(';'));
   let icon: string, title: string;
   if (tr.has('dual')) [icon, title] = ['⚡⛽', 'Zweikraft: unter Fahrdraht elektrisch, sonst Diesel – fährt überall'];
   else if (tr.has('diesel') && tr.size === 1) [icon, title] = ['⛽', 'Diesel – braucht keinen Fahrdraht'];
@@ -182,7 +183,8 @@ export function powerInfo(us: UnitType[]): { icon: string; title: string } | nul
   else if (tr.has('battery')) {
     const km = Math.min(...powered.filter((u) => u.traction === 'battery').map((u) => u.battery_km ?? 0));
     [icon, title] = ['🔋', `Akku – höchstens ${km} km am Stück ohne Fahrdraht${two}`];
-  } else [icon, title] = ['⚡', `braucht Fahrdraht${two}`];
+  } else if (rail) [icon, title] = ['⚡', `braucht eine ${railSystemLabel(powered[0].systems ?? '')}`];
+  else [icon, title] = ['⚡', `braucht Fahrdraht${two}`];
   return { icon, title };
 }
 
@@ -191,9 +193,22 @@ export function tractionFact(u: UnitType): string {
   const parts: string[] = [];
   if (u.traction === 'dual') parts.push('Zweikraft (Fahrdraht + Diesel)');
   if (u.traction === 'battery') parts.push(`Akku${u.battery_km ? ` bis ${u.battery_km} km ohne Fahrdraht` : ''}`);
-  if (u.systems?.includes(';')) parts.push('Zweisystem (Straßenbahn- und Bahnstrom)');
+  if (u.systems?.includes(';')) parts.push(`Zweisystem (${systemsPair(u.systems)})`);
+  else if (u.systems?.startsWith('rail_')) parts.push(railSystemLabel(u.systems));
+  if (u.mode === 'subway' && u.width_m) parts.push(`${u.width_m.toFixed(2).replace('.', ',')} m breit`);
   if (u.mode === 'tram' && u.railways.includes('rail')) parts.push('auch auf Eisenbahngleisen');
   return parts.join(', ');
+}
+
+/** Die beiden Systeme eines Zweisystemfahrzeugs in Worten. */
+const systemsPair = (sys: string | undefined) =>
+  sys?.includes('rail_') ? 'Stromschiene und Bahnstrom' : 'Straßenbahn- und Bahnstrom';
+
+/** Stromschiene in Worten, z. B. „Stromschiene 750 V von unten“ (wie network.PowerName im Server). */
+export function railSystemLabel(sys: string): string {
+  const [, contact, volt] = sys.split('_');
+  const where = { top: ' von oben', side: ' seitlich', bottom: ' von unten' }[contact] ?? '';
+  return `Stromschiene ${volt} V${where}`;
 }
 
 export function unitFacts(u: UnitType): string {

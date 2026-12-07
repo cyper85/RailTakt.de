@@ -1721,6 +1721,44 @@ die Welt in größeren Abständen (z. B. vierteljährlich oder halbjährlich) zu
   eingefroren; mehr Betriebsaufwand, verteilt die Spieler.
 - Erst entscheiden, wenn klar ist, ob ruhende Umläufe das Problem der blockierten Strecken schon lösen.
 
+## 11e. Größenklassen außerhalb Thüringens und U-Bahn (7. 12. 2026)
+
+**Größenklassen.** Auf dem Deutschland-Server waren große Knoten absurd klein (München Hbf Klasse 6,
+Nürnberg Hbf 5). Ursachen: 482 U-Bahnhöfe ohne Halteposition im Netz nahmen den Bahnhöfen das Umland weg,
+und große Knoten sind in OSM in Teilstationen zerlegt (München Hbf: Haupthalle, „Gleis 27-36“, S-Bahn
+„Hauptbahnhof (tief)“). Lösung in drei Stufen (`internal/demand/groups.go`):
+
+1. Stationen ohne Halteposition bekommen keine Gebäude.
+2. *Bahnhofsgruppen:* Stationen derselben Verkehrsart bis 400 m Abstand, die einen Bahnhofsbereich teilen
+   oder gleich heißen (Kennwörter des einen Namens alle im anderen), rechnen die Klasse aus der Summe.
+   Einwohner und Arbeitsplätze behält jede Station – das Fahrgastmodell zählt sie nicht doppelt.
+3. Die DB-Preisklasse ist Untergrenze: höchstens eine Klasse kleiner.
+
+In Thüringen ändern sich 42 von 1.786 Stationen (Leipzig Hbf, Nordhausen, Naumburg …), keine liegt mehr
+zwei Klassen unter der DB-Preisklasse.
+
+**U-Bahn als Verkehrsart** (`subway`, Freischaltung „U-Bahn“, 60.000 €, setzt Elektrozüge voraus):
+
+- *Import:* `railway=subway` (Filter in `prepare-data.sh`). U-Bahn-Gleise mit Fahrdraht und ohne
+  Stromschiene sind Stadtbahn-Tunnel (Frankfurt, Hannover, Köln, Stuttgart) und werden `light_rail`.
+  U-Bahnhöfe (`station=subway`, `subway=yes`) bekommen die Verkehrsart `subway`, liegen sie an einem
+  Stadtbahngleis, die des Gleises.
+- *Stromschiene:* eigenes Stromsystem je Lage (`electrified:rail` = top/side/bottom) und Spannungsklasse
+  (750 V, 1200 V), z. B. `rail_bottom_750`. Unbekannte Lage passt zu jeder. Gilt auch für die S-Bahnen
+  Berlin (750 V, von unten) und Hamburg (1200 V, seitlich; mit 15 kV Fahrdraht gemischt).
+- *Profil* (`internal/network/profile.go`): zulässige Fahrzeugbreite – Kleinprofil 2,30 m, Großprofil
+  2,65 m, Hamburg 2,60 m, München/Nürnberg 2,90 m. Quelle: `loading_gauge`, sonst Betreiber, sonst das
+  übrige zusammenhängende U-Bahn-Netz, wenn es nur an ein Profil grenzt. Mit dem Deutschland-Auszug haben
+  so 99,9 % der U-Bahn-Gleise ein Profil. Jeder Zug fährt, wo Spurweite, Stromschiene und Profil passen.
+- *Regeln:* Trassengebühr und Stationsentgelt wie Straßenbahn, Blockabstand wie Eisenbahn, Takt
+  5 min–8 h, Züge bis 125 m, Haltezeit 25 s. Keine U-Bahn als erste Basis (kein Einsteigerzug).
+- *Nachfrage:* Einzugsgebiet 600 m (Freizeit 400 m), eigene Klassenschwellen – vorläufig aus den
+  Straßenbahn-Schwellen hochgerechnet, nach dem ersten Import mit Daten kalibrieren. Wege bis 30 km.
+- *Fahrzeuge:* C2 (München), G1 (Nürnberg), J und JK (Berlin), DT5 (Hamburg), MF 19 (Paris, mit
+  seitlichem Stromabnehmer – passt nach Hamburg). S-Bahnen BR 481/483 (Berlin) und BR 474/490 (Hamburg)
+  unter „Elektrozüge“. Paris MP 14 (Gummireifen) und London 2024 Stock (kleines Profil, 630 V Vierschiene)
+  passen in kein deutsches Netz und fehlen deshalb.
+
 ## 12. Fahrplan der Entwicklung
 
 | Phase | Inhalt | Status |

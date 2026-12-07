@@ -36,6 +36,8 @@ func trackUpkeepPerKmDay(p *network.Path) float64 {
 	switch {
 	case p.Railway == "tram":
 		return 80
+	case p.Railway == "subway":
+		return 100
 	case p.Railway == "narrow_gauge":
 		return 50
 	case p.Maxspeed >= 200:

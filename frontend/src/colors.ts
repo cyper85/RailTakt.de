@@ -6,6 +6,7 @@ export const RAILWAY_COLORS: Record<string, string> = {
   light_rail: '#7c3aed',
   tram: '#f87171',
   narrow_gauge: '#b45309',
+  subway: '#0369a1',
   funicular: '#0f766e', // Standseilbahn (gestrichelt, nicht befahrbar)
 };
 

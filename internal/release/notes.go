@@ -3,6 +3,18 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.2",
+		Date:    "2026-12-07",
+		Title:   "U-Bahn und Größenklassen der Bahnhöfe",
+		Items: []Item{
+			{New, "U-Bahn: In Berlin, Hamburg, München und Nürnberg fährt die U-Bahn als eigene Verkehrsart. Mit der Freischaltung „U-Bahn“ gründest du Basen an U-Bahnhöfen und kaufst C2 (München), G1 (Nürnberg), J und JK (Berlin), DT5 (Hamburg) oder den MF 19 aus Paris. Jeder Zug fährt, wo Stromschiene und Profil passen – siehe Hilfe."},
+			{New, "S-Bahnen mit Stromschiene: BR 481 und 483 für Berlin, BR 474 und 490 für Hamburg (Freischaltung „Elektrozüge“)."},
+			{New, "Mehr Sicherheit: Unser Server wehrt Angriffe jetzt mit CrowdSec ab. Was dabei verarbeitet wird, steht in der Datenschutzerklärung."},
+			{Changed, "Die Größenklassen der Bahnhöfe außerhalb Thüringens sind neu berechnet. Große Knoten wie München Hbf oder Leipzig Hbf, die in mehrere Teilstationen zerfallen, zählen jetzt gemeinsam, und kein Bahnhof liegt mehr als eine Klasse unter seiner DB-Preisklasse."},
+			{Fixed, "Züge auf der Karte springen nicht mehr zurück, wenn irgendwo ein Zug losfährt."},
+		},
+	},
+	{
 		Version: "2026.12.1",
 		Date:    "2026-12-06",
 		Title:   "Neuigkeiten und ruhende Umläufe",

@@ -599,7 +599,8 @@ async function refreshRuns() {
   // Gleisstücke und Geometrie der fahrenden Züge vorher laden (der Zug fährt die echte Linie, nicht die Gerade)
   await graph.ensurePaths(res.runs.flatMap((r) => r.route.steps.map((s) => s.path)));
   await graph.ensureGeometry(res.runs.flatMap((r) => r.route.steps));
-  live.update(res.runs, res.server_time, res.game_speed);
+  // Die Uhr misst mit den Zeiten der Anfrage selbst – das Nachladen der Geometrie oben zählt nicht mit.
+  live.update(res.runs, res.server_time, res.game_speed, res.sent, res.received);
   if (freight && overlay) {
     setFreightList(freight);
     setData(
@@ -1516,7 +1517,7 @@ function scheduleFormHTML(s?: api.Schedule): string {
           <input name="offset_h" type="number" min="0" max="23" value="${Math.floor(draft.offset / 60)}" style="width:3.5em"> h
           <input name="offset_m" type="number" min="0" max="59" value="${draft.offset % 60}" style="width:3.5em"> min</label>
       </div>
-      <p class="muted">Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h (Spielzeit).</p>
+      <p class="muted">Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h, U-Bahn 5 min bis 8 h (Spielzeit).</p>
       ${operatingFormHTML()}
       <div data-cycle-hint></div>
       <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${partSelect(v)}${dup(v)}</label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
@@ -2383,7 +2384,9 @@ function powerHTML(steps: { path: number }[]): string {
   const ps = steps.filter((s) => graph.hasPath(s.path)).map((s) => graph.path(s.path));
   if (!ps.length || ps.some((p) => p.power === '?')) return ''; // Netz ohne Fahrdraht-Angaben geladen
   const tram = ps[0].railway === 'tram';
-  const own = tram || ps[0].railway === 'narrow_gauge' ? 'dc' : 'ac'; // übliches Stromsystem der Verkehrsart
+  // übliches Stromsystem der Verkehrsart; Stromschiene (U-Bahn, S-Bahn Berlin/Hamburg), wenn der Weg auf einer beginnt
+  const railFirst = ps.find((p) => p.power !== '' && p.power !== 'n')?.power.split(';').includes('rail');
+  const own = ps[0].railway === 'subway' || railFirst ? 'rail' : tram || ps[0].railway === 'narrow_gauge' ? 'dc' : 'ac';
   let none = 0, other = 0, ok = 0, unknown = 0, run = 0, longest = 0;
   for (const p of ps) {
     const fits = p.power === '' || p.power.split(';').includes(own); // unbekannt zählt (wie im Server) als passend
@@ -2407,7 +2410,7 @@ function powerHTML(steps: { path: number }[]): string {
   }
   const parts: string[] = [];
   if (none) parts.push(`${km(none)} ohne Fahrdraht`);
-  if (other) parts.push(`${km(other)} mit ${own === 'dc' ? 'Bahnstrom (Wechselstrom)' : 'Gleichstrom der Straßen-/Stadtbahn'}`);
+  if (other) parts.push(`${km(other)} mit ${own === 'rail' ? 'anderem Stromsystem' : own === 'dc' ? 'Bahnstrom (Wechselstrom)' : 'Gleichstrom der Straßen-/Stadtbahn'}`);
   const who = other && !none
     ? tram ? 'nur Zweisystem-, Zweikraft- oder Akkufahrzeuge' : 'nur Zweisystem-, Diesel-, Zweikraft- oder Akkufahrzeuge'
     : tram ? 'nur Zweikraft- oder Akku-Straßenbahnen' : 'reine Elektrofahrzeuge fahren hier nicht – Diesel, Zweikraft oder Akku';

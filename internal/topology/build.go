@@ -37,7 +37,7 @@ func DefaultOptions() Options {
 // trackTypes sind die railway-Werte, die wir als Gleis importieren. Standseilbahnen (funicular) sind
 // für Züge nicht befahrbar (keine Übergänge, keine Haltepositionen) – sie erscheinen auf der Karte und
 // verbinden ihre Tal- und Bergstation für Fahrgäste und Güter (Oberweißbacher Bergbahn).
-var trackTypes = map[string]bool{"rail": true, "light_rail": true, "tram": true, "narrow_gauge": true, "funicular": true}
+var trackTypes = map[string]bool{"rail": true, "light_rail": true, "tram": true, "narrow_gauge": true, "funicular": true, "subway": true}
 
 // isTrackWay: Way, den wir als Gleis importieren. Bei Standseilbahnen nur öffentliche Bahnen –
 // keine privaten Anlagen, Schlittenbahnen oder Schrägaufzüge für Fußgänger.
@@ -95,6 +95,7 @@ type builder struct {
 	tracks        []*osmdata.Way
 	onTrack       map[int64]bool   // Node liegt auf einem Gleis
 	onTram        map[int64]bool   // Node liegt auf einem Straßenbahngleis
+	onSubway      map[int64]bool   // Node liegt auf einem U-Bahn-Gleis (mit Stromschiene)
 	onFunicular   map[int64]bool   // Node liegt auf einer Standseilbahn …
 	onTrain       map[int64]bool   // … bzw. auf einem Gleis für Züge
 	trackDegree   map[int64]int    // Anzahl Gleisstücke am Node (vor dem Einfügen von Haltepositionen)
@@ -121,6 +122,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 		},
 		onTrack:      make(map[int64]bool),
 		onTram:       make(map[int64]bool),
+		onSubway:     make(map[int64]bool),
 		onFunicular:  make(map[int64]bool),
 		onTrain:      make(map[int64]bool),
 		trackDegree:  make(map[int64]int),
@@ -145,6 +147,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 	b.applyWorld()
 	b.classifyNodes()
 	b.buildPaths()
+	b.propagateProfiles()
 	b.checkFreightIsolated()
 	b.buildTransitions()
 	b.buildSignals()
@@ -223,9 +226,12 @@ func (b *builder) selectTracks() {
 			if w.Tags["railway"] == "funicular" && b.trackType[n] != "" {
 				continue // Knoten auch an einem Zuggleis: dessen Art zählt
 			}
-			b.trackType[n] = w.Tags["railway"]
-			if w.Tags["railway"] == "tram" {
+			b.trackType[n] = wayRailway(w.Tags)
+			switch b.trackType[n] {
+			case "tram":
 				b.onTram[n] = true
+			case "subway":
+				b.onSubway[n] = true
 			}
 		}
 	}

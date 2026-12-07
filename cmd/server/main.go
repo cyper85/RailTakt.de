@@ -28,7 +28,7 @@ import (
 // eine GeoJSON-FeatureCollection (/api/layer/{name}: ST_AsGeoJSON(t.*), alle Nicht-Geometrie-Spalten
 // landen in "properties") und die Vektorkacheln des Netz-Inspektors (inspector.go).
 var layers = map[string]string{
-	"paths": `SELECT id, from_node, to_node, railway, gauge, electrified, voltage, service, usage,
+	"paths": `SELECT id, from_node, to_node, railway, gauge, electrified, voltage, rail_contact, profile, service, usage,
 	                 maxspeed, name, ref, round(length_m::numeric, 1) AS length_m,
 	                 array_to_json(osm_ways)::text AS osm_ways, construction, geom
 	          FROM net.path`,

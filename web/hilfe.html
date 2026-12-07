@@ -32,6 +32,7 @@
           <li><a href="#basen">Basen und Züge</a></li>
           <li><a href="#zuglaeufe">Zugläufe planen</a></li>
           <li><a href="#fahren">Züge losschicken und Betrieb</a></li>
+          <li><a href="#ubahn">U-Bahn und S-Bahn mit Stromschiene</a></li>
           <li><a href="#takt">Takt und Umläufe</a></li>
           <li><a href="#fahrgaeste">Fahrgäste und Zufriedenheit</a></li>
           <li><a href="#geld">Einnahmen, Gebühren und Finanzen</a></li>
@@ -106,7 +107,8 @@
       baust du ihn selbst aus Loks, Triebwagen, Wagen und Steuerwagen. Die Bildleiste liest sich von
       links nach rechts: links ist vorn.</li>
     <li><b>Regeln:</b> Jeder Zug braucht mindestens einen Antrieb. Elektrische Züge fahren nur unter
-      passendem Fahrdraht, Straßenbahnen nur auf Straßenbahngleisen, Schmalspurzüge nur auf Schmalspur.</li>
+      passendem Fahrdraht bzw. an passender Stromschiene, Straßenbahnen nur auf Straßenbahngleisen,
+      Schmalspurzüge nur auf Schmalspur, U-Bahnen nur auf U-Bahn-Gleisen (siehe <a href="#ubahn">U-Bahn</a>).</li>
     <li><b>Verkaufen</b> bringt 60 % des Neupreises zurück.</li>
     <li><b>Gelenkfahrzeuge umbauen</b> (z. B. Variobahn, Tango, FLIRT): Unter <i>Umbauen → Teile umbauen</i>
       wählst du eine andere reale Länge oder das Endteil mit bzw. ohne Führerstand (Zwei- oder
@@ -151,8 +153,8 @@
     an seinem Standort beginnt. Die <b>Trassengebühr</b> wird vorher bezahlt, der Zug fährt sofort ab.</p>
   <ul>
     <li><b>Blöcke:</b> Die Eisenbahn fährt in festen Blockabschnitten. Wer einen Abschnitt zuerst bucht,
-      fährt zuerst – andere Züge warten an Signalen oder Kreuzungsbahnhöfen. Straßenbahnen fahren auf
-      Sicht.</li>
+      fährt zuerst – andere Züge warten an Signalen oder Kreuzungsbahnhöfen. Die U-Bahn fährt ebenfalls
+      im Block, Straßenbahnen fahren auf Sicht.</li>
     <li><b>Fahrzeiten</b> ergeben sich aus der Streckengeschwindigkeit (je Abschnitt und Richtung,
       langsamer im abzweigenden Strang von Weichen) und der Leistung und Masse des Zuges.</li>
     <li>Ein Klick auf einen Zug auf der Karte zeigt nächsten Halt, Ziel, Ankunft und Fahrgäste.</li>
@@ -160,6 +162,27 @@
       gerade gebaut oder saniert werden. Sie sind befahrbar, aber nur langsam (Straßenbahn 20, Eisenbahn
       40 km/h). Ist die Baustelle fertig, gilt nach dem nächsten Netzimport wieder die normale
       Geschwindigkeit.</li>
+  </ul>
+
+  <h2 id="ubahn">U-Bahn und S-Bahn mit Stromschiene</h2>
+  <p>In Berlin, Hamburg, München und Nürnberg fährt die <b>U-Bahn</b> als eigene Verkehrsart. Basen an
+    U-Bahnhöfen gibt es mit der Freischaltung <b>U-Bahn</b>; die erste Basis kann keine U-Bahn-Basis sein.
+    Trassengebühren und Stationsentgelte sind so niedrig wie bei der Straßenbahn, gefahren wird aber im
+    Block wie bei der Eisenbahn.</p>
+  <ul>
+    <li><b>Stromschiene:</b> U-Bahnen und die S-Bahnen in Berlin und Hamburg nehmen den Strom aus einer
+      Stromschiene neben dem Gleis – von oben, seitlich oder von unten bestrichen, mit 750 V (Hamburger
+      S-Bahn: 1200 V). Ein Zug fährt nur dort, wo Lage und Spannung zu seinem Stromabnehmer passen. Fehlt
+      die Lage in OpenStreetMap, zählt nur die Spannung.</li>
+    <li><b>Profil:</b> Die Netze sind verschieden breit gebaut: Berliner Kleinprofil 2,30 m, Großprofil
+      2,65 m, Hamburg 2,60 m, München und Nürnberg 2,90 m. Ein Zug passt, wenn er höchstens so breit ist.
+      Jeder Zug fährt überall, wo Spurweite, Stromschiene und Profil passen – ein Berliner J also auch in
+      München.</li>
+    <li><b>Züge:</b> C2 (München), G1 (Nürnberg), J und JK (Berlin), DT5 (Hamburg) und MF 19 (Paris,
+      im Spiel mit seitlichem Stromabnehmer – er passt nach Hamburg). S-Bahnen: BR 481 und 483 (Berlin),
+      BR 474 und 490 (Hamburg, die 490 auch unter 15 kV Fahrdraht) mit der Freischaltung Elektrozüge.</li>
+    <li>U-Bahn-Strecken mit Fahrdraht (Stadtbahn-Tunnel in Frankfurt, Hannover, Köln, Stuttgart) gehören
+      zur Stadtbahn und werden mit Straßenbahnfahrzeugen befahren.</li>
   </ul>
 
   <h2 id="takt">Takt und Umläufe</h2>
@@ -170,7 +193,7 @@
       weiterer Umlauf dazu.</li>
     <li><b>+ Neuer Umlauf</b> → Zugläufe in Fahrtreihenfolge mit <b>Zuglauf anhängen</b> hinzufügen →
       Takt in Stunden und Minuten und erste Abfahrt festlegen → Züge zuweisen. Eisenbahn fährt alle
-      1–24 Stunden, Straßenbahn alle 10 Minuten bis 8 Stunden (Spielzeit).</li>
+      1–24 Stunden, Straßenbahn alle 10 Minuten bis 8 Stunden, U-Bahn alle 5 Minuten bis 8 Stunden (Spielzeit).</li>
     <li>Das Fenster zeigt, <b>wie viele Züge mindestens nötig</b> sind: Umlaufzeit inklusive Wenden
       (2 min), Umsetzen (8 min) und Bereitstellung (15 min) geteilt durch den Takt. Mehrere Züge fahren
       reihum.</li>
@@ -255,17 +278,18 @@
   <h2 id="freischaltungen">Freischaltungen</h2>
   <table>
     <tr><th>Freischaltung</th><th>Preis</th><th>Was sie bringt</th></tr>
-    <tr><td>Takt</td><td>1.000&nbsp;Fahrgäste</td><td>Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 h, Straßenbahn alle 10 min–8 h</td></tr>
+    <tr><td>Takt</td><td>1.000&nbsp;Fahrgäste</td><td>Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 h, Straßenbahn alle 10 min–8 h, U-Bahn alle 5 min–8 h</td></tr>
     <tr><td>Betriebstage</td><td>10.000&nbsp;€</td><td>Umläufe nur an bestimmten Wochentagen, z. B. nur werktags</td></tr>
     <tr><td>Betriebszeiten</td><td>15.000&nbsp;€</td><td>Umläufe nur zu bestimmten Uhrzeiten, z. B. Verstärker im Berufsverkehr</td></tr>
     <tr><td>Bildfahrplan</td><td>20.000&nbsp;€</td><td>Zeit-Weg-Diagramm je Umlauf, Startminute per Ziehen (setzt Takt voraus)</td></tr>
     <tr><td>Taktplaner Plus</td><td>15.000&nbsp;€</td><td>Zwischen Umlauf und Bildfahrplan springen, Züge direkt duplizieren (setzt Takt und Bildfahrplan voraus)</td></tr>
     <tr><td>Symmetrieminute</td><td>25.000&nbsp;€</td><td>Symmetrieachsen im Bildfahrplan, Umläufe symmetrisch ausrichten (setzt Takt und Bildfahrplan voraus)</td></tr>
     <tr><td>Automatische Wartung</td><td>25.000&nbsp;€</td><td>Züge an der Basis gehen selbst in die Werkstatt</td></tr>
-    <tr><td>Elektrozüge</td><td>30.000&nbsp;€</td><td>E-Loks, Elektro- und Akkutriebzüge, moderne Niederflur-Straßenbahnen</td></tr>
+    <tr><td>Elektrozüge</td><td>30.000&nbsp;€</td><td>E-Loks, Elektro- und Akkutriebzüge, S-Bahnen mit Stromschiene (Berlin, Hamburg), moderne Niederflur-Straßenbahnen</td></tr>
     <tr><td>Flügelzug</td><td>30.000&nbsp;€</td><td>Umläufe mit Zugteilen: flügeln, stehen lassen, vereinigen (setzt Takt und Bildfahrplan voraus)</td></tr>
     <tr><td>Historische Züge</td><td>40.000&nbsp;€</td><td>Dampfloks und Museumstriebwagen für Sonderzüge, auch auf der Schmalspur</td></tr>
     <tr><td>Stadtbahn</td><td>50.000&nbsp;€</td><td>Straßenbahnen, die auch auf Eisenbahn- und Schmalspurstrecken fahren (setzt Elektrozüge voraus)</td></tr>
+    <tr><td>U-Bahn</td><td>60.000&nbsp;€</td><td>Basen an U-Bahnhöfen und U-Bahn-Züge (setzt Elektrozüge voraus)</td></tr>
     <tr><td>Güterverkehr</td><td>60.000&nbsp;€</td><td>Güterwagen, Kunden an Anschlussgleisen</td></tr>
     <tr><td>Schnellzüge</td><td>80.000&nbsp;€</td><td>ICE, Railjet &amp; Co., Fernverkehrsloks und -wagen über 160 km/h (setzt Elektrozüge voraus)</td></tr>
   </table>
@@ -319,8 +343,9 @@
 
   <details><summary>Mein Zug kann den Zuglauf nicht fahren („passt nicht“ / ausgegraut).</summary>
     <p>Mögliche Gründe: Der Zug steht nicht am Start des Zuglaufs; ein Elektrozug fährt auf eine Strecke
-      ohne (passenden) Fahrdraht; eine Straßenbahn soll auf Eisenbahngleise (das kann nur die Stadtbahn);
-      die Spurweite passt nicht; das Geld reicht nicht für die Trassengebühr. Der Hinweis am ausgegrauten
+      ohne (passenden) Fahrdraht oder an eine Stromschiene, deren Spannung oder Lage nicht passt; eine
+      Straßenbahn soll auf Eisenbahngleise (das kann nur die Stadtbahn); die Spurweite passt nicht; eine
+      U-Bahn ist zu breit für das Profil der Strecke; das Geld reicht nicht für die Trassengebühr. Der Hinweis am ausgegrauten
       Eintrag nennt den Grund.</p></details>
 
   <details><summary>Ich habe das Tutorial übersprungen. Kann ich es wiederholen?</summary>
@@ -367,9 +392,10 @@
       (<a href="https://www.openstreetmap.org/">openstreetmap.org</a>); sie erscheinen nach dem nächsten
       Import im Spiel. Den aktuellen Stand zeigt der <a href="/play/inspector/">Netz-Inspektor</a>.</p></details>
 
-  <details><summary>Warum nur Thüringen?</summary>
-    <p>RailTakt beginnt mit einem Land, dessen Netz gut geprüft ist – mit Hauptbahnen, Nebenbahnen,
-      Straßenbahnen und Schmalspur. Weitere Gebiete sind geplant.</p></details>
+  <details><summary>Welches Gebiet umfasst das Spiel?</summary>
+    <p>Ganz Deutschland – mit Hauptbahnen, Nebenbahnen, S- und U-Bahnen, Straßenbahnen und Schmalspur.
+      Strecken über die Grenze laufen noch etwa 15 km weiter und enden an Übergabebahnhöfen; dort kann
+      man keine Basis gründen.</p></details>
 
   <details><summary>Kann ich mich mit einem anderen Anbieter anmelden?</summary>
     <p>Im <b>Nutzerkonto</b> (Klick auf deinen Namen oben in der Statusleiste) kannst du weitere Anbieter verknüpfen und alte lösen (mindestens

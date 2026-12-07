@@ -218,10 +218,78 @@ var artFamilies = []artFamily{
 		Sections: []int{3, 4, 5, 6}, Head: 21.25, Mid: 16.1, Tails: tailCab, DefaultCab: true, Ref: 4,
 		Seats: 200, Standing: 150, MassT: 120, PowerKW: 2600, Price: 70000, VmaxKmh: 160, WidthM: 2.9, MaxVeh: 2,
 		Image: "m_et_regio", Legacy: "et_regio", LegacyPre: "rb_et", LegacyName: "Stadler FLIRT"},
+	// ── S-Bahn mit Stromschiene (Freischaltung „Elektrozüge“) ──
+	// Berlin: Stromschiene 750 V, von unten bestrichen; Hamburg: 1200 V, seitlich bestrichen.
+	// DB-Baureihe 481 (Berlin, 1996–2004): Viertelzug aus 2 Wagen, 36,8 m, 100 km/h; bis Vollzug (4×).
+	{ID: "br481", Name: "S-Bahn Berlin BR 481", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Systems:  "rail_bottom_750",
+		Sections: []int{2}, Head: 18.4, Tails: tailCab, DefaultCab: true, Ref: 2,
+		Seats: 94, Standing: 200, MassT: 56, PowerKW: 594, Price: 30000, VmaxKmh: 100, WidthM: 3.14, MaxVeh: 4,
+		Image: "m_br481", Legacy: "br481", LegacyName: "S-Bahn Berlin BR 481"},
+	// DB-Baureihe 483 (Berlin, Stadler/Siemens, seit 2021): Viertelzug aus 2 Wagen, 36,8 m, 100 km/h.
+	{ID: "br483", Name: "S-Bahn Berlin BR 483", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Systems:  "rail_bottom_750",
+		Sections: []int{2}, Head: 18.4, Tails: tailCab, DefaultCab: true, Ref: 2,
+		Seats: 84, Standing: 220, MassT: 58, PowerKW: 840, Price: 35000, VmaxKmh: 100, WidthM: 3.1, MaxVeh: 4,
+		Image: "m_br483", Legacy: "br483", LegacyName: "S-Bahn Berlin BR 483"},
+	// DB-Baureihe 474 (Hamburg): 3 Wagen, 66 m, Stromschiene 1200 V, 100 km/h; bis Langzug (3×).
+	{ID: "br474", Name: "S-Bahn Hamburg BR 474", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Systems:  "rail_side_1200",
+		Sections: []int{3}, Head: 22.4, Mid: 21.2, Tails: tailCab, DefaultCab: true, Ref: 3,
+		Seats: 192, Standing: 300, MassT: 105, PowerKW: 1500, Price: 45000, VmaxKmh: 100, WidthM: 2.9, MaxVeh: 3,
+		Image: "m_br474", Legacy: "br474", LegacyName: "S-Bahn Hamburg BR 474"},
+	// DB-Baureihe 490 (Hamburg, Alstom, seit 2018): 3 Wagen, 66 m; Zweisystem – Stromschiene 1200 V
+	// und Fahrdraht 15 kV (Stade, Ahrensburg), 140 km/h.
+	{ID: "br490", Name: "S-Bahn Hamburg BR 490", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Systems:  "rail_side_1200;ac",
+		Sections: []int{3}, Head: 22.4, Mid: 21.2, Tails: tailCab, DefaultCab: true, Ref: 3,
+		Seats: 192, Standing: 300, MassT: 120, PowerKW: 2350, Price: 60000, VmaxKmh: 140, WidthM: 2.9, MaxVeh: 3,
+		Image: "m_br490", Legacy: "br490", LegacyName: "S-Bahn Hamburg BR 490"},
+	// ── U-Bahn (Freischaltung „U-Bahn“) ──
+	// Jeder Zug fährt überall, wo Spurweite, Stromschiene und Lichtraumprofil (Breite) passen.
+	// Siemens C2 (München): 6 Wagen durchgängig, 115 m, 2,90 m breit, Stromschiene 750 V von unten.
+	{ID: "c2", Name: "U-Bahn München C2", Mode: ModeSubway, Traction: "electric", Railways: subwayways, Gauge: "1435", Unlock: UnlockSubway,
+		Systems:  "rail_bottom_750",
+		Sections: []int{6}, Head: 19.6, Mid: 18.9, Tails: tailCab, DefaultCab: true, Ref: 6,
+		Seats: 228, Standing: 712, MassT: 170, PowerKW: 3000, Price: 95000, VmaxKmh: 80, WidthM: 2.9, MaxVeh: 1,
+		Image: "m_c2", Legacy: "c2", LegacyName: "U-Bahn München C2"},
+	// Siemens G1 (Nürnberg): 4 Wagen durchgängig, 76 m, 2,90 m breit, Stromschiene 750 V von unten.
+	{ID: "g1", Name: "U-Bahn Nürnberg G1", Mode: ModeSubway, Traction: "electric", Railways: subwayways, Gauge: "1435", Unlock: UnlockSubway,
+		Systems:  "rail_bottom_750",
+		Sections: []int{4}, Head: 19.4, Mid: 18.6, Tails: tailCab, DefaultCab: true, Ref: 4,
+		Seats: 132, Standing: 470, MassT: 115, PowerKW: 2000, Price: 70000, VmaxKmh: 80, WidthM: 2.9, MaxVeh: 1,
+		Image: "m_g1", Legacy: "g1", LegacyName: "U-Bahn Nürnberg G1"},
+	// Stadler J (Berlin, Großprofil): 4 oder 6 Wagen durchgängig, 2,65 m breit, Stromschiene 750 V von unten.
+	{ID: "bvg_j", Name: "U-Bahn Berlin J (Großprofil)", Mode: ModeSubway, Traction: "electric", Railways: subwayways, Gauge: "1435", Unlock: UnlockSubway,
+		Systems:  "rail_bottom_750",
+		Sections: []int{4, 6}, Head: 17.4, Mid: 16.8, Tails: tailCab, DefaultCab: true, Ref: 4,
+		Seats: 132, Standing: 400, MassT: 100, PowerKW: 1600, Price: 60000, VmaxKmh: 70, WidthM: 2.65, MaxVeh: 1,
+		Image: "m_bvg_j", Legacy: "bvg_j", LegacyName: "U-Bahn Berlin J (Großprofil)"},
+	// Stadler JK (Berlin, Kleinprofil): 4 Wagen durchgängig, 51 m, 2,30 m breit, Stromschiene 750 V
+	// von oben; bis 2 Einheiten.
+	{ID: "bvg_jk", Name: "U-Bahn Berlin JK (Kleinprofil)", Mode: ModeSubway, Traction: "electric", Railways: subwayways, Gauge: "1435", Unlock: UnlockSubway,
+		Systems:  "rail_top_750",
+		Sections: []int{4}, Head: 12.9, Mid: 12.4, Tails: tailCab, DefaultCab: true, Ref: 4,
+		Seats: 100, Standing: 250, MassT: 70, PowerKW: 1100, Price: 45000, VmaxKmh: 70, WidthM: 2.3, MaxVeh: 2,
+		Image: "m_bvg_jk", Legacy: "bvg_jk", LegacyName: "U-Bahn Berlin JK (Kleinprofil)"},
+	// Alstom/Bombardier DT5 (Hamburg): 3 Wagen durchgängig, 39,6 m, 2,60 m breit, Stromschiene 750 V
+	// seitlich; bis 3 Einheiten (Langzug).
+	{ID: "dt5", Name: "U-Bahn Hamburg DT5", Mode: ModeSubway, Traction: "electric", Railways: subwayways, Gauge: "1435", Unlock: UnlockSubway,
+		Systems:  "rail_side_750",
+		Sections: []int{3}, Head: 13.25, Mid: 13.1, Tails: tailCab, DefaultCab: true, Ref: 3,
+		Seats: 96, Standing: 240, MassT: 63, PowerKW: 1040, Price: 40000, VmaxKmh: 80, WidthM: 2.6, MaxVeh: 3,
+		Image: "m_dt5", Legacy: "dt5", LegacyName: "U-Bahn Hamburg DT5"},
+	// Alstom MF 19 (Paris): 3 bis 5 Wagen durchgängig, 2,45 m breit, 750 V. Im Spiel mit seitlichem
+	// Stromabnehmer – damit passt er nach Hamburg.
+	{ID: "mf19", Name: "Métro Paris MF 19", Mode: ModeSubway, Traction: "electric", Railways: subwayways, Gauge: "1435", Unlock: UnlockSubway,
+		Systems:  "rail_side_750",
+		Sections: []int{3, 4, 5}, Head: 15.5, Mid: 14.6, Tails: tailCab, DefaultCab: true, Ref: 5,
+		Seats: 140, Standing: 560, MassT: 130, PowerKW: 2200, Price: 75000, VmaxKmh: 80, WidthM: 2.45, MaxVeh: 1,
+		Image: "m_mf19", Legacy: "mf19", LegacyName: "Métro Paris MF 19"},
 }
 
 // Standardausführungen, die direkt in der Kaufauswahl der Basen stehen.
-var shopFamilies = map[string]bool{"kt4d": true, "vt_regio": true, "et_regio": true}
+var shopFamilies = map[string]bool{"kt4d": true, "vt_regio": true, "et_regio": true, "dt5": true, "bvg_j": true}
 
 // Bisherige IDs der G4-65-Hälften bleiben (Bestandsfahrzeuge, Verschleiß, Grafiken).
 var partIDs = map[string]map[string]string{

@@ -51,8 +51,9 @@ func Compute(stations []Station, buildingsPath, contextPath string, proj geo.Pro
 		results[s.ID] = &Result{}
 	}
 	indexes := map[string]*stationIndex{
-		ModeRail: newStationIndex(proj, stations, ModeRail, 500),
-		ModeTram: newStationIndex(proj, stations, ModeTram, 250),
+		ModeRail:   newStationIndex(proj, stations, ModeRail, 500),
+		ModeTram:   newStationIndex(proj, stations, ModeTram, 250),
+		ModeSubway: newStationIndex(proj, stations, ModeSubway, 300),
 	}
 	for i, b := range buildings {
 		residents := 0.0
@@ -116,8 +117,8 @@ func Compute(stations []Station, buildingsPath, contextPath string, proj geo.Pro
 		r.Residents = math.Round(r.Residents)
 		r.Jobs = math.Round(r.Jobs)
 		r.Score = r.Residents + jobWeight*r.Jobs + r.Leisure
-		r.Class = classOf(r.Score, s.Mode)
 	}
+	stats["groups.stations"] = applyGroups(stations, results, proj) // Klasse je Gruppe, DB-Preisklasse als Untergrenze
 	stats["buildings.total_used"] = len(buildings)
 	return results, stats, nil
 }

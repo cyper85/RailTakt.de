@@ -34,6 +34,8 @@ func defaultMaxspeed(p *network.Path) float64 {
 	switch {
 	case p.Railway == "tram":
 		return 40
+	case p.Railway == "subway":
+		return 60
 	case p.Railway == "narrow_gauge":
 		return 30
 	case p.Service != "" && p.Service != "crossover":

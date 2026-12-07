@@ -453,6 +453,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS ledger_tutorial ON game.ledger (player_id) WHE
 ALTER TABLE game.player ADD COLUMN IF NOT EXISTS hints text[] NOT NULL DEFAULT '{}';
 -- Baustellengleise (Dez. 2026): Spalte für Netzstände von vorher (der Importer legt sie selbst an).
 ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS construction boolean NOT NULL DEFAULT false;
+-- U-Bahn (Dez. 2026): Lage der Stromschiene und Lichtraumprofil – bis zum nächsten Import leer
+ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS rail_contact text;
+ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS profile text;
 -- Flügelzug (Dez. 2026): gekuppelte Fahrt mehrerer eigener Züge. attached = weitere Fahrzeuge hinter
 -- dem führenden (vehicle_id), composition = Zugbildung der ganzen Fahrt (NULL: die des Fahrzeugs),
 -- breakdown_vehicle = welches Fahrzeug bei einem Ausfall defekt ist (NULL: das führende).

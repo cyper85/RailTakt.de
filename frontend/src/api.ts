@@ -102,7 +102,7 @@ export interface UnitType {
   price: number; // Euro
   railways: string[];
   gauge?: string; // feste Spurweite (mm); fehlt = die der Basis
-  systems?: string; // Stromsysteme (dc, ac; mehrere mit ;), fehlt = üblich für die Verkehrsart
+  systems?: string; // Stromsysteme (dc, ac, rail_<lage>_<volt> für Stromschienen; mehrere mit ;), fehlt = üblich für die Verkehrsart
   battery_km?: number; // Akku: km am Stück ohne Fahrdraht
   image: string;
   unlock?: string; // nötige Freischaltung
@@ -288,8 +288,12 @@ export const rebuildTrain = (id: number, units: string[]) =>
 export const sellVehicle = (id: number) => request<void>(`/api/vehicles/${id}`, { method: 'DELETE' });
 export const dispatch = (vehicleId: number, routeId: number, attach: number[] = []) =>
   post<Run>('/api/runs', { vehicle_id: vehicleId, route_id: routeId, attach });
-export const loadRuns = () =>
-  request<{ runs: Run[]; server_time: string; game_speed: number; game_time: number }>('/api/runs');
+/** Laufende Fahrten; sent/received (Browserzeit) für den Abgleich mit der Serveruhr (clock.ts). */
+export async function loadRuns() {
+  const sent = Date.now();
+  const res = await request<{ runs: Run[]; server_time: string; game_speed: number; game_time: number }>('/api/runs');
+  return { ...res, sent, received: Date.now() };
+}
 export const devGrant = (euro: number) => post<void>('/api/dev/grant', { euro });
 /** Taktplaner Plus: gleichen Zug an seiner Heimatbasis kaufen (slot: bei voller Basis samt Stellplatz). */
 export const duplicateVehicle = (id: number, slot: boolean) => post<Vehicle>(`/api/vehicles/${id}/duplicate`, { slot });

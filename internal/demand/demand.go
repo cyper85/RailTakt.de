@@ -15,15 +15,20 @@ import (
 
 // Verkehrsarten, für die getrennt gerechnet wird.
 const (
-	ModeRail = "rail"
-	ModeTram = "tram"
+	ModeRail   = "rail"
+	ModeTram   = "tram"
+	ModeSubway = "subway"
 )
 
 // Station ist eine Station mit ihren Haltepositionen (an diesen wird gemessen).
 type Station struct {
 	ID     int
 	Mode   string
-	Points []geo.Point
+	Points []geo.Point // Haltepositionen; ohne (z. B. U-Bahnhof ohne Gleis im Netz) zählt die Station nicht
+	// Für Bahnhofsgruppen und die Untergrenze der Klasse (groups.go):
+	Name     string
+	Zones    []int // Bahnhofsbereiche der Haltepositionen
+	Category int   // DB-Preisklasse (0 = unbekannt)
 }
 
 // Result ist die geschätzte Größe einer Station.
@@ -39,8 +44,8 @@ type Result struct {
 
 // Parameter – bewusst an einer Stelle, damit man sie beim Kalibrieren findet.
 var (
-	catchment        = map[string]float64{ModeRail: 1500, ModeTram: 500} // m
-	leisureCatchment = map[string]float64{ModeRail: 800, ModeTram: 300}
+	catchment        = map[string]float64{ModeRail: 1500, ModeTram: 500, ModeSubway: 600} // m
+	leisureCatchment = map[string]float64{ModeRail: 800, ModeTram: 300, ModeSubway: 400}
 	peakCatchment    = 300.0     // Gipfel zählen nur direkt am Halt (Brocken)
 	defaultDensity   = 1.0 / 55  // Einwohner je m² Geschossfläche ohne Ortsangabe
 	minDensity       = 1.0 / 200 // Grenzen für die aus Ortsangaben errechnete Dichte
@@ -55,6 +60,9 @@ var (
 	classThresholds = map[string][]float64{
 		ModeRail: {80000, 57000, 33000, 24000, 14500, 3200},
 		ModeTram: {19000, 11500, 8300, 6900, 5100, 2000},
+		// U-Bahn: etwas größeres Einzugsgebiet als die Straßenbahn (Fläche × 1,44), nur in Großstädten.
+		// Vorläufig hochgerechnet aus den Straßenbahn-Schwellen – kalibrieren, sobald Daten vorliegen.
+		ModeSubway: {30000, 19000, 13000, 10000, 7500, 3000},
 	}
 )
 

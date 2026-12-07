@@ -286,7 +286,7 @@ func buildTrain(ids []string, base *store.Base) (game.Train, error) {
 	return train, nil
 }
 
-var modeLabel = map[string]string{game.ModeRail: "Eisenbahn", game.ModeTram: "Straßenbahn", game.ModeNarrowGauge: "Schmalspur"}
+var modeLabel = map[string]string{game.ModeRail: "Eisenbahn", game.ModeTram: "Straßenbahn", game.ModeNarrowGauge: "Schmalspur", game.ModeSubway: "U-Bahn"}
 
 // trainSpec sind die abgeleiteten Werte eines Zuges für die Anzeige.
 type trainSpec struct {

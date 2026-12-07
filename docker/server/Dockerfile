@@ -21,7 +21,7 @@ RUN go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server \
  && go build -trimpath -ldflags="-s -w" -o /out/importer ./cmd/importer
 
 # 3) Laufzeit: nur Programme und statische Seiten
-FROM alpine:3.21
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata wget \
  && adduser -D -H -u 10001 railtakt
 WORKDIR /app

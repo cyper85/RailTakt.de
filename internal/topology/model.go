@@ -38,7 +38,7 @@ type Node struct {
 
 // TrackAttrs sind die Gleiseigenschaften eines Pfades (aus den OSM-Tags).
 type TrackAttrs struct {
-	Railway     string // rail, light_rail, tram, narrow_gauge
+	Railway     string // rail, light_rail, tram, narrow_gauge, subway
 	Gauge       string
 	Electrified string
 	Voltage     string
@@ -47,13 +47,19 @@ type TrackAttrs struct {
 	Maxspeed    string
 	Name        string
 	Ref         string
+	// RailContact: Stromschiene – von oben (top), seitlich (side) oder unten (bottom) bestrichen
+	// (OSM electrified:rail; leer = unbekannt oder keine Stromschiene)
+	RailContact string
+	// Profile: Lichtraumprofil der U-Bahn (siehe network.ProfileWidth; leer = unbekannt)
+	Profile string
 	// Construction: Baustellengleis (siehe construction.go) – eigener Pfad, Langsamfahrstelle
 	Construction bool
 }
 
 func attrsFromTags(t map[string]string) TrackAttrs {
-	return TrackAttrs{
-		Railway:     network.EffectiveRailway(t["railway"], t["gauge"]),
+	railway := wayRailway(t)
+	a := TrackAttrs{
+		Railway:     railway,
 		Gauge:       t["gauge"],
 		Electrified: t["electrified"],
 		Voltage:     t["voltage"],
@@ -65,11 +71,36 @@ func attrsFromTags(t map[string]string) TrackAttrs {
 
 		Construction: t[ConstructionTag] == "yes",
 	}
+	if strings.Contains(a.Electrified, "rail") {
+		switch c := t["electrified:rail"]; c {
+		case "top", "side", "bottom":
+			a.RailContact = c
+		}
+	}
+	if railway == "subway" {
+		a.Profile = network.ProfileFromTags(t["loading_gauge"], t["operator"])
+	}
+	return a
+}
+
+// wayRailway: Gleisart eines OSM-Ways für das Spiel. U-Bahn-Strecken mit Fahrdraht und ohne
+// Stromschiene sind Stadtbahn (Frankfurt, Hannover, Köln, Stuttgart: Straßenbahnfahrzeuge im
+// Tunnel) – sie zählen als light_rail. Siehe auch network.EffectiveRailway.
+func wayRailway(t map[string]string) string {
+	r := t["railway"]
+	if r == "subway" {
+		e := t["electrified"]
+		if strings.Contains(e, "contact_line") && !strings.Contains(e, "rail") {
+			return "light_rail"
+		}
+	}
+	return network.EffectiveRailway(r, t["gauge"])
 }
 
 // topoKey enthält die Eigenschaften, deren Wechsel einen Pfad beendet.
 func (a TrackAttrs) topoKey() string {
-	return a.Railway + "|" + a.Gauge + "|" + a.Service + "|" + a.Electrified + "|" + strconv.FormatBool(a.Construction)
+	return a.Railway + "|" + a.Gauge + "|" + a.Service + "|" + a.Electrified + "|" + a.RailContact + "|" + a.Profile + "|" +
+		strconv.FormatBool(a.Construction)
 }
 
 // gaugesCompatible prüft, ob es mindestens eine gemeinsame Spurweite gibt.
@@ -124,7 +155,7 @@ type Station struct {
 	OSMType string // node, way, relation – leer, wenn nur aus Haltepositionen abgeleitet
 	OSMID   int64
 	Name    string
-	Mode    string // rail oder tram
+	Mode    string // rail, tram oder subway
 	Point   geo.Point
 
 	// DB-Preisklasse aus OSM (railway:station_category), 0 = unbekannt – nur zum Kalibrieren.

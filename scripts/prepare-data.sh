@@ -23,9 +23,12 @@ IN=$RAW
 FILTERED=data/rail-de.osm.pbf
 OUT=data/rail-$REGION.osm.pbf
 
+# FILTER_SPEC: bei jeder Änderung des Filters erhöhen – dann werden vorhandene Auszüge neu gefiltert.
+FILTER_SPEC=2 # 2: U-Bahn (railway=subway)
+
 filter() { # $1 → $2: nur Bahnobjekte
   osmium tags-filter "$1" \
-    nwr/railway=rail,light_rail,tram,narrow_gauge,funicular \
+    nwr/railway=rail,light_rail,tram,narrow_gauge,funicular,subway \
     w/railway=disused,abandoned,construction,preserved \
     w/disused:railway w/abandoned:railway w/construction:railway \
     n/railway=switch,railway_crossing,buffer_stop,signal,stop,tram_stop,halt,station \
@@ -33,9 +36,14 @@ filter() { # $1 → $2: nur Bahnobjekte
     nwr/public_transport=stop_position,platform,station \
     r/public_transport=stop_area \
     --overwrite -o "$2"
+  echo "$FILTER_SPEC" > "$2.spec"
 }
 
-if [ ! -f "$FILTERED" ] || [ "$IN" -nt "$FILTERED" ]; then
+stale() { # $1 Quelle, $2 Auszug: fehlt, älter als die Quelle oder mit altem Filter erzeugt?
+  [ ! -f "$2" ] || [ "$1" -nt "$2" ] || [ "$(cat "$2.spec" 2>/dev/null)" != "$FILTER_SPEC" ]
+}
+
+if stale "$IN" "$FILTERED"; then
   echo "==> Filtere Bahnobjekte aus $IN"
   filter "$IN" "$FILTERED"
 fi
@@ -58,7 +66,7 @@ if [ -n "${CORE_RELATION:-}" ]; then
       mv "$raw.part" "$raw"
     fi
     nb=data/rail-nb-$name.osm.pbf
-    if [ ! -f "$nb" ] || [ "$raw" -nt "$nb" ]; then
+    if stale "$raw" "$nb"; then
       echo "==> Filtere $r"
       filter "$raw" "$nb"
     fi

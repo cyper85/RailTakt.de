@@ -10,6 +10,7 @@ const (
 	ModeRail        = "rail"
 	ModeTram        = "tram"
 	ModeNarrowGauge = "narrow_gauge"
+	ModeSubway      = "subway"
 )
 
 // ModeOfRailway ordnet einer OSM-Gleisart die Verkehrsart zu.
@@ -19,6 +20,8 @@ func ModeOfRailway(railway string) string {
 		return ModeTram
 	case "narrow_gauge":
 		return ModeNarrowGauge
+	case "subway":
+		return ModeSubway
 	default:
 		return ModeRail
 	}
