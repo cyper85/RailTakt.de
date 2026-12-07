@@ -1,6 +1,7 @@
 import type { Profile, Run, RunStatus, UnitType } from './api';
 import type { Graph, LngLat, Step } from './graph';
 import { cumulative, pointAt } from './geo';
+import { ServerClock } from './clock';
 
 // Live-Positionen fahrender Züge. Der Server liefert je Fahrt den Fahrtverlauf
 // (Stützpunkte: nach d Metern bei t Spielsekunden); der Browser rechnet daraus
@@ -41,16 +42,18 @@ export interface TrainPosition {
 
 export class LiveTrains {
   private prepared = new Map<number, Prepared>();
-  private clockOffset = 0; // Serverzeit − Browserzeit (ms)
+  private clock = new ServerClock(); // Abstand zur Serveruhr (clock.ts)
   // Zeitpunkt des aktuellen Bildes: Kamera und Zeichnen rechnen mit derselben Zeit, sonst
   // stünde der Zug je nach Reihenfolge ein Bild vor oder hinter der Kamera.
   private frameTime: number | null = null;
+  private frameOffset = 0;
   gameSpeed = 4;
 
   constructor(private readonly graph: Graph) {}
 
-  update(runs: Run[], serverTime: string, gameSpeed: number) {
-    this.clockOffset = Date.parse(serverTime) - Date.now();
+  /** sent/received: Browserzeit beim Senden der Anfrage und beim Empfang der Antwort (für die Uhr). */
+  update(runs: Run[], serverTime: string, gameSpeed: number, sent: number, received: number) {
+    this.clock.add(Date.parse(serverTime), sent, received);
     this.gameSpeed = gameSpeed;
     const next = new Map<number, Prepared>();
     for (const run of runs) {
@@ -151,22 +154,27 @@ export class LiveTrains {
   /** Zeit für das aktuelle Bild festhalten (einmal je Bild aufrufen). */
   beginFrame() {
     this.frameTime = Date.now();
+    this.frameOffset = this.clock.offset(this.frameTime);
   }
 
+  /** Serverzeit (ms) des aktuellen Bildes. */
   private now(): number {
-    return this.frameTime ?? Date.now();
+    if (this.frameTime !== null) return this.frameTime + this.frameOffset;
+    const t = Date.now();
+    return t + this.clock.offset(t);
   }
 
   /** Spielsekunden seit Abfahrt. */
   gameElapsed(run: Run): number {
     const p = this.prepared.get(run.id);
     if (!p) return 0;
-    return ((this.now() + this.clockOffset - p.departed) / 1000) * this.gameSpeed;
+    return ((this.now() - p.departed) / 1000) * this.gameSpeed;
   }
 
   /** Verbleibende Echtzeit bis zur Ankunft (s). */
   remainingReal(run: Run): number {
-    return Math.max(0, (Date.parse(run.arrives_at) - Date.now() - this.clockOffset) / 1000);
+    const t = Date.now();
+    return Math.max(0, (Date.parse(run.arrives_at) - t - this.clock.offset(t)) / 1000);
   }
 
   /** Aktuelle Position eines einzelnen Zuges (für die Verfolgen-Kamera, jedes Bild). */

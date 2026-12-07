@@ -599,7 +599,8 @@ async function refreshRuns() {
   // Gleisstücke und Geometrie der fahrenden Züge vorher laden (der Zug fährt die echte Linie, nicht die Gerade)
   await graph.ensurePaths(res.runs.flatMap((r) => r.route.steps.map((s) => s.path)));
   await graph.ensureGeometry(res.runs.flatMap((r) => r.route.steps));
-  live.update(res.runs, res.server_time, res.game_speed);
+  // Die Uhr misst mit den Zeiten der Anfrage selbst – das Nachladen der Geometrie oben zählt nicht mit.
+  live.update(res.runs, res.server_time, res.game_speed, res.sent, res.received);
   if (freight && overlay) {
     setFreightList(freight);
     setData(
