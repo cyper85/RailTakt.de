@@ -2,7 +2,7 @@
 # Bauen: docker compose -f docker-compose.prod.yaml build server
 
 # 1) Frontend → web/play
-FROM node:22-alpine AS web
+FROM node:26-alpine AS web
 WORKDIR /src/frontend
 COPY frontend/package*.json ./
 RUN npm ci
