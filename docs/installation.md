@@ -372,6 +372,17 @@ server {
         add_header Cache-Control "public, immutable" always;
         include /etc/nginx/snippets/railtakt-headers.conf;   # add_header hier → Header erneut einbinden
     }
+    # Fahrzeug-Draufsichten (gut 160 SVGs, beim Start alle geladen): einen Tag zwischenspeichern.
+    # Wichtig: limit_conn zählt unter HTTP/2 jede gleichzeitige Anfrage – ohne Cache stoßen die Bilder
+    # sonst bei jedem Seitenaufruf an das Limit (das Spiel lädt sie höchstens 6 zugleich und holt
+    # fehlgeschlagene nach, aber aus dem Cache geht es schneller).
+    location /play/units/ {
+        proxy_pass http://railtakt;
+        include /etc/nginx/snippets/railtakt-proxy.conf;
+        expires 1d;
+        add_header Cache-Control "public" always;
+        include /etc/nginx/snippets/railtakt-headers.conf;   # add_header hier → Header erneut einbinden
+    }
     # Entwicklerfunktionen sind ohne DEV_MODE ohnehin aus – zusätzlich sperren
     location /api/dev/ { return 404; }
 }

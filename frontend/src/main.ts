@@ -439,6 +439,7 @@ const catalogReady = api.loadUnits().then(async (cat) => {
   families = new Map((cat.families ?? []).map((f) => [f.id, f]));
   partsFeeShare = cat.parts_fee_share ?? partsFeeShare;
   await loadUnitImages();
+  retryUnitImages();
 });
 const meRequest = api.loadMe();
 meRequest.catch(() => {}); // ohne Sitzung: erst unten behandelt
@@ -490,28 +491,53 @@ function loadMissingTiles() {
   if (keys.length) void graph.ensureTiles(keys).then((fresh) => fresh && renderSoon());
 }
 
-/** Draufsichten (SVG) laden und mit PPM Pixeln je Meter rastern. */
+/** Eine Draufsicht (SVG) laden und mit PPM Pixeln je Meter rastern; false, wenn das Laden scheitert. */
+function loadUnitImage(u: UnitType): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = Math.round(u.length_m * PPM);
+      const h = Math.round(u.width_m * PPM);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d')!.drawImage(img, 0, 0, w, h);
+      unitImages.set(u.image, canvas);
+      resolve(true);
+    };
+    img.onerror = () => resolve(false);
+    img.src = unitURL(u.image);
+  });
+}
+
+const IMAGE_PARALLEL = 6; // gleichzeitige Bildanfragen – der Server begrenzt Verbindungen je Adresse
+const IMAGE_RETRY_MS = 20000; // fehlgeschlagene Bilder so oft erneut versuchen (sonst graue Kästen)
+let imagesLoading = false;
+
+/** Alle noch fehlenden Draufsichten laden, höchstens IMAGE_PARALLEL zugleich. Scheitert eins (Server
+ *  kurz überlastet, Verbindungslimit, Neustart), bleibt es fehlend und kommt beim nächsten Versuch
+ *  wieder dran – vorher blieb der Typ bis zum Neuladen der Seite ein grauer Kasten. */
 async function loadUnitImages() {
-  await Promise.all(
-    units.map(
-      (u) =>
-        new Promise<void>((resolve) => {
-          const img = new Image();
-          img.onload = () => {
-            const w = Math.round(u.length_m * PPM);
-            const h = Math.round(u.width_m * PPM);
-            const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
-            canvas.getContext('2d')!.drawImage(img, 0, 0, w, h);
-            unitImages.set(u.image, canvas);
-            resolve();
-          };
-          img.onerror = () => resolve(); // fehlende Grafik: dann eben kein Bild für diesen Typ
-          img.src = unitURL(u.image);
-        }),
-    ),
-  );
+  if (imagesLoading) return;
+  imagesLoading = true;
+  try {
+    const seen = new Set<string>();
+    const todo = units.filter((u) => !unitImages.has(u.image) && !seen.has(u.image) && seen.add(u.image));
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length) await loadUnitImage(todo[next++]);
+    };
+    await Promise.all(Array.from({ length: Math.min(IMAGE_PARALLEL, todo.length) }, worker));
+  } finally {
+    imagesLoading = false;
+  }
+}
+
+/** Fehlende Draufsichten regelmäßig nachladen (nur wenn welche fehlen). */
+function retryUnitImages() {
+  setInterval(() => {
+    if (units.some((u) => !unitImages.has(u.image))) void loadUnitImages().then(() => map.triggerRepaint());
+  }, IMAGE_RETRY_MS);
 }
 
 /** Logo eines Anmelde-Anbieters (lokal ausgeliefert, offizielle Datei, unverändert). */
