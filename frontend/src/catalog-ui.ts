@@ -23,7 +23,12 @@ export function setCatalog(cat: { units: UnitType[]; presets: Preset[]; goods?: 
 export const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur', subway: 'U-Bahn' };
 
 export const presetUnlocked = (p: { units: string[] }) => p.units.every((id) => app.unlocked(catalog.get(id)?.unlock));
-export const presetPrice = (p: { units: string[] }) => p.units.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0) * 100;
+// Ereignis: Faktor auf Neufahrzeuge (Rabatt/Aufschlag) – kommt mit dem Spielstand (setPriceFactor)
+let priceFactor = 1;
+export const setPriceFactor = (f: number | undefined) => (priceFactor = f ?? 1);
+/** Kaufpreis in Cent für einen Listenpreis in Euro – wie der Server ihn berechnet. */
+export const buyPrice = (euro: number) => Math.round(euro * 100 * priceFactor);
+export const presetPrice = (p: { units: string[] }) => buyPrice(p.units.reduce((s, id) => s + (catalog.get(id)?.price ?? 0), 0));
 
 export const unitURL = (image: string) => `${import.meta.env.BASE_URL}units/${image}.svg`;
 
@@ -218,7 +223,7 @@ export function unitFacts(u: UnitType): string {
     tractionFact(u),
     u.seats || u.standing ? `${u.seats ?? 0} + ${u.standing ?? 0} Plätze` : '',
     u.cargo ? cargoFacts([u]) : '',
-    eur(u.price * 100),
+    eur(buyPrice(u.price)),
   ]
     .filter(Boolean)
     .join(' · ');

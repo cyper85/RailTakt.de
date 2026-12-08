@@ -27,7 +27,7 @@ import { articulated, type Family, partsFee, partsRebuild, withVehicle } from '.
 import { freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
 import {
   applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, fitReason, goods, powerInfo, presetFits, presetPrice,
-  presets, presetUnlocked, setCatalog, specHTML, stripHTML, trainDir, units, unitURL,
+  presets, presetUnlocked, setCatalog, setPriceFactor, specHTML, stripHTML, trainDir, units, unitURL,
 } from './catalog-ui';
 
 // Farben der Planer-Optionen: rot, blau, grün, orange, violett, türkis, rosa, senf, braun, hellgrün.
@@ -583,6 +583,7 @@ async function refreshMe(pending?: ReturnType<typeof api.loadMe>) {
   if (n < meShown) return;
   meShown = n;
   me = fresh;
+  setPriceFactor(me.price_factor);
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
   if (!welcomeShown && (me.release?.unseen.length || me.suspended?.length)) {
     welcomeShown = true; // einmal je Besuch – geschlossen bleibt geschlossen

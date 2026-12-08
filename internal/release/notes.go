@@ -13,6 +13,7 @@ var Notes = []Note{
 			{Fixed, "Dichter Takt: Ein Zug wartet nicht mehr am Bahnsteig oder auf freier Strecke auf die Takttrasse des Zuges, der hinter ihm auf demselben Gleis steht. Das staute vor allem im Minutentakt ganze Bahnsteige zurück."},
 			{Fixed, "Züge auf der Karte bleiben nicht mehr als graue Kästen stehen, wenn beim Laden der Seite einzelne Fahrzeugbilder nicht ankamen – das Spiel holt sie von selbst nach."},
 			{Fixed, "Umlauf: Zwischen zwei Zugläufen wendet ein Zug jetzt auch in einem Kehr- oder Abstellgleis, das an beiden Enden angeschlossen ist (etwa hinter U-Bahn-Endstationen wie Westendstraße), wenn er ganz hineinpasst."},
+			{Fixed, "Zugauswahl an der Basis und Fahrzeugkatalog zeigen den Preis, den der Kauf wirklich kostet – auch während eines Ereignisses mit Rabatt oder Aufschlag. Beträge in Meldungen stehen mit Tausenderpunkten da."},
 			{Fixed, "Ein duplizierter Zug erscheint sofort angehakt in der Zugauswahl des Umlaufs."},
 			{Fixed, "Im Zuglauf- und Takt-Editor verlieren Eingabefelder nicht mehr den Fokus, wenn im Hintergrund neue Daten ankommen, und Auswahllisten springen nicht mehr auf den ersten Eintrag zurück."},
 			{Fixed, "Auf der Karte ist bei einer Basis nur noch der eigene Bahnhof markiert: Ein U-Bahnhof färbt den Eisenbahnhof daneben nicht mehr mit ein (etwa in Moosach)."},

@@ -5,10 +5,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -174,9 +174,17 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 }
 
 // money formatiert Cent als Euro für Meldungen.
+// money: Betrag in Cent als „109.020,00 €“ (Tausenderpunkte, Komma).
 func money(c int64) string {
-	s := strconv.FormatFloat(float64(c)/100, 'f', 2, 64)
-	return strings.Replace(s, ".", ",", 1) + " €"
+	sign := ""
+	if c < 0 {
+		sign, c = "-", -c
+	}
+	e := strconv.FormatInt(c/100, 10)
+	for i := len(e) - 3; i > 0; i -= 3 {
+		e = e[:i] + "." + e[i:]
+	}
+	return fmt.Sprintf("%s%s,%02d €", sign, e, c%100)
 }
 
 // charge bucht eine Ausgabe; reicht das Geld nicht, gibt es eine verständliche Meldung.
