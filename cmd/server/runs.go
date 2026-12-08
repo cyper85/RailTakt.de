@@ -401,7 +401,8 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			train.Flipped = startFlip(ctx, tx, g, v, train, rt) // Wendezug: Steuerwagen vorn?
 			var b game.Booking
 			var fee game.Fee
-			b, fee, err = plan(g, rt, train, booked, factors.Total)
+			// Takttrassen, die erst nach ihm durch sein Startgleis können, halten ihn nicht auf
+			b, fee, err = plan(g, rt, train, withoutReservationsBehindStart(g, rt, train, booked, gameNow()), factors.Total)
 			t = tracked{route: rt, train: train, booking: b, fee: fee}
 		} else {
 			t, err = planTracks(ctx, tx, g, v, train, rt, booked, factors.Total, preferEnd)

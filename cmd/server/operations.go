@@ -213,7 +213,8 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 		changed := false
 		failed = nil
 		for _, a := range active {
-			others := append([]game.Occupation(nil), reserved[a.run.ID]...)
+			res := passableReservations(occ[a.run.ID], reserved[a.run.ID], nowGame)
+			others := res
 			for _, b := range active {
 				if b == a {
 					continue
@@ -232,7 +233,7 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 			if err != nil {
 				// Notfall: Ein Zug, der schon unterwegs ist, geht vor reservierten Takttrassen
 				b, added, err = game.Replan(g, a.run.Route, a.train, a.revs, a.run.Waits, a.start, nowGame,
-					others[len(reserved[a.run.ID]):], a.run.ID)
+					others[len(res):], a.run.ID)
 			}
 			if err != nil && a.run.BrokenSince == nil {
 				failed = append(failed, a) // auch gegen die laufenden Züge keine Lösung: Blockade
@@ -259,6 +260,55 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 		}
 	}
 	return failed, false
+}
+
+// passableReservations: die Takttrassen, auf die ein laufender Zug Rücksicht nehmen muss. Ohne die, die
+// einen Abschnitt brauchen, in dem der Zug gerade steht oder fährt, während er noch darin ist: Deren Zug
+// kommt erst hinter ihm hindurch. Würde der laufende Zug für sie warten, stünde er im Weg des Zuges, dem
+// er Platz machen soll – der kommt nicht los, bis seine Trasse verfällt, und im dichten Takt wartet der
+// erste dann auf die nächste Trasse und so fort (Lobeda-Ost im 2-min-Takt: 15 min Stillstand).
+func passableReservations(own, reserved []game.Occupation, now float64) []game.Occupation {
+	held := map[game.Resource]float64{} // Abschnitt, in dem der Zug jetzt ist → bis wann
+	for _, o := range own {
+		if o.From <= now && now < o.To {
+			held[o.Res] = math.Max(held[o.Res], o.To)
+		}
+	}
+	if len(held) == 0 || len(reserved) == 0 {
+		return append([]game.Occupation(nil), reserved...)
+	}
+	behind := map[int]bool{} // Reservierungen (RunID < 0), die durch den Abschnitt des Zuges müssen
+	for _, o := range reserved {
+		if until, ok := held[o.Res]; ok && o.RunID < 0 && o.From < until {
+			behind[o.RunID] = true
+		}
+	}
+	out := make([]game.Occupation, 0, len(reserved))
+	for _, o := range reserved {
+		if !behind[o.RunID] {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// withoutReservationsBehindStart: wie passableReservations für einen Zug, der jetzt (now) am Start
+// seines Zuglaufs steht und abfahren soll – Takttrassen, die durch sein Startgleis müssen, kommen erst
+// nach ihm und halten seine Abfahrt nicht auf. Laufende Fahrten (RunID > 0) bleiben.
+func withoutReservationsBehindStart(g *network.Graph, rt network.Route, train game.Train, booked []game.Occupation, now float64) []game.Occupation {
+	revs, err := train.Check(g, rt)
+	if err != nil {
+		return booked
+	}
+	prof := game.Compute(g, rt, train, revs)
+	var standing []game.Occupation // die Abschnitte, in denen er beim Start steht
+	for _, o := range game.Occupy(g, rt, prof, train.Length(), now, train.Mode() == game.ModeTram, 0) {
+		if o.From <= now {
+			o.From = now - 1 // „steht schon drin“
+			standing = append(standing, o)
+		}
+	}
+	return passableReservations(standing, booked, now)
 }
 
 func (e *economy) saveDirty(ctx context.Context, active []*activeRun) error {

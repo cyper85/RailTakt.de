@@ -221,3 +221,45 @@ func TestRelaxStaleChain(t *testing.T) {
 		t.Errorf("unbeteiligter Zug verändert: %+v", other.run.Waits)
 	}
 }
+
+// Ein Zug ist gerade losgefahren; die Takttrasse des nächsten Zuges auf demselben Weg beginnt kurz
+// danach. Der laufende Zug darf nicht anhalten, um sie „vorbeizulassen“ – ihr Zug steht hinter ihm und
+// käme nicht vorbei (Lobeda-Ost im 2-min-Takt: Stillstand, bis die Trasse verfällt, dann die nächste).
+func TestReplanRunsIgnoresReservationBehind(t *testing.T) {
+	g := lineNet(true)
+	tr := rs1(t)
+	revs, _ := tr.Check(g, routeWE)
+	follower := game.Occupy(g, routeWE, game.Compute(g, routeWE, tr, revs), tr.Length(), 60, false, -6)
+	a := testRun(t, g, 1, routeWE, 0, nil)
+	failed, ok := replanRuns(g, []*activeRun{a}, 10, map[int][]game.Occupation{1: follower})
+	if !ok || len(failed) != 0 || len(a.run.Waits) != 0 {
+		t.Errorf("laufender Zug wartet auf die Takttrasse hinter ihm: ok=%v, ohne Lösung %d, Wartehalte %+v", ok, len(failed), a.run.Waits)
+	}
+	// Noch nicht losgefahren (in keinem Abschnitt): Eine Trasse kurz vor ihm zählt weiter – er wartet.
+	b := testRun(t, g, 2, routeWE, 100, nil)
+	ahead := game.Occupy(g, routeWE, game.Compute(g, routeWE, tr, revs), tr.Length(), 90, false, -7)
+	if _, ok := replanRuns(g, []*activeRun{b}, 0, map[int][]game.Occupation{2: ahead}); !ok || len(b.run.Waits) == 0 || b.run.Waits[0].By != -7 {
+		t.Errorf("vor der Abfahrt wartet der Zug nicht auf die Trasse vor ihm: ok=%v, Wartehalte %+v", ok, b.run.Waits)
+	}
+}
+
+// Abfahrt am Bahnsteig: Die Takttrasse eines Folgezuges vom selben Gleis zählt nicht (er steht hinter
+// uns), eine Takttrasse auf einem anderen Weg – hier entgegen, durch Gleis 1 in Mitte – weiter.
+func TestWithoutReservationsBehindStart(t *testing.T) {
+	g := lineNet(true)
+	tr := rs1(t)
+	revs, _ := tr.Check(g, routeWE)
+	follower := game.Occupy(g, routeWE, game.Compute(g, routeWE, tr, revs), tr.Length(), 1060, false, -6)
+	revsEW, _ := tr.Check(g, routeEW1)
+	other := game.Occupy(g, routeEW1, game.Compute(g, routeEW1, tr, revsEW), tr.Length(), 1100, false, -7)
+	running := []game.Occupation{{Res: game.Resource{Block: 99}, From: 900, To: 1200, RunID: 3}}
+	booked := append(append(append([]game.Occupation(nil), follower...), other...), running...)
+	got := withoutReservationsBehindStart(g, routeWE, tr, booked, 1000)
+	ids := map[int]bool{}
+	for _, o := range got {
+		ids[o.RunID] = true
+	}
+	if ids[-6] || !ids[-7] || !ids[3] {
+		t.Errorf("übrig: %v – erwartet ohne Folgezug (−6), mit Gegenzug (−7) und laufender Fahrt (3)", ids)
+	}
+}
