@@ -6,7 +6,13 @@ package network
 // erste Schritt from rückwärts) oder unterwegs, z. B. am Ende eines Abstellgleises.
 // Geliefert werden die Schritte dazwischen (leer: to schließt direkt an bzw. – nur mit turn –
 // to ist from rückwärts).
-func (g *Graph) Link(from, to Step, turn bool, maxLen float64) ([]Step, bool) {
+//
+// room (Zuglänge, m; 0 = nur an Haltepositionen und Gleisenden wenden): Außerdem darf der Zug am Ende
+// eines Kehr- oder Abstellgleises wenden, das an beiden Enden über Weichen angeschlossen ist (Nebengleis:
+// service=siding, yard, spur; z. B. das Kehrgleis zwischen den Streckengleisen einer U-Bahn), und an
+// jedem Knoten im Bahnhofsbereich – wenn er dabei ganz auf dem Gleisstück davor Platz hat. Auf
+// Streckengleisen außerhalb von Bahnhöfen wendet er nie.
+func (g *Graph) Link(from, to Step, turn bool, maxLen, room float64) ([]Step, bool) {
 	type state struct {
 		step   Step
 		turned bool
@@ -16,7 +22,7 @@ func (g *Graph) Link(from, to Step, turn bool, maxLen float64) ([]Step, bool) {
 		for _, n := range g.Continuations(s) {
 			out = append(out, state{n, turned})
 		}
-		if turn && !turned && g.CanReverse(g.Exit(s)) {
+		if turn && !turned && g.canTurnAfter(s, room) {
 			out = append(out, state{Step{Path: s.Path, Dir: -s.Dir}, true})
 		}
 		return out
@@ -88,4 +94,21 @@ func (g *Graph) Link(from, to Step, turn bool, maxLen float64) ([]Step, bool) {
 		}
 	}
 	return nil, false
+}
+
+// canTurnAfter: Darf ein Zug der Länge room am Ende des Schritts s die Richtung wechseln (siehe Link)?
+func (g *Graph) canTurnAfter(s Step, room float64) bool {
+	node := g.Exit(s)
+	if g.CanReverse(node) {
+		return true
+	}
+	p := g.Paths[s.Path]
+	if room <= 0 || p == nil || p.Length < room {
+		return false
+	}
+	switch p.Service {
+	case "siding", "yard", "spur":
+		return true
+	}
+	return g.ZoneOf(node) != nil
 }

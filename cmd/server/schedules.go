@@ -953,12 +953,12 @@ func transitionTime(g *network.Graph, a, b *store.RouteRecord, t game.Train, end
 			best, bestPush = sec, push
 		}
 	}
-	if steps, ok := g.Link(arrival, first, false, linkMaxLen); ok {
+	if steps, ok := g.Link(arrival, first, false, linkMaxLen, 0); ok {
 		try(steps)
 	}
 	// Mit einmal Wenden – am Endpunkt, unterwegs (z. B. im Abstellgleis hinter einem Stumpfgleis-Halt)
 	// oder erst am Start des nächsten Zuglaufs.
-	if steps, ok := g.Link(arrival, first, true, linkMaxLen); ok {
+	if steps, ok := g.Link(arrival, first, true, linkMaxLen, t.Length()); ok {
 		try(steps)
 	}
 	if best >= 0 {
