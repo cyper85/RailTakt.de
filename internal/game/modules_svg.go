@@ -15,40 +15,44 @@ type svgStyle struct {
 }
 
 var familyStyles = map[string]svgStyle{
-	"kt4d":         {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
-	"kt8d5":        {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
-	"variobahn":    {Body: "#f8fafc", Stripe: "#2563eb", Stroke: "#334155"},
-	"tina":         {Body: "#f8fafc", Stripe: "#16a34a", Stroke: "#334155"},
-	"tango":        {Body: "#f8fafc", Stripe: "#ea580c", Stroke: "#334155"},
-	"citadis":      {Body: "#e2e8f0", Stripe: "#475569", Stroke: "#334155"},
-	"flexity":      {Body: "#facc15", Stripe: "#1f2937", Stroke: "#334155"},
-	"citadis_akku": {Body: "#e2e8f0", Stripe: "#16a34a", Stroke: "#334155"},
-	"combino_duo":  {Body: "#f8fafc", Stripe: "#0f766e", Stroke: "#334155"},
-	"citylink":     {Body: "#f8fafc", Stripe: "#dc2626", Stroke: "#334155"},
-	"gt8_2s":       {Body: "#fde047", Stripe: "#b91c1c", Stroke: "#334155"},
-	"vt_regio":     {Body: "#f3f4f6", Stripe: "#1e40af", Stroke: "#9ca3af", Rail: true},
-	"et_regio":     {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
-	"br612":        {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
-	"talent2":      {Body: "#f3f4f6", Stripe: "#b91c1c", Stroke: "#9ca3af", Rail: true},
-	"talent3":      {Body: "#f3f4f6", Stripe: "#7c3aed", Stroke: "#9ca3af", Rail: true},
-	"mireo":        {Body: "#f3f4f6", Stripe: "#0e7490", Stroke: "#9ca3af", Rail: true},
-	"mireo_b":      {Body: "#f3f4f6", Stripe: "#65a30d", Stroke: "#9ca3af", Rail: true},
-	"ice4":         {Body: "#f8fafc", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
-	"frecciarossa": {Body: "#c8102e", Stripe: "#374151", Stroke: "#7f1d1d", Rail: true},
-	"e320":         {Body: "#f3f4f6", Stripe: "#1e3a8a", Stroke: "#9ca3af", Rail: true},
-	"smile":        {Body: "#f3f4f6", Stripe: "#dc2626", Stroke: "#9ca3af", Rail: true},
-	"tgvm":         {Body: "#e5e7eb", Stripe: "#7c2d12", Stroke: "#6b7280", Rail: true},
-	"talgo230":     {Body: "#f8fafc", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
-	"br481":        {Body: "#b91c1c", Stripe: "#d97706", Stroke: "#7f1d1d", Rail: true},
-	"br483":        {Body: "#b91c1c", Stripe: "#facc15", Stroke: "#7f1d1d", Rail: true},
-	"br474":        {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
-	"br490":        {Body: "#f3f4f6", Stripe: "#e11d48", Stroke: "#9ca3af", Rail: true},
-	"c2":           {Body: "#e5e7eb", Stripe: "#0065ae", Stroke: "#6b7280", Rail: true},
-	"g1":           {Body: "#f1f5f9", Stripe: "#e2001a", Stroke: "#6b7280", Rail: true},
-	"bvg_j":        {Body: "#facc15", Stripe: "#1f2937", Stroke: "#a16207", Rail: true},
-	"bvg_jk":       {Body: "#facc15", Stripe: "#1f2937", Stroke: "#a16207", Rail: true},
-	"dt5":          {Body: "#e5e7eb", Stripe: "#c8102e", Stroke: "#6b7280", Rail: true},
-	"mf19":         {Body: "#f8fafc", Stripe: "#00a88f", Stroke: "#6b7280", Rail: true},
+	"kt4d":             {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
+	"kt8d5":            {Body: "#c1121f", Stripe: "#f1e6c8", Stroke: "#334155"},
+	"variobahn":        {Body: "#f8fafc", Stripe: "#2563eb", Stroke: "#334155"},
+	"tina":             {Body: "#f8fafc", Stripe: "#16a34a", Stroke: "#334155"},
+	"tango":            {Body: "#f8fafc", Stripe: "#ea580c", Stroke: "#334155"},
+	"citadis":          {Body: "#e2e8f0", Stripe: "#475569", Stroke: "#334155"},
+	"flexity":          {Body: "#facc15", Stripe: "#1f2937", Stroke: "#334155"},
+	"citadis_akku":     {Body: "#e2e8f0", Stripe: "#16a34a", Stroke: "#334155"},
+	"combino_duo":      {Body: "#f8fafc", Stripe: "#0f766e", Stroke: "#334155"},
+	"avenio":           {Body: "#f8fafc", Stripe: "#0065ae", Stroke: "#334155"},
+	"avenio_hes":       {Body: "#f8fafc", Stripe: "#059669", Stroke: "#334155"},
+	"flexity2":         {Body: "#f8fafc", Stripe: "#6d28d9", Stroke: "#334155"},
+	"flexity2_primove": {Body: "#f8fafc", Stripe: "#65a30d", Stroke: "#334155"},
+	"citylink":         {Body: "#f8fafc", Stripe: "#dc2626", Stroke: "#334155"},
+	"gt8_2s":           {Body: "#fde047", Stripe: "#b91c1c", Stroke: "#334155"},
+	"vt_regio":         {Body: "#f3f4f6", Stripe: "#1e40af", Stroke: "#9ca3af", Rail: true},
+	"et_regio":         {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"br612":            {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"talent2":          {Body: "#f3f4f6", Stripe: "#b91c1c", Stroke: "#9ca3af", Rail: true},
+	"talent3":          {Body: "#f3f4f6", Stripe: "#7c3aed", Stroke: "#9ca3af", Rail: true},
+	"mireo":            {Body: "#f3f4f6", Stripe: "#0e7490", Stroke: "#9ca3af", Rail: true},
+	"mireo_b":          {Body: "#f3f4f6", Stripe: "#65a30d", Stroke: "#9ca3af", Rail: true},
+	"ice4":             {Body: "#f8fafc", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"frecciarossa":     {Body: "#c8102e", Stripe: "#374151", Stroke: "#7f1d1d", Rail: true},
+	"e320":             {Body: "#f3f4f6", Stripe: "#1e3a8a", Stroke: "#9ca3af", Rail: true},
+	"smile":            {Body: "#f3f4f6", Stripe: "#dc2626", Stroke: "#9ca3af", Rail: true},
+	"tgvm":             {Body: "#e5e7eb", Stripe: "#7c2d12", Stroke: "#6b7280", Rail: true},
+	"talgo230":         {Body: "#f8fafc", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"br481":            {Body: "#b91c1c", Stripe: "#d97706", Stroke: "#7f1d1d", Rail: true},
+	"br483":            {Body: "#b91c1c", Stripe: "#facc15", Stroke: "#7f1d1d", Rail: true},
+	"br474":            {Body: "#f3f4f6", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
+	"br490":            {Body: "#f3f4f6", Stripe: "#e11d48", Stroke: "#9ca3af", Rail: true},
+	"c2":               {Body: "#e5e7eb", Stripe: "#0065ae", Stroke: "#6b7280", Rail: true},
+	"g1":               {Body: "#f1f5f9", Stripe: "#e2001a", Stroke: "#6b7280", Rail: true},
+	"bvg_j":            {Body: "#facc15", Stripe: "#1f2937", Stroke: "#a16207", Rail: true},
+	"bvg_jk":           {Body: "#facc15", Stripe: "#1f2937", Stroke: "#a16207", Rail: true},
+	"dt5":              {Body: "#e5e7eb", Stripe: "#c8102e", Stroke: "#6b7280", Rail: true},
+	"mf19":             {Body: "#f8fafc", Stripe: "#00a88f", Stroke: "#6b7280", Rail: true},
 }
 
 // ModuleSVGs liefert Dateiname → Inhalt für alle Teile mit eigener Grafik.
@@ -125,11 +129,43 @@ func moduleSVG(f artFamily, st svgStyle, u UnitType) string {
 	if jointFront {
 		fmt.Fprintf(&b, `  <rect x="%.1f" y="4" width="3" height="%.1f" fill="#1f2937"/>`+"\n", w-3, h-8)
 	}
-	if cabFront { // Fahrtrichtung
+	// Auf dem Kopfteil: Fahrzeuge am Fahrdraht tragen einen Stromabnehmer (Draufsicht: Rahmen mit
+	// Schleifleiste quer), Fahrzeuge ohne (Diesel) einen Pfeil in Fahrtrichtung. Reine
+	// Stromschienen-Fahrzeuge (U-Bahn, S-Bahn Berlin/Hamburg) haben keinen Stromabnehmer auf dem Dach.
+	if u.Part == PartHead {
 		c := w / 2
-		fmt.Fprintf(&b, `  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M%.0f %.0f L%.0f %.0f L%.0f %.0f"/></g>`+"\n",
-			c-5, h/2-6, c+5, h/2, c-5, h/2+6)
+		switch {
+		case hasPantograph(f):
+			fmt.Fprintf(&b, `  <g stroke="#374151" stroke-width="1.4" fill="none"><rect x="%.1f" y="6" width="12" height="%.1f"/><line x1="%.1f" y1="4" x2="%.1f" y2="%.1f"/></g>`+"\n",
+				c-6, h-12, c, c, h-4)
+		case cabFront && !thirdRailOnly(f):
+			fmt.Fprintf(&b, `  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M%.0f %.0f L%.0f %.0f L%.0f %.0f"/></g>`+"\n",
+				c-5, h/2-6, c+5, h/2, c-5, h/2+6)
+		}
 	}
 	b.WriteString("</svg>\n")
 	return b.String()
+}
+
+// thirdRailOnly: Bezieht die Familie Strom nur aus einer Stromschiene (kein Fahrdraht)?
+func thirdRailOnly(f artFamily) bool {
+	if f.Systems == "" {
+		return false
+	}
+	for _, sys := range strings.Split(f.Systems, ";") {
+		if !strings.HasPrefix(sys, "rail_") {
+			return false
+		}
+	}
+	return true
+}
+
+// hasPantograph: Nimmt die Familie Strom aus dem Fahrdraht ab (elektrisch, Akku, Zweikraft – außer
+// reinen Stromschienen-Fahrzeugen und Wagenzügen, deren Lok das übernimmt)?
+func hasPantograph(f artFamily) bool {
+	switch f.Traction {
+	case "electric", "battery", "dual":
+		return !f.Hauled && !thirdRailOnly(f)
+	}
+	return false
 }

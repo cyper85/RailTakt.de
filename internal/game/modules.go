@@ -139,6 +139,35 @@ var artFamilies = []artFamily{
 		Sections: []int{3, 5}, Head: 11.26, Mid: 7.525, Tails: tailBoth, Ref: 5,
 		Seats: 107, Standing: 153, MassT: 57, PowerKW: 540, Price: 62000, VmaxKmh: 70, WidthM: 2.3, MaxVeh: 1,
 		Image: "m_flexity", Legacy: "flexity", LegacyName: "Alstom Flexity Classic"},
+	// Siemens Avenio (München, MVG T-Wagen): Datenblatt „Avenio München TZ“ – 2-, 3- und 4-teilig
+	// (19,07 / 27,70 / 36,85 m), 2,30 m breit, 4-teilig ≈ 47 t, 6 × 100 kW, 70 km/h, 69 Sitz- und
+	// 147 Stehplätze. Zweirichtungsfahrzeug.
+	{ID: "avenio", Name: "Siemens Avenio", Mode: ModeTram, Traction: "electric", Railways: tramways, Unlock: UnlockElectric,
+		Sections: []int{2, 3, 4}, Head: 9.535, Mid: 8.89, Tails: tailBoth, DefaultCab: true, Ref: 4,
+		Seats: 69, Standing: 147, MassT: 47, PowerKW: 600, Price: 58000, VmaxKmh: 70, WidthM: 2.3, MaxVeh: 1,
+		Image: "m_avenio", Legacy: "avenio", LegacyName: "Siemens Avenio"},
+	// Siemens Avenio mit Sitras HES (Hybrid-Energiespeicher aus Doppelschichtkondensator und Akku, wie in
+	// Doha): laut Siemens bis 2,5 km ohne Fahrdraht, lädt unter Fahrdraht und beim Bremsen. Speicher auf
+	// dem Dach – etwas schwerer und teurer (geschätzt), ein paar Stehplätze weniger.
+	{ID: "avenio_hes", Name: "Siemens Avenio (Sitras HES)", Mode: ModeTram, Traction: "battery", Railways: tramways, Unlock: UnlockTramTrain,
+		BatteryKm: 2.5,
+		Sections:  []int{2, 3, 4}, Head: 9.535, Mid: 8.89, Tails: tailBoth, DefaultCab: true, Ref: 4,
+		Seats: 69, Standing: 142, MassT: 50, PowerKW: 600, Price: 66000, VmaxKmh: 70, WidthM: 2.3, MaxVeh: 1,
+		Image: "m_avenio_hes", Legacy: "avenio_hes", LegacyName: "Siemens Avenio (Sitras HES)"},
+	// Bombardier (heute Alstom) Flexity 2: 5-teilig 32,23 m (Blackpool, 74 Sitz- und 148 Stehplätze),
+	// 7-teilig ≈ 43,5 m (Gold Coast), 2,65 m breit, 70 km/h. Masse und Leistung geschätzt.
+	{ID: "flexity2", Name: "Bombardier Flexity 2", Mode: ModeTram, Traction: "electric", Railways: tramways, Unlock: UnlockElectric,
+		Sections: []int{5, 7}, Head: 7.66, Mid: 5.635, Tails: tailBoth, DefaultCab: true, Ref: 5,
+		Seats: 74, Standing: 148, MassT: 41, PowerKW: 480, Price: 52000, VmaxKmh: 70, WidthM: 2.65, MaxVeh: 1,
+		Image: "m_flexity2", Legacy: "flexity2", LegacyName: "Bombardier Flexity 2"},
+	// Flexity 2 mit PRIMOVE-Akku (Nanjing: zwei PRIMOVE-Batteriesysteme je Zug, rund 90 % der Strecke
+	// ohne Fahrdraht, geladen an Haltestellen; Rekordfahrt 41,6 km am Stück). Das Laden an Haltestellen
+	// bildet das Spiel nicht ab – daher eine Reichweite für Lücken im Fahrdraht (geschätzt 5 km).
+	{ID: "flexity2_primove", Name: "Bombardier Flexity 2 (PRIMOVE)", Mode: ModeTram, Traction: "battery", Railways: tramways, Unlock: UnlockTramTrain,
+		BatteryKm: 5,
+		Sections:  []int{5, 7}, Head: 7.66, Mid: 5.635, Tails: tailBoth, DefaultCab: true, Ref: 5,
+		Seats: 74, Standing: 142, MassT: 44, PowerKW: 480, Price: 61000, VmaxKmh: 70, WidthM: 2.65, MaxVeh: 1,
+		Image: "m_flexity2_primove", Legacy: "flexity2_primove", LegacyName: "Bombardier Flexity 2 (PRIMOVE)"},
 	// Alstom Coradia LINT 41 (DB-Baureihe 648): zwei Wagenteile auf Jakobs-Drehgestell, 41,8 m,
 	// 2 × 335 kW, 120 km/h, ≈ 120 Sitzplätze. (Bis Nov. 2026 der allgemeine „Dieseltriebwagen“; die
 	// IDs bleiben für den Bestand.)

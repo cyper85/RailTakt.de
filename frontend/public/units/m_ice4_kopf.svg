@@ -3,5 +3,5 @@
   <rect x="1.0" y="1" width="285.5" height="26.5" rx="8" fill="#f8fafc" stroke="#9ca3af" stroke-width="1.2"/>
   <rect x="258.5" y="1" width="28" height="26.5" rx="8" fill="#c8102e"/>
   <rect x="7.0" y="8.2" width="247.5" height="12.0" rx="2" fill="#d1d5db"/>
-  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M139 8 L149 14 L139 20"/></g>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><rect x="137.8" y="6" width="12" height="16.5"/><line x1="143.8" y1="4" x2="143.8" y2="24.5"/></g>
 </svg>

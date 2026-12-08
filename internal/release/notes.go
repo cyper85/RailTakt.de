@@ -7,6 +7,8 @@ var Notes = []Note{
 		Date:    "2026-12-08",
 		Title:   "Dichter Takt, ruhigere Editoren und Münchner U-Bahn",
 		Items: []Item{
+			{New, "Neue Straßenbahnen: Siemens Avenio (2- bis 4-teilig, wie in München) und Bombardier Flexity 2 (5- und 7-teilig). Dazu Akku-Ausführungen, die Lücken im Fahrdraht überbrücken: der Avenio mit Sitras HES (bis 2,5 km) und der Flexity 2 mit PRIMOVE (bis 5 km), Freischaltung „Stadtbahn“."},
+			{Changed, "Fahrzeuggrafiken: Straßenbahnen und Elektrotriebzüge am Fahrdraht tragen jetzt einen Stromabnehmer auf dem Dach. U-Bahnen und S-Bahnen mit Stromschiene haben keinen mehr – dort stand bisher ein Pfeil, der wie einer aussah."},
 			{New, "Namensvorschlag: Ein neuer Zuglauf heißt zunächst „Start - Ziel“, ein neuer Umlauf „Start - Ziel“ seiner Zugläufe (bei mehreren „Start - Ziel 1 - Ziel 2“). Du kannst ihn einfach überschreiben."},
 			{Changed, "Umlauf anlegen und bearbeiten: Zur Auswahl stehen nur noch Züge, die alle Zugläufe des Umlaufs fahren können (Gleisart, Spurweite, Strom, Profil). Wie viele ausgeblendet sind, steht darunter."},
 			{Changed, "Zugläufe und Umläufe stehen alphabetisch sortiert, auch in der Auswahl beim Anlegen eines Umlaufs."},

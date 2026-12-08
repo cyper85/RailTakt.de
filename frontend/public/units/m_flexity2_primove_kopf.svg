@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 77 26" width="77" height="26">
+  <title>Bombardier Flexity 2 (PRIMOVE) – Kopfteil, Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1.0" y="1" width="74.6" height="24.5" rx="5" fill="#f8fafc" stroke="#334155" stroke-width="1.2"/>
+  <rect x="4.0" y="11.2" width="68.6" height="4" fill="#65a30d"/>
+  <rect x="70.6" y="4" width="4" height="18.5" rx="1.5" fill="#0f172a"/>
+  <g stroke="#374151" stroke-width="1.4" fill="none"><rect x="32.3" y="6" width="12" height="14.5"/><line x1="38.3" y1="4" x2="38.3" y2="22.5"/></g>
+</svg>
