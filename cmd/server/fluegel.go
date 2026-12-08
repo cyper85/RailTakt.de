@@ -373,12 +373,16 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		here := placeOf(g, *v.Location)
 		rows := partRows(s, sv.Part)
 		next := sv.NextIndex
-		if !slices.Contains(rows, next) || startPlace(next) != here {
+		if !slices.Contains(rows, next) || !atPlace(g, *v.Location, startPlace(next)) {
 			found := -1
-			for _, i := range rows {
-				if startPlace(i) == here {
+			for _, i := range rows { // Zuglauf genau hier vor einem über kurze Verbindungsfahrt
+				if found < 0 && startPlace(i) == here {
 					found = i
-					break
+				}
+			}
+			for _, i := range rows {
+				if found < 0 && atPlace(g, *v.Location, startPlace(i)) {
+					found = i
 				}
 			}
 			if found < 0 {
@@ -469,7 +473,7 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 	for _, j := range s.RowParts(0) {
 		k := slices.IndexFunc(s.Vehicles, func(sv store.ScheduleVehicle) bool {
 			v := vByID[sv.VehicleID]
-			return sv.Part == j && sv.NextIndex == 0 && ready(v) && placeOf(g, *v.Location) == startPlace(0) && turned(v, j, 0)
+			return sv.Part == j && sv.NextIndex == 0 && ready(v) && atPlace(g, *v.Location, startPlace(0)) && turned(v, j, 0)
 		})
 		if k < 0 {
 			missing = append(missing, partName(j))

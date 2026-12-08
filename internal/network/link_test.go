@@ -94,6 +94,10 @@ func TestNearPlaces(t *testing.T) {
 	if got := g.NearPlaces(arrival, 1000); !slices.Contains(got, a) || !slices.Contains(got, b) {
 		t.Errorf("erreichbar %v – erwartet %q und %q", got, a, b)
 	}
+	// Ein Zug, der in Museum A steht (Ankunftsrichtung unbekannt), erreicht Museum B ebenso.
+	if got := g.NearPlacesAt(1, 1000); !slices.Contains(got, b) {
+		t.Errorf("vom Knoten aus erreichbar %v – erwartet %q", got, b)
+	}
 	if got := g.NearPlaces(arrival, 150); slices.Contains(got, b) {
 		t.Errorf("Museum B liegt 200 m entfernt, Grenze 150 m – trotzdem gefunden: %v", got)
 	}

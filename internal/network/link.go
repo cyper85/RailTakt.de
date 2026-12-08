@@ -163,3 +163,24 @@ func (g *Graph) NearPlaces(from Step, maxLen float64) []string {
 	sort.Strings(out)
 	return out
 }
+
+// NearPlacesAt: wie NearPlaces für einen Zug, der am Knoten node steht – aus welcher Richtung er
+// kam, ist unbekannt, also für jede Ankunftsrichtung.
+func (g *Graph) NearPlacesAt(node int64, maxLen float64) []string {
+	set := map[string]bool{g.PlaceOf(node): true}
+	for _, e := range g.nodeEnds[node] {
+		dir := 1 // Ende 1 (To) erreicht man vorwärts, Ende 0 (From) rückwärts
+		if e.End == 0 {
+			dir = -1
+		}
+		for _, p := range g.NearPlaces(Step{Path: e.Path, Dir: dir}, maxLen) {
+			set[p] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for p := range set {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}

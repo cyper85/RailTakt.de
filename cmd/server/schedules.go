@@ -702,23 +702,29 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		// 1. Weiterfahrt: Züge mitten im Umlauf fahren den nächsten Zuglauf, sobald sie da sind.
 		// Steht ein Zug nicht am Start seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt),
 		// nimmt er den Zuglauf des Umlaufs, der dort beginnt; beim ersten wartet er auf den Takt.
-		startsAt := func(idx int, place string) bool {
+		// startsAt: Kann der Zug an h den Zuglauf idx beginnen? near: auch über eine kurze
+		// Verbindungsfahrt (anderer Bahnsteig, Wendeschleife) – ein Zuglauf genau hier geht vor.
+		startsAt := func(idx int, h network.HaltRef, near bool) bool {
 			r := items[idx].route
-			return len(r.Steps) > 0 && g.PlaceOf(g.NodeAt(r, 0)) == place
+			if len(r.Steps) == 0 {
+				return false
+			}
+			start := g.PlaceOf(g.NodeAt(r, 0))
+			return placeOf(g, h) == start || (near && atPlace(g, h, start))
 		}
 		for i, sv := range s.Vehicles {
 			v := vByID[sv.VehicleID]
 			if !ready(v) {
 				continue
 			}
-			here := placeOf(g, *v.Location)
 			next := sv.NextIndex
-			if next >= len(s.Routes) || !startsAt(next, here) {
+			if next >= len(s.Routes) || !startsAt(next, *v.Location, true) {
 				found := -1
-				for j := range s.Routes {
-					if startsAt(j, here) {
-						found = j
-						break
+				for _, near := range []bool{false, true} {
+					for j := range s.Routes {
+						if found < 0 && startsAt(j, *v.Location, near) {
+							found = j
+						}
 					}
 				}
 				if found < 0 {
@@ -771,7 +777,7 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		sent := false
 		for _, sv := range s.Vehicles {
 			v := vByID[sv.VehicleID]
-			if sv.NextIndex != 0 || !ready(v) || placeOf(g, *v.Location) != startPlace || !turned(v, 0) {
+			if sv.NextIndex != 0 || !ready(v) || !atPlace(g, *v.Location, startPlace) || !turned(v, 0) {
 				continue
 			}
 			if sent = send(sv, 0, label, res, &slot); sent {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -239,6 +240,30 @@ func bookedOccupations(ctx context.Context, db store.Querier, g *network.Graph) 
 	return append(out, reserved...), err
 }
 
+// nearPlaces: zwischengespeichert je Netzstand und Knoten (network.NearPlacesAt).
+var nearPlaces sync.Map
+
+// atPlace: Kann ein Zug an der Halteposition h den Zuglauf beginnen, der am Ort place startet? Am
+// selben Ort ja; sonst, wenn place mit einer kurzen Verbindungsfahrt erreichbar ist (z. B. Ankunft
+// am einen Bahnsteig einer Wendeschleife, Abfahrt am anderen – MVG Museum). Ob die Verbindung zum
+// Zug passt, hat schon das Speichern des Umlaufs geprüft (transitionTime).
+func atPlace(g *network.Graph, h network.HaltRef, place string) bool {
+	if placeOf(g, h) == place {
+		return true
+	}
+	node, ok := g.FindStop(h)
+	if !ok {
+		return false
+	}
+	key := fmt.Sprintf("%s|%d", g.Version, node)
+	near, ok := nearPlaces.Load(key)
+	if !ok {
+		near = g.NearPlacesAt(node, linkMaxLen)
+		nearPlaces.Store(key, near)
+	}
+	return slices.Contains(near.([]string), place)
+}
+
 // placeOf liefert den Ort (Bahnhof bzw. Bahnhofsbereich) einer gespeicherten Halteposition.
 func placeOf(g *network.Graph, h network.HaltRef) string {
 	node, ok := g.FindStop(h)
@@ -372,7 +397,10 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			return err
 		}
 		start := g.NodeAt(route.Route, 0)
-		if placeOf(g, *v.Location) != g.PlaceOf(start) {
+		// Umlauf (fester Weg bzw. Takttrasse): auch von einem nahen Bahnsteig, den der Umlauf mit einer
+		// Verbindungsfahrt erreicht; von Hand nur am selben Ort.
+		if here := placeOf(g, *v.Location); here != g.PlaceOf(start) &&
+			!((fixed != nil || res != nil) && atPlace(g, *v.Location, g.PlaceOf(start))) {
 			return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
 		}
 		factors, err := playerFeeFactors(ctx, tx, p)

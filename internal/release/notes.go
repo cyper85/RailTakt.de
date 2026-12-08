@@ -16,7 +16,7 @@ var Notes = []Note{
 			{Fixed, "Züge auf der Karte bleiben nicht mehr als graue Kästen stehen, wenn beim Laden der Seite einzelne Fahrzeugbilder nicht ankamen – das Spiel holt sie von selbst nach."},
 			{Fixed, "Umlauf: Zwischen zwei Zugläufen wendet ein Zug jetzt auch in einem Kehr- oder Abstellgleis, das an beiden Enden angeschlossen ist (etwa hinter U-Bahn-Endstationen wie Westendstraße), wenn er ganz hineinpasst."},
 			{Fixed, "Zugauswahl an der Basis und Fahrzeugkatalog zeigen den Preis, den der Kauf wirklich kostet – auch während eines Ereignisses mit Rabatt oder Aufschlag. Beträge in Meldungen stehen mit Tausenderpunkten da."},
-			{Fixed, "Umlauf: Endet ein Zuglauf an einem anderen Bahnsteig, als er beginnt (etwa am MVG Museum mit Wendeschleife), erkennt das Spiel die kurze Verbindung dazwischen und bietet ihn als Rückkehr zum Start an."},
+			{Fixed, "Umlauf: Endet ein Zuglauf an einem anderen Bahnsteig, als er beginnt (etwa am MVG Museum mit Wendeschleife), erkennt das Spiel die kurze Verbindung dazwischen und bietet ihn als Rückkehr zum Start an. Die Züge fahren dort dann auch wirklich wieder los."},
 			{Changed, "Kann ein Umlauf nicht gespeichert werden, steht der Grund jetzt im Umlauf-Fenster bei den Eingaben statt oben im Panel."},
 			{Fixed, "Ein duplizierter Zug erscheint sofort angehakt in der Zugauswahl des Umlaufs."},
 			{Fixed, "Im Zuglauf- und Takt-Editor verlieren Eingabefelder nicht mehr den Fokus, wenn im Hintergrund neue Daten ankommen, und Auswahllisten springen nicht mehr auf den ersten Eintrag zurück."},
