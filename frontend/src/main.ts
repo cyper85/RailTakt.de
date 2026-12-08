@@ -571,8 +571,18 @@ function cleanAuthParams() {
   history.replaceState(null, '', location.pathname + location.hash);
 }
 
+let meAsked = 0; // laufende Nummer der /api/me-Anfragen
+let meShown = 0; // Nummer der Antwort, die gerade in me steht
+
 async function refreshMe(pending?: ReturnType<typeof api.loadMe>) {
-  me = await (pending ?? api.loadMe());
+  const n = ++meAsked;
+  const fresh = await (pending ?? api.loadMe());
+  // Eine Antwort, die vor einer neueren angefragt wurde, kommt manchmal später an (Abfrage im
+  // Hintergrund während eines Kaufs) – sie würde den frischen Stand überschreiben, etwa einen eben
+  // duplizierten Zug wieder verschwinden lassen.
+  if (n < meShown) return;
+  meShown = n;
+  me = fresh;
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
   if (!welcomeShown && (me.release?.unseen.length || me.suspended?.length)) {
     welcomeShown = true; // einmal je Besuch – geschlossen bleibt geschlossen
@@ -1605,7 +1615,10 @@ function scheduleFormHTML(s?: api.Schedule): string {
     : `<span class="muted">Kein gespeicherter Zuglauf beginnt in ${esc(prev?.halts.at(-1)?.name ?? '?')} – plane im Reiter Zugläufe einen von dort.</span>`;
   // wählbar: freie Züge und – beim Bearbeiten – die des Umlaufs selbst
   const own = new Set(s?.vehicles.map((v) => v.vehicle_id) ?? []);
-  const free = m.vehicles.filter((v) => !v.schedule || own.has(v.id));
+  const unfit = scheduleFitFor(draftRoutes);
+  const usableTrain = (v: Vehicle) => !unfit || !unfit[v.id] || draft.vehicles.includes(v.id); // angehakte bleiben sichtbar
+  const free = m.vehicles.filter((v) => (!v.schedule || own.has(v.id)) && usableTrain(v));
+  const hidden = unfit ? m.vehicles.filter((v) => (!v.schedule || own.has(v.id)) && !usableTrain(v)).length : 0;
   const isEdit = !!s;
   const atLimit = (schedules?.length ?? 0) >= scheduleLimit(m.progress.passengers);
   const draftList = !draftRoutes.length
@@ -1653,13 +1666,37 @@ function scheduleFormHTML(s?: api.Schedule): string {
       <p class="muted">Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h, U-Bahn 5 min bis 8 h (Spielzeit).</p>
       ${operatingFormHTML()}
       <div data-cycle-hint></div>
-      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${partSelect(v)}${dup(v)}</label>`).join('') : '<span class="muted">Kein freier Zug.</span>'}</div>
+      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${unfit?.[v.id] ? ` <span class="warn" title="${esc(unfit[v.id])}">⚠ fährt hier nicht</span>` : ''}${partSelect(v)}${dup(v)}</label>`).join('') : '<span class="muted">Kein freier Zug, der diese Zugläufe fahren kann.</span>'}</div>
+      ${hidden ? `<p class="muted">${hidden} ${hidden === 1 ? 'Zug ist' : 'Züge sind'} ausgeblendet – ${hidden === 1 ? 'er kann' : 'sie können'} diese Zugläufe nicht fahren (Gleisart, Spurweite, Strom, Profil).</p>` : ''}
       <div class="row">
         <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? 'Änderungen speichern' : 'Umlauf anlegen'}</button>
         ${unlocked('planner_plus') && unlocked('timetable') ? `<button type="submit" data-then-graph ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'} title="Speichern und gleich im Bildfahrplan weiterplanen">Speichern &amp; Bildfahrplan</button>` : ''}
         <button type="button" data-sched-cancel>Abbrechen</button>
       </div>
     </form>`;
+}
+
+// Welche Züge die Zugläufe des Entwurfs nicht fahren können (vom Server; null = noch nicht bekannt)
+let fitKey = '';
+let fitUnfit: Record<string, string> | null = null;
+
+function scheduleFitFor(routes: number[]): Record<string, string> | null {
+  if (!routes.length) return null;
+  const key = [...new Set(routes)].sort((a, b) => a - b).join(',');
+  if (key !== fitKey) {
+    fitKey = key;
+    fitUnfit = null;
+    void api
+      .scheduleFit(routes)
+      .then((r) => {
+        if (fitKey === key) {
+          fitUnfit = r.unfit;
+          renderSoon();
+        }
+      })
+      .catch(() => undefined); // dann eben alle Züge zur Auswahl
+  }
+  return fitUnfit;
 }
 
 /** Taktplaner Plus: Preis eines gleichen Zuges an seiner Heimatbasis (bei voller Basis samt Stellplatz). */

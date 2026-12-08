@@ -349,6 +349,50 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		}
 		writeJSON(w, http.StatusOK, out)
 	}))
+	// Welche eigenen Züge können die Zugläufe eines Umlaufs nicht fahren (Gleisart, Spurweite, Strom,
+	// Profil, Wenden)? Für die Zugauswahl im Umlauf-Formular: Vehikel-ID → Grund.
+	mux.HandleFunc("POST /api/schedules/fit", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
+		var req struct {
+			Routes []int `json:"routes"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		g, routes, err := loadRoutes(r.Context(), pool, cache, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		byID := map[int]*store.RouteRecord{}
+		for _, rec := range routes {
+			byID[rec.ID] = rec
+		}
+		vehicles, err := store.ListVehicles(r.Context(), pool, p.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		unfit := map[int]string{}
+		for _, v := range vehicles {
+			t, err := trainOf(v)
+			if err != nil {
+				continue
+			}
+			seen := map[int]bool{}
+			for _, id := range req.Routes {
+				rec := byID[id]
+				if rec == nil || seen[id] {
+					continue
+				}
+				seen[id] = true
+				if _, err := t.Check(g, rec.Route); err != nil {
+					unfit[v.ID] = fmt.Sprintf("„%s“: %v", rec.Name, err)
+					break
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"unfit": unfit})
+	}))
 	mux.HandleFunc("POST /api/schedules", func(w http.ResponseWriter, r *http.Request) { saveSchedule(w, r, 0) })
 	mux.HandleFunc("PUT /api/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.Atoi(r.PathValue("id"))

@@ -8,9 +8,11 @@ var Notes = []Note{
 		Title:   "Dichter Takt, ruhigere Editoren und Münchner U-Bahn",
 		Items: []Item{
 			{New, "Namensvorschlag: Ein neuer Zuglauf heißt zunächst „Start - Ziel“, ein neuer Umlauf „Start - Ziel“ seiner Zugläufe (bei mehreren „Start - Ziel 1 - Ziel 2“). Du kannst ihn einfach überschreiben."},
+			{Changed, "Umlauf anlegen und bearbeiten: Zur Auswahl stehen nur noch Züge, die alle Zugläufe des Umlaufs fahren können (Gleisart, Spurweite, Strom, Profil). Wie viele ausgeblendet sind, steht darunter."},
 			{Changed, "Zugläufe und Umläufe stehen alphabetisch sortiert, auch in der Auswahl beim Anlegen eines Umlaufs."},
 			{Fixed, "Dichter Takt: Ein Zug wartet nicht mehr am Bahnsteig oder auf freier Strecke auf die Takttrasse des Zuges, der hinter ihm auf demselben Gleis steht. Das staute vor allem im Minutentakt ganze Bahnsteige zurück."},
 			{Fixed, "Züge auf der Karte bleiben nicht mehr als graue Kästen stehen, wenn beim Laden der Seite einzelne Fahrzeugbilder nicht ankamen – das Spiel holt sie von selbst nach."},
+			{Fixed, "Ein duplizierter Zug erscheint sofort angehakt in der Zugauswahl des Umlaufs."},
 			{Fixed, "Im Zuglauf- und Takt-Editor verlieren Eingabefelder nicht mehr den Fokus, wenn im Hintergrund neue Daten ankommen, und Auswahllisten springen nicht mehr auf den ersten Eintrag zurück."},
 			{Fixed, "Auf der Karte ist bei einer Basis nur noch der eigene Bahnhof markiert: Ein U-Bahnhof färbt den Eisenbahnhof daneben nicht mehr mit ein (etwa in Moosach)."},
 			{Fixed, "Den Münchner C2 und den Nürnberger G1 kannst du an Münchner U-Bahnhöfen wieder kaufen. Sie scheiterten an der Stromschiene, die in München seitlich liegt und von unten abgegriffen wird."},

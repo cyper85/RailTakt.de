@@ -577,6 +577,9 @@ export const setSymmetry = (id: number, minute: number, scope: 'network' | 'sche
 export const setHold = (id: number, h: HoldRef) =>
   request<void>(`/api/schedules/${id}/holds`, { method: 'PUT', body: JSON.stringify(h) });
 
+/** Züge, die diese Zugläufe nicht fahren können (Vehikel-ID → Grund). */
+export const scheduleFit = (routes: number[]) => post<{ unfit: Record<string, string> }>('/api/schedules/fit', { routes });
+
 export const checkSchedule = (
   routes: number[],
   vehicles: number[],
