@@ -69,3 +69,32 @@ func TestLinkTurnbackSiding(t *testing.T) {
 		t.Errorf("Zug (250 m) passt nicht ins Kehrgleis (200 m) – gefunden: %v", got)
 	}
 }
+
+// Ziel und nächster Start liegen an verschiedenen Haltestellen (eigene Stationen, z. B. zwei
+// Bahnsteige an einer Wendeschleife): NearPlaces findet den anderen Ort, wenn er nah genug ist.
+func TestNearPlaces(t *testing.T) {
+	x := func(i float64) float64 { return 11 + i*0.001 }
+	nodes := []*Node{
+		{ID: 1, Kind: "stop", CanReverse: true, Lon: x(0), Lat: 51},
+		{ID: 2, Kind: "switch", Lon: x(1), Lat: 51},
+		{ID: 3, Kind: "stop", CanReverse: true, Lon: x(2), Lat: 51},
+	}
+	path := func(id int, from, to int64) *Path {
+		return &Path{ID: id, From: from, To: to, Length: 100, NodeIDs: []int64{from, to},
+			Coords: [][2]float64{{nodes[from-1].Lon, 51}, {nodes[to-1].Lon, 51}}}
+	}
+	g := New("v1", nodes, []*Path{path(1, 1, 2), path(2, 2, 3)},
+		[]Transition{{Node: 2, A: End{1, 1}, B: End{2, 0}}},
+		[]*Stop{{ID: 1, Station: 1, Node: 1, Name: "Museum A"}, {ID: 2, Station: 2, Node: 3, Name: "Museum B"}}, nil)
+	arrival := Step{1, -1} // kommt in Museum A an
+	a, b := g.PlaceOf(1), g.PlaceOf(3)
+	if a == b {
+		t.Fatalf("Testnetz: beide Halte am selben Ort %q", a)
+	}
+	if got := g.NearPlaces(arrival, 1000); !slices.Contains(got, a) || !slices.Contains(got, b) {
+		t.Errorf("erreichbar %v – erwartet %q und %q", got, a, b)
+	}
+	if got := g.NearPlaces(arrival, 150); slices.Contains(got, b) {
+		t.Errorf("Museum B liegt 200 m entfernt, Grenze 150 m – trotzdem gefunden: %v", got)
+	}
+}

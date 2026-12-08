@@ -30,6 +30,7 @@ type RouteRecord struct {
 	Halts          []network.HaltRef `json:"halts"`                 // Halte in Fahrtreihenfolge (aus dem Plan, für Anzeige)
 	StartPlace     string            `json:"start_place,omitempty"` // Bahnhof/Bereich des Starts (nur Laufzeit, nicht gespeichert)
 	EndPlace       string            `json:"end_place,omitempty"`   // … und des Ziels (für die Auswahl im Umlauf)
+	EndPlaces      []string          `json:"end_places,omitempty"`  // Orte, die vom Ziel mit kurzer Verbindungsfahrt erreichbar sind
 	Route          network.Route     `json:"route"`
 	Length         float64           `json:"length_m"`
 	NetworkVersion string            `json:"-"`

@@ -94,6 +94,7 @@ const ALL_DAYS = 0x7f; // Wochentage als Bitmaske, Bit 0 = Montag
 let draftRoutes: number[] = []; // Umlauf in Arbeit
 let schedView: number | 'new' | null = null; // Umlauf im Seitenfenster (oder Neuanlage)
 let renderPending = false; // Neuzeichnen aufgeschoben, weil ein Eingabefeld den Fokus hat (renderSoon)
+let schedFormError: string | null = null; // Fehler beim Speichern des Umlaufs – im Formular, nicht im Panel
 let routeNameTyped: string | null = null; // selbst eingetippter Name eines neuen Zuglaufs (null: Vorschlag)
 let schedEditing = false; // Seitenfenster zeigt das Formular statt der Details
 // übrige Eingaben des Umlauf-Formulars (bleiben beim Neuzeichnen erhalten); id = bearbeiteter Umlauf
@@ -209,6 +210,7 @@ async function updateCycleHint() {
 
 function resetDraft() {
   qa('#schedule')[0]?.remove(); // altes Formular nicht beim nächsten Zeichnen wieder einlesen
+  schedFormError = null;
   draft = {
     id: null, name: '', nameAuto: true, interval: 60, offset: 0, vehicles: [], hourFrom: 0, hourTo: 24, days: ALL_DAYS,
     parts: 1, rowParts: [], vehicleParts: {},
@@ -1602,12 +1604,15 @@ function scheduleFormHTML(s?: api.Schedule): string {
   // Umlaufs zurückführt, steht vorn und ist markiert.
   const first = saved.find((r) => r.id === draftRoutes[0]);
   const prev = saved.find((r) => r.id === draftRoutes[draftRoutes.length - 1]);
-  const closes = (r: api.SavedRoute) => !!first && r.end_place === first.start_place;
+  // Orte, an denen der nächste Zuglauf beginnen kann: Ziel selbst und was mit kurzer Verbindungsfahrt
+  // erreichbar ist (z. B. Wendeschleife zum anderen Bahnsteig) – wie die Prüfung im Server
+  const reach = (r?: api.SavedRoute) => (r ? (r.end_places?.length ? r.end_places : [r.end_place]) : []);
+  const closes = (r: api.SavedRoute) => !!first && reach(r).includes(first.start_place);
   // Flügelzug: Ein Teil kann an jedem Ort weiterfahren, an dem eine der Zeilen endet
-  const ends = new Set(draftRoutes.map((id) => saved.find((r) => r.id === id)?.end_place));
+  const ends = new Set(draftRoutes.flatMap((id) => reach(saved.find((r) => r.id === id))));
   const choices = prev
     ? usable
-        .filter((r) => (fluegel() ? ends.has(r.start_place) : r.start_place === prev.end_place))
+        .filter((r) => (fluegel() ? ends.has(r.start_place) : reach(prev).includes(r.start_place)))
         .sort((a, b) => Number(closes(b)) - Number(closes(a)))
     : usable;
   const routeSelect = choices.length
@@ -1669,6 +1674,7 @@ function scheduleFormHTML(s?: api.Schedule): string {
       <div data-cycle-hint></div>
       <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${unfit?.[v.id] ? ` <span class="warn" title="${esc(unfit[v.id])}">⚠ fährt hier nicht</span>` : ''}${partSelect(v)}${dup(v)}</label>`).join('') : '<span class="muted">Kein freier Zug, der diese Zugläufe fahren kann.</span>'}</div>
       ${hidden ? `<p class="muted">${hidden} ${hidden === 1 ? 'Zug ist' : 'Züge sind'} ausgeblendet – ${hidden === 1 ? 'er kann' : 'sie können'} diese Zugläufe nicht fahren (Gleisart, Spurweite, Strom, Profil).</p>` : ''}
+      ${schedFormError ? `<p class="error" role="alert">${esc(schedFormError)}</p>` : ''}
       <div class="row">
         <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? 'Änderungen speichern' : 'Umlauf anlegen'}</button>
         ${unlocked('planner_plus') && unlocked('timetable') ? `<button type="submit" data-then-graph ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'} title="Speichern und gleich im Bildfahrplan weiterplanen">Speichern &amp; Bildfahrplan</button>` : ''}
@@ -2947,22 +2953,31 @@ function registerActions() {
       ...(fluegel() ? { parts: draft.rowParts, vehicle_parts: draftVehicleParts() } : {}),
     };
     const id = draft.id;
-    void act(
-      async () => {
+    // Wie act(), aber ein Fehler erscheint im Formular (dort, wo man ihn behebt), nicht im Panel.
+    void (async () => {
+      try {
         const saved = id === null ? await api.createSchedule(req) : await api.updateSchedule(id, req);
         resetDraft();
         schedView = saved.id; // danach die Details des Umlaufs zeigen
         schedEditing = false;
         schedules = null;
+        message = {
+          text: id === null
+            ? `Umlauf „${req.name}“ angelegt – die erste Abfahrt kommt mit dem nächsten Takt.`
+            : `Umlauf „${req.name}“ geändert – gilt ab der nächsten Taktabfahrt.`,
+        };
+        quotes.clear();
         if (graph) {
           schedules = await api.loadSchedules();
           openTimetable(saved.id);
         }
-      },
-      id === null
-        ? `Umlauf „${req.name}“ angelegt – die erste Abfahrt kommt mit dem nächsten Takt.`
-        : `Umlauf „${req.name}“ geändert – gilt ab der nächsten Taktabfahrt.`,
-    );
+      } catch (err) {
+        schedFormError = (err as Error).message;
+        message = null;
+      }
+      if (me) await refreshMe().catch(() => {});
+      render();
+    })();
   });
   on('[data-fix]', (el) => {
     // sofort sichtbar reagieren – der Server rechnet den Fahrtverlauf neu

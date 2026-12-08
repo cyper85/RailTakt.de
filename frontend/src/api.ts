@@ -62,6 +62,7 @@ export interface SavedRoute {
   halts: HaltRef[];
   start_place?: string;
   end_place?: string;
+  end_places?: string[]; // Orte, die vom Ziel mit kurzer Verbindungsfahrt erreichbar sind (Umlauf-Auswahl)
   length_m: number;
   status: 'ok' | 'review';
   problem?: string;

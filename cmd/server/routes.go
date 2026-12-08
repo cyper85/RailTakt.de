@@ -317,6 +317,7 @@ func setPlaces(g *network.Graph, rec *store.RouteRecord) {
 	if len(rec.Route.Steps) > 0 {
 		rec.StartPlace = g.PlaceOf(g.NodeAt(rec.Route, 0))
 		rec.EndPlace = endPlace(g, rec)
+		rec.EndPlaces = g.NearPlaces(arrivalStep(rec), linkMaxLen)
 	}
 }
 

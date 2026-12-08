@@ -540,7 +540,7 @@ func checkCycle(g *network.Graph, routes []*store.RouteRecord, ids []int) error 
 		if next == nil {
 			return userErr("Zuglauf %d nicht gefunden", ids[(i+1)%len(ids)])
 		}
-		if endPlace(g, r) != g.PlaceOf(g.NodeAt(next.Route, 0)) {
+		if start := g.PlaceOf(g.NodeAt(next.Route, 0)); endPlace(g, r) != start && !slices.Contains(g.NearPlaces(arrivalStep(r), linkMaxLen), start) {
 			if len(ids) == 1 {
 				return userErr("„%s“ endet nicht dort, wo er beginnt – nimm die Rückfahrt als weiteren Zuglauf dazu", r.Name)
 			}
@@ -548,6 +548,16 @@ func checkCycle(g *network.Graph, routes []*store.RouteRecord, ids []int) error 
 		}
 	}
 	return nil
+}
+
+// arrivalStep: der Schritt, mit dem der Zuglauf an seinem letzten Halt ankommt.
+func arrivalStep(r *store.RouteRecord) network.Step {
+	if n := len(r.Route.Halts); n > 0 {
+		if last := r.Route.Halts[n-1]; last > 0 && last <= len(r.Route.Steps) {
+			return r.Route.Steps[last-1]
+		}
+	}
+	return r.Route.Steps[len(r.Route.Steps)-1]
 }
 
 func endPlace(g *network.Graph, r *store.RouteRecord) string {

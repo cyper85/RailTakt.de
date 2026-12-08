@@ -1,5 +1,7 @@
 package network
 
+import "sort"
+
 // Link sucht eine kurze Verbindungsfahrt vom Ende des Schritts from bis zum Beginn des Schritts
 // to, höchstens maxLen Meter. Ohne turn geht es nur vorwärts (z. B. durch eine Wendeschleife);
 // mit turn darf der Zug einmal wenden, wo der Graph es erlaubt – am Endpunkt selbst (dann ist der
@@ -111,4 +113,53 @@ func (g *Graph) canTurnAfter(s Step, room float64) bool {
 		return true
 	}
 	return g.ZoneOf(node) != nil
+}
+
+// NearPlaces: die Orte (PlaceOf), die ein Zug vom Ende des Schritts from aus mit einer kurzen
+// Verbindungsfahrt erreicht – höchstens maxLen Meter, höchstens einmal wenden (wie Link; Wenden in
+// Kehr- und Abstellgleisen ohne Längenprüfung). Für die Frage „kann hier der nächste Zuglauf
+// beginnen?“, wenn Ende und Start zu verschiedenen Haltestellen gehören (z. B. eine Wendeschleife
+// zwischen zwei Bahnsteigen). Ob es für einen bestimmten Zug wirklich passt, prüft Link danach.
+func (g *Graph) NearPlaces(from Step, maxLen float64) []string {
+	type state struct {
+		step   Step
+		turned bool
+	}
+	places := map[string]bool{g.PlaceOf(g.Exit(from)): true}
+	dist := map[state]float64{}
+	queue := []state{{from, false}}
+	dist[queue[0]] = 0
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		var next []state
+		for _, n := range g.Continuations(cur.step) {
+			next = append(next, state{n, cur.turned})
+		}
+		if !cur.turned && g.canTurnAfter(cur.step, 1) {
+			next = append(next, state{Step{Path: cur.step.Path, Dir: -cur.step.Dir}, true})
+		}
+		for _, n := range next {
+			p := g.Paths[n.step.Path]
+			if p == nil {
+				continue
+			}
+			d := dist[cur] + p.Length
+			if d > maxLen {
+				continue
+			}
+			if old, ok := dist[n]; ok && old <= d {
+				continue
+			}
+			dist[n] = d
+			places[g.PlaceOf(g.Exit(n.step))] = true
+			queue = append(queue, n)
+		}
+	}
+	out := make([]string, 0, len(places))
+	for p := range places {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
