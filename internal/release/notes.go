@@ -5,8 +5,9 @@ var Notes = []Note{
 	{
 		Version: "2026.12.3",
 		Date:    "2026-12-08",
-		Title:   "Münchner U-Bahn",
+		Title:   "Münchner U-Bahn und Basen auf der Karte",
 		Items: []Item{
+			{Fixed, "Auf der Karte ist bei einer Basis nur noch der eigene Bahnhof markiert: Ein U-Bahnhof färbt den Eisenbahnhof daneben nicht mehr mit ein (etwa in Moosach)."},
 			{Fixed, "Den Münchner C2 und den Nürnberger G1 kannst du an Münchner U-Bahnhöfen wieder kaufen. Sie scheiterten an der Stromschiene, die in München seitlich liegt und von unten abgegriffen wird."},
 		},
 	},

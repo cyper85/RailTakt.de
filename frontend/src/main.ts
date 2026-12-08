@@ -1092,7 +1092,21 @@ function renderMap() {
   setData('tip', [pointFeature(nodeCoord(planner.steps.length))]);
 }
 
-/** Haltepositionen der eigenen Basen markieren (bei Bahnhofsbereichen alle Gleise). */
+/** Verkehrsart an einem Knoten (wie game.ModeOfRailway(network.RailwayAt) im Server); null, solange
+ *  die Gleise dort nicht geladen sind. */
+function modeAt(node: number): string | null {
+  let railway = '';
+  for (const st of graph.departures(node)) {
+    if (!graph.hasPath(st.path)) continue;
+    const r = graph.path(st.path).railway;
+    if (!railway || r === 'tram' || r === 'narrow_gauge') railway = r;
+  }
+  if (!railway) return null;
+  return railway === 'tram' || railway === 'narrow_gauge' || railway === 'subway' ? railway : 'rail';
+}
+
+/** Haltepositionen der eigenen Basen markieren (bei Bahnhofsbereichen alle Gleise derselben
+ *  Verkehrsart – ein U-Bahnhof färbt nicht den Bahnhof daneben mit ein). */
 function renderBases() {
   const features: GeoJSON.Feature[] = [];
   for (const b of me?.bases ?? []) {
@@ -1102,7 +1116,10 @@ function renderBases() {
     const stops = zone
       ? graph.stops.filter((s) => zone.nodes.has(s.node))
       : graph.stops.filter((s) => s.station === stop.station && Math.abs(s.coord[0] - stop.coord[0]) + Math.abs(s.coord[1] - stop.coord[1]) < 0.01);
-    for (const s of stops) features.push(pointFeature(s.coord, { base: b.id }));
+    for (const s of stops) {
+      const m = modeAt(s.node);
+      if (s.node === stop.node || m === null || m === b.mode) features.push(pointFeature(s.coord, { base: b.id }));
+    }
   }
   setData('base-stops', features);
 }
