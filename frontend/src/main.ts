@@ -65,7 +65,7 @@ function baseFit(baseId: number | undefined): api.BaseFit | undefined {
     .loadBaseFit(baseId)
     .then((r) => baseFits.set(baseId, r))
     .catch(() => baseFits.delete(baseId)) // im Zweifel entscheidet der Server beim Kauf
-    .then(() => render());
+    .then(() => renderSoon());
   return undefined;
 }
 
@@ -93,11 +93,14 @@ let schedules: api.Schedule[] | null = null;
 const ALL_DAYS = 0x7f; // Wochentage als Bitmaske, Bit 0 = Montag
 let draftRoutes: number[] = []; // Umlauf in Arbeit
 let schedView: number | 'new' | null = null; // Umlauf im Seitenfenster (oder Neuanlage)
+let renderPending = false; // Neuzeichnen aufgeschoben, weil ein Eingabefeld den Fokus hat (renderSoon)
+let routeNameTyped: string | null = null; // selbst eingetippter Name eines neuen Zuglaufs (null: Vorschlag)
 let schedEditing = false; // Seitenfenster zeigt das Formular statt der Details
 // übrige Eingaben des Umlauf-Formulars (bleiben beim Neuzeichnen erhalten); id = bearbeiteter Umlauf
 let draft = {
   id: null as number | null,
   name: '',
+  nameAuto: true, // Name folgt dem Vorschlag (Start – Endhalte), bis jemand selbst einen eintippt
   interval: 60,
   offset: 0,
   vehicles: [] as number[],
@@ -110,6 +113,25 @@ let draft = {
   vehicleParts: {} as Record<number, number>,
 };
 const fluegel = () => draft.parts > 1;
+
+/** Alphabetisch nach Name (deutsch, Zahlen natürlich: „Linie 2“ vor „Linie 10“). */
+const byName = (a: { name: string }, b: { name: string }) =>
+  a.name.localeCompare(b.name, 'de', { numeric: true, sensitivity: 'base' });
+
+/** Namen aus Halten: „A - B - C“ ohne direkte Wiederholungen. */
+const joinStops = (names: (string | undefined)[]) =>
+  names.filter((n, i, all): n is string => !!n && n !== all[i - 1]).join(' - ');
+
+/** Namensvorschlag für einen Umlauf: Start, dann der Endhalt jedes Zuglaufs; kehrt der letzte zum
+ *  Start zurück, entfällt er („Basis - Endhalt“ statt „Basis - Endhalt - Basis“). */
+function scheduleNameSuggestion(): string {
+  const routes = draftRoutes.map((id) => saved.find((r) => r.id === id)).filter((r) => !!r);
+  if (!routes.length) return '';
+  const start = routes[0].halts[0]?.name;
+  const ends = routes.map((r) => r.halts.at(-1)?.name);
+  if (ends.length > 1 && ends.at(-1) === start) ends.pop();
+  return joinStops([start, ...ends]);
+}
 const draftVehicleParts = () => draft.vehicles.map((id) => Math.min(draft.vehicleParts[id] ?? 0, draft.parts - 1));
 
 /** Eingaben des Umlauf-Formulars in den Entwurf übernehmen (vor dem Neuzeichnen). */
@@ -188,7 +210,7 @@ async function updateCycleHint() {
 function resetDraft() {
   qa('#schedule')[0]?.remove(); // altes Formular nicht beim nächsten Zeichnen wieder einlesen
   draft = {
-    id: null, name: '', interval: 60, offset: 0, vehicles: [], hourFrom: 0, hourTo: 24, days: ALL_DAYS,
+    id: null, name: '', nameAuto: true, interval: 60, offset: 0, vehicles: [], hourFrom: 0, hourTo: 24, days: ALL_DAYS,
     parts: 1, rowParts: [], vehicleParts: {},
   };
   draftRoutes = [];
@@ -343,7 +365,7 @@ function accountPageHTML(): string {
   if (!account) {
     void api.loadAccount().then((a) => {
       account = a;
-      if (accountOpen) render();
+      if (accountOpen) renderSoon();
     });
     return `${head}<p class="muted">Lade …</p>`;
   }
@@ -433,7 +455,10 @@ Promise.all([loadNetworkData(), basemapReady, catalogReady])
     await refreshRuns();
     if (me) await loadSaved();
     render();
-    setInterval(updateCountdowns, 1000);
+    setInterval(() => {
+      updateCountdowns();
+      flushPendingRender();
+    }, 1000);
     setInterval(() => void poll(), 10000);
     setInterval(() => void pollStatus(), 2000);
     // Nur im Entwicklungsmodus: Zugriff für Browser-Konsole und automatische Tests.
@@ -456,13 +481,13 @@ async function loadNetworkData() {
 async function loadSaved() {
   const list = await api.listRoutes();
   await graph.ensureSteps(list.flatMap((r) => r.route.steps)).catch((e) => console.warn(e));
-  saved = list;
+  saved = [...list].sort(byName);
 }
 
 /** Beim Zeichnen bemerkte, noch fehlende Netz-Kacheln laden und dann neu zeichnen. */
 function loadMissingTiles() {
   const keys = graph.takeMissing();
-  if (keys.length) void graph.ensureTiles(keys).then((fresh) => fresh && render());
+  if (keys.length) void graph.ensureTiles(keys).then((fresh) => fresh && renderSoon());
 }
 
 /** Draufsichten (SVG) laden und mit PPM Pixeln je Meter rastern. */
@@ -657,7 +682,7 @@ async function pollStatus() {
     }
     map.triggerRepaint();
     const brokenAfter = live.runs.filter((r) => r.broken_since).length;
-    if (brokenAfter !== brokenBefore && tab === 'fleet' && !editing) render();
+    if (brokenAfter !== brokenBefore && tab === 'fleet' && !editing) renderSoon();
     else {
       updateCountdowns();
       qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
@@ -681,7 +706,7 @@ async function poll() {
       await refreshMe();
       if (changed && tab !== 'routes' && !editing) {
         quotes.clear();
-        render();
+        renderSoon();
       } else {
         updateCountdowns();
         qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
@@ -997,6 +1022,7 @@ async function onSave(name: string, asVariant = false) {
     const rec = edit && !asVariant ? await api.replaceRoute(edit.id, name, result) : await api.saveRoute(name, result);
     await loadSaved();
     planner.reset();
+    routeNameTyped = null;
     shownRoute = rec.id;
     message = { text: `„${rec.name}“ gespeichert.` };
   } catch (err) {
@@ -1016,9 +1042,34 @@ async function onDeleteRoute(id: number) {
 
 // ── Darstellung: Karte ───────────────────────────────────────────────────────
 
+/** Hat ein Eingabefeld (Text, Auswahl) im Panel oder Fenster den Fokus? Dann würde Neuzeichnen es
+ *  ersetzen – Fokus, Cursor und eine offene Auswahlliste gingen verloren. */
+function editingField(): boolean {
+  const el = document.activeElement;
+  const field =
+    el instanceof HTMLSelectElement ||
+    el instanceof HTMLTextAreaElement ||
+    (el instanceof HTMLInputElement && !['button', 'submit', 'checkbox', 'radio', 'range'].includes(el.type));
+  return field && (content.contains(el) || dialog.contains(el));
+}
+
+/** Neu zeichnen aus dem Hintergrund (Abfragen, nachgeladene Daten): nicht, während jemand tippt oder
+ *  auswählt – dann holt es der Sekundentakt nach, sobald das Feld den Fokus verloren hat. Klicks und
+ *  Eingaben zeichnen weiter sofort (render). */
+function renderSoon() {
+  if (editingField()) renderPending = true;
+  else render();
+}
+
+function flushPendingRender() {
+  if (renderPending && !editingField()) render();
+}
+
 function render() {
+  renderPending = false;
   readDraftForm(); // Eingaben im Umlauf-Formular nicht verlieren, wenn neu gezeichnet wird
   view = planner.started ? planner.view() : null;
+  if (!planner.started) routeNameTyped = null; // nächster neuer Zuglauf beginnt wieder mit dem Vorschlag
   renderMap();
   syncFreightVisibility();
   shownTutStep = tutStep();
@@ -1333,7 +1384,7 @@ function accountHTML(): string {
   if (!ledger) {
     void api.loadLedger().then((l) => {
       ledger = l;
-      if (tab === 'account') render();
+      if (tab === 'account') renderSoon();
     });
     return '<p class="muted">Lade Kontoauszug …</p>';
   }
@@ -1362,7 +1413,7 @@ function unlocksHTML(): string {
   if (!unlocks) {
     void api.loadUnlocks().then((u) => {
       unlocks = u;
-      if (tab === 'account') render();
+      if (tab === 'account') renderSoon();
     });
     return '';
   }
@@ -1401,14 +1452,15 @@ function taktHTML(): string {
   if (!schedules) {
     void api.loadSchedules().then((s) => {
       schedules = s;
-      if (tab === 'takt') render();
+      if (tab === 'takt') renderSoon();
     });
     return '<p class="muted">Lade Umläufe …</p>';
   }
   // Weitere Umläufe: der erste ab 1.000 Fahrgästen, jeder weitere 10.000 mehr
   const limit = scheduleLimit(m.progress.passengers);
   const atLimit = schedules.length >= limit;
-  const rows = schedules
+  const rows = [...schedules]
+    .sort(byName)
     .map((s) => {
       const last = s.log[0];
       const badge = s.suspended
@@ -1554,7 +1606,7 @@ function scheduleFormHTML(s?: api.Schedule): string {
   return `
     <p class="muted">${isEdit ? 'Änderungen gelten ab der nächsten Taktabfahrt. Züge mitten im Umlauf fahren mit dem Zuglauf weiter, der an ihrem Standort beginnt.' : 'Zugläufe in Fahrtreihenfolge anhängen, bis der Umlauf wieder am Start ankommt (z. B. Hin- und Rückfahrt). Mehrere Züge fahren reihum; Gebühren werden bei jeder Abfahrt bezahlt.'}</p>
     <form id="schedule">
-      <input name="name" placeholder="Name, z. B. Linie 1" required value="${esc(draft.name)}">
+      <input name="name" placeholder="Name, z. B. Linie 1" required value="${esc(draft.nameAuto ? scheduleNameSuggestion() : draft.name)}">
       <div class="row">
         ${routeSelect}
       </div>
@@ -1600,6 +1652,7 @@ function editSchedule(s: api.Schedule): void {
   draft = {
     id: s.id,
     name: s.name,
+    nameAuto: false,
     interval: s.interval_min,
     offset: s.offset_min,
     vehicles: s.vehicles.map((v) => v.vehicle_id),
@@ -1778,7 +1831,7 @@ function ensureCharters() {
     .then((c) => {
       const changed = JSON.stringify(c.charters) !== JSON.stringify(charters?.charters);
       charters = c;
-      if (changed && tab === 'fleet') render();
+      if (changed && tab === 'fleet') renderSoon();
     })
     .catch(() => {});
 }
@@ -1912,7 +1965,7 @@ function ensureMyPresets(): api.PlayerPreset[] {
       .loadMyPresets()
       .then((list) => (myPresets = list))
       .catch(() => (myPresets = []))
-      .then(() => render());
+      .then(() => renderSoon());
   }
   return myPresets ?? [];
 }
@@ -1928,7 +1981,7 @@ function trainCheck(ids: string[], baseId?: number): string | null | 'loading' {
     .checkTrain(ids, baseId)
     .then((r) => trainChecks.set(key, r.error ?? null))
     .catch(() => trainChecks.set(key, null)) // im Zweifel entscheidet der Server beim Kauf
-    .then(() => render());
+    .then(() => renderSoon());
   return 'loading';
 }
 
@@ -2142,7 +2195,7 @@ function dispatchHTML(v: Vehicle): string {
       .loadQuotes(v.id, chosen)
       .then((list) => quotes.set(v.id, list))
       .catch((err: Error) => quotes.set(v.id, chosen.length ? { error: err.message } : []))
-      .then(() => dispatchFor === v.id && render());
+      .then(() => dispatchFor === v.id && renderSoon());
   }
   if (q && !Array.isArray(q) && q !== 'loading') {
     return `${couplingHTML(v, candidates)}<p class="error">${esc(q.error)}</p>`;
@@ -2386,6 +2439,13 @@ function decisionHTML(v: View): string {
   }
 }
 
+/** Namensvorschlag für einen neuen Zuglauf: „Starthalt - Endhalt“. */
+function routeNameSuggestion(): string {
+  const along = planner.stopsAlong();
+  const halts = along.filter(({ pos }) => pos === 0 || pos === planner.steps.length || planner.halts.has(pos));
+  return joinStops([halts[0]?.stop.station, halts.at(-1)?.stop.station]);
+}
+
 function planningHTML(): string {
   const stops = planner
     .stopsAlong()
@@ -2417,7 +2477,7 @@ function planningHTML(): string {
     </form>
     ${edit.locked ? '<p class="muted">Der Zuglauf fährt in einem Umlauf – sein Fahrweg bleibt unverändert, du kannst nur eine Variante anlegen.</p>' : ''}`
     : `<form id="save">
-      <input name="name" placeholder="Name des Zuglaufs" required>
+      <input name="name" placeholder="Name des Zuglaufs" required value="${esc(routeNameTyped ?? routeNameSuggestion())}" data-route-name>
       <button type="submit" ${result ? '' : 'disabled'}>Speichern</button>
     </form>`;
   return `
@@ -2988,7 +3048,7 @@ function registerActions() {
     setFlowHours(el.dataset.flowHours as 'stats' | 'sched', (el as HTMLSelectElement).value),
   );
   setFlowRedraw(() => {
-    if (tab === 'stats' || tab === 'takt') render();
+    if (tab === 'stats' || tab === 'takt') renderSoon();
   });
   on('[data-redit-save]', () => void onSaveRouteEdit());
   onEvent('change', '[data-redit-halt]', (el) => {
@@ -3009,6 +3069,13 @@ function registerActions() {
   // Klick auf "Löschen" soll nicht zusätzlich die Anzeige umschalten.
   stopAt('[data-delete], [data-route-edit], [data-route-replan], [data-route-variant], [data-goto-sched]');
 
+  onEvent('input', '#schedule input[name="name"]', (el) => {
+    draft.nameAuto = (el as HTMLInputElement).value.trim() === ''; // geleert: wieder der Vorschlag
+  });
+  onEvent('input', '[data-route-name]', (el) => {
+    const v = (el as HTMLInputElement).value;
+    routeNameTyped = v.trim() ? v : null; // geleert: wieder der Vorschlag
+  });
   onEvent('submit', '#save', (_, e) => {
     e.preventDefault();
     const name = new FormData(e.target as HTMLFormElement).get('name');
@@ -3142,7 +3209,7 @@ function ensureStats(force = false) {
     .catch(() => undefined)
     .finally(() => {
       statsLoading = false;
-      if (tab === 'stats') render();
+      if (tab === 'stats') renderSoon();
     });
 }
 
@@ -3182,7 +3249,7 @@ function ensureInfra(force = false) {
     .catch(() => undefined)
     .finally(() => {
       infraLoading = false;
-      if (tab === 'account') render();
+      if (tab === 'account') renderSoon();
     });
 }
 

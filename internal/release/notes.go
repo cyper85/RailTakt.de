@@ -5,8 +5,11 @@ var Notes = []Note{
 	{
 		Version: "2026.12.3",
 		Date:    "2026-12-08",
-		Title:   "Münchner U-Bahn und Basen auf der Karte",
+		Title:   "Ruhigere Editoren, Namensvorschläge und Münchner U-Bahn",
 		Items: []Item{
+			{New, "Namensvorschlag: Ein neuer Zuglauf heißt zunächst „Start - Ziel“, ein neuer Umlauf „Start - Ziel“ seiner Zugläufe (bei mehreren „Start - Ziel 1 - Ziel 2“). Du kannst ihn einfach überschreiben."},
+			{Changed, "Zugläufe und Umläufe stehen alphabetisch sortiert, auch in der Auswahl beim Anlegen eines Umlaufs."},
+			{Fixed, "Im Zuglauf- und Takt-Editor verlieren Eingabefelder nicht mehr den Fokus, wenn im Hintergrund neue Daten ankommen, und Auswahllisten springen nicht mehr auf den ersten Eintrag zurück."},
 			{Fixed, "Auf der Karte ist bei einer Basis nur noch der eigene Bahnhof markiert: Ein U-Bahnhof färbt den Eisenbahnhof daneben nicht mehr mit ein (etwa in Moosach)."},
 			{Fixed, "Den Münchner C2 und den Nürnberger G1 kannst du an Münchner U-Bahnhöfen wieder kaufen. Sie scheiterten an der Stromschiene, die in München seitlich liegt und von unten abgegriffen wird."},
 		},
