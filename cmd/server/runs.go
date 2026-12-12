@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -140,8 +141,16 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 	// Entstören: Der liegengebliebene Zug fährt gegen Bezahlung sofort weiter.
 	mux.HandleFunc("POST /api/runs/{id}/fix", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		id := pathID(r)
-		bookMu.Lock()
+		t0 := time.Now()
+		if !lockBookWithin(fixLockWait) {
+			log.Printf("Entstören Fahrt %d: Betriebstakt hält die Buchung länger als %v", id, fixLockWait)
+			clientError(w, "Der Server rechnet gerade den Betrieb durch – bitte in ein paar Sekunden noch einmal entstören.")
+			return
+		}
 		defer bookMu.Unlock()
+		if d := time.Since(t0); d > slowPhase {
+			log.Printf("Entstören Fahrt %d: %v auf den Betriebstakt gewartet", id, d.Round(time.Millisecond))
+		}
 		runs, err := store.ListActiveRuns(r.Context(), pool)
 		if err != nil {
 			serverError(w, err)
@@ -194,6 +203,44 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 // bookMu: Buchungen nacheinander – sonst könnten zwei gleichzeitige Abfahrten dieselbe
 // freie Trasse bekommen.
 var bookMu sync.Mutex
+
+// fixLockWait: So lange wartet ein Klick auf Entstören höchstens auf den Betriebstakt, dann bekommt
+// der Spieler eine Meldung statt eines hängenden Knopfes.
+const fixLockWait = 20 * time.Second
+
+// lockBookWithin sperrt bookMu, wenn das innerhalb von d gelingt (true; der Aufrufer gibt frei).
+// Sonst false – die wartende Goroutine gibt die Sperre dann gleich wieder frei, sobald sie sie bekommt.
+func lockBookWithin(d time.Duration) bool {
+	got := make(chan struct{})
+	var mu sync.Mutex
+	abandoned := false
+	go func() {
+		bookMu.Lock()
+		mu.Lock()
+		defer mu.Unlock()
+		if abandoned {
+			bookMu.Unlock()
+			return
+		}
+		close(got)
+	}()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-got:
+		return true
+	case <-timer.C:
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	select {
+	case <-got: // genau jetzt doch noch bekommen
+		return true
+	default:
+		abandoned = true
+		return false
+	}
+}
 
 // plan prüft, ob ein Zug einen Zuglauf fahren kann, und bucht die Trasse gegen die laufenden
 // Fahrten (Wartezeiten, spätere Abfahrt) – Ergebnis samt Gebühr.

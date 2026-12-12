@@ -2135,11 +2135,17 @@ function towIn(run: api.Run): number | null {
   return Math.max(0, (Date.parse(run.broken_since) + api.BREAKDOWN_MINUTES * 60000 - Date.now()) / 1000);
 }
 
+/** Fahrten, deren Entstören gerade läuft – der Knopf bleibt dann auch nach dem Neuzeichnen gesperrt. */
+const fixing = new Set<number>();
+
 function breakdownHTML(run: api.Run): string {
   const left = towIn(run);
   if (left === null) return '';
+  const button = fixing.has(run.id)
+    ? `<button disabled>Entstöre …</button>`
+    : `<button data-fix="${run.id}" ${(run.fix_price ?? 0) > (me?.player.money ?? 0) ? 'disabled' : ''}>Entstören (${eur(run.fix_price ?? 0)})</button>`;
   return `<div class="error">⚠ Störung – der Zug steht. Ohne Entstören wird er in <span data-tow-run="${run.id}">${duration(left)}</span> abgeschleppt (zurück zur Basis, defekt).</div>
-    <button data-fix="${run.id}" ${(run.fix_price ?? 0) > (me?.player.money ?? 0) ? 'disabled' : ''}>Entstören (${eur(run.fix_price ?? 0)})</button>`;
+    ${button}`;
 }
 
 /** Worauf wartet ein Zug gerade? Fahrt-ID der blockierenden Fahrt oder 0. */
@@ -2997,10 +3003,17 @@ function registerActions() {
   });
   on('[data-fix]', (el) => {
     // sofort sichtbar reagieren – der Server rechnet den Fahrtverlauf neu
+    const id = Number(el.dataset.fix);
+    if (fixing.has(id)) return;
+    fixing.add(id);
     (el as HTMLButtonElement).disabled = true;
     el.textContent = 'Entstöre …';
     void act(async () => {
-      await api.fixRun(Number(el.dataset.fix));
+      try {
+        await api.fixRun(id);
+      } finally {
+        fixing.delete(id);
+      }
       await refreshRuns();
     }, 'Entstört – der Zug fährt weiter.');
   });

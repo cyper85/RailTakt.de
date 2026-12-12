@@ -78,6 +78,19 @@ func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*ec
 	return e, nil
 }
 
+// slowPhase: Schritte des Betriebstakts, die länger dauern, landen im Log – solange sie laufen,
+// warten Klicks wie Entstören auf bookMu.
+const slowPhase = 2 * time.Second
+
+func slowLog(name string, fn func() error) error {
+	t0 := time.Now()
+	err := fn()
+	if d := time.Since(t0); d > slowPhase {
+		log.Printf("Langsam: %s %v", name, d.Round(time.Millisecond))
+	}
+	return err
+}
+
 // run läuft bis ctx endet.
 func (e *economy) run(ctx context.Context) {
 	tick := time.NewTicker(tickInterval)
@@ -91,18 +104,19 @@ func (e *economy) run(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		if err := e.operations(ctx); err != nil && ctx.Err() == nil {
+		if err := slowLog("Betrieb", func() error { return e.operations(ctx) }); err != nil && ctx.Err() == nil {
 			log.Printf("Betrieb: %v", err)
 		}
 		// Halte abrechnen, bevor der Takt die Züge weiterschickt – am Endhalt geht die Ladung erst ans
 		// Fahrzeug über (Güter über Zuglaufgrenzen), dann fährt der nächste Zuglauf mit ihr los.
-		if err := e.process(ctx); err != nil && ctx.Err() == nil {
+		if err := slowLog("Abrechnung", func() error { return e.process(ctx) }); err != nil && ctx.Err() == nil {
 			log.Printf("Abrechnung: %v", err)
 		}
-		if err := e.runSchedules(ctx); err != nil && ctx.Err() == nil {
+		if err := slowLog("Takt", func() error { return e.runSchedules(ctx) }); err != nil && ctx.Err() == nil {
 			log.Printf("Takt: %v", err)
 		}
 		if rounds++; rounds%15 == 0 {
+			t0 := time.Now()
 			if err := refreshETCS(ctx, e.pool); err != nil && ctx.Err() == nil {
 				log.Printf("ETCS: %v", err)
 			}
@@ -126,6 +140,9 @@ func (e *economy) run(ctx context.Context) {
 				log.Printf("Alte Fahrten löschen: %v", err)
 			} else if n > 0 {
 				log.Printf("Alte Fahrten gelöscht: %d", n)
+			}
+			if d := time.Since(t0); d > slowPhase {
+				log.Printf("Langsam: Wartung/Infrastruktur/Aufräumen %v", d.Round(time.Millisecond))
 			}
 		}
 		if time.Since(lastSave) >= saveInterval {

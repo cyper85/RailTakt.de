@@ -25,6 +25,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
+    if (res.status === 502 || res.status === 503 || res.status === 504)
+      msg = 'Der Server antwortet gerade nicht rechtzeitig – bitte gleich noch einmal versuchen.';
     try {
       msg = (await res.json()).error ?? msg;
     } catch {
