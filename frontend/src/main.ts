@@ -19,7 +19,7 @@ import { delegate, on, onEvent, stopAt } from './actions';
 import { app } from './app';
 import { fillRunLoad, openPopup, stationPopupHTML } from './popups';
 import { opHaltCoord, type RouteEdit, routeEditHTML, toggleOpHaltAt } from './route-edit';
-import { addLayers } from './map-layers';
+import { addLayers, setPowerFilter } from './map-layers';
 import { highlightTarget, tutorialHTML, tutorialStep } from './tutorial';
 import { currentHint, hintHTML } from './hints';
 import { JOIN_MIN, MAX_PARTS, SPLIT_MIN, coupling, normalizeRows, partLetter, partName, removePart, togglePart } from './fluegel';
@@ -1148,9 +1148,51 @@ function nodeCoord(pos: number): LngLat {
   return pos === 0 ? c[0] : c[c.length - 1];
 }
 
+// ── Filter Stromversorgung beim Planen (Fahrdraht, Stromschiene) ─────────────
+const powerFilter = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem('trainsim.powerFilter') ?? '{}');
+    return { wire: v.wire === true, rail: v.rail === true };
+  } catch {
+    return { wire: false, rail: false };
+  }
+})();
+let powerFilterShown = '';
+
+/** Passt die Stromversorgung eines Gleises zum Filter? Unbekannt zählt als passend. */
+function powerFits(power: string): boolean {
+  if (!powerFilter.wire && !powerFilter.rail) return true;
+  if (power === '' || power === '?') return true;
+  const sys = power.split(';');
+  return (powerFilter.wire && (sys.includes('ac') || sys.includes('dc'))) || (powerFilter.rail && sys.includes('rail'));
+}
+
+/** Führt eine Ausfahrt bis zur nächsten Entscheidung nur über passende Gleise? */
+function lineFits(c: LineChoice): boolean {
+  return c.preview.every((s) => !graph.hasPath(s.path) || powerFits(graph.path(s.path).power));
+}
+
+/** Karte: beim Planen Gleise ohne die gewählte Versorgung abblenden, sonst normal. */
+function applyPowerFilter() {
+  const on = planner.started;
+  const key = on ? `${powerFilter.wire}/${powerFilter.rail}` : '';
+  if (key === powerFilterShown || !map.getLayer('net-main')) return; // Karte noch ohne Netzebenen: später
+  powerFilterShown = key;
+  setPowerFilter(map, on && powerFilter.wire, on && powerFilter.rail);
+}
+
+function powerFilterHTML(): string {
+  const box = (k: 'wire' | 'rail', label: string, title: string) =>
+    `<label title="${title}"><input type="checkbox" data-power-filter="${k}" ${powerFilter[k] ? 'checked' : ''}> ${label}</label>`;
+  return `<p class="muted power-filter">Nur Gleise mit ${box('wire', 'Fahrdraht', 'Oberleitung – für Elektrolok, Elektrotriebzug, Straßenbahn')}
+    ${box('rail', 'Stromschiene', 'Seitliche Stromschiene – U-Bahn, S-Bahn Berlin und Hamburg')}
+    <span title="Andere Gleise sind auf der Karte abgeblendet, ihre Ausfahrten ausgeblendet. Gleise ohne Angabe zur Stromversorgung bleiben sichtbar.">ⓘ</span></p>`;
+}
+
 function renderMap() {
   requestGeometry();
   renderBases();
+  applyPowerFilter();
   highlightOption(null); // Optionen werden neu aufgebaut
   // Gewählter Zuglauf (lila) nur im Reiter Zugläufe und nicht beim Planen eines neuen
   const shown = tab === 'routes' && !planner.started ? saved.find((r) => r.id === shownRoute) : undefined;
@@ -1167,10 +1209,9 @@ function renderMap() {
   // id = Index der Option, damit sie sich per Feature-State hervorheben lässt.
   setData(
     'candidates',
-    view.lines.map((c, i) => ({
-      ...lineFeature(graph.line(c.preview), { option: i, ...optionStyle(i) }),
-      id: i,
-    })),
+    view.lines.flatMap((c, i) =>
+      lineFits(c) ? [{ ...lineFeature(graph.line(c.preview), { option: i, ...optionStyle(i) }), id: i }] : [],
+    ),
   );
   setData(
     'zone-halts',
@@ -2493,7 +2534,13 @@ function haltButton(h: HaltChoice, i: number): string {
 }
 
 function decisionHTML(v: View): string {
-  const lines = v.lines.map(lineButton).join('');
+  // Filter Stromversorgung: unpassende Ausfahrten ausblenden (Index bleibt der in v.lines)
+  const hidden = v.lines.filter((c) => !lineFits(c)).length;
+  const lines =
+    v.lines.map((c, i) => (lineFits(c) ? lineButton(c, i) : '')).join('') +
+    (hidden
+      ? `<p class="muted">${hidden} ${hidden === 1 ? 'Ausfahrt' : 'Ausfahrten'} ohne passende Stromversorgung ausgeblendet (Filter oben).</p>`
+      : '');
   const deadEnd = '<p class="warn">Hier geht es nicht weiter. Mache den letzten Schritt rückgängig.</p>';
   // Weg im Bahnhofsbereich selbst wählen (Weiche für Weiche) – in großen Bahnhöfen der Weg zu einem
   // bestimmten Gleis beim Durchfahren
@@ -2575,6 +2622,7 @@ function planningHTML(): string {
   return `
     <h2>${edit ? `Zuglauf „${esc(edit.name)}“ bearbeiten` : 'Zuglauf planen'}</h2>
     <p>Start: <b>${esc(graph.stopAt(planner.startNode!)?.station ?? '?')}</b></p>
+    ${powerFilterHTML()}
     ${view ? decisionHTML(view) : ''}
     <h2>Halte und Haltepositionen unterwegs</h2>
     <p class="muted">Haken = Zug hält. Der Zuglauf endet am letzten Halt. ✂ = ab hier neu planen.</p>
@@ -3102,6 +3150,16 @@ function registerActions() {
   on('[data-halt-here]', () => {
     planner.toggleHalt(planner.steps.length);
     afterChange();
+  });
+  onEvent('change', '[data-power-filter]', (el) => {
+    const k = el.dataset.powerFilter as 'wire' | 'rail';
+    powerFilter[k] = (el as HTMLInputElement).checked;
+    try {
+      localStorage.setItem('trainsim.powerFilter', JSON.stringify(powerFilter));
+    } catch {
+      /* ohne Speicher geht es auch */
+    }
+    render();
   });
   on('[data-turn]', (el) => {
     planner.reverseAt(Number(el.dataset.turn));

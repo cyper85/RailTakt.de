@@ -3,6 +3,25 @@
 import type maplibregl from 'maplibre-gl';
 import { FREIGHT, INK, OWN, RAILWAY_COLORS, STOP_RED } from './colors';
 
+/** Deckkraft der Netzebenen ohne Filter (setPowerFilter blendet davon ab). */
+const NET_OPACITY: Record<string, number> = { 'net-service': 0.35, 'net-main': 0.8, 'net-construction': 0.8 };
+
+/**
+ * Filter „Stromversorgung“ beim Planen: Gleise ohne die gewählte Versorgung (Fahrdraht, Stromschiene)
+ * werden stark abgeblendet. Unbekannte Versorgung zählt als passend (wie bei der Prüfung im Server).
+ * Beides aus: normale Darstellung.
+ */
+export function setPowerFilter(map: maplibregl.Map, wire: boolean, rail: boolean) {
+  const power = ['get', 'power'];
+  const fits = ['any', ['==', power, ''],
+    ...(wire ? [['in', 'ac', power], ['in', 'dc', power]] : []),
+    ...(rail ? [['in', 'rail', power]] : [])];
+  for (const [id, base] of Object.entries(NET_OPACITY)) {
+    if (!map.getLayer(id)) continue;
+    map.setPaintProperty(id, 'line-opacity', wire || rail ? (['case', fits, base, 0.08] as any) : base);
+  }
+}
+
 export function addLayers(map: maplibregl.Map, version: string) {
   const fc = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features });
 
@@ -10,7 +29,8 @@ export function addLayers(map: maplibregl.Map, version: string) {
   // sichtbar ist (vorher das ganze Netz als GeoJSON – MapLibre hielt dafür viel Speicher).
   map.addSource('network', {
     type: 'vector',
-    tiles: [`${location.origin}/api/tiles/${encodeURIComponent(version)}/{z}/{x}/{y}`],
+    // ?f: Stand des Kachelinhalts (2: mit Stromversorgung „power“) – alte Kacheln im Browser-Cache nicht nehmen
+    tiles: [`${location.origin}/api/tiles/${encodeURIComponent(version)}/{z}/{x}/{y}?f=2`],
     maxzoom: 14,
   });
   for (const id of ['saved', 'route', 'candidates', 'zone-halts', 'halts', 'tip', 'base-stops', 'freight-nodes', 'op-halts', 'freight-filter', 'freight-flows', 'freight-flow-pts']) {

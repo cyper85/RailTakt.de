@@ -3,6 +3,14 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.5",
+		Date:    "2026-12-13",
+		Title:   "Filter Fahrdraht und Stromschiene beim Planen",
+		Items: []Item{
+			{New, "Zuglauf planen: Zwei Filter „Fahrdraht“ und „Stromschiene“ oben im Fenster. Eingeschaltet blendet die Karte alle anderen Gleise ab, und Ausfahrten über Gleise ohne passende Stromversorgung verschwinden aus der Liste (mit Hinweis, wie viele). Gleise ohne Angabe bleiben sichtbar. Die Einstellung bleibt im Browser gespeichert."},
+		},
+	},
+	{
 		Version: "2026.12.4",
 		Date:    "2026-12-12",
 		Title:   "Wartung nach Fahrplan, Schnellfahrstrecken und ETCS",
