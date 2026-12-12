@@ -341,7 +341,7 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 			own = &slotRef{s.ID, *slot}
 		}
 		fixed := items[i].route
-		run, err := dispatchRun(ctx, e.pool, e.cache, p, lead.ID, items[i].rec.ID, attach, 0, &fixed, res, own)
+		run, err := dispatchRun(ctx, e.pool, e.cache, p, lead.ID, items[i].rec.ID, attach, 0, &fixed, res, own, nil)
 		if err != nil {
 			logOnce(ctx, e.pool, s.ID, lead.ID, fmt.Sprintf("%s: %s – %v", label, strings.Join(names, " + "), err))
 			return false

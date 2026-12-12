@@ -69,7 +69,7 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 		}
 		bookMu.Lock()
 		defer bookMu.Unlock()
-		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, req.Attach, 0, nil, nil, nil)
+		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, req.Attach, 0, nil, nil, nil, nil)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -356,7 +356,8 @@ func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *st
 // dispatchRun schickt ein Fahrzeug auf einem Zuglauf los: prüfen, Trasse buchen, Gebühr
 // bezahlen, Störung auswürfeln. attach: angekuppelte Züge (Flügelzug) – eine gemeinsame Trasse,
 // eine Gebühr, die Plätze aller Teile. Der Aufrufer hält bookMu.
-func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, attach []int, preferEnd int64, fixed *network.Route, res *store.Reservation, own *slotRef) (*store.Run, error) {
+// ahead: Haltekeys der folgenden Zugläufe im Umlauf (Güter über Zuglaufgrenzen, nil = keine).
+func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, attach []int, preferEnd int64, fixed *network.Route, res *store.Reservation, own *slotRef, ahead []string) (*store.Run, error) {
 	if err := store.SettleRuns(ctx, pool); err != nil {
 		return nil, err
 	}
@@ -379,6 +380,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		booked = withoutReservations(booked, ownSlotIDs(ctx, pool, *own))
 	}
 	var run *store.Run
+	lost, lostName := 0, "" // Güter, die der neue Zuglauf nicht mehr ans Ziel bringt
 	err = inTx(ctx, pool, func(tx pgx.Tx) error {
 		if route == nil {
 			return userErr("Zuglauf nicht gefunden")
@@ -466,6 +468,15 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			Waits: booking.Waits, CargoCap: train.CargoCapacity(),
 			PushStart: train.PushStart,
 		}
+		// Güter aus dem vorigen Zuglauf (Umlauf): weiter, wenn ihr Ziel noch auf dem Weg liegt
+		vs := append([]*store.Vehicle{v}, parts...)
+		if run.StartCargo, lost, err = carriedCargo(ctx, tx, vs, run.HaltKeys, ahead, run.CargoCap, len(parts) > 0); err != nil {
+			return err
+		}
+		lostName = v.Name
+		if len(parts) == 0 {
+			run.CargoAhead = ahead
+		}
 		// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt – beim
 		// Flügelzug für jeden Zugteil nach seinem Zustand; der erste Ausfall hält den ganzen Zug an.
 		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
@@ -538,6 +549,9 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		}
 		return store.SetVehicleLocation(ctx, tx, v.ID, nil, "")
 	})
+	if err == nil && lost > 0 && own != nil {
+		_ = store.LogSchedule(ctx, pool, own.sched, fmt.Sprintf("%s: %d Güterwagen-Ladungen verfallen – ihr Ziel liegt nicht mehr auf dem Weg des Umlaufs", lostName, lost), false)
+	}
 	return run, err
 }
 

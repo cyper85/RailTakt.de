@@ -39,6 +39,8 @@ type RouteRecord struct {
 	CreatedAt      time.Time         `json:"created_at"`
 	// Umläufe, in denen der Zuglauf steckt (nur Laufzeit, für die Anzeige; Fahrweg dann nicht änderbar)
 	Schedules []RouteSchedule `json:"schedules,omitempty"`
+	// Notes: Hinweise zum Fahrweg, z. B. Schnellfahrstrecke oder nur mit ETCS (nur Laufzeit)
+	Notes []string `json:"notes,omitempty"`
 }
 
 type RouteSchedule struct {

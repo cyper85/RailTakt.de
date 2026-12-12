@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
 )
@@ -319,6 +320,41 @@ func setPlaces(g *network.Graph, rec *store.RouteRecord) {
 		rec.EndPlace = endPlace(g, rec)
 		rec.EndPlaces = g.NearPlaces(arrivalStep(rec), linkMaxLen)
 	}
+	rec.Notes = routeNotes(g, rec.Route)
+}
+
+// routeNotes: Hinweise, welche Züge den Fahrweg befahren dürfen – der Zuglauf kennt seinen Zug nicht,
+// geprüft wird erst im Umlauf bzw. beim Losschicken (game.Train.Check).
+func routeNotes(g *network.Graph, r network.Route) []string {
+	var etcs []string
+	highSpeed := false
+	for _, s := range r.Steps {
+		p := g.Paths[s.Path]
+		if p == nil {
+			continue
+		}
+		if p.ETCSOnly() {
+			name := p.Name
+			if name == "" {
+				name = "ohne Namen"
+			}
+			if !slices.Contains(etcs, name) {
+				etcs = append(etcs, name)
+			}
+		}
+		if game.HighSpeedTrack(p) {
+			highSpeed = true
+		}
+	}
+	var out []string
+	if len(etcs) > 0 {
+		out = append(out, "Nur mit ETCS befahrbar ("+strings.Join(etcs, ", ")+"): nur Züge mit ETCS an Bord und der Freischaltung ETCS.")
+	}
+	if highSpeed {
+		out = append(out, fmt.Sprintf("Über eine Schnellfahrstrecke: nur Züge ab %.0f km/h, unter %.0f km/h mit Zuschlag auf die Trassengebühr.",
+			game.HighSpeedMinKmh, game.HighSpeedKmh))
+	}
+	return out
 }
 
 // resolve baut einen Zuglauf auf dem aktuellen Netz nach und setzt den Status.

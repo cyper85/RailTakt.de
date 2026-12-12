@@ -63,10 +63,11 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			Spec   trainSpec `json:"spec"`
 			Value  int64     `json:"value"` // Verkaufserlös (Cent)
 			// Werkstatt: Preis und Dauer einer Reparatur bzw. Wartung
-			RepairPrice   int64   `json:"repair_price"`
-			RepairMinutes float64 `json:"repair_minutes"`
-			Schedule      string  `json:"schedule,omitempty"`    // Umlauf, in dem der Zug fährt
-			ScheduleID    int     `json:"schedule_id,omitempty"` // … und seine Nummer (Sprung in den Reiter Takt)
+			RepairPrice   int64       `json:"repair_price"`
+			RepairMinutes float64     `json:"repair_minutes"`
+			Schedule      string      `json:"schedule,omitempty"`    // Umlauf, in dem der Zug fährt
+			ScheduleID    int         `json:"schedule_id,omitempty"` // … und seine Nummer (Sprung in den Reiter Takt)
+			Cargo         []cargoLine `json:"cargo,omitempty"`       // Güter für den nächsten Zuglauf im Umlauf
 		}
 		basePlaces := map[string]string{} // Ort → Verkehrsart
 		type baseOut struct {
@@ -85,6 +86,9 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 		outVehicles := []placed{}
 		for _, v := range vehicles {
 			pv := placed{Vehicle: v}
+			if len(v.Cargo) > 0 {
+				pv.Cargo = cargoView(econ.cargo, v.Cargo)
+			}
 			train, err := trainOf(v)
 			if err == nil {
 				pv.Composition = train.IDs()

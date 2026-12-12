@@ -672,7 +672,7 @@ func (e *economy) runSchedules(ctx context.Context) error {
 			if slot != nil {
 				own = &slotRef{s.ID, *slot}
 			}
-			run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, nil, 0, &fixed, res, own)
+			run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, nil, 0, &fixed, res, own, cargoAhead(g, items, idx))
 			if err != nil {
 				logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s: %s – %v", label, v.Name, err))
 				return false

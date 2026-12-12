@@ -80,8 +80,16 @@ keinen Zeittakt im Modell.
 nur bis zu diesem Umschlagplatz bzw. dieser Umladestelle. `Leg`: Wo dieser Abschnitt begann (für die
 Abrechnung je Abschnitt).
 
-Die Ladung steht an der **Fahrt** (`store.PendingRun.Cargo`), nicht am Fahrzeug. Jede Fahrt beginnt
-leer.
+Die Ladung steht an der **Fahrt** (`store.PendingRun.Cargo`). Eine Fahrt von Hand beginnt leer.
+
+**Im Umlauf (Dez. 2026, `cmd/server/cargoahead.go`):** Beim Losschicken bekommt die Fahrt die Haltekeys
+der folgenden Zugläufe (`cargoAhead`, einmal rund um den Umlauf, gleiche Keys hintereinander nur
+einmal) in `game.run.cargo_ahead`. `economy.process` hängt sie an `HaltInput.Halts` an – das Modell lädt
+so auch für Ziele hinter dem Ende des Zuglaufs, auch am Endhalt. Was am Endhalt noch geladen ist, geht
+ans Fahrzeug (`game.vehicle.cargo`, `store.SetVehicleCargo`); die nächste Fahrt nimmt es
+(`carriedCargo` → `run.cargo`), sofern Ziel bzw. Umschlagplatz noch auf dem Weg liegen und die Wagen
+reichen – sonst verfällt es ohne Erlös (Eintrag im Umlauf-Protokoll). `process` läuft deshalb im Takt
+vor `runSchedules`. Flügelzüge und Fahrgäste nehmen nicht teil; beim Abschleppen ist die Ladung weg.
 
 ### Halt (`Engine.Halt`)
 
@@ -122,16 +130,13 @@ Statistik von Zuglauf und Umlauf (`haltStats`: `Freight`, `Wagons`).
 - **Lok und Wagen sind nicht trennbar.** Die Zusammenstellung ändert man nur durch Umbau an einer Basis.
 - **Kein Rangieren.** Umschlagplätze ersetzen den Rangierbahnhof: Abgelieferte Ladung wird 1:1 zu neuer
   Ladung zum eigentlichen Ziel, ohne dass Wagen bewegt werden.
-- **Ladung nur innerhalb einer Fahrt.** Ein Zug lädt nur für Halte, die er in derselben Fahrt (demselben
-  Zuglauf) noch anfährt. Über das Ende eines Zuglaufs hinweg (nächster Zuglauf im Umlauf) wird nichts
-  mitgenommen.
+- **Ladung über Zuglaufgrenzen nur im Umlauf** (nicht bei Fahrten von Hand, nicht beim Flügelzug).
 - **Keine Ladezeit je Wagen** (nur die normale Haltezeit) – offen, siehe Spielkonzept.
 
 ## Wo man ansetzt (Ideen, nicht umgesetzt)
 
-- **Ladung über Zuglaufgrenzen im Umlauf:** `HaltInput.Halts` mit den Halten der folgenden Zugläufe des
-  Umlaufs füllen und die Ladung beim Wechsel der Fahrt übernehmen (am Fahrzeug statt an der Fahrt). Das
-  ist überschaubar und würde Güterlinien über mehrere Zugläufe erlauben.
+- ~~Ladung über Zuglaufgrenzen im Umlauf~~ – umgesetzt (Dez. 2026), siehe oben.
+- **Flügelzug:** Ladung beim Flügeln auf die Zugteile verteilen.
 - **Verarbeitungsketten:** gelieferte Ware erzeugt beim Empfänger neue (siehe Spielkonzept 9, Richtung).
 - **Einzelwagen, Lok und Wagen getrennt, Wagenpools:** Das ist ein großer Umbau. Er reicht weit über den
   Güterverkehr hinaus: Fahrzeug = feste Zusammenstellung steckt in Fahrten, Trassenbuchung, Fahrzeit,

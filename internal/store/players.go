@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"trainsimulator/internal/freight"
 	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
 )
@@ -107,18 +108,24 @@ type Vehicle struct {
 	Condition    float64          `json:"condition"`           // 1 = neu … 0 = verschlissen
 	Broken       bool             `json:"broken"`              // nach Ausfall defekt – Reparatur nötig
 	RepairUntil  *time.Time       `json:"repair_until,omitempty"`
+	// Cargo: Güter, die der Zug im Umlauf in den nächsten Zuglauf mitnimmt (siehe TakeVehicleCargo)
+	Cargo []freight.Lot `json:"-"`
 }
 
-const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, ''), composition, home_base, condition, broken, repair_until`
+const vehicleCols = `id, player_id, type, name, gauge, location, coalesce(location_name, ''), composition, home_base, condition, broken, repair_until,
+	coalesce(cargo, '[]'::jsonb)`
 
 func scanVehicle(row pgx.Row) (*Vehicle, error) {
 	v := &Vehicle{}
-	var loc, comp []byte
-	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName, &comp, &v.HomeBase, &v.Condition, &v.Broken, &v.RepairUntil)
+	var loc, comp, cargo []byte
+	err := row.Scan(&v.ID, &v.PlayerID, &v.Type, &v.Name, &v.Gauge, &loc, &v.LocationName, &comp, &v.HomeBase, &v.Condition, &v.Broken, &v.RepairUntil, &cargo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(cargo, &v.Cargo); err != nil {
 		return nil, err
 	}
 	if loc != nil {
@@ -169,6 +176,33 @@ func ListVehicles(ctx context.Context, db Querier, playerID int) ([]*Vehicle, er
 func UpdateComposition(ctx context.Context, db Querier, id int, composition []string, gauge, name string) error {
 	comp, _ := json.Marshal(composition)
 	_, err := db.Exec(ctx, `UPDATE game.vehicle SET composition = $2, gauge = $3, name = $4 WHERE id = $1`, id, comp, gauge, name)
+	return err
+}
+
+// TakeVehicleCargo nimmt die mitgeführte Ladung vom Fahrzeug (für die nächste Fahrt) und leert sie.
+func TakeVehicleCargo(ctx context.Context, db Querier, id int) ([]freight.Lot, error) {
+	var raw []byte
+	err := db.QueryRow(ctx, `
+		WITH old AS (SELECT cargo FROM game.vehicle WHERE id = $1 FOR UPDATE)
+		UPDATE game.vehicle v SET cargo = NULL FROM old WHERE v.id = $1 RETURNING old.cargo`, id).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) || raw == nil {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var lots []freight.Lot
+	err = json.Unmarshal(raw, &lots)
+	return lots, err
+}
+
+// SetVehicleCargo: Ladung, die der Zug am Ende seines Zuglaufs behält (leer = keine).
+func SetVehicleCargo(ctx context.Context, db Querier, id int, lots []freight.Lot) error {
+	var raw []byte
+	if len(lots) > 0 {
+		raw, _ = json.Marshal(lots)
+	}
+	_, err := db.Exec(ctx, `UPDATE game.vehicle SET cargo = $2 WHERE id = $1`, id, raw)
 	return err
 }
 
@@ -229,6 +263,10 @@ type Run struct {
 	// die des ganzen Zuges. BreakdownVehicle: bei einem Ausfall defekt (nil = das führende).
 	Attached         []int `json:"attached,omitempty"`
 	BreakdownVehicle *int  `json:"-"`
+	// Güter im Umlauf: Ladung beim Losfahren (aus dem vorigen Zuglauf) und Haltekeys der folgenden
+	// Zugläufe – so lädt der Zug auch für Ziele hinter dem Ende dieses Zuglaufs.
+	StartCargo []freight.Lot `json:"-"`
+	CargoAhead []string      `json:"-"`
 }
 
 func InsertRun(ctx context.Context, db Querier, r *Run) error {
@@ -244,14 +282,19 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 	if len(r.Attached) > 0 {
 		comp, _ = json.Marshal(r.Composition)
 	}
+	startCargo, _ := json.Marshal(nonNil(r.StartCargo))
+	var ahead []byte
+	if len(r.CargoAhead) > 0 {
+		ahead, _ = json.Marshal(r.CargoAhead)
+	}
 	return db.QueryRow(ctx, `
 		INSERT INTO game.run (vehicle_id, player_id, route_id, route_name, steps, halts, halt_names, profile,
 		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys, waits, breakdown_d, cargo_capacity, push_start, holds, op_halts,
-		                      attached, composition, breakdown_vehicle)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING id`,
+		                      attached, composition, breakdown_vehicle, cargo, cargo_ahead)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING id`,
 		r.VehicleID, r.PlayerID, r.RouteID, r.RouteName, steps, halts, names, []byte(r.Profile),
 		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys, waits, r.BreakdownD, cargoCap(r.CargoCap), r.PushStart, holds, ops,
-		nonNil(r.Attached), comp, r.BreakdownVehicle).Scan(&r.ID)
+		nonNil(r.Attached), comp, r.BreakdownVehicle, startCargo, ahead).Scan(&r.ID)
 }
 
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.

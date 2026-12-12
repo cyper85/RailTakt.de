@@ -458,6 +458,10 @@ ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS rail_contact text;
 ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS profile text;
 -- Zugsicherung (Dez. 2026): ETCS, LZB, PZB je Gleis – bis zum nächsten Import leer
 ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS protection text;
+-- Güter über Zuglaufgrenzen im Umlauf (Dez. 2026): cargo_ahead = Haltekeys der folgenden Zugläufe
+-- (Vorausschau beim Beladen); vehicle.cargo = Ladung, die der Zug in den nächsten Zuglauf mitnimmt.
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS cargo_ahead jsonb;
+ALTER TABLE game.vehicle ADD COLUMN IF NOT EXISTS cargo jsonb;
 -- Flügelzug (Dez. 2026): gekuppelte Fahrt mehrerer eigener Züge. attached = weitere Fahrzeuge hinter
 -- dem führenden (vehicle_id), composition = Zugbildung der ganzen Fahrt (NULL: die des Fahrzeugs),
 -- breakdown_vehicle = welches Fahrzeug bei einem Ausfall defekt ist (NULL: das führende).

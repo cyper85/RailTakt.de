@@ -1997,6 +1997,7 @@ function vehicleDetailHTML(v: Vehicle): string {
         · ${conditionHTML(v.condition)}</div>
       ${state}
       ${v.schedule ? `<div class="muted">fährt im Umlauf ${schedLink(v)}</div>` : ''}
+      ${v.cargo?.length ? `<div>Ladung für den nächsten Zuglauf:<div class="dest-list">${v.cargo.map((c) => `<div><span>${esc(c.good_name)} → ${esc(c.to_name)}${c.via_name ? ` <span class="muted">über ${esc(c.via_name)}</span>` : ''}</span><b>${c.n} Wg</b></div>`).join('')}</div></div>` : ''}
       <div class="row">
         ${canGo ? `<button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>` : ''}
         ${baseTools}
@@ -2363,6 +2364,7 @@ function routesHTML(): string {
         .map((r) => {
           const halts = r.halts ?? [];
           const review = r.status === 'review' ? `<div class="warn">Prüfen: ${esc(r.problem ?? '')}</div>` : '';
+          const notes = (r.notes ?? []).map((n) => `<div class="route-note muted">ⓘ ${esc(n)}</div>`).join('');
           const scheds = r.schedules ?? [];
           const inSched = scheds.length
             ? `<div class="route-scheds muted">im Umlauf ${scheds.map((s) => `<button class="link" data-goto-sched="${s.id}">${esc(s.name)}</button>`).join(', ')}</div>`
@@ -2375,7 +2377,7 @@ function routesHTML(): string {
             : '';
           return `<li class="${r.id === shownRoute ? 'active' : ''}" data-show="${r.id}">
               <div><b>${esc(r.name)}</b><br>
-              <span class="muted">${esc(halts[0]?.name ?? '?')} → ${esc(halts.at(-1)?.name ?? '?')} · ${halts.length} Halte · ${km(r.length_m)}</span>${inSched}${review}</div>
+              <span class="muted">${esc(halts[0]?.name ?? '?')} → ${esc(halts.at(-1)?.name ?? '?')} · ${halts.length} Halte · ${km(r.length_m)}</span>${inSched}${notes}${review}</div>
               <span class="route-actions">${replan}${variant}<button class="icon" data-route-edit="${r.id}" title="Name und Halte bearbeiten">✎</button><button class="icon" data-delete="${r.id}" title="Löschen">✕</button></span>
             </li>`;
         })
@@ -2460,7 +2462,7 @@ function lineButton(c: LineChoice, i: number): string {
   // Durchschnittsgeschwindigkeit zuerst (Hauptgleis gegen langsames Nebengleis), dann die Weichenfahrten
   const speed =
     c.kmh !== undefined
-      ? `<span title="Durchschnitt bei ausgefahrener Höchstgeschwindigkeit der Strecke (ohne Anfahren, Bremsen und Zug) – bis ${until.replace(/<[^>]*>/g, '')}">Ø ${Math.round(c.kmh)} km/h</span> · `
+      ? `<span title="Durchschnitt bei ausgefahrener Höchstgeschwindigkeit der Strecke (ohne Anfahren, Bremsen und Zug; Züge ohne LZB/ETCS fahren höchstens 160 km/h) – bis ${until.replace(/<[^>]*>/g, '')}">Ø ${Math.round(c.kmh)} km/h</span> · `
       : '';
   const switches =
     c.switches === 0

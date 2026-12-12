@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -93,6 +94,11 @@ func (e *economy) run(ctx context.Context) {
 		if err := e.operations(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Betrieb: %v", err)
 		}
+		// Halte abrechnen, bevor der Takt die Züge weiterschickt – am Endhalt geht die Ladung erst ans
+		// Fahrzeug über (Güter über Zuglaufgrenzen), dann fährt der nächste Zuglauf mit ihr los.
+		if err := e.process(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("Abrechnung: %v", err)
+		}
 		if err := e.runSchedules(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Takt: %v", err)
 		}
@@ -121,9 +127,6 @@ func (e *economy) run(ctx context.Context) {
 			} else if n > 0 {
 				log.Printf("Alte Fahrten gelöscht: %d", n)
 			}
-		}
-		if err := e.process(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("Abrechnung: %v", err)
 		}
 		if time.Since(lastSave) >= saveInterval {
 			if err := e.refresh(ctx, false); err != nil && ctx.Err() == nil {
@@ -333,16 +336,28 @@ func (e *economy) process(ctx context.Context) error {
 			if g != nil {
 				net = g.FreightNet(r.FirstPath, network.GaugeClass(r.Gauge))
 			}
+			// Im Umlauf sieht das Beladen auch die Halte der folgenden Zugläufe (nur Güter, nicht Fahrgäste)
+			halts := r.HaltKeys
+			if len(r.Ahead) > 0 {
+				halts = append(slices.Clip(r.HaltKeys), r.Ahead...)
+			}
 			cargo = e.cargo.Halt(freight.HaltInput{
-				Now: game.GameTime(ev.at), Halts: r.HaltKeys, Index: ev.index, Load: r.Cargo, Capacity: r.CargoCap, Net: net,
+				Now: game.GameTime(ev.at), Halts: halts, Index: ev.index, Load: r.Cargo, Capacity: r.CargoCap, Net: net,
 			})
 			r.Cargo = cargo.Load
 		}
+		// Endhalt im Umlauf: was noch geladen ist, fährt im nächsten Zuglauf weiter
+		handover := len(r.Ahead) > 0 && ev.index == len(r.HaltKeys)-1
 		freightRevenue := game.Euro(cargo.Revenue)
 		err := inTx(ctx, e.pool, func(tx pgx.Tx) error {
 			if err := store.SaveRunProgress(ctx, tx, r.ID, ev.index+1, res.Load, revenue+freightRevenue, res.Boarded,
 				r.Cargo, cargo.Loaded); err != nil {
 				return err
+			}
+			if handover {
+				if err := store.SetVehicleCargo(ctx, tx, r.VehicleID, r.Cargo); err != nil {
+					return err
+				}
 			}
 			if err := store.BookFreight(ctx, tx, r.PlayerID, r.ID, freightRevenue, "Fracht: "+r.RouteName); err != nil {
 				return err

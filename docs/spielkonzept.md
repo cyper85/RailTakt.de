@@ -1213,6 +1213,12 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
 
 Technische Übersicht (Code, Datenfluss, Zustände): [gueterverkehr-technik.md](gueterverkehr-technik.md).
 
+- ✅ **Güter über Zuglaufgrenzen im Umlauf (Dez. 2026):** Ein Güterzug im Umlauf lädt auch für Ziele
+  späterer Zugläufe (Vorausschau einmal rund um den Umlauf), auch am Endhalt; die Ladung bleibt am
+  Fahrzeug und fährt im nächsten Zuglauf weiter. Liegt ein Ziel nicht mehr auf dem Weg (Umlauf
+  geändert), verfällt sie ohne Erlös (Umlauf-Protokoll). Nicht für Fahrgäste, Fahrten von Hand und
+  Flügelzüge. Reihenfolge danach: Verarbeitungsketten, dann ggf. Güter-Haltezeit + DAK.
+
 - Industrieanlagen und Güterbahnhöfe sind oft nicht gemappt – aber **Anschlussgleise
   (`service=spur`)** sind es meist, und sie führen zu echten Kunden. Das Gelände an ihrem Ende
   (`landuse=industrial`, oft mit Namen oder `product=*`) wäre ein Güterkunde; wo nichts erkennbar

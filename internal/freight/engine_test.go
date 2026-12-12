@@ -64,6 +64,23 @@ func TestHaltLoadsMatchingWagonsOnly(t *testing.T) {
 	}
 }
 
+// Umlauf: Der Zuglauf endet am Zementwerk, der nächste fährt zum Betonwerk. Mit der Vorausschau
+// (Halte des nächsten Zuglaufs hinten angehängt) lädt er schon am Endhalt.
+func TestHaltLoadsForFollowingRun(t *testing.T) {
+	e := testEngine()
+	now := 2 * 86400.0
+	wagons := map[string]int{"silo": 30}
+	own := []string{"x", "zement"} // dieser Zuglauf: x → Zementwerk
+	if res := e.Halt(HaltInput{Now: now, Halts: own, Index: 1, Capacity: wagons}); res.Loaded != 0 {
+		t.Fatalf("ohne Vorausschau am Endhalt geladen: %+v", res)
+	}
+	ahead := append(own, "beton") // nächster Zuglauf: Zementwerk → Betonwerk
+	res := e.Halt(HaltInput{Now: now, Halts: ahead, Index: 1, Capacity: wagons})
+	if res.Loaded < 1 || len(res.Load) != 1 || res.Load[0].To != "beton" {
+		t.Fatalf("mit Vorausschau: %+v", res)
+	}
+}
+
 func TestServingGrowsOffer(t *testing.T) {
 	e := testEngine()
 	halts := []string{"zement", "beton"}

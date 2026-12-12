@@ -68,6 +68,7 @@ export interface SavedRoute {
   problem?: string;
   created_at: string;
   schedules?: { id: number; name: string }[]; // Umläufe, in denen der Zuglauf steckt
+  notes?: string[]; // Hinweise zum Fahrweg (Schnellfahrstrecke, nur mit ETCS)
 }
 
 export const listRoutes = () => request<SavedRoute[]>('/api/routes');
@@ -173,6 +174,7 @@ export interface Base {
 
 export interface Vehicle {
   id: number;
+  cargo?: CargoLine[]; // Güter für den nächsten Zuglauf im Umlauf
   type: string;
   name: string;
   gauge: string;
