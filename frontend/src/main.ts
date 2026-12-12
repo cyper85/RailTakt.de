@@ -5,7 +5,7 @@ import './style.css';
 
 import * as api from './api';
 import type { LedgerEntry, Me, Quote, SavedRoute, StationInfo, UnitType, Vehicle } from './api';
-import { Graph, SWITCH_KMH, type LngLat, type Step } from './graph';
+import { Graph, type LngLat, type Step } from './graph';
 import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
@@ -2463,7 +2463,7 @@ function lineButton(c: LineChoice, i: number): string {
   const switches =
     c.switches === 0
       ? 'keine Weiche abzweigend'
-      : `<span class="warn" title="Im abzweigenden Strang einer Weiche gelten ${SWITCH_KMH} km/h">${c.switches} ${c.switches === 1 ? 'Weiche' : 'Weichen'} abzweigend</span>`;
+      : `<span class="warn" title="Im abzweigenden Strang einer Weiche gilt deren Geschwindigkeit – ohne eigene Angabe des Gleises 40 km/h">${c.switches} ${c.switches === 1 ? 'Weiche' : 'Weichen'} abzweigend</span>`;
   const rec = c.recommended
     ? ' <span class="badge" title="Wenigste abzweigende Weichenfahrten, dann der kürzeste Weg">empfohlen</span>'
     : '';

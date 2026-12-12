@@ -158,9 +158,22 @@ func (g *Graph) layoutBlock(id int, paths []int) {
 // als der geradeste Übergang derselben Weiche (gemessen von beiden Seiten).
 const divergeTolerance = 3.0
 
+// SwitchKmh: Geschwindigkeit im abzweigenden Strang einer Weiche, wenn das Gleis dort keine eigene
+// Angabe hat (siehe Graph.SwitchKmh).
+const SwitchKmh = 40.0
+
 // Diverging: Führt der Übergang vom Pfad-Ende a zum Pfad-Ende b durch den abzweigenden Strang einer
-// Weiche? Unbekannte Winkel (Tests, ältere Daten) gelten als gerade.
+// Weiche? Zwei Regeln, eine genügt:
+//   - Winkel: krummer als der geradeste Übergang am selben Gleisende (20 m hinter der Weiche gemessen;
+//     unbekannte Winkel – Tests, ältere Daten – gelten als gerade).
+//   - Gleisart: Am selben Gleisende gibt es eine „bessere“ Fortsetzung (LayoutRank) – so fallen auch
+//     schlanke Schnellfahrweichen auf, die 20 m hinter der Weiche kaum 1° abbiegen (Gleiswechsel der
+//     Neubaustrecken). Geprüft von beiden Seiten, also auch stumpf befahren.
 func (g *Graph) Diverging(a, b End) bool {
+	return g.divergingAngle(a, b) || g.layoutWorse(a, b) || g.layoutWorse(b, a)
+}
+
+func (g *Graph) divergingAngle(a, b End) bool {
 	ang, ok := g.angle[[2]End{a, b}]
 	if !ok {
 		return false
@@ -172,11 +185,67 @@ func (g *Graph) Diverging(a, b End) bool {
 		}
 		return best
 	}
-	return DivergingAngle(ang, straightest(a), straightest(b))
+	return ang > 0 && (ang < straightest(a)-divergeTolerance || ang < straightest(b)-divergeTolerance)
 }
 
-// DivergingAngle: Ist ein Übergang mit Winkel ang abzweigend, wenn der geradeste Übergang an den beiden
-// Gleisenden straightA bzw. straightB misst? (Auch für die Netz-Kacheln des Planers, cmd/server/graphbin.go.)
-func DivergingAngle(ang, straightA, straightB float64) bool {
-	return ang > 0 && (ang < straightA-divergeTolerance || ang < straightB-divergeTolerance)
+// LayoutRank: je kleiner, desto eher ist to die durchgehende Fortsetzung von from – erst die Gleisart
+// (Streckengleis vor Gleiswechsel/Überholgleis vor Rangier-, Abstell- und Anschlussgleis), dann dieselbe
+// Strecke (Name) wie from.
+func LayoutRank(from, to *Path) [2]int {
+	if to == nil {
+		return [2]int{9, 9}
+	}
+	svc := 2
+	switch to.Service {
+	case "":
+		svc = 0
+	case "crossover", "siding":
+		svc = 1
+	}
+	other := 1
+	if from != nil && from.Name != "" && from.Name == to.Name {
+		other = 0
+	}
+	return [2]int{svc, other}
+}
+
+// layoutWorse: Gibt es vom Gleisende from aus eine bessere Fortsetzung als to?
+func (g *Graph) layoutWorse(from, to End) bool {
+	less := func(x, y [2]int) bool { return x[0] < y[0] || x[0] == y[0] && x[1] < y[1] }
+	r := LayoutRank(g.Paths[from.Path], g.Paths[to.Path])
+	for _, o := range g.trans[from] {
+		if o != to && less(LayoutRank(g.Paths[from.Path], g.Paths[o.Path]), r) {
+			return true
+		}
+	}
+	return false
+}
+
+// SwitchKmh: Höchstgeschwindigkeit im Weichenbereich des Übergangs a → b (0 = nicht abzweigend). Ist der
+// Abzweig ein Nebengleis (Gleiswechsel, Überholgleis …) mit eigener Angabe, gilt die – so fährt man über
+// den Gleiswechsel einer Neubaustrecke mit 130 statt 40 km/h. Sonst SwitchKmh (auch zwischen zwei
+// Streckengleisen: deren Angabe gilt für die Strecke, nicht für die Weiche).
+func (g *Graph) SwitchKmh(a, b End) float64 {
+	if !g.Diverging(a, b) {
+		return 0
+	}
+	lim := 0.0
+	for _, e := range []End{a, b} {
+		p := g.Paths[e.Path]
+		if p == nil || p.Service == "" {
+			continue
+		}
+		at := 0.0
+		if e.End == 1 {
+			at = p.Length
+		}
+		v := max(p.LimitAt(at, 1), p.LimitAt(at, -1))
+		if v > 0 && (lim == 0 || v < lim) {
+			lim = v
+		}
+	}
+	if lim == 0 {
+		return SwitchKmh
+	}
+	return lim
 }

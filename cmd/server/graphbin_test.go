@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"math"
 	"testing"
+
+	"trainsimulator/internal/network"
 )
 
 // Aufbau des Binärblocks: Kopf, Metadaten, Arrays auf 8 Byte ausgerichtet, Knotenindex in Gleisstücken.
@@ -14,8 +16,8 @@ func TestEncodeChunk(t *testing.T) {
 		{ID: 14414343403, Lon: 11, Lat: 50.5, Kind: "switch", Tile: -1, Full: true},
 	}
 	paths := []binPath{{ID: 7, From: 14414343403, To: -158, Length: 162.8, Railway: "rail", Name: "Saalbahn", Power: "ac", Construction: true}}
-	b := encodeChunk("v1", 7, nodes, paths, []binTrans{{A: 15, B: 14, Div: divAngle}}, []binZone{{ID: 3, Name: "B", Nodes: []int64{-158}, Paths: []int32{7}}}, nil)
-	if string(b[:4]) != "RTG2" {
+	b := encodeChunk("v1", 7, nodes, paths, []binTrans{{A: 15, B: 14, Kmh: 40}}, []binZone{{ID: 3, Name: "B", Nodes: []int64{-158}, Paths: []int32{7}}}, nil)
+	if string(b[:4]) != "RTG3" {
 		t.Fatalf("Kopf %q", b[:4])
 	}
 	le := binary.LittleEndian
@@ -99,12 +101,16 @@ func TestBuildTiles(t *testing.T) {
 	}
 }
 
-// Abzweigend: krummer als der geradeste Übergang am selben Gleisende (wie network.Graph.Diverging) –
-// oder, bei schlanken Weichen ohne messbaren Winkel, in ein Nebengleis bzw. auf eine andere Strecke.
-func TestMarkDiverging(t *testing.T) {
-	paths := map[int32]*binPath{
-		1: {ID: 1, Name: "A–B"}, 2: {ID: 2, Name: "A–B"}, 3: {ID: 3, Service: "crossover"},
-		4: {ID: 4, Name: "A–B"}, 5: {ID: 5, Name: "A–B"}, 6: {ID: 6, Name: "A–C"},
+// Weichengeschwindigkeit je Übergang: abzweigend nach Winkel oder Gleisart; im Gleiswechsel mit eigener
+// Angabe gilt die, sonst 40 km/h.
+func TestMarkSwitches(t *testing.T) {
+	mk := func(id int32, from, to int64, name, service string, v float64) binPath {
+		return binPath{ID: id, From: from, To: to, Name: name, Service: service,
+			net: &network.Path{ID: int(id), From: from, To: to, Length: 100, Railway: "rail", Name: name, Service: service, Maxspeed: v}}
+	}
+	paths := []binPath{
+		mk(1, 1, 2, "A–B", "", 300), mk(2, 2, 3, "A–B", "", 300), mk(3, 2, 4, "", "crossover", 130),
+		mk(4, 4, 5, "A–B", "", 300), mk(5, 6, 4, "A–B", "", 300), mk(6, 3, 7, "A–C", "", 160), mk(7, 3, 8, "", "siding", 0),
 	}
 	end := func(id, e int32) int32 { return id*2 + e }
 	trans := []binTrans{
@@ -113,13 +119,13 @@ func TestMarkDiverging(t *testing.T) {
 		{A: end(3, 1), B: end(4, 0)}, // aus dem Gleiswechsel aufs Nordgleis
 		{A: end(5, 1), B: end(4, 0)}, // Nordgleis geradeaus
 		{A: end(2, 1), B: end(6, 0)}, // Abzweig auf eine andere Strecke, deutlicher Winkel
-		{A: end(2, 1), B: end(1, 0)}, // (Platzhalter: geradeaus weiter)
+		{A: end(2, 1), B: end(7, 0)}, // ins Überholgleis ohne Angabe
 	}
-	markDiverging(trans, []float64{179.5, 179, 179, 179.8, 170, 179.6}, func(id int32) *binPath { return paths[id] })
-	want := []uint8{0, divLayout, divLayout, 0, divAngle | divLayout, 0}
+	markSwitches(paths, trans, []float64{179.5, 179, 179, 179.8, 170, 179.6})
+	want := []uint16{0, 130, 130, 0, 40, 40}
 	for i, w := range want {
-		if trans[i].Div != w {
-			t.Errorf("Übergang %d: abzweigend %b, erwartet %b", i, trans[i].Div, w)
+		if trans[i].Kmh != w {
+			t.Errorf("Übergang %d: %d km/h, erwartet %d", i, trans[i].Kmh, w)
 		}
 	}
 }

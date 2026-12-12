@@ -184,10 +184,11 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	var cells []cell
 	stepStart := make([]int, len(r.Steps)+1)
 	pushed := t.pushedSteps(len(r.Steps), revs) // geschoben: Rangiergeschwindigkeit
-	// Weichen: Fährt der Zug in den bzw. aus dem abzweigenden Strang, gilt dort switchKmh.
-	diverge := make([]bool, len(r.Steps)+1) // diverge[i]: Übergang am Anfang von Schritt i abzweigend
+	// Weichen: Fährt der Zug in den bzw. aus dem abzweigenden Strang, gilt dort die Weichengeschwindigkeit
+	// (network.Graph.SwitchKmh: eigene Angabe des Nebengleises, sonst 40 km/h).
+	switchKmh := make([]float64, len(r.Steps)+1) // [i]: Übergang am Anfang von Schritt i, 0 = gerade
 	for i := 1; i < len(r.Steps); i++ {
-		diverge[i] = g.Diverging(exitEnd(r.Steps[i-1]), entryEnd(r.Steps[i]))
+		switchKmh[i] = g.SwitchKmh(exitEnd(r.Steps[i-1]), entryEnd(r.Steps[i]))
 	}
 	for i, s := range r.Steps {
 		stepStart[i] = len(cells)
@@ -207,8 +208,11 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 			if pushed[i] {
 				limit = math.Min(limit, pushVmax)
 			}
-			if (diverge[i] && at < switchZone) || (diverge[i+1] && p.Length-at < switchZone) {
-				limit = math.Min(limit, switchKmh)
+			if switchKmh[i] > 0 && at < switchZone {
+				limit = math.Min(limit, switchKmh[i])
+			}
+			if switchKmh[i+1] > 0 && p.Length-at < switchZone {
+				limit = math.Min(limit, switchKmh[i+1])
 			}
 			cells = append(cells, cell{dx: dx, vlim: math.Min(vmax, limit/3.6)})
 		}
@@ -396,8 +400,7 @@ func cellTime(dx, v0, v1 float64, t Train) float64 {
 }
 
 const (
-	switchKmh  = 40.0 // km/h im abzweigenden Strang einer Weiche
-	switchZone = 25.0 // m vor bzw. hinter dem Weichenknoten, in denen das gilt
+	switchZone = 25.0 // m vor bzw. hinter dem Weichenknoten, in denen die Weichengeschwindigkeit gilt
 )
 
 func exitEnd(s network.Step) network.End {

@@ -50,7 +50,7 @@ export interface GraphJSON {
   nodes: [number, string, boolean, number, number][]; // id, Art, Wenden erlaubt, Länge, Breite
   // id, von, nach, Länge, Art, Nebengleis, Name, Fahrdraht, Baustelle, km/h in Pfadrichtung, km/h dagegen
   paths: [number, number, number, number, string, string, string, string, boolean?, number?, number?][];
-  transitions: [number, 0 | 1, number, 0 | 1, number?][]; // Pfad a, Ende a, Pfad b, Ende b, abzweigend (Bits wie Chunk.transDiv)
+  transitions: [number, 0 | 1, number, 0 | 1, number?][]; // Pfad a, Ende a, Pfad b, Ende b, km/h abzweigend (0 = gerade)
   zones: [number, string, number[], number[]][] | null;
 }
 
@@ -81,13 +81,13 @@ export interface Chunk {
   pathVb: Uint16Array; // … gegen die Pfadrichtung
   transA: Int32Array; // Gleisende id·2 + Ende
   transB: Int32Array;
-  transDiv: Uint8Array; // abzweigend: Bit 1 nach dem Winkel (Fahrzeitrechnung bremst), Bit 2 nach der Gleisart
+  transKmh: Uint16Array; // km/h im abzweigenden Strang einer Weiche (network.Graph.SwitchKmh; 0 = gerade)
 }
 
 /** Binärblock lesen – die Arrays zeigen direkt in den Puffer (nichts wird kopiert). */
 export function decodeChunk(buf: ArrayBuffer): Chunk {
   const head = new Uint8Array(buf, 0, 4);
-  if (String.fromCharCode(head[0], head[1], head[2], head[3]) !== 'RTG2') throw new Error('Unbekanntes Netzformat');
+  if (String.fromCharCode(head[0], head[1], head[2], head[3]) !== 'RTG3') throw new Error('Unbekanntes Netzformat');
   const metaLen = new DataView(buf).getUint32(4, true);
   const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, metaLen)));
   let off = 8 + metaLen;
@@ -135,7 +135,7 @@ export function decodeChunk(buf: ArrayBuffer): Chunk {
     pathVb: u16(np),
     transA: i32(nt),
     transB: i32(nt),
-    transDiv: u8(nt),
+    transKmh: u16(nt),
   };
 }
 
@@ -181,7 +181,7 @@ export function chunkFromJSON(g: GraphJSON): Chunk {
     pathVb: Uint16Array.from(g.paths, (p) => p[10] ?? p[9] ?? 0),
     transA: Int32Array.from(g.transitions, (t) => t[0] * 2 + t[1]),
     transB: Int32Array.from(g.transitions, (t) => t[2] * 2 + t[3]),
-    transDiv: Uint8Array.from(g.transitions, (t) => t[4] ?? 0),
+    transKmh: Uint16Array.from(g.transitions, (t) => t[4] ?? 0),
   };
   return c;
 }
@@ -214,9 +214,8 @@ function grow<T extends Typed>(a: T, need: number, fill?: number): T {
 const PRESENT = 1;
 const CONSTRUCTION = 2;
 
-/** Im abzweigenden Strang einer Weiche (wie internal/game/timing.go: switchKmh, switchZone). */
-export const SWITCH_KMH = 40;
-const SWITCH_ZONE = 25; // m vor bzw. hinter dem Weichenknoten
+/** Weichenbereich: so weit vor bzw. hinter dem Knoten gilt die Weichengeschwindigkeit (internal/game/timing.go). */
+const SWITCH_ZONE = 25; // m
 /** Wegsuche im Bahnhofsbereich: eine abzweigende Weichenfahrt wiegt schwerer als jeder Umweg (strikt). */
 const SWITCH_PENALTY = 1e6;
 
@@ -262,7 +261,7 @@ export class Graph {
   private tStart = new Int32Array(0);
   private tLen = new Uint16Array(0);
   private transPool = new Int32Array(0);
-  private transDiv = new Uint8Array(0); // parallel zu transPool: abzweigend (Bits wie Chunk.transDiv)
+  private transKmh = new Uint16Array(0); // parallel zu transPool: km/h abzweigend (0 = gerade)
   private transUsed = 0;
 
   // Geometrie bei Bedarf (POST /api/paths/geom), kompakt [lon, lat, lon, lat, …] und begrenzt –
@@ -388,17 +387,17 @@ export class Graph {
       claim(c.transB[k]);
     }
     this.transPool = grow(this.transPool, this.transUsed);
-    this.transDiv = grow(this.transDiv, this.transUsed);
+    this.transKmh = grow(this.transKmh, this.transUsed);
     for (let k = 0; k < nt; k++) {
       const a = c.transA[k];
       const b = c.transB[k];
-      const div = c.transDiv[k];
+      const kmh = c.transKmh[k];
       if (this.tStart[a] >= base) {
-        this.transDiv[this.tStart[a] + this.tLen[a]] = div;
+        this.transKmh[this.tStart[a] + this.tLen[a]] = kmh;
         this.transPool[this.tStart[a] + this.tLen[a]++] = b;
       }
       if (this.tStart[b] >= base) {
-        this.transDiv[this.tStart[b] + this.tLen[b]] = div;
+        this.transKmh[this.tStart[b] + this.tLen[b]] = kmh;
         this.transPool[this.tStart[b] + this.tLen[b]++] = a;
       }
     }
@@ -457,7 +456,7 @@ export class Graph {
         continue;
       }
       fresh = true;
-      const p = fetch(`/api/net/${encodeURIComponent(net.v)}/${k}?f=3`) // f: Stand des Blockinhalts (RTG2, abzweigend nach Gleisart) – alte Kacheln im Browser-Cache nicht nehmen
+      const p = fetch(`/api/net/${encodeURIComponent(net.v)}/${k}?f=4`) // f: Stand des Blockinhalts (RTG3, Weichengeschwindigkeit) – alte Kacheln im Browser-Cache nicht nehmen
         .then(async (r) => {
           if (r.status === 404) {
             this.onVersionChange?.();
@@ -598,23 +597,19 @@ export class Graph {
     return out;
   }
 
-  private divBits(a: Step, b: Step): number {
+  /** km/h im abzweigenden Strang der Weiche zwischen a und b (0 = gerade), wie in der Fahrzeitrechnung. */
+  switchKmh(a: Step, b: Step): number {
     const k = a.path * 2 + (a.dir > 0 ? 1 : 0);
     const start = k < this.tStart.length ? this.tStart[k] : -1;
     if (start < 0) return 0;
     const entry = b.path * 2 + (b.dir > 0 ? 0 : 1);
-    for (let i = start, e = start + this.tLen[k]; i < e; i++) if (this.transPool[i] === entry) return this.transDiv[i];
+    for (let i = start, e = start + this.tLen[k]; i < e; i++) if (this.transPool[i] === entry) return this.transKmh[i];
     return 0;
   }
 
-  /** Führt der Übergang von a nach b durch den abzweigenden Strang einer Weiche (nach Winkel oder Gleisart)? */
+  /** Führt der Übergang von a nach b durch den abzweigenden Strang einer Weiche (network.Graph.Diverging)? */
   diverging(a: Step, b: Step): boolean {
-    return this.divBits(a, b) !== 0;
-  }
-
-  /** Bremst die Fahrzeitrechnung dort auf SWITCH_KMH (abzweigend nach dem Winkel, network.Graph.Diverging)? */
-  private slowSwitch(a: Step, b: Step): boolean {
-    return (this.divBits(a, b) & 1) !== 0;
+    return this.switchKmh(a, b) > 0;
   }
 
   /** Abzweigende Weichenfahrten entlang der Schritte (from: Schritt davor, z. B. die Zugspitze). */
@@ -636,16 +631,16 @@ export class Graph {
 
   /**
    * Durchschnittsgeschwindigkeit (km/h) bei ausgefahrener Höchstgeschwindigkeit – Strecke durch Fahrzeit,
-   * im abzweigenden Strang einer Weiche höchstens SWITCH_KMH (wie die Fahrzeitrechnung). Ohne
+   * im abzweigenden Strang einer Weiche höchstens deren Geschwindigkeit (wie die Fahrzeitrechnung). Ohne
    * Beschleunigen, Bremsen und Zug; undefined, wenn für den Großteil keine Geschwindigkeit bekannt ist.
    */
   meanSpeed(steps: Step[], from?: Step): number | undefined {
     let len = 0;
     let hours = 0;
     let all = 0;
-    const div = steps.map((s, i) => {
+    const sw = steps.map((s, i) => {
       const prev = i ? steps[i - 1] : from;
-      return !!prev && this.slowSwitch(prev, s);
+      return prev ? this.switchKmh(prev, s) : 0;
     });
     steps.forEach((s, i) => {
       const l = this.pLen[s.path];
@@ -653,11 +648,12 @@ export class Graph {
       const v = this.speed(s);
       if (!v) return;
       // Weichenbereich am Anfang (Einfahrt) bzw. Ende (Ausfahrt) dieses Schritts
-      const slowA = div[i] ? Math.min(SWITCH_ZONE, l) : 0;
-      const slowB = i + 1 < steps.length && div[i + 1] ? Math.min(SWITCH_ZONE, l - slowA) : 0;
-      const slow = Math.min(v, SWITCH_KMH);
+      const slowA = sw[i] ? Math.min(SWITCH_ZONE, l) : 0;
+      const slowB = i + 1 < steps.length && sw[i + 1] ? Math.min(SWITCH_ZONE, l - slowA) : 0;
       len += l;
-      hours += (l - slowA - slowB) / v + (slowA + slowB) / slow;
+      hours += (l - slowA - slowB) / v;
+      if (slowA) hours += slowA / Math.min(v, sw[i]);
+      if (slowB) hours += slowB / Math.min(v, sw[i + 1]);
     });
     if (!hours || len < all * 0.5) return undefined;
     return len / hours;

@@ -104,3 +104,32 @@ func TestTrackSpeed(t *testing.T) {
 		t.Errorf("Nebengleis ohne Angabe = %.1f, erwartet 25", v)
 	}
 }
+
+// Schlanke Weiche in einen Gleiswechsel mit eigener Angabe (80 km/h): kaum Winkel, trotzdem abzweigend –
+// über die Weiche mit 80, nicht mit 40 km/h und nicht mit der Streckengeschwindigkeit.
+func TestCrossoverSwitchSpeed(t *testing.T) {
+	nodes := []*network.Node{{ID: 1, Kind: "stop", CanReverse: true}, {ID: 2, Kind: "switch"},
+		{ID: 3, Kind: "stop", CanReverse: true}, {ID: 4, Kind: "stop", CanReverse: true}}
+	path := func(id int, from, to int64, service string, v float64) *network.Path {
+		return &network.Path{ID: id, From: from, To: to, Length: 3000, Railway: "rail", Gauge: "1435", Maxspeed: v, Service: service,
+			Electrified: "contact_line", NodeIDs: []int64{from, to}, Coords: [][2]float64{{11, 51}, {11.04, 51}}}
+	}
+	paths := []*network.Path{path(1, 1, 2, "", 200), path(2, 2, 3, "", 200), path(3, 2, 4, "crossover", 80)}
+	trans := []network.Transition{
+		{Node: 2, A: network.End{Path: 1, End: 1}, B: network.End{Path: 2, End: 0}, Angle: 179.8},
+		{Node: 2, A: network.End{Path: 1, End: 1}, B: network.End{Path: 3, End: 0}, Angle: 179.2},
+	}
+	stops := []*network.Stop{{ID: 1, Node: 1, Name: "A"}, {ID: 2, Node: 3, Name: "B"}, {ID: 3, Node: 4, Name: "C"}}
+	g := network.New("t", nodes, paths, trans, stops, nil)
+	if v := g.SwitchKmh(network.End{Path: 1, End: 1}, network.End{Path: 3, End: 0}); v != 80 {
+		t.Fatalf("Weichengeschwindigkeit %v, erwartet 80", v)
+	}
+	if v := g.SwitchKmh(network.End{Path: 1, End: 1}, network.End{Path: 2, End: 0}); v != 0 {
+		t.Fatalf("gerader Strang: %v, erwartet 0", v)
+	}
+	p := Compute(g, network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 3, Dir: 1}}, Halts: []int{0, 2}}, train(t, "rb_et"), nil)
+	_, v := p.Position(p.EnterTime(3000))
+	if v*3.6 > 81 || v*3.6 < 60 {
+		t.Errorf("über die Weiche mit %.0f km/h, erwartet um 80", v*3.6)
+	}
+}
