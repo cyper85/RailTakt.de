@@ -256,35 +256,101 @@ func plan(g *network.Graph, route network.Route, train game.Train, booked []game
 	return b, scaledFee(game.TrackFee(g, route, train), feeFactor), nil
 }
 
-// bookedOccupations: Belegungen aller laufenden Fahrten und reservierten Takttrassen auf dem aktuellen Netz.
-func bookedOccupations(ctx context.Context, db store.Querier, g *network.Graph) ([]game.Occupation, error) {
+// activeRunOccupations: Belegungen aller laufenden Fahrten auf dem aktuellen Netz.
+func activeRunOccupations(ctx context.Context, db store.Querier, g *network.Graph) ([]game.Occupation, error) {
 	runs, err := store.ListActiveRuns(ctx, db)
 	if err != nil {
 		return nil, err
 	}
 	var out []game.Occupation
 	for _, run := range runs {
-		if run.NetworkVersion != g.Version {
-			continue
-		}
-		comp := run.Composition
-		if len(comp) == 0 {
-			comp = game.LegacyComposition(run.VehicleType)
-		}
-		train, err := game.NewTrain(comp, "")
+		out = append(out, runOccupations(g, run)...)
+	}
+	return out, nil
+}
+
+// runOccupations: Belegungen einer laufenden Fahrt (nil, wenn sie nicht auf dem aktuellen Netz fährt).
+func runOccupations(g *network.Graph, run *store.Run) []game.Occupation {
+	if run.NetworkVersion != g.Version {
+		return nil
+	}
+	comp := run.Composition
+	if len(comp) == 0 {
+		comp = game.LegacyComposition(run.VehicleType)
+	}
+	train, err := game.NewTrain(comp, "")
+	if err != nil {
+		return nil
+	}
+	var prof game.Profile
+	if err := json.Unmarshal(run.Profile, &prof); err != nil {
+		return nil
+	}
+	return game.Occupy(g, run.Route, prof, train.Length(), game.GameTime(run.DepartedAt),
+		train.Mode() == game.ModeTram, run.ID)
+}
+
+// tickCache: Während eines Taktdurchlaufs (runSchedules, unter bookMu) ändert sich an den laufenden
+// Fahrten nur, was dieser Durchlauf selbst losschickt. Darum werden ihre Belegungen und die Zugläufe
+// je Spieler einmal geladen statt bei jeder Abfahrt neu – bei vielen Abfahrten je Takt (dichter
+// Straßenbahntakt) dauerte ein Durchlauf sonst über eine Minute und hielt alle Klicks auf.
+type tickCache struct {
+	version string
+	runs    []game.Occupation // nil = noch nicht geladen
+	routes  map[int][]*store.RouteRecord
+}
+
+type tickCacheKey struct{}
+
+func withTickCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tickCacheKey{}, &tickCache{routes: map[int][]*store.RouteRecord{}})
+}
+
+func tickCacheOf(ctx context.Context) *tickCache {
+	tc, _ := ctx.Value(tickCacheKey{}).(*tickCache)
+	return tc
+}
+
+// bookedOccupations: Belegungen aller laufenden Fahrten und reservierten Takttrassen auf dem aktuellen
+// Netz. Die Fahrten im Taktdurchlauf aus dem tickCache, die Takttrassen immer frisch (ihr Status ändert
+// sich zwischen den Abfahrten: verbraucht, verfallen).
+func bookedOccupations(ctx context.Context, db store.Querier, g *network.Graph) ([]game.Occupation, error) {
+	var out []game.Occupation
+	if tc := tickCacheOf(ctx); tc != nil && tc.runs != nil && tc.version == g.Version {
+		out = slices.Clip(tc.runs)
+	} else {
+		runs, err := activeRunOccupations(ctx, db, g)
 		if err != nil {
-			continue
+			return nil, err
 		}
-		var prof game.Profile
-		if err := json.Unmarshal(run.Profile, &prof); err != nil {
-			continue
+		if tc != nil {
+			tc.version, tc.runs = g.Version, slices.Clip(append([]game.Occupation{}, runs...))
 		}
-		out = append(out, game.Occupy(g, run.Route, prof, train.Length(), game.GameTime(run.DepartedAt),
-			train.Mode() == game.ModeTram, run.ID)...)
+		out = runs
 	}
 	// Takttrassen (Reservierungen) sind ebenfalls belegt
 	reserved, err := reservedOccupations(ctx, db, g)
 	return append(out, reserved...), err
+}
+
+// loadRoutesTick: loadRoutes, im Taktdurchlauf einmal je Spieler.
+func loadRoutesTick(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, playerID int) (*network.Graph, []*store.RouteRecord, error) {
+	tc := tickCacheOf(ctx)
+	if tc == nil {
+		return loadRoutes(ctx, pool, cache, playerID)
+	}
+	g, err := cache.get(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if routes, ok := tc.routes[playerID]; ok && tc.version == g.Version {
+		return g, routes, nil
+	}
+	g, routes, err := loadRoutes(ctx, pool, cache, playerID)
+	if err == nil && tc.version == g.Version {
+		tc.routes[playerID] = routes
+	}
+	return g, routes, err
 }
 
 // nearPlaces: zwischengespeichert je Netzstand und Knoten (network.NearPlacesAt).
@@ -408,7 +474,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 	if err := store.SettleRuns(ctx, pool); err != nil {
 		return nil, err
 	}
-	g, routes, err := loadRoutes(ctx, pool, cache, p.ID)
+	g, routes, err := loadRoutesTick(ctx, pool, cache, p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -596,6 +662,9 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		}
 		return store.SetVehicleLocation(ctx, tx, v.ID, nil, "")
 	})
+	if tc := tickCacheOf(ctx); err == nil && tc != nil && tc.runs != nil && tc.version == g.Version {
+		tc.runs = slices.Clip(append(tc.runs, runOccupations(g, run)...)) // die neue Fahrt belegt ab jetzt
+	}
 	if err == nil && lost > 0 && own != nil {
 		_ = store.LogSchedule(ctx, pool, own.sched, fmt.Sprintf("%s: %d Güterwagen-Ladungen verfallen – ihr Ziel liegt nicht mehr auf dem Weg des Umlaufs", lostName, lost), false)
 	}

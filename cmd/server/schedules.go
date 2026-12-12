@@ -611,6 +611,7 @@ func (e *economy) runSchedules(ctx context.Context) error {
 	}
 	bookMu.Lock()
 	defer bookMu.Unlock()
+	ctx = withTickCache(ctx) // laufende Fahrten und Zugläufe einmal je Durchlauf laden (tickCache)
 	// Takttrassen im Vorlauf reservieren (Ausbaustufe B)
 	if err := e.reserveSchedules(ctx, schedules); err != nil {
 		log.Printf("Takttrassen: %v", err)
@@ -625,172 +626,184 @@ func (e *economy) runSchedules(ctx context.Context) error {
 	}
 	nowGame := gameNow()
 	for _, s := range schedules {
-		p, err := store.GetPlayer(ctx, e.pool, s.PlayerID)
-		if err != nil {
-			continue
-		}
-		g, err := e.cache.get(ctx)
-		if err != nil {
+		t0 := time.Now()
+		if err := e.runSchedule(ctx, s, resOf, nowGame); err != nil {
 			return err
 		}
-		// Umlaufplan (Gleise, Übergänge, Wartezeiten) – beim Speichern gerechnet, hier nur gelesen
-		plan, err := umlaufPlanFor(ctx, e.pool, e.cache, s)
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			logOnce(ctx, e.pool, s.ID, 0, "Umlauf passt so nicht: "+err.Error())
-			continue
+		if d := time.Since(t0); d > slowPhase {
+			log.Printf("Langsam: Umlauf %d (%s) %v", s.ID, s.Name, d.Round(time.Millisecond))
 		}
-		items := plan.items
-		vehicles, err := store.ListVehicles(ctx, e.pool, p.ID)
-		if err != nil {
+	}
+	return nil
+}
+
+// runSchedule: Weiterfahrt und Taktabfahrt eines Umlaufs (Teil von runSchedules, hält bookMu).
+func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[int][]*store.Reservation, nowGame float64) error {
+	p, err := store.GetPlayer(ctx, e.pool, s.PlayerID)
+	if err != nil {
+		return nil
+	}
+	g, err := e.cache.get(ctx)
+	if err != nil {
+		return err
+	}
+	// Umlaufplan (Gleise, Übergänge, Wartezeiten) – beim Speichern gerechnet, hier nur gelesen
+	plan, err := umlaufPlanFor(ctx, e.pool, e.cache, s)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		logOnce(ctx, e.pool, s.ID, 0, "Umlauf passt so nicht: "+err.Error())
+		return nil
+	}
+	items := plan.items
+	vehicles, err := store.ListVehicles(ctx, e.pool, p.ID)
+	if err != nil {
+		return err
+	}
+	vByID := map[int]*store.Vehicle{}
+	for _, v := range vehicles {
+		vByID[v.ID] = v
+	}
+	if s.Fluegel() {
+		if err := e.runFluegel(ctx, g, p, s, items, resOf[s.ID], vByID, nowGame); err != nil {
 			return err
 		}
-		vByID := map[int]*store.Vehicle{}
-		for _, v := range vehicles {
-			vByID[v.ID] = v
+		return nil
+	}
+	ready := func(v *store.Vehicle) bool {
+		return v != nil && v.Location != nil && !v.Broken && (v.RepairUntil == nil || v.RepairUntil.Before(time.Now()))
+	}
+	// send schickt den Zug auf Zuglauf idx (mit Takttrasse res, falls reserviert); slot: beim ersten
+	// Zuglauf die Taktfahrt, die er damit beginnt.
+	send := func(sv store.ScheduleVehicle, idx int, label string, res *store.Reservation, slot *int64) bool {
+		v := vByID[sv.VehicleID]
+		route, fixed := items[idx].rec, items[idx].route
+		var own *slotRef
+		if slot == nil {
+			slot = sv.Slot
 		}
-		if s.Fluegel() {
-			if err := e.runFluegel(ctx, g, p, s, items, resOf[s.ID], vByID, nowGame); err != nil {
-				return err
-			}
-			continue
+		if slot != nil {
+			own = &slotRef{s.ID, *slot}
 		}
-		ready := func(v *store.Vehicle) bool {
-			return v != nil && v.Location != nil && !v.Broken && (v.RepairUntil == nil || v.RepairUntil.Before(time.Now()))
+		run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, nil, 0, &fixed, res, own, cargoAhead(g, items, idx))
+		if err != nil {
+			logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s: %s – %v", label, v.Name, err))
+			return false
 		}
-		// send schickt den Zug auf Zuglauf idx (mit Takttrasse res, falls reserviert); slot: beim ersten
-		// Zuglauf die Taktfahrt, die er damit beginnt.
-		send := func(sv store.ScheduleVehicle, idx int, label string, res *store.Reservation, slot *int64) bool {
-			v := vByID[sv.VehicleID]
-			route, fixed := items[idx].rec, items[idx].route
-			var own *slotRef
-			if slot == nil {
-				slot = sv.Slot
-			}
-			if slot != nil {
-				own = &slotRef{s.ID, *slot}
-			}
-			run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, nil, 0, &fixed, res, own, cargoAhead(g, items, idx))
-			if err != nil {
-				logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s: %s – %v", label, v.Name, err))
-				return false
-			}
-			clearErr(s.ID, sv.VehicleID)
-			_ = store.SetNextIndex(ctx, e.pool, s.ID, v.ID, (idx+1)%len(s.Routes))
-			if slot != nil {
-				_ = store.SetVehicleSlot(ctx, e.pool, s.ID, v.ID, slot)
-			}
-			_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: %s fährt „%s“ (Gebühr %s)", label, v.Name, route.Name, money(run.Fee)), true)
+		clearErr(s.ID, sv.VehicleID)
+		_ = store.SetNextIndex(ctx, e.pool, s.ID, v.ID, (idx+1)%len(s.Routes))
+		if slot != nil {
+			_ = store.SetVehicleSlot(ctx, e.pool, s.ID, v.ID, slot)
+		}
+		_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: %s fährt „%s“ (Gebühr %s)", label, v.Name, route.Name, money(run.Fee)), true)
+		return true
+	}
+
+	// turned: Ist der Zug nach der Ankunft vom vorigen Zuglauf bereit für den Zuglauf idx
+	// (Wenden bzw. Verbindungsfahrt erledigt)? Passt der Übergang nicht, fährt er nicht weiter.
+	turned := func(v *store.Vehicle, idx int) bool {
+		sec := items[(idx-1+len(items))%len(items)].turn // Übergang laut Umlaufplan
+		start, _ := s.HoldsFor(idx)                      // planmäßig längerer Übergang
+		sec += start
+		if sec <= 0 {
 			return true
 		}
-
-		// turned: Ist der Zug nach der Ankunft vom vorigen Zuglauf bereit für den Zuglauf idx
-		// (Wenden bzw. Verbindungsfahrt erledigt)? Passt der Übergang nicht, fährt er nicht weiter.
-		turned := func(v *store.Vehicle, idx int) bool {
-			sec := items[(idx-1+len(items))%len(items)].turn // Übergang laut Umlaufplan
-			start, _ := s.HoldsFor(idx)                      // planmäßig längerer Übergang
-			sec += start
-			if sec <= 0 {
-				return true
-			}
-			at, ok, err := store.LastArrival(ctx, e.pool, v.ID)
-			if err != nil || !ok {
-				return true
-			}
-			return time.Since(at) >= time.Duration(sec/game.GameSpeed*float64(time.Second))
+		at, ok, err := store.LastArrival(ctx, e.pool, v.ID)
+		if err != nil || !ok {
+			return true
 		}
+		return time.Since(at) >= time.Duration(sec/game.GameSpeed*float64(time.Second))
+	}
 
-		// 1. Weiterfahrt: Züge mitten im Umlauf fahren den nächsten Zuglauf, sobald sie da sind.
-		// Steht ein Zug nicht am Start seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt),
-		// nimmt er den Zuglauf des Umlaufs, der dort beginnt; beim ersten wartet er auf den Takt.
-		// startsAt: Kann der Zug an h den Zuglauf idx beginnen? near: auch über eine kurze
-		// Verbindungsfahrt (anderer Bahnsteig, Wendeschleife) – ein Zuglauf genau hier geht vor.
-		startsAt := func(idx int, h network.HaltRef, near bool) bool {
-			r := items[idx].route
-			if len(r.Steps) == 0 {
-				return false
-			}
-			start := g.PlaceOf(g.NodeAt(r, 0))
-			return placeOf(g, h) == start || (near && atPlace(g, h, start))
+	// 1. Weiterfahrt: Züge mitten im Umlauf fahren den nächsten Zuglauf, sobald sie da sind.
+	// Steht ein Zug nicht am Start seines nächsten Zuglaufs (Umlauf geändert, Zug umgesetzt),
+	// nimmt er den Zuglauf des Umlaufs, der dort beginnt; beim ersten wartet er auf den Takt.
+	// startsAt: Kann der Zug an h den Zuglauf idx beginnen? near: auch über eine kurze
+	// Verbindungsfahrt (anderer Bahnsteig, Wendeschleife) – ein Zuglauf genau hier geht vor.
+	startsAt := func(idx int, h network.HaltRef, near bool) bool {
+		r := items[idx].route
+		if len(r.Steps) == 0 {
+			return false
 		}
-		for i, sv := range s.Vehicles {
-			v := vByID[sv.VehicleID]
-			if !ready(v) {
-				continue
-			}
-			next := sv.NextIndex
-			if next >= len(s.Routes) || !startsAt(next, *v.Location, true) {
-				found := -1
-				for _, near := range []bool{false, true} {
-					for j := range s.Routes {
-						if found < 0 && startsAt(j, *v.Location, near) {
-							found = j
-						}
-					}
-				}
-				if found < 0 {
-					logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s steht in %s – dort beginnt kein Zuglauf dieses Umlaufs", v.Name, v.LocationName))
-					continue
-				}
-				if found != next {
-					_ = store.SetNextIndex(ctx, e.pool, s.ID, v.ID, found)
-					s.Vehicles[i].NextIndex = found
-					next = found
-				}
-			}
-			if next == 0 {
-				continue // wartet auf die Taktabfahrt
-			}
-			if !turned(v, next) {
-				continue // wendet noch bzw. Übergang passt nicht
-			}
-			// Takttrasse: erst zur reservierten Zeit; ist der Zug zu spät, verfällt sie
-			res := reservationFor(resOf[s.ID], sv.Slot, next)
-			if res != nil && nowGame < res.Dep {
-				continue
-			}
-			if res != nil && nowGame > res.Dep+reserveTolerance {
-				_ = store.SetReservationStatus(ctx, e.pool, res.ID, "expired", nil)
-				_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: Takttrasse „%s“ verfallen – Zug zu spät", v.Name, res.RouteName), false)
-				res = nil
-			}
-			send(sv, next, "Weiterfahrt", res, nil)
-		}
-
-		// 2. Taktabfahrt des ersten Zuglaufs
-		slot := currentSlot(s, nowGame)
-		if s.LastSlot != nil && slot <= *s.LastSlot {
+		start := g.PlaceOf(g.NodeAt(r, 0))
+		return placeOf(g, h) == start || (near && atPlace(g, h, start))
+	}
+	for i, sv := range s.Vehicles {
+		v := vByID[sv.VehicleID]
+		if !ready(v) {
 			continue
 		}
-		res := reservationFor(resOf[s.ID], &slot, 0)
-		if res != nil && nowGame < res.Dep {
-			continue // die Takttrasse beginnt etwas später (bei der Reservierung verschoben)
-		}
-		if err := store.SetScheduleSlot(ctx, e.pool, s.ID, slot); err != nil {
-			return err
-		}
-		label := gameClock(float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin)) * 60)
-		if !game.Operates(s.HourFrom, s.HourTo, s.Days, float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin))*60) {
-			continue // Betriebsruhe: diese Taktabfahrt entfällt planmäßig
-		}
-		first := items[0].rec
-		startPlace := g.PlaceOf(g.NodeAt(items[0].route, 0))
-		sent := false
-		for _, sv := range s.Vehicles {
-			v := vByID[sv.VehicleID]
-			if sv.NextIndex != 0 || !ready(v) || !atPlace(g, *v.Location, startPlace) || !turned(v, 0) {
+		next := sv.NextIndex
+		if next >= len(s.Routes) || !startsAt(next, *v.Location, true) {
+			found := -1
+			for _, near := range []bool{false, true} {
+				for j := range s.Routes {
+					if found < 0 && startsAt(j, *v.Location, near) {
+						found = j
+					}
+				}
+			}
+			if found < 0 {
+				logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s steht in %s – dort beginnt kein Zuglauf dieses Umlaufs", v.Name, v.LocationName))
 				continue
 			}
-			if sent = send(sv, 0, label, res, &slot); sent {
-				break
+			if found != next {
+				_ = store.SetNextIndex(ctx, e.pool, s.ID, v.ID, found)
+				s.Vehicles[i].NextIndex = found
+				next = found
 			}
 		}
-		if !sent {
-			_ = store.ExpireSlot(ctx, e.pool, s.ID, slot) // Takttrassen der ausgefallenen Fahrt werden frei
-			_ = store.LogSchedule(ctx, e.pool, s.ID, label+": ausgefallen – kein Zug bereit in "+first.Halts[0].Name, false)
+		if next == 0 {
+			continue // wartet auf die Taktabfahrt
 		}
+		if !turned(v, next) {
+			continue // wendet noch bzw. Übergang passt nicht
+		}
+		// Takttrasse: erst zur reservierten Zeit; ist der Zug zu spät, verfällt sie
+		res := reservationFor(resOf[s.ID], sv.Slot, next)
+		if res != nil && nowGame < res.Dep {
+			continue
+		}
+		if res != nil && nowGame > res.Dep+reserveTolerance {
+			_ = store.SetReservationStatus(ctx, e.pool, res.ID, "expired", nil)
+			_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: Takttrasse „%s“ verfallen – Zug zu spät", v.Name, res.RouteName), false)
+			res = nil
+		}
+		send(sv, next, "Weiterfahrt", res, nil)
+	}
+
+	// 2. Taktabfahrt des ersten Zuglaufs
+	slot := currentSlot(s, nowGame)
+	if s.LastSlot != nil && slot <= *s.LastSlot {
+		return nil
+	}
+	res := reservationFor(resOf[s.ID], &slot, 0)
+	if res != nil && nowGame < res.Dep {
+		return nil // die Takttrasse beginnt etwas später (bei der Reservierung verschoben)
+	}
+	if err := store.SetScheduleSlot(ctx, e.pool, s.ID, slot); err != nil {
+		return err
+	}
+	label := gameClock(float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin)) * 60)
+	if !game.Operates(s.HourFrom, s.HourTo, s.Days, float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin))*60) {
+		return nil // Betriebsruhe: diese Taktabfahrt entfällt planmäßig
+	}
+	first := items[0].rec
+	startPlace := g.PlaceOf(g.NodeAt(items[0].route, 0))
+	sent := false
+	for _, sv := range s.Vehicles {
+		v := vByID[sv.VehicleID]
+		if sv.NextIndex != 0 || !ready(v) || !atPlace(g, *v.Location, startPlace) || !turned(v, 0) {
+			continue
+		}
+		if sent = send(sv, 0, label, res, &slot); sent {
+			break
+		}
+	}
+	if !sent {
+		_ = store.ExpireSlot(ctx, e.pool, s.ID, slot) // Takttrassen der ausgefallenen Fahrt werden frei
+		_ = store.LogSchedule(ctx, e.pool, s.ID, label+": ausgefallen – kein Zug bereit in "+first.Halts[0].Name, false)
 	}
 	return nil
 }

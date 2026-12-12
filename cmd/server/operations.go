@@ -172,6 +172,12 @@ func (e *economy) operations(ctx context.Context) error {
 // replanAll plant alle Fahrten gegeneinander nach, bis keine Konflikte mehr bleiben. Wartehalte
 // kommen nur hinzu – was schon gefahren ist, ändert sich nicht.
 func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*activeRun, now time.Time) {
+	t0 := time.Now()
+	defer func() {
+		if d := time.Since(t0); d > slowPhase {
+			log.Printf("Langsam: Neuplanung von %d Fahrten %v", len(active), d.Round(time.Millisecond))
+		}
+	}()
 	nowGame := game.GameTime(now)
 	// Reservierte Takttrassen gelten als belegt (sie wurden vorher gebucht) – außer denen der eigenen
 	// Taktfahrt (weitere Zugläufe desselben Zuges).
@@ -189,9 +195,32 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 			}
 		}
 	}
+	// Je Fahrt nur die Takttrassen auf Abschnitten, die sie selbst befährt – nur dort kann sie in
+	// Konflikt geraten (game.book sucht Konflikte je Abschnitt). Früher bekam jede Fahrt alle
+	// Takttrassen des ganzen Netzes: bei vielen Fahrten quadratisch viel Arbeit (17 s je Takt).
+	type resOcc struct {
+		o     game.Occupation
+		sched int
+		slot  int64
+	}
+	byRes := map[game.Resource][]resOcc{}
+	for _, r := range reservations {
+		for _, o := range reservationOcc(g, r) {
+			byRes[o.Res] = append(byRes[o.Res], resOcc{o, r.ScheduleID, r.Slot})
+		}
+	}
 	reserved := map[int][]game.Occupation{}
 	for _, a := range active {
-		reserved[a.run.ID] = occupationsExcept(g, reservations, slotOf[a.run.VehicleID])
+		own := slotOf[a.run.VehicleID]
+		var list []game.Occupation
+		for _, res := range sortedResources(resourcesOf(a.occupy(g))) {
+			for _, x := range byRes[res] {
+				if own == nil || x.sched != own.sched || x.slot != own.slot {
+					list = append(list, x.o)
+				}
+			}
+		}
+		reserved[a.run.ID] = list
 	}
 	failed, ok := replanRuns(g, active, nowGame, reserved)
 	if !ok {
@@ -208,6 +237,33 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 	for _, a := range active {
 		occ[a.run.ID] = a.occupy(g)
 	}
+	// Abschnitte je Fahrt (hängen nur am Fahrweg, nicht an den Wartehalten) und die Fahrten, die
+	// mindestens einen Abschnitt mit ihr teilen: Nur deren Belegungen auf diesen Abschnitten können
+	// Konflikte sein. Reihenfolge wie in active.
+	uses := make(map[*activeRun]map[game.Resource]bool, len(active))
+	runsOn := map[game.Resource][]*activeRun{}
+	for _, a := range active {
+		uses[a] = resourcesOf(occ[a.run.ID])
+		for res := range uses[a] {
+			runsOn[res] = append(runsOn[res], a)
+		}
+	}
+	neighbors := make(map[*activeRun][]*activeRun, len(active))
+	for _, a := range active {
+		near := map[*activeRun]bool{}
+		for res := range uses[a] {
+			for _, b := range runsOn[res] {
+				if b != a {
+					near[b] = true
+				}
+			}
+		}
+		for _, b := range active {
+			if near[b] {
+				neighbors[a] = append(neighbors[a], b)
+			}
+		}
+	}
 	changes := map[*activeRun]int{} // in wie vielen Durchläufen sich eine Fahrt verändert hat
 	const passes = 6
 	for pass := 0; pass < passes; pass++ {
@@ -216,16 +272,13 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 		for _, a := range active {
 			res := passableReservations(occ[a.run.ID], reserved[a.run.ID], nowGame)
 			others := res
-			for _, b := range active {
-				if b == a {
-					continue
-				}
+			for _, b := range neighbors[a] {
 				// Vorrang: gewartet wird nur auf früher gebuchte Fahrten, liegengebliebene Züge und
 				// Abschnitte, in denen der andere schon steht. Spätere Fahrten richten sich nach uns –
 				// sonst warten zwei Züge im Kreis aufeinander und jeder Durchlauf legt Wartezeit nach.
 				first := b.run.ID < a.run.ID || b.run.BrokenSince != nil
 				for _, o := range occ[b.run.ID] {
-					if first || o.From <= nowGame {
+					if uses[a][o.Res] && (first || o.From <= nowGame) {
 						others = append(others, o)
 					}
 				}
@@ -261,6 +314,34 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 		}
 	}
 	return failed, false
+}
+
+// resourcesOf: die Abschnitte (Blöcke, Unterblöcke, Konfliktpunkte) einer Belegung.
+func resourcesOf(occ []game.Occupation) map[game.Resource]bool {
+	out := make(map[game.Resource]bool, len(occ))
+	for _, o := range occ {
+		out[o.Res] = true
+	}
+	return out
+}
+
+// sortedResources: feste Reihenfolge (reproduzierbare Neuplanung).
+func sortedResources(set map[game.Resource]bool) []game.Resource {
+	out := make([]game.Resource, 0, len(set))
+	for r := range set {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Block != b.Block {
+			return a.Block < b.Block
+		}
+		if a.Sub != b.Sub {
+			return a.Sub < b.Sub
+		}
+		return a.Node < b.Node
+	})
+	return out
 }
 
 // passableReservations: die Takttrassen, auf die ein laufender Zug Rücksicht nehmen muss. Ohne die, die
