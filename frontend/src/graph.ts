@@ -48,8 +48,9 @@ export interface StopInfo {
 export interface GraphJSON {
   version: string;
   nodes: [number, string, boolean, number, number][]; // id, Art, Wenden erlaubt, Länge, Breite
-  paths: [number, number, number, number, string, string, string, string, boolean?][]; // id, von, nach, Länge, Art, Nebengleis, Name, Fahrdraht, Baustelle
-  transitions: [number, 0 | 1, number, 0 | 1][]; // Pfad a, Ende a, Pfad b, Ende b
+  // id, von, nach, Länge, Art, Nebengleis, Name, Fahrdraht, Baustelle, km/h in Pfadrichtung, km/h dagegen
+  paths: [number, number, number, number, string, string, string, string, boolean?, number?, number?][];
+  transitions: [number, 0 | 1, number, 0 | 1, boolean?][]; // Pfad a, Ende a, Pfad b, Ende b, abzweigend (Weiche)
   zones: [number, string, number[], number[]][] | null;
 }
 
@@ -76,14 +77,17 @@ export interface Chunk {
   pathService: Uint16Array;
   pathPower: Uint16Array;
   pathConstr: Uint8Array;
+  pathVf: Uint16Array; // mittlere Höchstgeschwindigkeit in Pfadrichtung (km/h, 0 = unbekannt)
+  pathVb: Uint16Array; // … gegen die Pfadrichtung
   transA: Int32Array; // Gleisende id·2 + Ende
   transB: Int32Array;
+  transDiv: Uint8Array; // 1: durch den abzweigenden Strang einer Weiche
 }
 
 /** Binärblock lesen – die Arrays zeigen direkt in den Puffer (nichts wird kopiert). */
 export function decodeChunk(buf: ArrayBuffer): Chunk {
   const head = new Uint8Array(buf, 0, 4);
-  if (String.fromCharCode(head[0], head[1], head[2], head[3]) !== 'RTG1') throw new Error('Unbekanntes Netzformat');
+  if (String.fromCharCode(head[0], head[1], head[2], head[3]) !== 'RTG2') throw new Error('Unbekanntes Netzformat');
   const metaLen = new DataView(buf).getUint32(4, true);
   const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, metaLen)));
   let off = 8 + metaLen;
@@ -127,8 +131,11 @@ export function decodeChunk(buf: ArrayBuffer): Chunk {
     pathService: u16(np),
     pathPower: u16(np),
     pathConstr: u8(np),
+    pathVf: u16(np),
+    pathVb: u16(np),
     transA: i32(nt),
     transB: i32(nt),
+    transDiv: u8(nt),
   };
 }
 
@@ -170,8 +177,11 @@ export function chunkFromJSON(g: GraphJSON): Chunk {
     pathService: Uint16Array.from(g.paths, (p) => str(p[5])),
     pathPower: Uint16Array.from(g.paths, (p) => str(p[7] ?? '?')),
     pathConstr: Uint8Array.from(g.paths, (p) => (p[8] ? 1 : 0)),
+    pathVf: Uint16Array.from(g.paths, (p) => p[9] ?? 0),
+    pathVb: Uint16Array.from(g.paths, (p) => p[10] ?? p[9] ?? 0),
     transA: Int32Array.from(g.transitions, (t) => t[0] * 2 + t[1]),
     transB: Int32Array.from(g.transitions, (t) => t[2] * 2 + t[3]),
+    transDiv: Uint8Array.from(g.transitions, (t) => (t[4] ? 1 : 0)),
   };
   return c;
 }
@@ -204,6 +214,12 @@ function grow<T extends Typed>(a: T, need: number, fill?: number): T {
 const PRESENT = 1;
 const CONSTRUCTION = 2;
 
+/** Im abzweigenden Strang einer Weiche (wie internal/game/timing.go: switchKmh, switchZone). */
+export const SWITCH_KMH = 40;
+const SWITCH_ZONE = 25; // m vor bzw. hinter dem Weichenknoten
+/** Wegsuche im Bahnhofsbereich: eine abzweigende Weichenfahrt wiegt schwerer als jeder Umweg (strikt). */
+const SWITCH_PENALTY = 1e6;
+
 export class Graph {
   version = '';
   readonly stops: StopInfo[];
@@ -225,6 +241,8 @@ export class Graph {
   private pRail = new Uint16Array(0);
   private pService = new Uint16Array(0);
   private pPower = new Uint16Array(0);
+  private pVf = new Uint16Array(0);
+  private pVb = new Uint16Array(0);
 
   // Knoten: id → Platz
   private readonly nodeSlot = new Map<number, number>();
@@ -244,6 +262,7 @@ export class Graph {
   private tStart = new Int32Array(0);
   private tLen = new Uint16Array(0);
   private transPool = new Int32Array(0);
+  private transDiv = new Uint8Array(0); // parallel zu transPool: abzweigend
   private transUsed = 0;
 
   // Geometrie bei Bedarf (POST /api/paths/geom), kompakt [lon, lat, lon, lat, …] und begrenzt –
@@ -283,6 +302,8 @@ export class Graph {
       this.pRail = grow(this.pRail, np1);
       this.pService = grow(this.pService, np1);
       this.pPower = grow(this.pPower, np1);
+      this.pVf = grow(this.pVf, np1);
+      this.pVb = grow(this.pVb, np1);
       this.tStart = grow(this.tStart, np1 * 2, -1);
       this.tLen = grow(this.tLen, np1 * 2);
     }
@@ -320,6 +341,8 @@ export class Graph {
       this.pRail[id] = sidx[c.pathRail[j]];
       this.pService[id] = sidx[c.pathService[j]];
       this.pPower[id] = sidx[c.pathPower[j]];
+      this.pVf[id] = c.pathVf[j];
+      this.pVb[id] = c.pathVb[j];
     }
     // Anschlüsse der neu vollständigen Knoten (zählen, Bereiche vergeben, füllen)
     const cnt = new Uint16Array(nn);
@@ -365,11 +388,19 @@ export class Graph {
       claim(c.transB[k]);
     }
     this.transPool = grow(this.transPool, this.transUsed);
+    this.transDiv = grow(this.transDiv, this.transUsed);
     for (let k = 0; k < nt; k++) {
       const a = c.transA[k];
       const b = c.transB[k];
-      if (this.tStart[a] >= base) this.transPool[this.tStart[a] + this.tLen[a]++] = b;
-      if (this.tStart[b] >= base) this.transPool[this.tStart[b] + this.tLen[b]++] = a;
+      const div = c.transDiv[k];
+      if (this.tStart[a] >= base) {
+        this.transDiv[this.tStart[a] + this.tLen[a]] = div;
+        this.transPool[this.tStart[a] + this.tLen[a]++] = b;
+      }
+      if (this.tStart[b] >= base) {
+        this.transDiv[this.tStart[b] + this.tLen[b]] = div;
+        this.transPool[this.tStart[b] + this.tLen[b]++] = a;
+      }
     }
     // Bahnhofsbereiche
     for (const [id, name, nodes, zonePaths, tiles] of c.zones) {
@@ -426,7 +457,7 @@ export class Graph {
         continue;
       }
       fresh = true;
-      const p = fetch(`/api/net/${encodeURIComponent(net.v)}/${k}`)
+      const p = fetch(`/api/net/${encodeURIComponent(net.v)}/${k}?f=2`) // f: Blockformat (RTG2) – alte Kacheln im Browser-Cache nicht nehmen
         .then(async (r) => {
           if (r.status === 404) {
             this.onVersionChange?.();
@@ -565,6 +596,62 @@ export class Graph {
     const out: Step[] = [];
     for (let i = start, e = start + this.tLen[k]; i < e; i++) out.push(stepFromKey(this.transPool[i]));
     return out;
+  }
+
+  /** Führt der Übergang von a nach b durch den abzweigenden Strang einer Weiche? */
+  diverging(a: Step, b: Step): boolean {
+    const k = a.path * 2 + (a.dir > 0 ? 1 : 0);
+    const start = k < this.tStart.length ? this.tStart[k] : -1;
+    if (start < 0) return false;
+    const entry = b.path * 2 + (b.dir > 0 ? 0 : 1);
+    for (let i = start, e = start + this.tLen[k]; i < e; i++) if (this.transPool[i] === entry) return this.transDiv[i] === 1;
+    return false;
+  }
+
+  /** Abzweigende Weichenfahrten entlang der Schritte (from: Schritt davor, z. B. die Zugspitze). */
+  switchCount(steps: Step[], from?: Step): number {
+    let n = 0;
+    let prev = from;
+    for (const s of steps) {
+      if (prev && this.diverging(prev, s)) n++;
+      prev = s;
+    }
+    return n;
+  }
+
+  /** Mittlere Höchstgeschwindigkeit eines Schritts in Fahrtrichtung (km/h, 0 = unbekannt). */
+  speed(s: Step): number {
+    if (!this.hasPath(s.path)) return 0;
+    return s.dir > 0 ? this.pVf[s.path] : this.pVb[s.path];
+  }
+
+  /**
+   * Durchschnittsgeschwindigkeit (km/h) bei ausgefahrener Höchstgeschwindigkeit – Strecke durch Fahrzeit,
+   * im abzweigenden Strang einer Weiche höchstens SWITCH_KMH (wie die Fahrzeitrechnung). Ohne
+   * Beschleunigen, Bremsen und Zug; undefined, wenn für den Großteil keine Geschwindigkeit bekannt ist.
+   */
+  meanSpeed(steps: Step[], from?: Step): number | undefined {
+    let len = 0;
+    let hours = 0;
+    let all = 0;
+    const div = steps.map((s, i) => {
+      const prev = i ? steps[i - 1] : from;
+      return !!prev && this.diverging(prev, s);
+    });
+    steps.forEach((s, i) => {
+      const l = this.pLen[s.path];
+      all += l;
+      const v = this.speed(s);
+      if (!v) return;
+      // Weichenbereich am Anfang (Einfahrt) bzw. Ende (Ausfahrt) dieses Schritts
+      const slowA = div[i] ? Math.min(SWITCH_ZONE, l) : 0;
+      const slowB = i + 1 < steps.length && div[i + 1] ? Math.min(SWITCH_ZONE, l - slowA) : 0;
+      const slow = Math.min(v, SWITCH_KMH);
+      len += l;
+      hours += (l - slowA - slowB) / v + (slowA + slowB) / slow;
+    });
+    if (!hours || len < all * 0.5) return undefined;
+    return len / hours;
   }
 
   /** Alle Pfade, über die man einen Knoten verlassen kann. */
@@ -707,9 +794,15 @@ export class Graph {
     return out;
   }
 
-  /** Kürzester Weg zu jeder erreichbaren Ausfahrt (inklusive Ausfahrtsschritt). */
-  zoneExits(z: Zone, starts: Step[]): { exit: Step; path: Step[] }[] {
-    const res = this.zoneSearch(starts, (s) => (this.isExit(z, s) ? [true, false] : [false, z.paths.has(s.path)]));
+  /** Wegkosten zum Vergleichen: erst die abzweigenden Weichenfahrten, dann die Länge (from: Schritt davor). */
+  routeCost(steps: Step[], from?: Step): number {
+    return this.switchCount(steps, from) * SWITCH_PENALTY + this.pathCost(steps);
+  }
+
+  /** Weg mit den wenigsten abzweigenden Weichenfahrten, dann kürzester, zu jeder erreichbaren Ausfahrt
+   *  (inklusive Ausfahrtsschritt). from: Schritt, mit dem der Zug in den Bereich einfährt. */
+  zoneExits(z: Zone, starts: Step[], from?: Step): { exit: Step; path: Step[] }[] {
+    const res = this.zoneSearch(starts, (s) => (this.isExit(z, s) ? [true, false] : [false, z.paths.has(s.path)]), from);
     return [...res.values()].map((path) => ({ exit: path[path.length - 1], path }));
   }
 
@@ -719,7 +812,7 @@ export class Graph {
    * dieselben Gleise eines anderen ist. Höchstens limit+1 Wege (mehr braucht der Aufrufer nicht zu
    * wissen). Für die Wahl „über welches Gleis“ beim Durchfahren.
    */
-  zoneRoutesTo(z: Zone, starts: Step[], exit: Step, maxCost: number, limit = 4): Step[][] {
+  zoneRoutesTo(z: Zone, starts: Step[], exit: Step, maxCost: number, limit = 4, from?: Step): Step[][] {
     const found: Step[][] = [];
     const exitKey = stepKey(exit);
     const path: Step[] = [];
@@ -737,9 +830,10 @@ export class Graph {
       seen.delete(k);
     };
     for (const s of starts) dfs(s, this.cost(s));
-    // Umwege aussortieren: Wege, deren Gleise alle schon in einem kürzeren Weg vorkommen, und doppelte
+    // Umwege aussortieren: Wege, deren Gleise alle schon in einem besseren Weg vorkommen, und doppelte
+    // (besser: weniger abzweigende Weichenfahrten, dann kürzer)
     const sig = (p: Step[]) => new Set(p.map((s) => s.path));
-    found.sort((a, b) => this.pathCost(a) - this.pathCost(b));
+    found.sort((a, b) => this.routeCost(a, from) - this.routeCost(b, from));
     const out: Step[][] = [];
     for (const p of found) {
       const ps = sig(p);
@@ -751,26 +845,28 @@ export class Graph {
   }
 
   /** Kürzester Weg zu jeder erreichbaren Halteposition (Schlüssel: Knoten). */
-  zoneHalts(z: Zone, starts: Step[]): Map<number, Step[]> {
-    const res = this.zoneSearch(starts, (s) =>
-      z.paths.has(s.path) ? [this.stopAt(this.exit(s)) !== undefined, true] : [false, false],
+  zoneHalts(z: Zone, starts: Step[], from?: Step): Map<number, Step[]> {
+    const res = this.zoneSearch(
+      starts,
+      (s) => (z.paths.has(s.path) ? [this.stopAt(this.exit(s)) !== undefined, true] : [false, false]),
+      from,
     );
     const out = new Map<number, Step[]>();
     for (const path of res.values()) {
       const node = this.exit(path[path.length - 1]);
       const old = out.get(node);
-      if (!old || this.pathCost(path) < this.pathCost(old)) out.set(node, path);
+      if (!old || this.routeCost(path, from) < this.routeCost(old, from)) out.set(node, path);
     }
     return out;
   }
 
-  /** Dijkstra über Schritte. classify: [ist Ziel, weitersuchen]. */
-  private zoneSearch(starts: Step[], classify: (s: Step) => [boolean, boolean]): Map<string, Step[]> {
+  /** Dijkstra über Schritte (Kosten wie routeCost). classify: [ist Ziel, weitersuchen]; from: Schritt davor. */
+  private zoneSearch(starts: Step[], classify: (s: Step) => [boolean, boolean], from?: Step): Map<string, Step[]> {
     const dist = new Map<string, number>();
     const prev = new Map<string, Step>();
     const heap = new MinHeap<{ step: Step; cost: number }>((a, b) => a.cost - b.cost);
     for (const s of starts) {
-      const c = this.cost(s);
+      const c = this.cost(s) + (from && this.diverging(from, s) ? SWITCH_PENALTY : 0);
       const old = dist.get(stepKey(s));
       if (old === undefined || c < old) {
         dist.set(stepKey(s), c);
@@ -793,7 +889,7 @@ export class Graph {
       if (!expand) continue;
       for (const next of this.continuations(step)) {
         const nk = stepKey(next);
-        const c = cost + this.cost(next);
+        const c = cost + this.cost(next) + (this.diverging(step, next) ? SWITCH_PENALTY : 0);
         const old = dist.get(nk);
         if (old === undefined || c < old) {
           dist.set(nk, c);

@@ -42,3 +42,25 @@ export function pointAlong(line: LngLat[], f: number): LngLat {
   const cum = cumulative(line);
   return pointAt(line, cum, cum[cum.length - 1] * f);
 }
+
+/** Nächstgelegener Punkt der Linie zu p (örtlich eben gerechnet); undefined, wenn weiter als maxDist Meter. */
+export function nearestOnLine(line: LngLat[], p: LngLat, maxDist = 100): LngLat | undefined {
+  const k = Math.cos(rad(p[1]));
+  let best: LngLat | undefined;
+  let bestD = Infinity;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [ax, ay] = [(line[i][0] - p[0]) * k, line[i][1] - p[1]];
+    const [bx, by] = [(line[i + 1][0] - p[0]) * k, line[i + 1][1] - p[1]];
+    const [dx, dy] = [bx - ax, by - ay];
+    const l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    const [x, y] = [ax + t * dx, ay + t * dy];
+    const d = x * x + y * y;
+    if (d < bestD) {
+      bestD = d;
+      best = [p[0] + x / k, p[1] + y];
+    }
+  }
+  if (line.length === 1) best = line[0];
+  return best && distance(best, p) <= maxDist ? best : undefined;
+}

@@ -8,11 +8,12 @@ package main
 //
 // Aufbau (little endian, jedes Array beginnt auf einer durch 8 teilbaren Position):
 //
-//	"RTG1" | u32 Länge der Metadaten | Metadaten (JSON) | Auffüllen
+//	"RTG2" | u32 Länge der Metadaten | Metadaten (JSON) | Auffüllen
 //	Knoten:      f64 id, f64 lon, f64 lat, i32 Kachel, u16 Art, u8 Wenden, u8 vollständig
 //	Gleisstücke: i32 id, i32 von, i32 nach (Index in den Knoten dieses Blocks), f64 Länge, u32 Name,
-//	             u16 Art, u16 Nebengleis, u16 Fahrdraht, u8 Baustelle
-//	Übergänge:   i32 a, i32 b (Gleisende als id·2 + Ende; je Paar einmal)
+//	             u16 Art, u16 Nebengleis, u16 Fahrdraht, u8 Baustelle,
+//	             u16 km/h in Pfadrichtung, u16 km/h dagegen (mittlere Höchstgeschwindigkeit, game.TrackSpeed)
+//	Übergänge:   i32 a, i32 b (Gleisende als id·2 + Ende; je Paar einmal), u8 abzweigend (Weiche)
 //
 // Metadaten: {"v": Netzstand, "maxPath": größte id, "strings": [...], "n": [Knoten, Gleisstücke, Übergänge],
 // "zones": [[id, Name, [Knoten-ids], [Gleisstück-ids], [Kacheln]], ...],
@@ -27,6 +28,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
 )
 
@@ -45,6 +47,7 @@ type binPath struct {
 	Length                        float64
 	Railway, Service, Name, Power string
 	Construction                  bool
+	VFwd, VBwd                    uint16 // mittlere Höchstgeschwindigkeit je Richtung (km/h)
 }
 
 type binZone struct {
@@ -55,10 +58,12 @@ type binZone struct {
 	Tiles []int32 // Kacheln, über die sich der Bereich erstreckt
 }
 
-// binTrans: Übergang am Knoten Node zwischen den Gleisenden A und B (id·2 + Ende).
+// binTrans: Übergang am Knoten Node zwischen den Gleisenden A und B (id·2 + Ende); Div: durch den
+// abzweigenden Strang einer Weiche (network.DivergingAngle).
 type binTrans struct {
 	Node int64
 	A, B int32
+	Div  bool
 }
 
 // binStop: Halteposition (wie /api/layer/stops).
@@ -109,37 +114,32 @@ func loadBinNet(ctx context.Context, pool *pgxpool.Pool) (*binNet, error) {
 	if rows.Err() != nil {
 		return nil, rows.Err()
 	}
-	rows, err = pool.Query(ctx, `SELECT id, from_node, to_node, round(length_m::numeric, 1)::float8, `+network.RailwaySQL+`,
-		coalesce(service, ''), coalesce(name, ''), `+powerSQL+`, construction FROM net.path ORDER BY id`)
+	n.Paths, err = loadBinPaths(ctx, pool, "ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var x binPath
-		if err := rows.Scan(&x.ID, &x.From, &x.To, &x.Length, &x.Railway, &x.Service, &x.Name, &x.Power, &x.Construction); err != nil {
-			return nil, err
-		}
+	for _, x := range n.Paths {
 		n.MaxPath = max(n.MaxPath, x.ID)
-		n.Paths = append(n.Paths, x)
 	}
-	if rows.Err() != nil {
-		return nil, rows.Err()
-	}
-	rows, err = pool.Query(ctx, `SELECT node_id, path_a, end_a, path_b, end_b FROM net.transition`)
+	rows, err = pool.Query(ctx, `SELECT node_id, path_a, end_a, path_b, end_b, coalesce(angle, 0) FROM net.transition`)
 	if err != nil {
 		return nil, err
 	}
+	var angles []float64
 	for rows.Next() {
 		var node int64
 		var pa, ea, pb, eb int32
-		if err := rows.Scan(&node, &pa, &ea, &pb, &eb); err != nil {
+		var ang float64
+		if err := rows.Scan(&node, &pa, &ea, &pb, &eb, &ang); err != nil {
 			return nil, err
 		}
-		n.Trans = append(n.Trans, binTrans{node, pa*2 + ea, pb*2 + eb})
+		n.Trans = append(n.Trans, binTrans{Node: node, A: pa*2 + ea, B: pb*2 + eb})
+		angles = append(angles, ang)
 	}
 	if rows.Err() != nil {
 		return nil, rows.Err()
 	}
+	markDiverging(n.Trans, angles)
 	rows, err = pool.Query(ctx, `SELECT p.id, p.node_id, coalesce(s.name, '(ohne Namen)'), nullif(p.track_ref, ''), coalesce(p.source, ''),
 		ST_X(p.geom), ST_Y(p.geom)
 		FROM net.stop_position p JOIN net.station s ON s.id = p.station_id ORDER BY p.id`)
@@ -173,8 +173,59 @@ func loadBinNet(ctx context.Context, pool *pgxpool.Pool) (*binNet, error) {
 	return n, rows.Err()
 }
 
+// markDiverging: abzweigende Übergänge wie network.Graph.Diverging (geradester Übergang je Gleisende).
+func markDiverging(trans []binTrans, angles []float64) {
+	straightest := map[int32]float64{}
+	for i, t := range trans {
+		straightest[t.A] = max(straightest[t.A], angles[i])
+		straightest[t.B] = max(straightest[t.B], angles[i])
+	}
+	for i := range trans {
+		trans[i].Div = network.DivergingAngle(angles[i], straightest[trans[i].A], straightest[trans[i].B])
+	}
+}
+
+// loadBinPaths: Gleisstücke samt mittlerer Höchstgeschwindigkeit je Richtung (where: Rest der Abfrage).
+func loadBinPaths(ctx context.Context, pool *pgxpool.Pool, where string, args ...any) ([]binPath, error) {
+	var hasSpeeds bool // Geschwindigkeitsabschnitte gibt es erst seit Nov. 2026
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'net' AND table_name = 'path' AND column_name = 'speeds')`).Scan(&hasSpeeds); err != nil {
+		return nil, err
+	}
+	speedsCol := "'[]'::jsonb"
+	if hasSpeeds {
+		speedsCol = "coalesce(speeds, '[]'::jsonb)"
+	}
+	rows, err := pool.Query(ctx, `SELECT id, from_node, to_node, round(length_m::numeric, 1)::float8, `+network.RailwaySQL+`,
+		coalesce(service, ''), coalesce(name, ''), `+powerSQL+`, construction,
+		length_m, coalesce(maxspeed, ''), coalesce(usage, ''), `+speedsCol+` FROM net.path `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []binPath
+	for rows.Next() {
+		var x binPath
+		var p network.Path
+		var maxspeed string
+		var speeds []byte
+		if err := rows.Scan(&x.ID, &x.From, &x.To, &x.Length, &x.Railway, &x.Service, &x.Name, &x.Power, &x.Construction,
+			&p.Length, &maxspeed, &p.Usage, &speeds); err != nil {
+			return nil, err
+		}
+		p.Railway, p.Service, p.Maxspeed = x.Railway, x.Service, network.ParseMaxspeed(maxspeed)
+		if string(speeds) != "null" {
+			_ = json.Unmarshal(speeds, &p.Speeds)
+		}
+		x.VFwd = uint16(math.Round(game.TrackSpeed(&p, 1)))
+		x.VBwd = uint16(math.Round(game.TrackSpeed(&p, -1)))
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
 // encodeChunk schreibt einen Block. Jedes Gleisstück braucht seine beiden Knoten im Block.
-func encodeChunk(version string, maxPath int32, nodes []binNode, paths []binPath, trans [][2]int32, zones []binZone, stops []binStop) []byte {
+func encodeChunk(version string, maxPath int32, nodes []binNode, paths []binPath, trans []binTrans, zones []binZone, stops []binStop) []byte {
 	strs := []string{""}
 	strIdx := map[string]int{"": 0}
 	str := func(s string) int {
@@ -227,7 +278,7 @@ func encodeChunk(version string, maxPath int32, nodes []binNode, paths []binPath
 			b.WriteByte(0)
 		}
 	}
-	b.WriteString("RTG1")
+	b.WriteString("RTG2")
 	u32(uint32(len(meta)))
 	b.Write(meta)
 	pad()
@@ -253,8 +304,11 @@ func encodeChunk(version string, maxPath int32, nodes []binNode, paths []binPath
 	col(len(paths), func(i int) { u16(ps[i].svc) })
 	col(len(paths), func(i int) { u16(ps[i].pow) })
 	col(len(paths), func(i int) { b.WriteByte(boolByte(paths[i].Construction)) })
-	col(len(trans), func(i int) { u32(uint32(trans[i][0])) })
-	col(len(trans), func(i int) { u32(uint32(trans[i][1])) })
+	col(len(paths), func(i int) { u16(paths[i].VFwd) })
+	col(len(paths), func(i int) { u16(paths[i].VBwd) })
+	col(len(trans), func(i int) { u32(uint32(trans[i].A)) })
+	col(len(trans), func(i int) { u32(uint32(trans[i].B)) })
+	col(len(trans), func(i int) { b.WriteByte(boolByte(trans[i].Div)) })
 	return b.Bytes()
 }
 
@@ -271,9 +325,5 @@ func graphBin(ctx context.Context, pool *pgxpool.Pool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	trans := make([][2]int32, len(n.Trans))
-	for i, t := range n.Trans {
-		trans[i] = [2]int32{t.A, t.B}
-	}
-	return encodeChunk(n.Version, n.MaxPath, n.Nodes, n.Paths, trans, n.Zones, n.Stops), nil
+	return encodeChunk(n.Version, n.MaxPath, n.Nodes, n.Paths, n.Trans, n.Zones, n.Stops), nil
 }

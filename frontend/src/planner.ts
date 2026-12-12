@@ -1,5 +1,5 @@
-import { stepKey, type Graph, type LngLat, type Step, type StopInfo, type Zone } from './graph';
-import { pointAfter } from './geo';
+import { stepKey, type Graph, type Step, type StopInfo, type Zone } from './graph';
+import { cumulative, nearestOnLine, pointAt } from './geo';
 
 /** Zustand eines Zuglaufs in Planung. Positionen wie im Backend:
  *  0 = Startknoten, i = Knoten am Ende von steps[i-1]. */
@@ -23,6 +23,9 @@ export interface LineChoice {
   side?: string; // führen mehrere Gleise in dieselbe Richtung: welches (in Fahrtrichtung), z. B. „rechtes Gleis“
   track?: string; // Durchfahrt durch einen Bahnhofsbereich: über welches Gleis, z. B. „über Gleis 2“
   anyPass?: boolean; // Durchfahrt mit beliebigem Gleis: der Betrieb nimmt das freie
+  kmh?: number; // Durchschnittsgeschwindigkeit der Vorschau bei ausgefahrener Höchstgeschwindigkeit (Graph.meanSpeed)
+  switches: number; // abzweigende Weichenfahrten in der Vorschau
+  recommended?: boolean; // wenigste Weichenfahrten, dann kürzester Weg (steht vorn)
 }
 
 /** Bis zu so vielen Wegen je Ausfahrt bietet der Planer die Gleiswahl beim Durchfahren direkt an;
@@ -90,7 +93,7 @@ export class Planner {
     const tipNode = tip ? g.exit(tip) : this.startNode;
     const here = g.zoneOf(tipNode);
     if (this.manualZone !== null && here?.id === this.manualZone) {
-      const lines = (tip ? g.continuations(tip) : g.departures(this.startNode)).map((s) => this.stepChoice(s));
+      const lines = this.stepChoices(tip ? g.continuations(tip) : g.departures(this.startNode), tip);
       // Weg selbst wählen: wenden an jedem Knoten des Bereichs (Rangierwende, z. B. Sägefahrt ins Ladegleis)
       return { mode: 'manual', zone: here, lines, canReverse: !!tip && g.canShunt(tipNode), stop: g.stopAt(tipNode) };
     }
@@ -102,44 +105,60 @@ export class Planner {
         const ex = this.exitChoices(zone, g.departures(this.startNode));
         return { mode: 'zoneStart', zone, lines: ex.lines, many: ex.many };
       }
-      return { mode: 'open', lines: g.departures(this.startNode).map((s) => this.stepChoice(s)), canReverse: false };
+      return { mode: 'open', lines: this.stepChoices(g.departures(this.startNode)), canReverse: false };
     }
 
     const node = g.exit(tip);
     const zone = g.zoneOf(node);
     if (zone && zone.paths.has(tip.path)) {
       // Innerhalb einer Zone steht die Spitze nur nach "Halt wählen" – also am Halt.
-      const ex = this.exitChoices(zone, g.departuresAfterHalt(tip));
+      const ex = this.exitChoices(zone, g.departuresAfterHalt(tip), false, tip);
       return { mode: 'zoneHalt', zone, stop: g.stopAt(node)!, lines: ex.lines, many: ex.many };
     }
     if (zone) {
       const starts = g.continuations(tip);
-      const ex = this.exitChoices(zone, starts, true);
-      return { mode: 'zoneEntry', zone, lines: ex.lines, halts: this.haltChoices(zone, starts), many: ex.many };
+      const ex = this.exitChoices(zone, starts, true, tip);
+      return { mode: 'zoneEntry', zone, lines: ex.lines, halts: this.haltChoices(zone, starts, tip), many: ex.many };
     }
     return {
       mode: 'open',
-      lines: g.continuations(tip).map((s) => this.stepChoice(s)),
+      lines: this.stepChoices(g.continuations(tip), tip),
       canReverse: g.canShunt(node), // Halteposition, Gleisende oder Rangier-/Abstellgleis
     };
   }
 
-  private stepChoice(s: Step): LineChoice {
-    return { append: [s], preview: [s, ...this.follow(s, PREVIEW_LENGTH)] };
+  /** Fortsetzungen an einer Weiche: geradeaus (keine abzweigende Weichenfahrt) zuerst. */
+  private stepChoices(steps: Step[], from?: Step): LineChoice[] {
+    return steps
+      .map((s) => this.choice([s], [s, ...this.follow(s, PREVIEW_LENGTH)], from))
+      .map((c, i) => ({ c, i }))
+      .sort((a, b) => a.c.switches - b.c.switches || a.i - b.i)
+      .map(({ c }) => c);
   }
 
-  /** Ausfahrten aus einer Zone: je Ausfahrtsgleis eine Option (der Weg durch die Weichen bis
-   *  dorthin ist der kürzeste). Führen mehrere Ausfahrtsgleise zum selben Ziel – etwa die beiden
-   *  Gleise einer zweigleisigen Strecke –, wird angegeben, welches rechts bzw. links liegt; das
-   *  rechte steht vorn. Früher wurden sie zusammengefasst, dann landete man aber u. U. auf dem
-   *  Gegengleis (die Trassenbuchung unterscheidet die Richtung). */
-  /** pass: Durchfahrt ohne Halt (dann gibt es auch „Gleis egal“). */
-  private exitChoices(zone: Zone, starts: Step[], pass = false): { lines: LineChoice[]; many: boolean } {
+  /** Option mit Durchschnittsgeschwindigkeit und Weichenfahrten der Vorschau (from: Schritt davor). */
+  private choice(append: Step[], preview: Step[], from?: Step, extra: Partial<LineChoice> = {}): LineChoice {
+    return {
+      append,
+      preview,
+      kmh: this.graph.meanSpeed(preview, from),
+      switches: this.graph.switchCount(preview, from),
+      ...extra,
+    };
+  }
+
+  /** Ausfahrten aus einer Zone: je Ausfahrtsgleis eine Option (der Weg durch die Weichen bis dorthin hat die
+   *  wenigsten abzweigenden Weichenfahrten, dann ist er der kürzeste). Sortiert strikt: Sackgassen hinten,
+   *  dann wenigste Weichenfahrten, dann kürzester Weg durch den Bereich; die erste ist „empfohlen“.
+   *  Führen mehrere Ausfahrtsgleise zum selben Ziel – etwa die beiden Gleise einer zweigleisigen Strecke –,
+   *  wird angegeben, welches rechts bzw. links liegt (die Trassenbuchung unterscheidet die Richtung).
+   *  pass: Durchfahrt ohne Halt (dann gibt es auch „Gleis egal“); from: Schritt, mit dem der Zug kommt. */
+  private exitChoices(zone: Zone, starts: Step[], pass = false, from?: Step): { lines: LineChoice[]; many: boolean } {
     const g = this.graph;
     let many = false;
     type Opt = { choice: LineChoice; cost: number; deadEnd: boolean; dest: string; rank?: number };
     const best = new Map<string, Opt>();
-    for (const { path } of g.zoneExits(zone, starts)) {
+    for (const { path } of g.zoneExits(zone, starts, from)) {
       const preview = [...path, ...this.follow(path[path.length - 1], PREVIEW_LENGTH)];
       const end = preview[preview.length - 1];
       // Auch Ausfahrten, die gleich wieder in denselben Bereich führen (der Bereich umschließt ein
@@ -148,55 +167,37 @@ export class Planner {
       const dest = next ? `zone:${next.id}` : `node:${g.exit(end)}`;
       const exit = path[path.length - 1];
       const key = `${dest}|${exit.path}:${exit.dir}`;
-      const cost = g.pathCost(path);
+      const cost = g.routeCost(path, from);
       const deadEnd = !next && g.continuations(end).length === 0;
       const old = best.get(key);
-      if (!old || cost < old.cost) best.set(key, { choice: { append: path, preview }, cost, deadEnd, dest });
+      if (!old || cost < old.cost) best.set(key, { choice: this.choice(path, preview, from), cost, deadEnd, dest });
     }
     const opts = [...best.values()];
     // Gleise mit demselben Ziel: rechts/links in Fahrtrichtung bestimmen
     const byDest = new Map<string, Opt[]>();
     for (const o of opts) byDest.set(o.dest, [...(byDest.get(o.dest) ?? []), o]);
-    const groupCost = new Map<string, number>();
     for (const [dest, group] of byDest) {
-      groupCost.set(dest, Math.min(...group.map((o) => o.cost)));
       // Schleifen zurück in denselben Bereich: „rechts/links“ wäre irreführend
       if (group.length < 2 || dest === `zone:${zone.id}`) continue;
-      const from = g.coords(group[0].choice.append[0])[0]; // Einfahrt in den Bereich
-      // 150 m hinter der Ausfahrt aus dem Bereich
-      const ahead = group.map((o) => pointAfter(g.line(o.choice.preview), g.length(o.choice.append) + 150));
-      const mid: LngLat = [ahead.reduce((s, p) => s + p[0], 0) / ahead.length, ahead.reduce((s, p) => s + p[1], 0) / ahead.length];
-      const k = Math.cos((from[1] * Math.PI) / 180);
-      const dx = (mid[0] - from[0]) * k;
-      const dy = mid[1] - from[1];
-      // nach Lage quer zur Fahrtrichtung ordnen: negativ = rechts
-      const lateral = group.map((o, i) => ({ o, x: dx * (ahead[i][1] - mid[1]) - dy * (ahead[i][0] - mid[0]) * k }));
-      lateral.sort((a, b) => a.x - b.x);
-      lateral.forEach(({ o }, i) => {
-        o.rank = i;
-        o.choice.side =
-          lateral.length === 2
-            ? i === 0 ? 'rechtes Gleis' : 'linkes Gleis'
-            : i === 0 ? 'ganz rechts' : i === lateral.length - 1 ? 'ganz links' : `${i + 1}. Gleis von rechts`;
-      });
+      this.sides(group);
     }
-    const sideRank = (o: Opt) => o.rank ?? 0;
     const sorted = opts
       .sort(
         (a, b) =>
           Number(a.deadEnd) - Number(b.deadEnd) ||
-          groupCost.get(a.dest)! - groupCost.get(b.dest)! ||
+          a.choice.switches - b.choice.switches ||
+          a.cost - b.cost ||
           a.dest.localeCompare(b.dest) ||
-          sideRank(a) - sideRank(b),
+          (a.rank ?? 0) - (b.rank ?? 0),
       )
-      .map((x) => x.choice);
+      .map((x) => ({ c: x.choice, deadEnd: x.deadEnd }));
     // Gleiswahl beim Durchfahren: führen mehrere Gleise des Bereichs zur selben Ausfahrt (Überholgleis,
-    // Bahnsteiggleise), je Gleis eine Option – bei zu vielen nur der kürzeste Weg (dann „Weg selbst wählen“).
+    // Bahnsteiggleise), je Gleis eine Option – bei zu vielen nur der beste Weg (dann „Weg selbst wählen“).
     const out: LineChoice[] = [];
-    for (const c of sorted) {
+    for (const { c } of sorted) {
       const exit = c.append[c.append.length - 1];
       const maxCost = g.pathCost(c.append) * 1.6 + 400;
-      const routes = g.zoneRoutesTo(zone, starts, exit, maxCost, MAX_TRACK_CHOICES);
+      const routes = g.zoneRoutesTo(zone, starts, exit, maxCost, MAX_TRACK_CHOICES, from);
       if (routes.length < 2) {
         out.push(c);
         continue;
@@ -207,17 +208,67 @@ export class Planner {
         continue;
       }
       const tail = c.preview.slice(c.append.length);
+      const side = { side: c.side };
       if (pass) {
-        // Gleis egal: geplant ist der kürzeste Weg, der Betrieb nimmt das freie Gleis
-        out.push({ append: routes[0], preview: [...routes[0], ...tail], side: c.side, track: 'Gleis egal – der Betrieb nimmt das freie', anyPass: true });
+        // Gleis egal: geplant ist der beste Weg, der Betrieb nimmt das freie Gleis
+        out.push(this.choice(routes[0], [...routes[0], ...tail], from, { ...side, track: 'Gleis egal – der Betrieb nimmt das freie', anyPass: true }));
       }
       const labels = routes.map((r) => this.trackLabel(zone, r));
       routes.forEach((r, i) => {
         const dup = labels.filter((l) => l === labels[i]).length > 1;
-        out.push({ append: r, preview: [...r, ...tail], side: c.side, track: dup ? `${labels[i]} (${i + 1})` : labels[i] });
+        out.push(this.choice(r, [...r, ...tail], from, { ...side, track: dup ? `${labels[i]} (${i + 1})` : labels[i] }));
       });
     }
+    // empfohlen: die erste, wenn es eine Wahl gibt und sie nicht in eine Sackgasse führt
+    if (out.length > 1 && !sorted[0]?.deadEnd) out[0].recommended = true;
     return { lines: out, many };
+  }
+
+  /**
+   * Rechts/links in Fahrtrichtung für Ausfahrtsgleise zum selben Ziel. Gemessen wird nur örtlich: 150 m
+   * hinter der Ausfahrt, die am weitesten hinten liegt, auf deren Gleis (Richtung dort) und dem
+   * nächstgelegenen Punkt jedes anderen Gleises. (Früher über die Gerade von der Einfahrt in den Bereich –
+   * in langen Bereichen und Kurven kippte das Vorzeichen, weil die Messpunkte versetzt hintereinander lagen.)
+   * Zwei Gleise derselben Strecke: das rechte ist das Regelgleis, das linke das Gegengleis.
+   */
+  private sides(group: { choice: LineChoice; rank?: number }[]) {
+    const g = this.graph;
+    const len = (o: { choice: LineChoice }) => g.length(o.choice.append);
+    const ref = group.reduce((a, b) => (len(b) > len(a) ? b : a));
+    const line = g.line(ref.choice.preview);
+    const cum = cumulative(line);
+    // Strecke laut Geometrie (kann von der Gleislänge abweichen); endet die Vorschau gleich dahinter, davor
+    const total = cum[cum.length - 1];
+    const exitAt = cumulative(g.line(ref.choice.append)).at(-1)!;
+    const d = Math.max(20, Math.min(exitAt + 150, total - 20));
+    const p = pointAt(line, cum, d);
+    const a = pointAt(line, cum, d - 20);
+    const b = pointAt(line, cum, d + 20);
+    const k = Math.cos((p[1] * Math.PI) / 180);
+    const tx = (b[0] - a[0]) * k;
+    const ty = b[1] - a[1];
+    if (!tx && !ty) return;
+    const lateral: { o: (typeof group)[number]; x: number }[] = [];
+    for (const o of group) {
+      const q = o === ref ? p : nearestOnLine(g.line(o.choice.preview), p);
+      if (!q) return;
+      // Kreuzprodukt Fahrtrichtung × Versatz: positiv = links
+      lateral.push({ o, x: tx * (q[1] - p[1]) - ty * (q[0] - p[0]) * k });
+    }
+    lateral.sort((u, v) => u.x - v.x);
+    // Regelgleis/Gegengleis: zwei Streckengleise (keine Nebengleise) mit demselben Streckennamen
+    const exitPath = (o: { choice: LineChoice }) => g.path(o.choice.append[o.choice.append.length - 1].path);
+    const names = group.map((o) => exitPath(o));
+    const sameLine = group.length === 2 && names.every((x) => !x.service && x.name && x.name === names[0].name);
+    lateral.forEach(({ o }, i) => {
+      o.rank = i;
+      o.choice.side =
+        lateral.length === 2
+          ? i === 0
+            ? sameLine ? 'rechtes Gleis (Regelgleis)' : 'rechtes Gleis'
+            : sameLine ? 'linkes Gleis (Gegengleis)' : 'linkes Gleis'
+          : i === 0 ? 'ganz rechts' : i === lateral.length - 1 ? 'ganz links' : `${i + 1}. Gleis von rechts`;
+    });
   }
 
   /** „über Gleis 2“ bzw. „über Gleis ohne Bahnsteig“: Halteposition(en), die der Weg im Bereich passiert. */
@@ -239,14 +290,14 @@ export class Planner {
     if (on) this.manualZones.add(v.zone.id);
   }
 
-  private haltChoices(zone: Zone, starts: Step[]): HaltChoice[] {
+  private haltChoices(zone: Zone, starts: Step[], from?: Step): HaltChoice[] {
     const out: HaltChoice[] = [];
     const bestPerStation = new Map<string, HaltChoice>();
-    for (const [node, path] of this.graph.zoneHalts(zone, starts)) {
+    for (const [node, path] of this.graph.zoneHalts(zone, starts, from)) {
       const stop = this.graph.stopAt(node)!;
       out.push({ stop, path, anyTrack: false });
       const best = bestPerStation.get(stop.station);
-      if (!best || this.graph.pathCost(path) < this.graph.pathCost(best.path)) {
+      if (!best || this.graph.routeCost(path, from) < this.graph.routeCost(best.path, from)) {
         bestPerStation.set(stop.station, { stop, path, anyTrack: true });
       }
     }

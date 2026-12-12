@@ -3,6 +3,17 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.4",
+		Date:    "2026-12-12",
+		Title:   "Klarere Wegwahl im Zuglauf-Planer",
+		Items: []Item{
+			{Changed, "Zuglauf planen: Jede Ausfahrt zeigt jetzt die Durchschnittsgeschwindigkeit bis zur nächsten Entscheidung und wie viele Weichen sie abzweigend befährt (dort gelten 40 km/h). So siehst du auf einen Blick, ob ein Weg über ein langsames Nebengleis oder über das schnelle Hauptgleis führt."},
+			{Changed, "Zuglauf planen: Oben steht der Weg mit den wenigsten abzweigenden Weichen, meist geradeaus auf dem Gleis, auf dem du schon fährst. Er ist als „empfohlen“ markiert. Auch durch Bahnhofsbereiche sucht der Planer zuerst den Weg mit den wenigsten Weichen, nicht mehr den, der ein paar Meter kürzer ist."},
+			{New, "Zuglauf planen: Bei zweigleisigen Strecken steht dabei, welches das Regelgleis (rechts) und welches das Gegengleis ist."},
+			{Fixed, "Zuglauf planen: „rechtes Gleis“ und „linkes Gleis“ waren in langen Bahnhofsbereichen und in Kurven manchmal vertauscht. Die Seite wird jetzt direkt hinter der Ausfahrt bestimmt."},
+		},
+	},
+	{
 		Version: "2026.12.3",
 		Date:    "2026-12-08",
 		Title:   "Dichter Takt, ruhigere Editoren und Münchner U-Bahn",

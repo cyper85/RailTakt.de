@@ -172,5 +172,11 @@ func (g *Graph) Diverging(a, b End) bool {
 		}
 		return best
 	}
-	return ang < straightest(a)-divergeTolerance || ang < straightest(b)-divergeTolerance
+	return DivergingAngle(ang, straightest(a), straightest(b))
+}
+
+// DivergingAngle: Ist ein Übergang mit Winkel ang abzweigend, wenn der geradeste Übergang an den beiden
+// Gleisenden straightA bzw. straightB misst? (Auch für die Netz-Kacheln des Planers, cmd/server/graphbin.go.)
+func DivergingAngle(ang, straightA, straightB float64) bool {
+	return ang > 0 && (ang < straightA-divergeTolerance || ang < straightB-divergeTolerance)
 }

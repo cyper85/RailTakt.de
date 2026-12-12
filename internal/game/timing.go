@@ -58,6 +58,43 @@ func defaultMaxspeed(p *network.Path) float64 {
 	}
 }
 
+// TrackSpeed: mittlere Höchstgeschwindigkeit (km/h) eines Gleisstücks in Fahrtrichtung dir – so, dass
+// Länge / TrackSpeed die Fahrzeit bei ausgefahrener Höchstgeschwindigkeit ist (wie in Compute, ohne
+// Weichen und Zug). Für den Planer (Durchschnittsgeschwindigkeit je Weg, cmd/server/graphbin.go).
+func TrackSpeed(p *network.Path, dir int) float64 {
+	limit := func(v float64) float64 {
+		if v <= 0 {
+			return defaultMaxspeed(p)
+		}
+		return v
+	}
+	if len(p.Speeds) == 0 || p.Length <= 0 {
+		return limit(p.Maxspeed)
+	}
+	hours := 0.0
+	for i, s := range p.Speeds {
+		from, to := max(0, s.From), p.Length
+		if i+1 < len(p.Speeds) {
+			to = min(p.Length, p.Speeds[i+1].From)
+		}
+		if i == 0 {
+			from = 0
+		}
+		if to <= from {
+			continue
+		}
+		v := s.Fwd
+		if dir < 0 {
+			v = s.Bwd
+		}
+		hours += (to - from) / limit(v)
+	}
+	if hours <= 0 {
+		return limit(p.Maxspeed)
+	}
+	return p.Length / hours
+}
+
 // Point ist ein Stützpunkt des Fahrtverlaufs: nach D Metern ist der Zug bei T Spielsekunden.
 type Point struct {
 	D float64 `json:"d"`

@@ -27,8 +27,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"trainsimulator/internal/network"
 )
 
 const tileCell = 0.5 // Grad
@@ -52,7 +50,7 @@ func buildTiles(n *binNet) map[int32][]byte {
 	type tile struct {
 		nodes []int // vollständige Knoten (Index in n.Nodes)
 		paths []int
-		trans [][2]int32
+		trans []binTrans
 		zones []binZone
 		stops []binStop
 	}
@@ -83,7 +81,7 @@ func buildTiles(n *binNet) map[int32][]byte {
 	for _, t := range n.Trans {
 		if i, ok := nodeAt[t.Node]; ok {
 			k := n.Nodes[i].Tile
-			get(k).trans = append(get(k).trans, [2]int32{t.A, t.B})
+			get(k).trans = append(get(k).trans, t)
 		}
 	}
 	for _, z := range n.Zones {
@@ -279,9 +277,7 @@ func lookupChunk(ctx context.Context, pool *pgxpool.Pool, pathIDs []int32, nodeI
 	if err := pool.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM net.path`).Scan(&maxPath); err != nil {
 		return nil, err
 	}
-	var paths []binPath
-	rows, err := pool.Query(ctx, `SELECT id, from_node, to_node, round(length_m::numeric, 1)::float8, `+network.RailwaySQL+`,
-		coalesce(service, ''), coalesce(name, ''), `+powerSQL+`, construction FROM net.path WHERE id = ANY($1)`, pathIDs)
+	paths, err := loadBinPaths(ctx, pool, "WHERE id = ANY($1)", pathIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -289,23 +285,15 @@ func lookupChunk(ctx context.Context, pool *pgxpool.Pool, pathIDs []int32, nodeI
 	for _, id := range nodeIDs {
 		want[id] = true
 	}
-	for rows.Next() {
-		var x binPath
-		if err := rows.Scan(&x.ID, &x.From, &x.To, &x.Length, &x.Railway, &x.Service, &x.Name, &x.Power, &x.Construction); err != nil {
-			return nil, err
-		}
-		paths = append(paths, x)
+	for _, x := range paths {
 		want[x.From], want[x.To] = true, true
-	}
-	if rows.Err() != nil {
-		return nil, rows.Err()
 	}
 	ids := make([]int64, 0, len(want))
 	for id := range want {
 		ids = append(ids, id)
 	}
 	var nodes []binNode
-	rows, err = pool.Query(ctx, `SELECT id, kind, can_reverse, ST_X(geom), ST_Y(geom) FROM net.node WHERE id = ANY($1)`, ids)
+	rows, err := pool.Query(ctx, `SELECT id, kind, can_reverse, ST_X(geom), ST_Y(geom) FROM net.node WHERE id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
 	}

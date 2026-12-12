@@ -1,6 +1,7 @@
 package game
 
 import (
+	"math"
 	"testing"
 
 	"trainsimulator/internal/network"
@@ -85,5 +86,21 @@ func TestDefaultMaxspeedByUsage(t *testing.T) {
 		if got := defaultMaxspeed(&network.Path{Railway: "rail", Usage: usage}); got != want {
 			t.Errorf("usage %q: %v km/h, erwartet %v", usage, got, want)
 		}
+	}
+}
+
+// Mittlere Höchstgeschwindigkeit für den Planer: Fahrzeit-gewichtet, unbekannte Abschnitte nach Streckenart.
+func TestTrackSpeed(t *testing.T) {
+	p := slowGraph().Paths[1]
+	// 2600 m mit 120, 400 m mit 40: 3000 / (2600/120 + 400/40) ≈ 94,7
+	if v := TrackSpeed(p, 1); v < 94 || v > 95.5 {
+		t.Errorf("TrackSpeed = %.1f, erwartet ≈ 94,7", v)
+	}
+	q := &network.Path{Length: 500, Railway: "rail", Usage: "main", Speeds: []network.SpeedSeg{{From: 0, Fwd: 160}}}
+	if v := TrackSpeed(q, -1); math.Abs(v-120) > 1e-9 { // gegen die Richtung unbekannt: Hauptbahn 120
+		t.Errorf("TrackSpeed gegen = %.1f, erwartet 120", v)
+	}
+	if v := TrackSpeed(&network.Path{Length: 100, Railway: "rail", Service: "siding"}, 1); math.Abs(v-25) > 1e-9 {
+		t.Errorf("Nebengleis ohne Angabe = %.1f, erwartet 25", v)
 	}
 }

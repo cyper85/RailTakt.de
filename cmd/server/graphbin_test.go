@@ -14,8 +14,8 @@ func TestEncodeChunk(t *testing.T) {
 		{ID: 14414343403, Lon: 11, Lat: 50.5, Kind: "switch", Tile: -1, Full: true},
 	}
 	paths := []binPath{{ID: 7, From: 14414343403, To: -158, Length: 162.8, Railway: "rail", Name: "Saalbahn", Power: "ac", Construction: true}}
-	b := encodeChunk("v1", 7, nodes, paths, [][2]int32{{15, 14}}, []binZone{{ID: 3, Name: "B", Nodes: []int64{-158}, Paths: []int32{7}}}, nil)
-	if string(b[:4]) != "RTG1" {
+	b := encodeChunk("v1", 7, nodes, paths, []binTrans{{A: 15, B: 14, Div: true}}, []binZone{{ID: 3, Name: "B", Nodes: []int64{-158}, Paths: []int32{7}}}, nil)
+	if string(b[:4]) != "RTG2" {
 		t.Fatalf("Kopf %q", b[:4])
 	}
 	le := binary.LittleEndian
@@ -96,5 +96,15 @@ func TestBuildTiles(t *testing.T) {
 	// Bereich in beiden Kacheln, mit beiden Kacheln
 	if len(ma.Zones) != 1 || len(mb.Zones) != 1 || len(ma.Zones[0][4].([]any)) != 2 {
 		t.Errorf("Bereich: %v / %v", ma.Zones, mb.Zones)
+	}
+}
+
+// Abzweigend: krummer als der geradeste Übergang am selben Gleisende (wie network.Graph.Diverging).
+func TestMarkDiverging(t *testing.T) {
+	// Weiche: Spitze (Ende 3) – gerade (4, 178°) und abzweigend (6, 170°); Gleiswechsel 8–10 ohne Winkel
+	trans := []binTrans{{A: 3, B: 4}, {A: 3, B: 6}, {A: 8, B: 10}}
+	markDiverging(trans, []float64{178, 170, 0})
+	if trans[0].Div || !trans[1].Div || trans[2].Div {
+		t.Errorf("abzweigend: %v %v %v, erwartet false true false", trans[0].Div, trans[1].Div, trans[2].Div)
 	}
 }
