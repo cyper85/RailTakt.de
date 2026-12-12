@@ -297,7 +297,7 @@ func (e *Engine) transfer(here *node, g Group, exclude map[string]bool, now floa
 			if exclude[dk] || dk == g.From || pr.to.cluster == here.cluster {
 				continue
 			}
-			w := pr.to.mass * distanceFactor(s.Mode, Kilometers(s.Station, pr.to.Station))
+			w := pr.to.mass * pairFactor(s, pr.to, Kilometers(s.Station, pr.to.Station))
 			if w > 0 {
 				targets = append(targets, target{s, pr.to, w})
 				total += w

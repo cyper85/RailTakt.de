@@ -997,6 +997,13 @@ auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende
   Die Spielzeit (4×) hat Wochentage: Tag 0 ist ein Montag; ein Spieltag dauert 6 echte Stunden.
 - ✅ **Entfernung:** sehr kurze Wege fährt kaum jemand mit der Bahn, lange werden seltener
   (Straßenbahn auf kürzere Wege abgestimmt).
+- ✅ **Fernverkehr** (Dez. 2026): Zwischen zwei **Fernverkehrshalten** (DB-Preisklasse 1–3, ohne
+  Preisklasse Größenklasse 1–3; Übergabebahnhöfe mit Fernverkehr) kommt zum Entfernungsfaktor ein
+  Fernanteil `0,05 · (1 − e^(−km/40)) · e^(−km/250)` hinzu, bis 900 km – bei 150 km rund 50-mal so
+  viel wie der Nahverkehrsfaktor allein (vorher fuhr praktisch niemand weiter als 100 km). Gilt auch
+  für die Verteilung der Umsteiger: Wer mit Straßenbahn oder U-Bahn am Hauptbahnhof ankommt, fährt
+  nun auch mit dem Fernzug weiter. Regionalzüge zwischen Fernverkehrshalten gewinnen wenig
+  (RE Erfurt–Gera laut `cmd/econsim` +8 %).
 - ✅ **Takt je Relation** (Nov. 2026, ersetzt die frühere Versorgung je Station): Die Nachfrage
   A → D hängt daran, wie oft ein Zug **direkt** von A nach D fährt – gleitende Zahl direkter
   Abfahrten, klingt über einen Spieltag ab (`internal/traffic/takt.go`). Ein gespeicherter

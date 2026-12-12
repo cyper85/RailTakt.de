@@ -42,6 +42,9 @@ type Station struct {
 	Linked []string
 	// Excursion: Ausflugsziel (Erlebnistarif, mehr Ausflügler), siehe excursion.go
 	Excursion bool
+	// LongDistance: Fernverkehrshalt – zwischen zwei solchen Bahnhöfen gibt es zusätzlich
+	// Fernreisende (longFactor), auch über maxDistKm hinaus.
+	LongDistance bool
 }
 
 // Parameter – an einer Stelle, damit man sie beim Abstimmen findet.
@@ -53,6 +56,12 @@ var (
 	ServiceMin    = 0.1     // Versorgung ohne Bedienung: 10 % des Möglichen
 	ServiceMemory = 86400.0 // s Spielzeit: so lange wirken Abfahrten auf die Versorgung nach
 	maxDistKm     = map[string]float64{"rail": 120, "tram": 25, "subway": 30}
+	// Fernverkehr zwischen Fernverkehrshalten (Station.LongDistance): Anteil, Anlauf und Abfall
+	// des zusätzlichen Entfernungsfaktors (longFactor) und größte Entfernung.
+	LongShare   = 0.05
+	LongRampKm  = 40.0
+	LongRangeKm = 250.0
+	LongMaxKm   = 900.0
 )
 
 // Fahrtzwecke mit Quelle, Ziel und Tagesgang.
@@ -100,6 +109,25 @@ func distanceFactor(mode string, km float64) float64 {
 		return (1 - math.Exp(-km/1.2)) * math.Exp(-km/12)
 	}
 	return (1 - math.Exp(-km/3)) * math.Exp(-km/20)
+}
+
+// longFactor: Fernreisende zwischen zwei Fernverkehrshalten – kaum auf kurzen Wegen (die fährt man
+// im Nahverkehr), dann langsam abfallend: bei 150 km rund 50-mal so viel wie distanceFactor allein.
+func longFactor(km float64) float64 {
+	if km > LongMaxKm {
+		return 0
+	}
+	return LongShare * (1 - math.Exp(-km/LongRampKm)) * math.Exp(-km/LongRangeKm)
+}
+
+// pairFactor: Entfernungsfaktor der Relation a → d – Nahverkehr nach Verkehrsart, zwischen
+// Fernverkehrshalten der Eisenbahn zusätzlich Fernverkehr.
+func pairFactor(a, d *node, km float64) float64 {
+	f := distanceFactor(a.Mode, km)
+	if a.LongDistance && d.LongDistance && a.Mode == "rail" && d.Mode == "rail" {
+		f += longFactor(km)
+	}
+	return f
 }
 
 // Tagesgang je Zweck (Werktag), Stunde 0–23 – wird auf Summe 1 normiert.
@@ -237,13 +265,16 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 		clusters[n.cluster] = append(clusters[n.cluster], n)
 	}
 
-	// Normierung: Anziehung aller Stationen derselben Verkehrsart in Reichweite
-	forEachNear(list, func(a, d *node, km float64) {
-		f := distanceFactor(a.Mode, km)
+	// Normierung: Anziehung aller Stationen derselben Verkehrsart in Reichweite, zwischen
+	// Fernverkehrshalten auch weiter entfernt
+	addNorm := func(a, d *node, km float64) {
+		f := pairFactor(a, d, km)
 		for p := range numPurposes {
 			a.norm[p] += attraction(p, d.Station) * f * d.bus
 		}
-	})
+	}
+	forEachNear(list, addNorm)
+	forEachFar(list, addNorm)
 	for _, n := range list {
 		if len(n.Venues) > 0 {
 			n.eventNorm = eventNorm(n, list)
@@ -255,8 +286,7 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 func newPair(a, d *node) *pair {
 	pr := &pair{from: a, to: d}
 	pr.eventTo, pr.eventBack = eventParts(a, d), eventParts(d, a)
-	km := Kilometers(a.Station, d.Station)
-	f := distanceFactor(a.Mode, km)
+	f := pairFactor(a, d, Kilometers(a.Station, d.Station))
 	for p := range numPurposes {
 		if a.norm[p] > 0 {
 			pr.daily[p] = alpha[p] * origin(p, a.Station) * a.bus * attraction(p, d.Station) * d.bus * f / a.norm[p]
@@ -271,6 +301,27 @@ func newPair(a, d *node) *pair {
 // Abgestimmt so, dass ein Einsteigerzug im regelmäßigen Betrieb seinen Preis in etwa 1–1,5 echten
 // Stunden einfährt (siehe cmd/econsim).
 func Fare(km float64) float64 { return 2.5 + 0.8*km }
+
+// forEachFar ruft fn für Paare von Fernverkehrshalten jenseits von maxDistKm auf (die näheren
+// kommen schon über forEachNear). Fernverkehrshalte sind wenige, daher jeder mit jedem.
+func forEachFar(list []*node, fn func(a, d *node, km float64)) {
+	var far []*node
+	for _, n := range list {
+		if n.LongDistance && n.Mode == "rail" {
+			far = append(far, n)
+		}
+	}
+	for _, a := range far {
+		for _, d := range far {
+			if d == a {
+				continue
+			}
+			if km := Kilometers(a.Station, d.Station); km > maxDistKm["rail"] && km <= LongMaxKm {
+				fn(a, d, km)
+			}
+		}
+	}
+}
 
 // forEachNear ruft fn für alle Paare verschiedener Stationen derselben Verkehrsart in Reichweite
 // (maxDistKm) auf – über ein Raster statt jede mit jeder: Bei ganz Deutschland (13.700 Stationen)
