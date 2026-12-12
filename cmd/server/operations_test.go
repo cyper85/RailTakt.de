@@ -40,8 +40,8 @@ func TestReplanRunsPriority(t *testing.T) {
 		if west.run.ID > east.run.ID {
 			active = []*activeRun{east, west} // nach Buchung sortiert wie loadActive
 		}
-		first, later := active[0], active[1]         // früher bzw. später gebucht
-		failed, ok := replanRuns(g, active, -1, nil) // vor der Abfahrt: noch keiner im Abschnitt
+		first, later := active[0], active[1]              // früher bzw. später gebucht
+		failed, ok := replanRuns(g, active, -1, nil, nil) // vor der Abfahrt: noch keiner im Abschnitt
 		if !ok || len(failed) != 0 {
 			t.Fatalf("Neuplanung nicht zur Ruhe gekommen (ok=%v, ohne Lösung %d)", ok, len(failed))
 		}
@@ -52,12 +52,30 @@ func TestReplanRunsPriority(t *testing.T) {
 			t.Fatalf("später gebuchter Zug wartet nicht auf %d: %+v", first.run.ID, later.run.Waits)
 		}
 		before := waitSum(later.run.Waits)
-		if _, ok := replanRuns(g, active, -1, nil); !ok {
+		if _, ok := replanRuns(g, active, -1, nil, nil); !ok {
 			t.Error("zweiter Durchlauf nicht zur Ruhe gekommen")
 		}
 		if after := waitSum(later.run.Waits); math.Abs(after-before) > 0.5 || len(first.run.Waits) != 0 {
 			t.Errorf("zweiter Durchlauf hat Wartezeit nachgelegt: %.0f → %.0f s", before, after)
 		}
+	}
+}
+
+// Neuplanung nur ab geänderten Fahrten: Ohne geänderte Fahrt bleibt alles, wie es ist; ist der früher
+// gebuchte Zug geändert, wird auch der später gebuchte Nachbar (gleicher Abschnitt) neu geplant.
+func TestReplanRunsSeeds(t *testing.T) {
+	g := lineNet(true)
+	first := testRun(t, g, 1, routeEW1, 60, nil)
+	later := testRun(t, g, 2, routeWE, 0, nil)
+	active := []*activeRun{first, later}
+	if _, ok := replanRuns(g, active, -1, nil, map[*activeRun]bool{}); !ok || len(later.run.Waits) != 0 {
+		t.Fatalf("ohne geänderte Fahrt neu geplant: %+v", later.run.Waits)
+	}
+	if _, ok := replanRuns(g, active, -1, nil, map[*activeRun]bool{first: true}); !ok {
+		t.Fatal("nicht zur Ruhe gekommen")
+	}
+	if len(later.run.Waits) == 0 || later.run.Waits[0].By != first.run.ID {
+		t.Errorf("Nachbar der geänderten Fahrt nicht neu geplant: %+v", later.run.Waits)
 	}
 }
 
@@ -69,7 +87,7 @@ func TestReplanRunsReservations(t *testing.T) {
 	revs, _ := tr.Check(g, routeEW1)
 	res := game.Occupy(g, routeEW1, game.Compute(g, routeEW1, tr, revs), tr.Length(), 60, false, -5)
 	run := testRun(t, g, 1, routeWE, 0, nil)
-	failed, ok := replanRuns(g, []*activeRun{run}, 0, map[int][]game.Occupation{1: res})
+	failed, ok := replanRuns(g, []*activeRun{run}, 0, map[int][]game.Occupation{1: res}, nil)
 	if !ok || len(failed) != 0 || len(run.run.Waits) == 0 || run.run.Waits[0].By != -5 {
 		t.Errorf("wartet nicht auf die Takttrasse: ok=%v, ohne Lösung %d, Wartehalte %+v", ok, len(failed), run.run.Waits)
 	}
@@ -107,7 +125,7 @@ func TestReplanRunsDetectsStandoff(t *testing.T) {
 	g := lineNet(true)
 	east := testRun(t, g, 1, routeEW1, 60, nil) // früher gebucht
 	west := testRun(t, g, 2, routeWE, 0, nil)   // später gebucht, fährt gerade los
-	failed, ok := replanRuns(g, []*activeRun{east, west}, 0, nil)
+	failed, ok := replanRuns(g, []*activeRun{east, west}, 0, nil, nil)
 	if ok {
 		t.Fatal("Gegenüber nicht erkannt – Neuplanung gilt als ruhig")
 	}
@@ -147,7 +165,7 @@ func TestReplanRunsStandoffOnlyInvolved(t *testing.T) {
 	west := testRun(t, g, 2, routeWE, 0, nil)
 	// dritter Zug, später gebucht, fährt erst 3 Stunden später – hat mit dem Gegenüber nichts zu tun
 	follower := testRun(t, g, 3, routeEW, 3*3600, nil)
-	failed, ok := replanRuns(g, []*activeRun{east, west, follower}, 0, nil)
+	failed, ok := replanRuns(g, []*activeRun{east, west, follower}, 0, nil, nil)
 	if ok {
 		t.Fatal("Gegenüber nicht erkannt")
 	}
@@ -231,14 +249,14 @@ func TestReplanRunsIgnoresReservationBehind(t *testing.T) {
 	revs, _ := tr.Check(g, routeWE)
 	follower := game.Occupy(g, routeWE, game.Compute(g, routeWE, tr, revs), tr.Length(), 60, false, -6)
 	a := testRun(t, g, 1, routeWE, 0, nil)
-	failed, ok := replanRuns(g, []*activeRun{a}, 10, map[int][]game.Occupation{1: follower})
+	failed, ok := replanRuns(g, []*activeRun{a}, 10, map[int][]game.Occupation{1: follower}, nil)
 	if !ok || len(failed) != 0 || len(a.run.Waits) != 0 {
 		t.Errorf("laufender Zug wartet auf die Takttrasse hinter ihm: ok=%v, ohne Lösung %d, Wartehalte %+v", ok, len(failed), a.run.Waits)
 	}
 	// Noch nicht losgefahren (in keinem Abschnitt): Eine Trasse kurz vor ihm zählt weiter – er wartet.
 	b := testRun(t, g, 2, routeWE, 100, nil)
 	ahead := game.Occupy(g, routeWE, game.Compute(g, routeWE, tr, revs), tr.Length(), 90, false, -7)
-	if _, ok := replanRuns(g, []*activeRun{b}, 0, map[int][]game.Occupation{2: ahead}); !ok || len(b.run.Waits) == 0 || b.run.Waits[0].By != -7 {
+	if _, ok := replanRuns(g, []*activeRun{b}, 0, map[int][]game.Occupation{2: ahead}, nil); !ok || len(b.run.Waits) == 0 || b.run.Waits[0].By != -7 {
 		t.Errorf("vor der Abfahrt wartet der Zug nicht auf die Trasse vor ihm: ok=%v, Wartehalte %+v", ok, b.run.Waits)
 	}
 }

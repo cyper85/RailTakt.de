@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -32,13 +33,45 @@ type activeRun struct {
 	prof   game.Profile
 	start  float64 // Abfahrt, absolute Spielzeit
 	dirty  bool
-	waited float64 // Wartezeit laut Datenbank – Änderungen zählen als Verspätung (Statistik)
+	waited float64           // Wartezeit laut Datenbank – Änderungen zählen als Verspätung (Statistik)
+	free   []game.Occupation // Belegungen ohne Wartehalte (game.ReplanCache.Free), einmal je Fahrt
+}
+
+// activeCache: Zug, Wenden und Profil je laufender Fahrt über die Takte hinweg – solange sich Fahrweg,
+// Abfahrt und Wartehalte nicht ändern, ist die Fahrtberechnung dieselbe (spart je Takt eine
+// Fahrtberechnung für jede laufende Fahrt).
+var activeCache = struct {
+	sync.Mutex
+	m map[int]activeEntry
+}{m: map[int]activeEntry{}}
+
+type activeEntry struct {
+	key   string
+	train game.Train
+	revs  []game.Reversal
+	prof  game.Profile
+	free  []game.Occupation
+}
+
+func activeKey(g *network.Graph, r *store.Run) string {
+	return fmt.Sprint(g.Version, r.DepartedAt.UnixNano(), r.Composition, r.VehicleType, r.PushStart, etcsAllowed(r.PlayerID),
+		r.Waits)
 }
 
 func loadActive(g *network.Graph, runs []*store.Run) []*activeRun {
 	var out []*activeRun
+	activeCache.Lock()
+	defer activeCache.Unlock()
+	seen := map[int]bool{}
 	for _, r := range runs {
 		if r.NetworkVersion != g.Version {
+			continue
+		}
+		seen[r.ID] = true
+		key := activeKey(g, r)
+		if c, ok := activeCache.m[r.ID]; ok && c.key == key {
+			out = append(out, &activeRun{run: r, train: c.train, revs: c.revs, prof: c.prof, free: c.free,
+				start: game.GameTime(r.DepartedAt), waited: waitTotal(r.Waits)})
 			continue
 		}
 		comp := r.Composition
@@ -62,10 +95,28 @@ func loadActive(g *network.Graph, runs []*store.Run) []*activeRun {
 		}
 		a := &activeRun{run: r, train: train, revs: revs, start: game.GameTime(r.DepartedAt), waited: waitTotal(r.Waits)}
 		a.prof = game.ComputeWithWaits(g, r.Route, train, revs, r.Waits)
+		activeCache.m[r.ID] = activeEntry{key: key, train: train, revs: revs, prof: a.prof}
 		out = append(out, a)
+	}
+	if len(runs) > 1 { // nur beim Laden aller Fahrten aufräumen (fixRun lädt eine einzelne)
+		for id := range activeCache.m {
+			if !seen[id] {
+				delete(activeCache.m, id)
+			}
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].run.ID < out[j].run.ID })
 	return out
+}
+
+// rememberFree: Belegungen ohne Wartehalte einer Fahrt für spätere Takte merken.
+func rememberFree(a *activeRun) {
+	activeCache.Lock()
+	defer activeCache.Unlock()
+	if c, ok := activeCache.m[a.run.ID]; ok && c.free == nil {
+		c.free = a.free
+		activeCache.m[a.run.ID] = c
+	}
 }
 
 func (a *activeRun) occupy(g *network.Graph) []game.Occupation {
@@ -88,7 +139,7 @@ func (e *economy) operations(ctx context.Context) error {
 		return err
 	}
 	now := time.Now()
-	replan, towed := false, false
+	replan, towed, full := false, false, false
 	var kept []*store.Run
 	for _, r := range runs {
 		// Abschleppen: zu lange liegengeblieben
@@ -107,7 +158,7 @@ func (e *economy) operations(ctx context.Context) error {
 		// Einmal nach dem Start: Wartehalte zurücknehmen und neu planen – räumt auf, was eine frühere
 		// Neuplanung unnötig gestapelt hat (Züge, die im Kreis aufeinander warteten).
 		relaxWaits(g, active, now)
-		replan, e.relaxed = true, true
+		replan, e.relaxed, full = true, true, true
 	}
 	// Wartehalte, deren Grund weg ist (die Fahrt, auf die gewartet wird, ist angekommen oder
 	// abgeschleppt; die Takttrasse ist verbraucht oder verfallen): diesen Zug neu planen.
@@ -164,20 +215,46 @@ func (e *economy) operations(ctx context.Context) error {
 		replan = true
 	}
 	if replan {
-		e.replanAll(ctx, g, active, now)
+		// Neu planen müssen nur die geänderten Fahrten (Störung, Wartehalt zurückgenommen) und, was sich
+		// davon weiter auswirkt (replanRuns). Alle Fahrten: nach dem Start und alle fullReplanEvery.
+		var seeds map[*activeRun]bool
+		if !full && time.Since(e.lastFullReplan) < fullReplanEvery {
+			seeds = map[*activeRun]bool{}
+			for _, a := range active {
+				if a.dirty {
+					seeds[a] = true
+				}
+			}
+		}
+		if seeds == nil {
+			e.lastFullReplan = now
+		}
+		e.replanAll(ctx, g, active, now, seeds)
 	}
 	return e.saveDirty(ctx, active)
 }
 
+// fullReplanEvery: so oft werden zur Sicherheit alle laufenden Fahrten neu geplant, nicht nur die von
+// einer Änderung betroffenen.
+const fullReplanEvery = 10 * time.Minute
+
 // replanAll plant alle Fahrten gegeneinander nach, bis keine Konflikte mehr bleiben. Wartehalte
 // kommen nur hinzu – was schon gefahren ist, ändert sich nicht.
-func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*activeRun, now time.Time) {
+// seeds: die geänderten Fahrten, von denen aus neu geplant wird (nil = alle).
+func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*activeRun, now time.Time, seeds map[*activeRun]bool) {
 	t0 := time.Now()
 	defer func() {
 		if d := time.Since(t0); d > slowPhase {
-			log.Printf("Langsam: Neuplanung von %d Fahrten %v", len(active), d.Round(time.Millisecond))
+			n := "alle"
+			if seeds != nil {
+				n = fmt.Sprint(len(seeds), " geänderte")
+			}
+			log.Printf("Langsam: Neuplanung von %d Fahrten (%s) %v", len(active), n, d.Round(time.Millisecond))
 		}
 	}()
+	if seeds != nil && len(seeds) == 0 {
+		return
+	}
 	nowGame := game.GameTime(now)
 	// Reservierte Takttrassen gelten als belegt (sie wurden vorher gebucht) – außer denen der eigenen
 	// Taktfahrt (weitere Zugläufe desselben Zuges).
@@ -211,9 +288,14 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 	}
 	reserved := map[int][]game.Occupation{}
 	for _, a := range active {
+		if a.free == nil {
+			a.free = game.Occupy(g, a.run.Route, game.ComputeWithWaits(g, a.run.Route, a.train, a.revs, nil),
+				a.train.Length(), 0, a.train.Mode() == game.ModeTram, 0)
+			rememberFree(a)
+		}
 		own := slotOf[a.run.VehicleID]
 		var list []game.Occupation
-		for _, res := range sortedResources(resourcesOf(a.occupy(g))) {
+		for _, res := range sortedResources(resourcesOf(a.free)) {
 			for _, x := range byRes[res] {
 				if own == nil || x.sched != own.sched || x.slot != own.slot {
 					list = append(list, x.o)
@@ -222,7 +304,7 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 		}
 		reserved[a.run.ID] = list
 	}
-	failed, ok := replanRuns(g, active, nowGame, reserved)
+	failed, ok := replanRuns(g, active, nowGame, reserved, seeds)
 	if !ok {
 		log.Print("Neuplanung: nach 6 Durchläufen noch nicht ganz konfliktfrei")
 	}
@@ -232,7 +314,9 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 // replanRuns plant die laufenden Fahrten (nach Buchung sortiert) gegeneinander und gegen die
 // Takttrassen (reserved je Fahrt) nach. Ergebnis: Fahrten ohne Lösung (Blockade) und ob die
 // Neuplanung zur Ruhe kam. Ohne Datenbank – testbar.
-func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved map[int][]game.Occupation) (failed []*activeRun, ok bool) {
+// seeds: Fahrten, die sich schon geändert haben – geplant werden sie und alle, die Abschnitte mit ihnen
+// teilen; ändert sich dabei eine, im nächsten Durchlauf ihre Nachbarn. nil = alle Fahrten.
+func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved map[int][]game.Occupation, seeds map[*activeRun]bool) (failed []*activeRun, ok bool) {
 	occ := make(map[int][]game.Occupation, len(active))
 	for _, a := range active {
 		occ[a.run.ID] = a.occupy(g)
@@ -265,11 +349,26 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 		}
 	}
 	changes := map[*activeRun]int{} // in wie vielen Durchläufen sich eine Fahrt verändert hat
+	// todo: in diesem Durchlauf zu planen (nil = alle)
+	var todo map[*activeRun]bool
+	if seeds != nil {
+		todo = map[*activeRun]bool{}
+		for a := range seeds {
+			todo[a] = true
+			for _, b := range neighbors[a] {
+				todo[b] = true
+			}
+		}
+	}
 	const passes = 6
 	for pass := 0; pass < passes; pass++ {
 		changed := false
 		failed = nil
+		next := map[*activeRun]bool{}
 		for _, a := range active {
+			if todo != nil && !todo[a] {
+				continue
+			}
 			res := passableReservations(occ[a.run.ID], reserved[a.run.ID], nowGame)
 			others := res
 			for _, b := range neighbors[a] {
@@ -283,12 +382,14 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 					}
 				}
 			}
-			b, added, err := game.Replan(g, a.run.Route, a.train, a.revs, a.run.Waits, a.start, nowGame, others, a.run.ID)
+			cache := &game.ReplanCache{Cur: &a.prof, Free: a.free}
+			b, added, err := game.ReplanCached(g, a.run.Route, a.train, a.revs, a.run.Waits, a.start, nowGame, others, a.run.ID, cache)
 			if err != nil {
 				// Notfall: Ein Zug, der schon unterwegs ist, geht vor reservierten Takttrassen
-				b, added, err = game.Replan(g, a.run.Route, a.train, a.revs, a.run.Waits, a.start, nowGame,
-					others[len(res):], a.run.ID)
+				b, added, err = game.ReplanCached(g, a.run.Route, a.train, a.revs, a.run.Waits, a.start, nowGame,
+					others[len(res):], a.run.ID, cache)
 			}
+			a.free = cache.Free
 			if err != nil && a.run.BrokenSince == nil {
 				failed = append(failed, a) // auch gegen die laufenden Züge keine Lösung: Blockade
 			}
@@ -298,12 +399,18 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 			a.run.Waits, a.prof, a.dirty = b.Waits, b.Profile, true
 			occ[a.run.ID] = b.Occupied
 			changed = true
+			for _, n := range neighbors[a] {
+				next[n] = true
+			}
 			if a.run.BrokenSince == nil {
 				changes[a]++
 			}
 		}
 		if !changed {
 			return failed, true
+		}
+		if todo != nil {
+			todo = next
 		}
 	}
 	// Nicht zur Ruhe gekommen: Züge, die sich in jedem Durchlauf verändert haben, schieben sich
@@ -501,7 +608,7 @@ func (e *economy) relaxAndReplan(ctx context.Context) error {
 	now := time.Now()
 	active := loadActive(g, runs)
 	relaxWaits(g, active, now)
-	e.replanAll(ctx, g, active, now)
+	e.replanAll(ctx, g, active, now, nil)
 	return e.saveDirty(ctx, active)
 }
 
@@ -537,13 +644,28 @@ func (e *economy) resolveBlocked(ctx context.Context, g *network.Graph, active [
 		_ = store.LogSchedule(ctx, e.pool, sid, fmt.Sprintf("%s: „%s“ festgefahren (Blockade mit einem anderen Zug) – abgeschleppt",
 			victim.run.VehicleName, victim.run.RouteName), false)
 	}
+	// Neu planen: die festgefahrenen und alle, die Abschnitte mit dem abgeschleppten Zug teilten
+	gone := resourcesOf(victim.occupy(g))
 	var rest []*activeRun
-	for _, a := range active {
+	seeds := map[*activeRun]bool{}
+	for _, a := range failed {
 		if a != victim {
-			rest = append(rest, a)
+			seeds[a] = true
 		}
 	}
-	e.replanAll(ctx, g, rest, now) // bis keine Blockade mehr bleibt (je Runde ein Zug weniger)
+	for _, a := range active {
+		if a == victim {
+			continue
+		}
+		rest = append(rest, a)
+		for _, o := range a.free {
+			if gone[o.Res] {
+				seeds[a] = true
+				break
+			}
+		}
+	}
+	e.replanAll(ctx, g, rest, now, seeds) // bis keine Blockade mehr bleibt (je Runde ein Zug weniger)
 }
 
 // blockadeWait: Erst wenn ein beteiligter Zug schon so viel Wartezeit gesammelt hat (Spielsekunden),

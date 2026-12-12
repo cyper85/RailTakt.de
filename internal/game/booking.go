@@ -255,15 +255,47 @@ func Book(g *network.Graph, r network.Route, t Train, revs []Reversal, now float
 // Liefert added = false, wenn nichts zu ändern war.
 func Replan(g *network.Graph, r network.Route, t Train, revs []Reversal, waits []Wait, start, now float64,
 	booked []Occupation, runID int) (b Booking, added bool, err error) {
-	prof := ComputeWithWaits(g, r, t, revs, waits)
+	return ReplanCached(g, r, t, revs, waits, start, now, booked, runID, nil)
+}
+
+// ReplanCache: Zwischenergebnisse einer Fahrt für wiederholtes Replan (Neuplanung vieler Fahrten in
+// mehreren Durchläufen). Cur: Profil mit den bisherigen Wartehalten (ComputeWithWaits mit waits) –
+// muss zu den übergebenen waits passen. Free: Belegungen ohne Wartehalte ab 0 (Unterblockgrenzen),
+// wird beim ersten Aufruf gefüllt.
+type ReplanCache struct {
+	Cur  *Profile
+	Free []Occupation
+}
+
+// ReplanCached: wie Replan, mit Zwischenergebnissen aus c (nil = ohne).
+func ReplanCached(g *network.Graph, r network.Route, t Train, revs []Reversal, waits []Wait, start, now float64,
+	booked []Occupation, runID int, c *ReplanCache) (b Booking, added bool, err error) {
+	var prof Profile
+	if c != nil && c.Cur != nil {
+		prof = *c.Cur
+	} else {
+		prof = ComputeWithWaits(g, r, t, revs, waits)
+	}
 	tl := timeline{prof.Points}
 	minCenter := 0.0
 	if now > start {
 		d, v := tl.at(now - start)
 		minCenter = d + v*v/(2*t.Decel()) + 1
 	}
-	b, err = book(g, r, t, revs, booked, bookParams{start: start, fixed: waits, minCenter: minCenter, after: now, runID: runID})
+	p := bookParams{start: start, fixed: waits, minCenter: minCenter, after: now, runID: runID}
+	if c != nil {
+		if c.Free == nil {
+			c.Free = freeOccupations(g, r, t, revs)
+		}
+		p.free, p.cur = c.Free, c.Cur
+	}
+	b, err = book(g, r, t, revs, booked, p)
 	return b, err == nil && b.TotalWait() > totalSeconds(waits)+0.5, err
+}
+
+// freeOccupations: Belegungen ohne Wartehalte ab 0 – book braucht daraus die Unterblockgrenzen.
+func freeOccupations(g *network.Graph, r network.Route, t Train, revs []Reversal) []Occupation {
+	return Occupy(g, r, ComputeWithWaits(g, r, t, revs, nil), t.Length(), 0, t.Mode() == ModeTram, 0)
 }
 
 func totalSeconds(ws []Wait) float64 {
@@ -308,6 +340,8 @@ type bookParams struct {
 	after      float64 // Belegungen, die vorher enden, zählen nicht (absolute Spielzeit)
 	allowDelay bool    // darf die Abfahrt verschoben werden?
 	runID      int
+	free       []Occupation // vorab: freeOccupations (nil = hier rechnen)
+	cur        *Profile     // vorab: Profil mit genau den Wartehalten fixed (nil = hier rechnen)
 }
 
 func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []Occupation, p bookParams) (Booking, error) {
@@ -334,7 +368,11 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		d += g.Paths[s.Path].Length
 	}
 	// … und an den Grenzen der Unterblöcke (Blocksignale des Streckenblocks)
-	for _, o := range Occupy(g, r, ComputeWithWaits(g, r, t, revs, nil), t.Length(), 0, tram, 0) {
+	free := p.free
+	if free == nil {
+		free = freeOccupations(g, r, t, revs)
+	}
+	for _, o := range free {
 		if o.Res.Sub > 0 && o.D-waitMargin-half > 1 {
 			points = append(points, point{o.D - waitMargin - half, o.D - waitMargin})
 		}
@@ -364,7 +402,12 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 			ws = append(ws, Wait{D: c, Seconds: s, By: waitBy[c]})
 		}
 		sort.Slice(ws, func(i, j int) bool { return ws[i].D < ws[j].D })
-		prof := ComputeWithWaits(g, r, t, revs, ws)
+		var prof Profile
+		if len(waits) == 0 && p.cur != nil {
+			prof = *p.cur // noch nichts hinzugekommen: das bekannte Profil
+		} else {
+			prof = ComputeWithWaits(g, r, t, revs, ws)
+		}
 		occ := Occupy(g, r, prof, t.Length(), p.start+delay, tram, p.runID)
 
 		// früheste Kollision suchen, die sich durch Warten lösen lässt

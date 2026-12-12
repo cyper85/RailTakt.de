@@ -30,6 +30,8 @@ type economy struct {
 	mu      sync.Mutex      // ein Durchlauf zur Zeit
 	version string          // Importstand, dessen Stationen das Modell kennt
 	relaxed bool            // Wartehalte nach dem Start einmal bereinigt (siehe operations)
+	// lastFullReplan: letzte Neuplanung aller laufenden Fahrten (siehe fullReplanEvery)
+	lastFullReplan time.Time
 }
 
 const (
