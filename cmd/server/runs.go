@@ -469,17 +469,17 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		// Flügelzug für jeden Zugteil nach seinem Zustand; der erste Ausfall hält den ganzen Zug an.
 		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
 		for i, part := range append([]*store.Vehicle{v}, parts...) {
-			if d, ok := game.DrawBreakdown(part.Condition, prof.Length, rng); ok && (run.BreakdownD == nil || d < *run.BreakdownD) {
-				run.BreakdownD = &d
-				run.BreakdownVehicle = nil
-				if i > 0 {
-					run.BreakdownVehicle = &part.ID
-				}
-			}
 			partTrain := train
 			if len(parts) > 0 {
 				if partTrain, err = trainOf(part); err != nil {
 					return userErr("%s: %v", part.Name, err)
+				}
+			}
+			if d, ok := game.DrawBreakdown(part.Condition, prof.Length, partTrain.MileageFactor(), rng); ok && (run.BreakdownD == nil || d < *run.BreakdownD) {
+				run.BreakdownD = &d
+				run.BreakdownVehicle = nil
+				if i > 0 {
+					run.BreakdownVehicle = &part.ID
 				}
 			}
 			wear := prof.Length / 1000 * partTrain.WearPerKm()

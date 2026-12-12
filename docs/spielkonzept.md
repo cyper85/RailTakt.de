@@ -778,7 +778,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, 99.32 Molli, IV K, 99 4011), Triebwagen 479.2, Donnerbüchse; international: Selkirk, Krokodil, Flying Scotsman, K-36 mit ihren Wagen |
   | Stadtbahn (Tram-Train) | 50.000 € | Combino Duo, Citylink, Karlsruher Zweisystemwagen, Akku-Citadis (setzt Elektrozüge voraus) |
   | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
-  | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis ab 80 % Zustand abwärts gehen von selbst in die Werkstatt |
+  | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis gehen von selbst in die Werkstatt: defekt oder dringend (≤ 60 %) sofort, fällig (≤ 80 %) nur, wenn der Umlauf es zulässt (siehe 8) |
 
   Frei ohne Freischaltung: Einsteigerfahrzeuge, Dieselloks (auch TRAXX P160 DE und Vectron Dual Mode), Dieseltriebwagen, Doppelstockwagen,
   Straßenbahn-Beiwagen, Schmalspur-Triebwagen (Fischstäbchen, HSB 187 016–019) und -Wagen.
@@ -1098,14 +1098,27 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
   sie gut 4 %.
 - ✅ **Störanfälligkeit** je km = 0,03 % + 0,8 % · (1 − Zustand)². Ein neuer Zug bleibt auf 22 km
   in etwa 1 % der Fahrten liegen, bei 50 % Zustand in 6 %, bei 20 % in 13 %.
+- ✅ **Laufleistungsfaktor (Dez. 2026):** k = max(1, (vmax / 160 km/h)³), vmax des Zuges = langsamste
+  Einheit. Verschleiß und Störanfälligkeit je km ÷ k, Wartungspreis × k (je km gleich teuer). Railjet
+  (230 km/h) k ≈ 3: auf 910 km (München – Berlin – Hamburg) etwa 15 % Verschleiß statt 45 %. Anlass:
+  ohne Faktor kam ein Fernzug nach einer Fahrt unter 60 % und blieb in einem Drittel der Fahrten liegen.
 - ✅ Ob und wo, wird **beim Losschicken verdeckt ausgewürfelt** (nicht sichtbar für den Spieler).
 - ✅ **Störung:** Der Zug bremst und steht. Der Spieler kann ihn für **5 % des Neupreises
   entstören** – dann fährt er sofort weiter. Tut er es nicht, wird er nach **10 Minuten echter Zeit
   abgeschleppt**: Die Fahrt endet (Fahrgäste verloren), der Zug steht **defekt** an seiner Basis.
-- ✅ **Werkstatt an der Basis:** Reparatur nach Ausfall 20 % des Neupreises; Wartung eines
-  verschlissenen Zuges anteilig (20 % × Verschleiß). Danach 100 %. **Dauer nach Zuggröße:**
+- ✅ **Werkstatt an der Basis:** Reparatur nach Ausfall 20 % des Neupreises, mindestens aber die
+  Wartung im selben Zustand + 10 % (schnelle Züge: Ausfall bleibt teurer als Wartung); Wartung eines
+  verschlissenen Zuges anteilig (20 % × Verschleiß × k). Danach 100 %. **Dauer nach Zuggröße:**
   30 min × √(Masse / 400 t), zwischen 20 % und 100 % – nach Ausfall z. B. T57 6 min, Triebwagen
   (120 t) etwa 16 min, langer Zug 30 min; Wartung anteilig, mindestens 2 min.
+- ✅ **Automatische Wartung nach Dringlichkeit** (`cmd/server/maintenance.go`, alle ~30 s): fällig ab
+  80 %, dringend ab 60 % (Anzeige am Zustand). Defekt/dringend: sofort an der Basis. Fällig: nur, wenn
+  der Zug in keinem aktiven Umlauf fährt, ein bereiter Reservezug **desselben Umlaufs** (beim Flügelzug
+  desselben Teils) am Start des ersten Zuglaufs steht, oder die Zeit bis zur nächsten Abfahrt reicht –
+  mitten im Umlauf bis zur Takttrasse bzw. Wenden + planmäßige Wartezeit, am Start bis zur nächsten
+  Taktabfahrt in der Betriebszeit. Verschoben → einmal ins Umlauf-Protokoll. Reserve zählt nur am Start
+  und nur aus dem eigenen Umlauf (Best Practice in der Hilfe: Reservezug dem Umlauf zuordnen).
+  Wartung von Hand bleibt jederzeit möglich.
 - ✅ **Folgen für andere:** Ein liegengebliebener Zug belegt seinen Abschnitt weiter. Alle Fahrten
   werden ab ihrer aktuellen Position neu geplant: Wartehalte kommen nur dort hinzu, wo ein Zug noch
   rechtzeitig halten kann – was schon gefahren ist, ändert sich nicht (kein Springen auf der Karte).
@@ -1174,6 +1187,8 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
   „⚠ Störung“.
 
 ## 9. Güterverkehr ✅
+
+Technische Übersicht (Code, Datenfluss, Zustände): [gueterverkehr-technik.md](gueterverkehr-technik.md).
 
 - Industrieanlagen und Güterbahnhöfe sind oft nicht gemappt – aber **Anschlussgleise
   (`service=spur`)** sind es meist, und sie führen zu echten Kunden. Das Gelände an ihrem Ende

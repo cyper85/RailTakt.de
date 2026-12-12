@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -787,53 +786,6 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		if !sent {
 			_ = store.ExpireSlot(ctx, e.pool, s.ID, slot) // Takttrassen der ausgefallenen Fahrt werden frei
 			_ = store.LogSchedule(ctx, e.pool, s.ID, label+": ausgefallen – kein Zug bereit in "+first.Halts[0].Name, false)
-		}
-	}
-	return nil
-}
-
-// autoRepair: Automatische Wartung für Spieler mit dieser Freischaltung – Züge an einer eigenen
-// Basis ab 80 % Zustand abwärts (oder defekt) gehen von selbst in die Werkstatt, wenn das Geld reicht.
-func (e *economy) autoRepair(ctx context.Context) error {
-	players, err := store.PlayersWith(ctx, e.pool, game.UnlockAutoRepair)
-	if err != nil || len(players) == 0 {
-		return err
-	}
-	g, err := e.cache.get(ctx)
-	if err != nil {
-		return err
-	}
-	for _, pid := range players {
-		bases, err := store.ListBases(ctx, e.pool, pid)
-		if err != nil {
-			return err
-		}
-		basePlaces := map[string]bool{}
-		for _, b := range bases {
-			basePlaces[placeOf(g, b.Stop)+"|"+b.Mode] = true
-		}
-		vehicles, err := store.ListVehicles(ctx, e.pool, pid)
-		if err != nil {
-			return err
-		}
-		for _, v := range vehicles {
-			if v.Location == nil || (v.RepairUntil != nil && v.RepairUntil.After(time.Now())) || (!v.Broken && v.Condition > 0.8) {
-				continue
-			}
-			train, err := trainOf(v)
-			if err != nil || !basePlaces[placeOf(g, *v.Location)+"|"+train.Mode()] {
-				continue
-			}
-			err = inTx(ctx, e.pool, func(tx pgx.Tx) error {
-				if err := store.Repair(ctx, tx, v.ID, time.Now().Add(game.RepairDuration(train, v.Condition, v.Broken))); err != nil {
-					return err
-				}
-				return charge(ctx, tx, pid, game.RepairPrice(train.IDs(), v.Condition, v.Broken), "repair", "Automatische Wartung "+v.Name, nil)
-			})
-			var ue userError
-			if err != nil && !errors.As(err, &ue) { // Geldmangel: beim nächsten Mal wieder versuchen
-				log.Printf("Automatische Wartung %s: %v", v.Name, err)
-			}
 		}
 	}
 	return nil

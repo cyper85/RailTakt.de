@@ -2121,9 +2121,11 @@ function waitText(q: Quote): string {
 /** Steht der Zug gerade vor einem belegten Abschnitt oder wartet er auf die Abfahrt? */
 /** Zustand eines Zuges in Prozent, farbig. */
 function conditionHTML(c: number): string {
+  // Schwellen wie die automatische Wartung (game.MaintDueAt / MaintUrgentAt)
   const pct = Math.round(c * 100);
-  const cls = pct >= 70 ? 'ok' : pct >= 40 ? 'warn' : 'error';
-  return `Zustand <span class="${cls}">${pct} %</span>`;
+  const cls = c > 0.8 ? 'ok' : c > 0.6 ? 'warn' : 'error';
+  const due = c > 0.8 ? '' : c > 0.6 ? ' · Wartung fällig' : ' · Wartung dringend';
+  return `Zustand <span class="${cls}">${pct} %${due}</span>`;
 }
 
 /** Liegengeblieben? Restzeit bis zum Abschleppen (echte Sekunden) oder null. */

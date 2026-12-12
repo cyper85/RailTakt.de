@@ -222,6 +222,11 @@
       Arnstadt gemeinsam, dann A nach Saalfeld und B nach Ilmenau, zurück nach Arnstadt und vereinigt nach
       Erfurt. Jeder Teil bekommt eigene Züge und muss zum Start zurückkehren. Ist ein Teil beim
       Vereinigen mehr als 10 min zu spät, fährt der andere allein weiter.</li>
+    <li><b>Tipp: Reservezug im Umlauf.</b> Ordne dem Umlauf einen Zug mehr zu, als er braucht, und stelle
+      die Basis an seinen Start. Der zusätzliche Zug wartet dort und springt ein, wenn ein anderer
+      ausfällt oder in die Werkstatt muss – mit der automatischen Wartung kann so jeder Zug gleich nach
+      seiner Rückkehr gewartet werden, ohne dass eine Taktfahrt ausfällt. Abstellplätze sind reichlich da,
+      und ein stehender Zug kostet kaum etwas. Beim Flügelzug gilt das je Zugteil.</li>
   </ul>
   <p id="ruhend"><b>Ruhende Umläufe.</b> Manchmal lässt das Spiel einen Umlauf ruhen – ohne Kosten für dich:
     wenn du länger als 14 Tage nicht im Spiel warst (damit deine Takttrassen nicht die Strecken für
@@ -265,17 +270,32 @@
   <p>Jeder Zug verliert mit jedem Kilometer etwas <b>Zustand</b> (Einsteigerfahrzeuge deutlich mehr als
     neue). Je schlechter der Zustand, desto häufiger bleibt er mit einer <b>Störung</b> liegen und
     blockiert dabei das Gleis – auch für andere.</p>
+  <p><b>Schnelle Züge</b> sind für große Laufleistungen gebaut: Über 160 km/h Höchstgeschwindigkeit
+    (es zählt die langsamste Einheit im Zug) sinken Verschleiß und Störungen je Kilometer mit dem
+    <b>Laufleistungsfaktor</b> (v/160)³ – bei 200 km/h etwa auf die Hälfte, bei 230 km/h auf ein Drittel.
+    Die Wartung kostet dafür um denselben Faktor mehr; je gefahrenem Kilometer ist sie also gleich teuer.</p>
   <ul>
     <li><b>Entstören</b> (⚠ in der Statusleiste oder im Reiter Züge): kostet 5 % des Neupreises, der Zug
       fährt gleich weiter.</li>
     <li>Tust du nichts, wird der Zug nach <b>10 echten Minuten abgeschleppt</b>: Die Fahrt endet, die
       Fahrgäste sind weg, und der Zug steht defekt an seiner Heimatbasis. Dort muss er in die Werkstatt.</li>
     <li><b>Werkstatt</b> (nur an einer Basis, Knopf <i>Warten</i> bzw. <i>Reparieren</i>): stellt den
-      Zustand wieder her. Wartung kostet anteilig zum Verschleiß, eine Reparatur nach einem Ausfall
-      20 % des Neupreises. Kleine Züge sind in Minuten fertig, lange Züge brauchen bis zu einer halben
-      Stunde.</li>
+      Zustand wieder her. Wartung kostet anteilig zum Verschleiß (mal Laufleistungsfaktor), eine Reparatur
+      nach einem Ausfall 20 % des Neupreises – bei schnellen Zügen mindestens die Wartung im selben Zustand
+      plus 10 %. Liegenbleiben ist also immer teurer als Warten. Kleine Züge sind in Minuten fertig, lange
+      Züge brauchen bis zu einer halben Stunde.</li>
+    <li>Am Zustand steht, wann es Zeit wird: <b>Wartung fällig</b> ab 80 %, <b>Wartung dringend</b> ab 60 %.</li>
     <li>Mit der Freischaltung <b>Automatische Wartung</b> gehen Züge, die an einer eigenen Basis stehen,
-      ab 80 % Zustand von selbst in die Werkstatt.</li>
+      von selbst in die Werkstatt, wenn das Geld reicht – nach Dringlichkeit:
+      <ul>
+        <li><b>defekt oder dringend</b> (60 % und weniger): sofort.</li>
+        <li><b>fällig</b> (bis 80 %): nur, wenn es den Takt nicht stört – der Zug fährt in keinem aktiven
+          Umlauf, ein <b>Reservezug desselben Umlaufs</b> steht am Start bereit, oder die Zeit bis zur
+          nächsten Abfahrt reicht für die Wartung (etwa in der Betriebsruhe oder bei langer Wendezeit).
+          Sonst wartet sie bis zur nächsten passenden Gelegenheit; im Protokoll des Umlaufs steht einmal,
+          dass sie verschoben ist.</li>
+      </ul>
+      Die Wartung von Hand (Knopf <i>Warten</i>) geht jederzeit.</li>
   </ul>
 
   <h2 id="freischaltungen">Freischaltungen</h2>
@@ -287,7 +307,7 @@
     <tr><td>Bildfahrplan</td><td>20.000&nbsp;€</td><td>Zeit-Weg-Diagramm je Umlauf, Startminute per Ziehen (setzt Takt voraus)</td></tr>
     <tr><td>Taktplaner Plus</td><td>15.000&nbsp;€</td><td>Zwischen Umlauf und Bildfahrplan springen, Züge direkt duplizieren (setzt Takt und Bildfahrplan voraus)</td></tr>
     <tr><td>Symmetrieminute</td><td>25.000&nbsp;€</td><td>Symmetrieachsen im Bildfahrplan, Umläufe symmetrisch ausrichten (setzt Takt und Bildfahrplan voraus)</td></tr>
-    <tr><td>Automatische Wartung</td><td>25.000&nbsp;€</td><td>Züge an der Basis gehen selbst in die Werkstatt</td></tr>
+    <tr><td>Automatische Wartung</td><td>25.000&nbsp;€</td><td>Züge an der Basis gehen selbst in die Werkstatt – dringende sofort, fällige, wenn der Takt es zulässt</td></tr>
     <tr><td>Elektrozüge</td><td>30.000&nbsp;€</td><td>E-Loks, Elektro- und Akkutriebzüge, S-Bahnen mit Stromschiene (Berlin, Hamburg), moderne Niederflur-Straßenbahnen</td></tr>
     <tr><td>Flügelzug</td><td>30.000&nbsp;€</td><td>Umläufe mit Zugteilen: flügeln, stehen lassen, vereinigen (setzt Takt und Bildfahrplan voraus)</td></tr>
     <tr><td>Historische Züge</td><td>40.000&nbsp;€</td><td>Dampfloks und Museumstriebwagen für Sonderzüge, auch auf der Schmalspur</td></tr>

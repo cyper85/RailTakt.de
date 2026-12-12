@@ -221,7 +221,7 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			if v.Broken {
 				kind = "Reparatur "
 			}
-			return charge(r.Context(), tx, p.ID, game.RepairPrice(train.IDs(), v.Condition, v.Broken), "repair", kind+v.Name, nil)
+			return charge(r.Context(), tx, p.ID, game.RepairPrice(train, v.Condition, v.Broken), "repair", kind+v.Name, nil)
 		})
 		if err != nil {
 			writeErr(w, err)

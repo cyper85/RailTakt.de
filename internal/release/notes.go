@@ -5,7 +5,7 @@ var Notes = []Note{
 	{
 		Version: "2026.12.4",
 		Date:    "2026-12-12",
-		Title:   "Klarere Wegwahl im Zuglauf-Planer",
+		Title:   "Klarere Wegwahl und Wartung nach Fahrplan",
 		Items: []Item{
 			{Changed, "Zuglauf planen: Jede Ausfahrt zeigt jetzt die Durchschnittsgeschwindigkeit bis zur nächsten Entscheidung und wie viele Weichen sie abzweigend befährt (dort gelten 40 km/h). So siehst du auf einen Blick, ob ein Weg über ein langsames Nebengleis oder über das schnelle Hauptgleis führt."},
 			{Changed, "Zuglauf planen: Oben steht der Weg mit den wenigsten abzweigenden Weichen, meist geradeaus auf dem Gleis, auf dem du schon fährst. Er ist als „empfohlen“ markiert. Auch durch Bahnhofsbereiche sucht der Planer zuerst den Weg mit den wenigsten Weichen, nicht mehr den, der ein paar Meter kürzer ist."},
@@ -13,6 +13,11 @@ var Notes = []Note{
 			{Fixed, "Zuglauf planen: „rechtes Gleis“ und „linkes Gleis“ waren in langen Bahnhofsbereichen und in Kurven manchmal vertauscht. Die Seite wird jetzt direkt hinter der Ausfahrt bestimmt."},
 			{Fixed, "Zuglauf planen: Schlanke Schnellfahrweichen, etwa die Gleiswechsel ins Gegengleis auf Neubaustrecken, zählen jetzt als abzweigend. Bisher galt so ein Wechsel als „keine Weiche“ und konnte als „empfohlen“ oben stehen."},
 			{Changed, "Fahrzeiten: Züge bremsen jetzt an allen abzweigend befahrenen Weichen, auch an Gleiswechseln und Einfahrten ins Überholgleis mit kaum messbarem Winkel. Hat das Gleis dort eine eigene Höchstgeschwindigkeit, gilt die (etwa 130 km/h im Gleiswechsel einer Neubaustrecke), sonst wie bisher 40 km/h. Zugläufe über solche Weichen können dadurch etwas länger dauern."},
+			{Changed, "Schnelle Züge verschleißen langsamer: Über 160 km/h Höchstgeschwindigkeit sinken Verschleiß und Störungen je Kilometer deutlich, bei 200 km/h etwa auf die Hälfte, bei 230 km/h auf ein Drittel. Eine lange Fernverkehrsfahrt bringt einen Zug so nicht mehr gleich in die Werkstatt. Dafür kostet ihre Wartung entsprechend mehr; je gefahrenem Kilometer ist sie so teuer wie bisher. Regionalzüge bleiben, wie sie sind."},
+			{Changed, "Reparatur nach einem Ausfall: Bei schnellen Zügen kostet sie mindestens so viel wie die Wartung im selben Zustand plus 10 % des Neupreises. Liegenbleiben ist also nie billiger als rechtzeitiges Warten."},
+			{Changed, "Automatische Wartung nach Dringlichkeit: Defekte Züge und Züge ab 60 % Zustand und weniger gehen weiter sofort in die Werkstatt. Bei einer fälligen Wartung (bis 80 %) wartet ein Zug im Umlauf, bis sie den Takt nicht stört: wenn ein Reservezug desselben Umlaufs am Start bereitsteht oder die Zeit bis zur nächsten Abfahrt reicht, etwa nachts in der Betriebsruhe. Im Protokoll des Umlaufs steht einmal, wenn sie verschoben wird. Von Hand kannst du jederzeit warten."},
+			{New, "Am Zustand eines Zuges steht jetzt „Wartung fällig“ (ab 80 %) oder „Wartung dringend“ (ab 60 %)."},
+			{New, "Hilfe: Tipp zum Reservezug – ordne jedem Umlauf einen Zug mehr zu und stelle die Basis an seinen Start. Dann springt er bei Ausfällen ein, und die automatische Wartung kann jeden Zug gleich nach seiner Rückkehr warten."},
 		},
 	},
 	{

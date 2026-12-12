@@ -11,6 +11,9 @@ import (
 // Jeder Zug hat einen Zustand von 1 (neu) bis 0. Er sinkt mit jedem gefahrenen Kilometer;
 // Einsteigerfahrzeuge (alt) verschleißen schneller. Je schlechter der Zustand, desto eher bleibt
 // ein Zug liegen. Ob und wo, wird beim Losschicken verdeckt ausgewürfelt.
+//
+// Fernverkehrszüge sind für große Laufleistungen gebaut: Verschleiß und Störungen je km sinken mit dem
+// Laufleistungsfaktor (MileageFactor), die Wartung kostet dafür entsprechend mehr – je km gleich viel.
 
 const (
 	FixShare          = 0.05             // Entstören kostet diesen Anteil des Neupreises
@@ -37,23 +40,37 @@ func (t Train) WearPerKm() float64 {
 	if t.Museum() {
 		w *= historicWear
 	}
-	return w
+	return w / t.MileageFactor()
 }
 
-// hazardPerKm: Störungen je Kilometer – auch neue Züge bleiben selten liegen.
-func hazardPerKm(condition float64) float64 {
+// mileageBaseKmh: bis zu dieser Höchstgeschwindigkeit gilt der Verschleiß wie bisher (Faktor 1).
+const mileageBaseKmh = 160.0
+
+// MileageFactor: Laufleistungsfaktor k = (vmax / 160 km/h)³, mindestens 1 – nach der Höchstgeschwindigkeit
+// des Zuges (der langsamsten Einheit; eine schnelle Lok vor Regionalwagen bekommt nichts). Railjet/IC
+// mit 230 km/h ≈ 3, ICE mit 300 km/h ≈ 6,6, mit 320 km/h 8.
+func (t Train) MileageFactor() float64 {
+	v := t.VmaxKmh()
+	if math.IsInf(v, 0) || v <= mileageBaseKmh {
+		return 1
+	}
+	return math.Pow(v/mileageBaseKmh, 3)
+}
+
+// hazardPerKm: Störungen je Kilometer – auch neue Züge bleiben selten liegen. k: Laufleistungsfaktor.
+func hazardPerKm(condition, k float64) float64 {
 	worn := 1 - math.Max(0, math.Min(1, condition))
-	return 0.0003 + 0.008*worn*worn
+	return (0.0003 + 0.008*worn*worn) / math.Max(1, k)
 }
 
-// BreakdownChance: Wahrscheinlichkeit, auf einer Fahrt dieser Länge liegen zu bleiben.
-func BreakdownChance(condition, lengthM float64) float64 {
-	return 1 - math.Exp(-hazardPerKm(condition)*lengthM/1000)
+// BreakdownChance: Wahrscheinlichkeit, auf einer Fahrt dieser Länge liegen zu bleiben (k: MileageFactor).
+func BreakdownChance(condition, lengthM, k float64) float64 {
+	return 1 - math.Exp(-hazardPerKm(condition, k)*lengthM/1000)
 }
 
-// DrawBreakdown würfelt aus, ob und nach wie vielen Metern der Zug liegen bleibt.
-func DrawBreakdown(condition, lengthM float64, rng *rand.Rand) (float64, bool) {
-	d := rng.ExpFloat64() / hazardPerKm(condition) * 1000
+// DrawBreakdown würfelt aus, ob und nach wie vielen Metern der Zug liegen bleibt (k: MileageFactor).
+func DrawBreakdown(condition, lengthM, k float64, rng *rand.Rand) (float64, bool) {
+	d := rng.ExpFloat64() / hazardPerKm(condition, k) * 1000
 	// nicht direkt beim Anfahren und nicht erst am Ziel
 	if d < 200 || d > lengthM-100 {
 		return 0, false
@@ -64,14 +81,41 @@ func DrawBreakdown(condition, lengthM float64, rng *rand.Rand) (float64, bool) {
 // FixPrice: Entstören unterwegs.
 func FixPrice(ids []string) Cents { return Cents(float64(UnitsPrice(ids)) * FixShare) }
 
-// RepairPrice und RepairDuration: Reparatur an der Basis. Nach einem Ausfall voller Preis,
-// sonst (Wartung) anteilig zum Verschleiß.
-func RepairPrice(ids []string, condition float64, broken bool) Cents {
-	share := RepairShare * (1 - condition)
-	if broken {
-		share = RepairShare
+// Dringlichkeit der Wartung (automatische Wartung, Anzeige am Fahrzeug): fällig ab MaintDueAt, dringend
+// ab MaintUrgentAt oder nach einem Ausfall.
+const (
+	MaintDueAt    = 0.8
+	MaintUrgentAt = 0.6
+)
+
+const (
+	MaintNone = iota
+	MaintDue
+	MaintUrgent
+)
+
+func MaintenanceUrgency(condition float64, broken bool) int {
+	switch {
+	case broken || condition <= MaintUrgentAt:
+		return MaintUrgent
+	case condition <= MaintDueAt:
+		return MaintDue
 	}
-	return Cents(float64(UnitsPrice(ids)) * share)
+	return MaintNone
+}
+
+// RepairPrice und RepairDuration: Reparatur an der Basis.
+//   - Wartung: anteilig zum Verschleiß, mal Laufleistungsfaktor – ein ICE verschleißt je km langsamer,
+//     die Wartung kostet je km aber gleich viel.
+//   - nach einem Ausfall: RepairShare des Neupreises, aber immer mindestens die Wartung im selben Zustand
+//     plus die Hälfte davon als Zuschlag – sonst wäre Liegenbleiben bei schnellen, stark verschlissenen
+//     Zügen billiger als Warten.
+func RepairPrice(t Train, condition float64, broken bool) Cents {
+	share := RepairShare * (1 - math.Max(0, math.Min(1, condition))) * t.MileageFactor()
+	if broken {
+		share = math.Max(RepairShare, share+RepairShare/2)
+	}
+	return Cents(float64(UnitsPrice(t.IDs())) * share)
 }
 
 // Die Dauer richtet sich nach der Größe des Zuges (Masse): Ein Zweiachser ist schneller
