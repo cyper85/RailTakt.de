@@ -50,7 +50,7 @@ export interface GraphJSON {
   nodes: [number, string, boolean, number, number][]; // id, Art, Wenden erlaubt, Länge, Breite
   // id, von, nach, Länge, Art, Nebengleis, Name, Fahrdraht, Baustelle, km/h in Pfadrichtung, km/h dagegen
   paths: [number, number, number, number, string, string, string, string, boolean?, number?, number?][];
-  transitions: [number, 0 | 1, number, 0 | 1, boolean?][]; // Pfad a, Ende a, Pfad b, Ende b, abzweigend (Weiche)
+  transitions: [number, 0 | 1, number, 0 | 1, number?][]; // Pfad a, Ende a, Pfad b, Ende b, abzweigend (Bits wie Chunk.transDiv)
   zones: [number, string, number[], number[]][] | null;
 }
 
@@ -81,7 +81,7 @@ export interface Chunk {
   pathVb: Uint16Array; // … gegen die Pfadrichtung
   transA: Int32Array; // Gleisende id·2 + Ende
   transB: Int32Array;
-  transDiv: Uint8Array; // 1: durch den abzweigenden Strang einer Weiche
+  transDiv: Uint8Array; // abzweigend: Bit 1 nach dem Winkel (Fahrzeitrechnung bremst), Bit 2 nach der Gleisart
 }
 
 /** Binärblock lesen – die Arrays zeigen direkt in den Puffer (nichts wird kopiert). */
@@ -181,7 +181,7 @@ export function chunkFromJSON(g: GraphJSON): Chunk {
     pathVb: Uint16Array.from(g.paths, (p) => p[10] ?? p[9] ?? 0),
     transA: Int32Array.from(g.transitions, (t) => t[0] * 2 + t[1]),
     transB: Int32Array.from(g.transitions, (t) => t[2] * 2 + t[3]),
-    transDiv: Uint8Array.from(g.transitions, (t) => (t[4] ? 1 : 0)),
+    transDiv: Uint8Array.from(g.transitions, (t) => t[4] ?? 0),
   };
   return c;
 }
@@ -262,7 +262,7 @@ export class Graph {
   private tStart = new Int32Array(0);
   private tLen = new Uint16Array(0);
   private transPool = new Int32Array(0);
-  private transDiv = new Uint8Array(0); // parallel zu transPool: abzweigend
+  private transDiv = new Uint8Array(0); // parallel zu transPool: abzweigend (Bits wie Chunk.transDiv)
   private transUsed = 0;
 
   // Geometrie bei Bedarf (POST /api/paths/geom), kompakt [lon, lat, lon, lat, …] und begrenzt –
@@ -598,14 +598,23 @@ export class Graph {
     return out;
   }
 
-  /** Führt der Übergang von a nach b durch den abzweigenden Strang einer Weiche? */
-  diverging(a: Step, b: Step): boolean {
+  private divBits(a: Step, b: Step): number {
     const k = a.path * 2 + (a.dir > 0 ? 1 : 0);
     const start = k < this.tStart.length ? this.tStart[k] : -1;
-    if (start < 0) return false;
+    if (start < 0) return 0;
     const entry = b.path * 2 + (b.dir > 0 ? 0 : 1);
-    for (let i = start, e = start + this.tLen[k]; i < e; i++) if (this.transPool[i] === entry) return this.transDiv[i] === 1;
-    return false;
+    for (let i = start, e = start + this.tLen[k]; i < e; i++) if (this.transPool[i] === entry) return this.transDiv[i];
+    return 0;
+  }
+
+  /** Führt der Übergang von a nach b durch den abzweigenden Strang einer Weiche (nach Winkel oder Gleisart)? */
+  diverging(a: Step, b: Step): boolean {
+    return this.divBits(a, b) !== 0;
+  }
+
+  /** Bremst die Fahrzeitrechnung dort auf SWITCH_KMH (abzweigend nach dem Winkel, network.Graph.Diverging)? */
+  private slowSwitch(a: Step, b: Step): boolean {
+    return (this.divBits(a, b) & 1) !== 0;
   }
 
   /** Abzweigende Weichenfahrten entlang der Schritte (from: Schritt davor, z. B. die Zugspitze). */
@@ -636,7 +645,7 @@ export class Graph {
     let all = 0;
     const div = steps.map((s, i) => {
       const prev = i ? steps[i - 1] : from;
-      return !!prev && this.diverging(prev, s);
+      return !!prev && this.slowSwitch(prev, s);
     });
     steps.forEach((s, i) => {
       const l = this.pLen[s.path];

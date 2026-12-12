@@ -13,7 +13,7 @@ package main
 //	Gleisstücke: i32 id, i32 von, i32 nach (Index in den Knoten dieses Blocks), f64 Länge, u32 Name,
 //	             u16 Art, u16 Nebengleis, u16 Fahrdraht, u8 Baustelle,
 //	             u16 km/h in Pfadrichtung, u16 km/h dagegen (mittlere Höchstgeschwindigkeit, game.TrackSpeed)
-//	Übergänge:   i32 a, i32 b (Gleisende als id·2 + Ende; je Paar einmal), u8 abzweigend (Weiche)
+//	Übergänge:   i32 a, i32 b (Gleisende als id·2 + Ende; je Paar einmal), u8 abzweigend (Weiche, Bits siehe binTrans)
 //
 // Metadaten: {"v": Netzstand, "maxPath": größte id, "strings": [...], "n": [Knoten, Gleisstücke, Übergänge],
 // "zones": [[id, Name, [Knoten-ids], [Gleisstück-ids], [Kacheln]], ...],
@@ -59,12 +59,18 @@ type binZone struct {
 }
 
 // binTrans: Übergang am Knoten Node zwischen den Gleisenden A und B (id·2 + Ende); Div: durch den
-// abzweigenden Strang einer Weiche (network.DivergingAngle).
+// abzweigenden Strang einer Weiche – divAngle: nach dem Winkel (network.DivergingAngle, dort bremst die
+// Fahrzeitrechnung), divLayout: nach der Gleisart (siehe markDiverging; nur für die Wegwahl im Planer).
 type binTrans struct {
 	Node int64
 	A, B int32
-	Div  bool
+	Div  uint8
 }
+
+const (
+	divAngle  uint8 = 1
+	divLayout uint8 = 2
+)
 
 // binStop: Halteposition (wie /api/layer/stops).
 type binStop struct {
@@ -139,7 +145,11 @@ func loadBinNet(ctx context.Context, pool *pgxpool.Pool) (*binNet, error) {
 	if rows.Err() != nil {
 		return nil, rows.Err()
 	}
-	markDiverging(n.Trans, angles)
+	byID := make(map[int32]*binPath, len(n.Paths))
+	for i := range n.Paths {
+		byID[n.Paths[i].ID] = &n.Paths[i]
+	}
+	markDiverging(n.Trans, angles, func(id int32) *binPath { return byID[id] })
 	rows, err = pool.Query(ctx, `SELECT p.id, p.node_id, coalesce(s.name, '(ohne Namen)'), nullif(p.track_ref, ''), coalesce(p.source, ''),
 		ST_X(p.geom), ST_Y(p.geom)
 		FROM net.stop_position p JOIN net.station s ON s.id = p.station_id ORDER BY p.id`)
@@ -173,15 +183,60 @@ func loadBinNet(ctx context.Context, pool *pgxpool.Pool) (*binNet, error) {
 	return n, rows.Err()
 }
 
-// markDiverging: abzweigende Übergänge wie network.Graph.Diverging (geradester Übergang je Gleisende).
-func markDiverging(trans []binTrans, angles []float64) {
+// markDiverging: abzweigende Übergänge.
+//   - divAngle wie network.Graph.Diverging (geradester Übergang je Gleisende, 20 m hinter der Weiche gemessen).
+//     Schlanke Schnellfahrweichen (etwa die Gleiswechsel der Neubaustrecken) biegen dort kaum 1° ab und
+//     fallen durch – deshalb zusätzlich
+//   - divLayout: Gibt es am selben Gleisende eine „bessere“ Fortsetzung, ist dieser Übergang abzweigend.
+//     Besser heißt: Streckengleis vor Gleiswechsel/Überholgleis vor Rangier-/Anschlussgleis, dann dieselbe
+//     Strecke (Name) wie das Gleis, von dem man kommt. Geprüft von beiden Seiten (auch stumpf befahren).
+func markDiverging(trans []binTrans, angles []float64, path func(id int32) *binPath) {
 	straightest := map[int32]float64{}
+	next := map[int32][]int32{} // Gleisende → erreichbare Gleisenden
 	for i, t := range trans {
 		straightest[t.A] = max(straightest[t.A], angles[i])
 		straightest[t.B] = max(straightest[t.B], angles[i])
+		next[t.A] = append(next[t.A], t.B)
+		next[t.B] = append(next[t.B], t.A)
+	}
+	// rank: je kleiner, desto eher das durchgehende Gleis (von Gleisende from aus nach to)
+	rank := func(from, to int32) [2]int {
+		p, q := path(from>>1), path(to>>1)
+		if q == nil {
+			return [2]int{9, 9}
+		}
+		svc := 2
+		switch q.Service {
+		case "":
+			svc = 0
+		case "crossover", "siding":
+			svc = 1
+		}
+		other := 1
+		if p != nil && p.Name != "" && p.Name == q.Name {
+			other = 0
+		}
+		return [2]int{svc, other}
+	}
+	less := func(a, b [2]int) bool { return a[0] < b[0] || a[0] == b[0] && a[1] < b[1] }
+	worse := func(from, to int32) bool { // gibt es von from aus eine bessere Fortsetzung als to?
+		r := rank(from, to)
+		for _, o := range next[from] {
+			if o != to && less(rank(from, o), r) {
+				return true
+			}
+		}
+		return false
 	}
 	for i := range trans {
-		trans[i].Div = network.DivergingAngle(angles[i], straightest[trans[i].A], straightest[trans[i].B])
+		t := &trans[i]
+		t.Div = 0
+		if network.DivergingAngle(angles[i], straightest[t.A], straightest[t.B]) {
+			t.Div |= divAngle
+		}
+		if worse(t.A, t.B) || worse(t.B, t.A) {
+			t.Div |= divLayout
+		}
 	}
 }
 
@@ -308,7 +363,7 @@ func encodeChunk(version string, maxPath int32, nodes []binNode, paths []binPath
 	col(len(paths), func(i int) { u16(paths[i].VBwd) })
 	col(len(trans), func(i int) { u32(uint32(trans[i].A)) })
 	col(len(trans), func(i int) { u32(uint32(trans[i].B)) })
-	col(len(trans), func(i int) { b.WriteByte(boolByte(trans[i].Div)) })
+	col(len(trans), func(i int) { b.WriteByte(trans[i].Div) })
 	return b.Bytes()
 }
 

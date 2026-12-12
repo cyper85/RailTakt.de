@@ -14,7 +14,7 @@ func TestEncodeChunk(t *testing.T) {
 		{ID: 14414343403, Lon: 11, Lat: 50.5, Kind: "switch", Tile: -1, Full: true},
 	}
 	paths := []binPath{{ID: 7, From: 14414343403, To: -158, Length: 162.8, Railway: "rail", Name: "Saalbahn", Power: "ac", Construction: true}}
-	b := encodeChunk("v1", 7, nodes, paths, []binTrans{{A: 15, B: 14, Div: true}}, []binZone{{ID: 3, Name: "B", Nodes: []int64{-158}, Paths: []int32{7}}}, nil)
+	b := encodeChunk("v1", 7, nodes, paths, []binTrans{{A: 15, B: 14, Div: divAngle}}, []binZone{{ID: 3, Name: "B", Nodes: []int64{-158}, Paths: []int32{7}}}, nil)
 	if string(b[:4]) != "RTG2" {
 		t.Fatalf("Kopf %q", b[:4])
 	}
@@ -99,12 +99,27 @@ func TestBuildTiles(t *testing.T) {
 	}
 }
 
-// Abzweigend: krummer als der geradeste Übergang am selben Gleisende (wie network.Graph.Diverging).
+// Abzweigend: krummer als der geradeste Übergang am selben Gleisende (wie network.Graph.Diverging) –
+// oder, bei schlanken Weichen ohne messbaren Winkel, in ein Nebengleis bzw. auf eine andere Strecke.
 func TestMarkDiverging(t *testing.T) {
-	// Weiche: Spitze (Ende 3) – gerade (4, 178°) und abzweigend (6, 170°); Gleiswechsel 8–10 ohne Winkel
-	trans := []binTrans{{A: 3, B: 4}, {A: 3, B: 6}, {A: 8, B: 10}}
-	markDiverging(trans, []float64{178, 170, 0})
-	if trans[0].Div || !trans[1].Div || trans[2].Div {
-		t.Errorf("abzweigend: %v %v %v, erwartet false true false", trans[0].Div, trans[1].Div, trans[2].Div)
+	paths := map[int32]*binPath{
+		1: {ID: 1, Name: "A–B"}, 2: {ID: 2, Name: "A–B"}, 3: {ID: 3, Service: "crossover"},
+		4: {ID: 4, Name: "A–B"}, 5: {ID: 5, Name: "A–B"}, 6: {ID: 6, Name: "A–C"},
+	}
+	end := func(id, e int32) int32 { return id*2 + e }
+	trans := []binTrans{
+		{A: end(1, 1), B: end(2, 0)}, // Südgleis geradeaus
+		{A: end(1, 1), B: end(3, 0)}, // in den Gleiswechsel (Winkel kaum messbar)
+		{A: end(3, 1), B: end(4, 0)}, // aus dem Gleiswechsel aufs Nordgleis
+		{A: end(5, 1), B: end(4, 0)}, // Nordgleis geradeaus
+		{A: end(2, 1), B: end(6, 0)}, // Abzweig auf eine andere Strecke, deutlicher Winkel
+		{A: end(2, 1), B: end(1, 0)}, // (Platzhalter: geradeaus weiter)
+	}
+	markDiverging(trans, []float64{179.5, 179, 179, 179.8, 170, 179.6}, func(id int32) *binPath { return paths[id] })
+	want := []uint8{0, divLayout, divLayout, 0, divAngle | divLayout, 0}
+	for i, w := range want {
+		if trans[i].Div != w {
+			t.Errorf("Übergang %d: abzweigend %b, erwartet %b", i, trans[i].Div, w)
+		}
 	}
 }

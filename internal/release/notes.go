@@ -11,6 +11,7 @@ var Notes = []Note{
 			{Changed, "Zuglauf planen: Oben steht der Weg mit den wenigsten abzweigenden Weichen, meist geradeaus auf dem Gleis, auf dem du schon fährst. Er ist als „empfohlen“ markiert. Auch durch Bahnhofsbereiche sucht der Planer zuerst den Weg mit den wenigsten Weichen, nicht mehr den, der ein paar Meter kürzer ist."},
 			{New, "Zuglauf planen: Bei zweigleisigen Strecken steht dabei, welches das Regelgleis (rechts) und welches das Gegengleis ist."},
 			{Fixed, "Zuglauf planen: „rechtes Gleis“ und „linkes Gleis“ waren in langen Bahnhofsbereichen und in Kurven manchmal vertauscht. Die Seite wird jetzt direkt hinter der Ausfahrt bestimmt."},
+			{Fixed, "Zuglauf planen: Schlanke Schnellfahrweichen, etwa die Gleiswechsel ins Gegengleis auf Neubaustrecken, zählen jetzt als abzweigend. Bisher galt so ein Wechsel als „keine Weiche“ und konnte als „empfohlen“ oben stehen."},
 		},
 	},
 	{

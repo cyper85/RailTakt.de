@@ -3424,6 +3424,7 @@ function requestGeometry() {
   if (shown) steps.push(...shown.route.steps);
   for (const c of view?.lines ?? []) steps.push(...c.preview);
   if (steps.length && !graph.hasGeometry(steps)) {
-    void graph.ensureGeometry(steps).then((loaded) => loaded && renderMap());
+    // Mit Optionen auch das Panel: rechts/links der Ausfahrten wird an der echten Linie bestimmt, nicht an Geraden
+    void graph.ensureGeometry(steps).then((loaded) => loaded && (view?.lines.length ? renderSoon() : renderMap()));
   }
 }
