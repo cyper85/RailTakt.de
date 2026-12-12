@@ -45,11 +45,11 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		a := p.Attrs
 		speeds, _ := json.Marshal(p.Speeds)
 		w.add(`INSERT INTO net.path (id, from_node, to_node, railway, gauge, electrified, voltage, service,
-		       usage, maxspeed, name, ref, length_m, osm_ways, node_ids, geom, speeds, construction, rail_contact, profile)
-		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, ST_GeomFromText($16, 4326), $17, $18, $19, $20)`,
+		       usage, maxspeed, name, ref, length_m, osm_ways, node_ids, geom, speeds, construction, rail_contact, profile, protection)
+		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, ST_GeomFromText($16, 4326), $17, $18, $19, $20, $21)`,
 			p.ID, p.From, p.To, a.Railway, null(a.Gauge), null(a.Electrified), null(a.Voltage), null(a.Service),
 			null(a.Usage), null(a.Maxspeed), null(a.Name), null(a.Ref), p.Length, p.WayIDs, p.NodeIDs, lineWKT(p.Points), speeds,
-			a.Construction, null(a.RailContact), null(a.Profile))
+			a.Construction, null(a.RailContact), null(a.Profile), null(a.Protection))
 	}
 	// Erst Knoten und Pfade schreiben, dann alles, was per Fremdschlüssel darauf verweist.
 	if err := w.flush(); err != nil {

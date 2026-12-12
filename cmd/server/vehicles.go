@@ -269,7 +269,9 @@ func trainOf(v *store.Vehicle) (game.Train, error) {
 	if len(ids) == 0 {
 		ids = game.LegacyComposition(v.Type)
 	}
-	return game.NewTrain(ids, v.Gauge)
+	t, err := game.NewTrain(ids, v.Gauge)
+	t.ETCS = etcsAllowed(v.PlayerID)
+	return t, err
 }
 
 // buildTrain bildet einen Zug an einer Basis: Verkehrsart und Spurklasse müssen passen. Die Spurweite

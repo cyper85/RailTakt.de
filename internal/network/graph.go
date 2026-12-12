@@ -36,8 +36,10 @@ type Path struct {
 	Name        string     // Streckenname aus OSM (für Meldungen)
 	// Construction: Baustellengleis – befahrbar mit Langsamfahrstelle (steckt schon in Speeds)
 	Construction bool
-	NodeIDs      []int64
-	Coords       [][2]float64 // [lon, lat] je Node
+	// Signals: Zugsicherung laut OSM (SigPZB, SigLZB, SigETCS; 0 = nichts getaggt). Siehe signals.go.
+	Signals uint8
+	NodeIDs []int64
+	Coords  [][2]float64 // [lon, lat] je Node
 }
 
 // Zone ist ein Vorfeld/Bahnhofsbereich. Darin wählt der Spieler nur Halt und Ausfahrt,
@@ -171,10 +173,11 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 	speedsCol := optional("speeds", "coalesce(speeds, '[]'::jsonb)", "'[]'::jsonb")
 	contactCol := optional("rail_contact", "coalesce(rail_contact, '')", "''")
 	profileCol := optional("profile", "coalesce(profile, '')", "''")
+	protectionCol := optional("protection", "coalesce(protection, '')", "''")
 	rows, err = pool.Query(ctx, `
 		SELECT id, from_node, to_node, length_m, coalesce(service, ''), railway, coalesce(gauge, ''), coalesce(maxspeed, ''), coalesce(electrified, ''), coalesce(voltage, ''), coalesce(name, ''), coalesce(usage, ''),
 		       construction, node_ids, ST_AsGeoJSON(geom)::json -> 'coordinates',
-		       `+speedsCol+`, `+contactCol+`, `+profileCol+`
+		       `+speedsCol+`, `+contactCol+`, `+profileCol+`, `+protectionCol+`
 		FROM net.path`)
 	if err != nil {
 		return nil, err
@@ -182,10 +185,11 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 	for rows.Next() {
 		p := &Path{}
 		var coords, speeds []byte
-		var maxspeed string
-		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Voltage, &p.Name, &p.Usage, &p.Construction, &p.NodeIDs, &coords, &speeds, &p.RailContact, &p.Profile); err != nil {
+		var maxspeed, protection string
+		if err := rows.Scan(&p.ID, &p.From, &p.To, &p.Length, &p.Service, &p.Railway, &p.Gauge, &maxspeed, &p.Electrified, &p.Voltage, &p.Name, &p.Usage, &p.Construction, &p.NodeIDs, &coords, &speeds, &p.RailContact, &p.Profile, &protection); err != nil {
 			return nil, err
 		}
+		p.Signals = ParseSignals(protection)
 		if err := json.Unmarshal(coords, &p.Coords); err != nil {
 			return nil, err
 		}

@@ -349,6 +349,7 @@ func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *st
 	if err != nil {
 		return t, nil, userErr("Die Züge lassen sich nicht kuppeln: %v", err)
 	}
+	t.ETCS = etcsAllowed(lead.PlayerID)
 	return t, parts, nil
 }
 

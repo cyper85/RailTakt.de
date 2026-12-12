@@ -31,7 +31,8 @@ CREATE TABLE net.path (
     speeds      jsonb,                       -- Höchstgeschwindigkeit je Abschnitt und Richtung (network.SpeedSeg)
     construction boolean NOT NULL DEFAULT false, -- Baustellengleis (befahrbar, Langsamfahrstelle)
     rail_contact text,                       -- Stromschiene: top, side, bottom (OSM electrified:rail)
-    profile      text                        -- U-Bahn-Lichtraumprofil (network.ProfileWidth)
+    profile      text,                       -- U-Bahn-Lichtraumprofil (network.ProfileWidth)
+    protection   text                        -- Zugsicherung: etcs, lzb, pzb (mit ;), aus railway:etcs/lzb/pzb
 );
 
 -- Erlaubte Übergänge an einem Knoten (in beide Richtungen befahrbar).

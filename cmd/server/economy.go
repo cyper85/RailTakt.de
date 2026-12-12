@@ -38,6 +38,9 @@ const (
 
 func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*economy, error) {
 	e := &economy{pool: pool, cache: cache, engine: traffic.NewEngine(), cargo: freight.NewEngine()}
+	if err := refreshETCS(ctx, pool); err != nil {
+		return nil, err
+	}
 	snap, err := store.LoadTrafficState(ctx, pool)
 	if err != nil {
 		return nil, err
@@ -94,6 +97,9 @@ func (e *economy) run(ctx context.Context) {
 			log.Printf("Takt: %v", err)
 		}
 		if rounds++; rounds%15 == 0 {
+			if err := refreshETCS(ctx, e.pool); err != nil && ctx.Err() == nil {
+				log.Printf("ETCS: %v", err)
+			}
 			if err := e.autoRepair(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("Automatische Wartung: %v", err)
 			}

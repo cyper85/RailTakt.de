@@ -117,12 +117,28 @@ var stationFees = [8]float64{0, 40, 25, 15, 8, 4, 1.5, 0.5}
 // gut die Hälfte, ein Intercity etwa das Doppelte eines Regionaltriebzugs.
 func TrainFactor(t Train) float64 { return math.Max(0.4, math.Sqrt(t.MassT()/100)) }
 
+// HighSpeedSurcharge: Auf Schnellfahrstrecken belegt ein langsamerer Zug die Blöcke länger und nimmt
+// schnellen Zügen Trassen weg – sein Satz steigt mit HighSpeedKmh / vmax (ab 200 km/h kein Zuschlag,
+// 160 km/h ×1,25, 120 km/h ×1,67).
+func HighSpeedSurcharge(t Train) float64 {
+	v := t.VmaxKmh()
+	if math.IsInf(v, 0) || v >= HighSpeedKmh || v <= 0 {
+		return 1
+	}
+	return HighSpeedKmh / v
+}
+
 // TrackFee berechnet die Trassengebühr einer Fahrt.
 func TrackFee(g *network.Graph, r network.Route, t Train) Fee {
 	km := 0.0
+	slow := HighSpeedSurcharge(t)
 	for _, s := range r.Steps {
 		p := g.Paths[s.Path]
-		km += p.Length / 1000 * trackRate(p)
+		rate := trackRate(p)
+		if HighSpeedTrack(p) {
+			rate *= slow
+		}
+		km += p.Length / 1000 * rate
 	}
 	fee := Fee{Track: Euro(km * TrainFactor(t))}
 	stations := 0.0

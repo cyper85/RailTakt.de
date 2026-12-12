@@ -195,6 +195,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 		p := g.Paths[s.Path]
 		n := max(1, int(math.Ceil(p.Length/cellLength)))
 		dx := p.Length / float64(n)
+		cab := t.CabSignalled(p) // LZB/ETCS: über 160 km/h erlaubt
 		for k := range n {
 			at := (float64(k) + 0.5) * dx // Mitte der Zelle in Fahrtrichtung
 			pathAt := at
@@ -207,6 +208,9 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 			}
 			if pushed[i] {
 				limit = math.Min(limit, pushVmax)
+			}
+			if !cab {
+				limit = math.Min(limit, network.PZBMaxKmh)
 			}
 			if switchKmh[i] > 0 && at < switchZone {
 				limit = math.Min(limit, switchKmh[i])

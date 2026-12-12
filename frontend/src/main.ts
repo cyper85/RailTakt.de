@@ -1673,7 +1673,7 @@ function scheduleFormHTML(s?: api.Schedule): string {
       ${operatingFormHTML()}
       <div data-cycle-hint></div>
       <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${unfit?.[v.id] ? ` <span class="warn" title="${esc(unfit[v.id])}">⚠ fährt hier nicht</span>` : ''}${partSelect(v)}${dup(v)}</label>`).join('') : '<span class="muted">Kein freier Zug, der diese Zugläufe fahren kann.</span>'}</div>
-      ${hidden ? `<p class="muted">${hidden} ${hidden === 1 ? 'Zug ist' : 'Züge sind'} ausgeblendet – ${hidden === 1 ? 'er kann' : 'sie können'} diese Zugläufe nicht fahren (Gleisart, Spurweite, Strom, Profil).</p>` : ''}
+      ${hidden ? `<p class="muted">${hidden} ${hidden === 1 ? 'Zug ist' : 'Züge sind'} ausgeblendet – ${hidden === 1 ? 'er kann' : 'sie können'} diese Zugläufe nicht fahren (Gleisart, Spurweite, Strom, Profil, zu langsam für eine Schnellfahrstrecke).</p>` : ''}
       ${schedFormError ? `<p class="error" role="alert">${esc(schedFormError)}</p>` : ''}
       <div class="row">
         <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? 'Änderungen speichern' : 'Umlauf anlegen'}</button>

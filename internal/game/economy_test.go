@@ -1,6 +1,7 @@
 package game
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -55,6 +56,34 @@ func TestTrackFee(t *testing.T) {
 	// 10 km Nebenbahn mit dem Schienenbus: rund 6 € + 2 × 0,50 € an unbekannten Halten
 	if branch.Total < 500 || branch.Total > 1000 {
 		t.Errorf("Schienenbus auf 10 km Nebenbahn kostet %d Cent", branch.Total)
+	}
+}
+
+// Schnellfahrstrecke: zu langsame Züge dürfen nicht drauf, langsamere zahlen Zuschlag.
+func TestHighSpeedTrack(t *testing.T) {
+	nodes := []*network.Node{{ID: 1}, {ID: 2}}
+	g := network.New("t", nodes, []*network.Path{{ID: 1, From: 1, To: 2, Length: 10000, Railway: "rail", Usage: "main", Maxspeed: 300}}, nil, nil, nil)
+	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}}, Halts: []int{0, 1}}
+	slow, _ := NewTrain([]string{"ferkeltaxi"}, "1435") // 90 km/h
+	if _, err := slow.Check(g, r); err == nil {
+		t.Fatal("Ferkeltaxi darf auf die Schnellfahrstrecke")
+	}
+	rs1, _ := NewTrain([]string{"rs1"}, "1435") // 120 km/h: gerade zugelassen
+	if _, err := rs1.Check(g, r); err != nil {
+		t.Fatalf("RS1: %v", err)
+	}
+	if k := HighSpeedSurcharge(rs1); math.Abs(k-200.0/120) > 1e-9 {
+		t.Fatalf("Zuschlag RS1 %.3f", k)
+	}
+	rj, _ := NewTrain(append(append([]string{"taurus"}, repeat("rj_wagen", 6)...), "rj_steuer"), "1435")
+	if k := HighSpeedSurcharge(rj); k != 1 {
+		t.Fatalf("Railjet zahlt Zuschlag %.2f", k)
+	}
+	// Zuschlag nur auf der Schnellfahrstrecke
+	plain := network.New("t", nodes, []*network.Path{{ID: 1, From: 1, To: 2, Length: 10000, Railway: "rail", Usage: "main", Maxspeed: 160}}, nil, nil, nil)
+	fast, base := TrackFee(g, r, rs1).Track, TrackFee(plain, r, rs1).Track
+	if want := float64(base) * 3.5 / 2.0 * 200 / 120; math.Abs(float64(fast)-want) > 2 {
+		t.Fatalf("RS1 auf Schnellfahrstrecke %d Cent, erwartet %.0f", fast, want)
 	}
 }
 

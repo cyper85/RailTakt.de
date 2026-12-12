@@ -50,6 +50,8 @@ type UnitType struct {
 	Part      string  `json:"part,omitempty"`     // Teil eines Gelenkfahrzeugs: kopf, mitte, ende (siehe modules.go)
 	Historic  bool    `json:"historic,omitempty"` // historisches Fahrzeug (gesetzt aus historic.go)
 	Museum    bool    `json:"museum,omitempty"`   // Museumsfahrzeug (Zuschlag, doppelter Verschleiß) – sonst Nostalgie
+	// Signal: Zugsicherung an Bord (signals.go): leer = PZB, SignalLZB = PZB + LZB, SignalETCS = PZB + LZB + ETCS.
+	Signal string `json:"signal,omitempty"`
 }
 
 const (
@@ -104,11 +106,11 @@ var baseUnits = []UnitType{
 		PowerKW: 5600, MassT: 84, LengthM: 19, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Price: 45000, Image: "e_lok_regio"},
 	// Schnellfahr-E-Loks (230 km/h): Siemens Vectron AC (DB-Baureihe 193, zieht den Talgo 230 als
 	// ICE L) und Siemens Taurus (ÖBB 1116, Railjet).
-	{ID: "vectron_ac", Name: "Siemens Vectron AC (BR 193)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+	{ID: "vectron_ac", Signal: SignalETCS, Name: "Siemens Vectron AC (BR 193)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 6400, MassT: 90, LengthM: 18.98, WidthM: 3.0, VmaxKmh: 230, Railways: railways, Gauge: "1435", Price: 55000, Image: "vectron_ac"},
-	{ID: "taurus", Name: "Siemens Taurus (ÖBB 1116)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+	{ID: "taurus", Signal: SignalETCS, Name: "Siemens Taurus (ÖBB 1116)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 6400, MassT: 86, LengthM: 19.28, WidthM: 3.0, VmaxKmh: 230, Railways: railways, Gauge: "1435", Price: 55000, Image: "taurus"},
-	{ID: "e_lok_fern", Name: "E-Lok (Fernverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
+	{ID: "e_lok_fern", Signal: SignalLZB, Name: "E-Lok (Fernverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 6400, MassT: 87, LengthM: 19, WidthM: 3.0, VmaxKmh: 220, Railways: railways, Gauge: "1435", Price: 60000, Image: "e_lok_fern"},
 	{ID: "e_lok_gueter", Name: "E-Lok (Güterverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 5600, MassT: 85, LengthM: 19, WidthM: 3.0, VmaxKmh: 140, Railways: railways, Gauge: "1435", Price: 45000, Image: "e_lok_gueter"},
@@ -119,7 +121,7 @@ var baseUnits = []UnitType{
 	// mit Diesel, braucht also keinen Fahrdraht (Traction "dual").
 	{ID: "traxx_p160de", Name: "Bombardier TRAXX P160 DE (Diesellok)", Kind: KindLoco, Mode: ModeRail, Traction: "diesel",
 		PowerKW: 2200, MassT: 84, LengthM: 18.9, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Price: 40000, Image: "traxx_p160de"},
-	{ID: "vectron_dm", Name: "Siemens Vectron Dual Mode (Zweikraftlok)", Kind: KindLoco, Mode: ModeRail, Traction: "dual",
+	{ID: "vectron_dm", Signal: SignalETCS, Name: "Siemens Vectron Dual Mode (Zweikraftlok)", Kind: KindLoco, Mode: ModeRail, Traction: "dual",
 		PowerKW: 2400, MassT: 90, LengthM: 19.98, WidthM: 3.0, VmaxKmh: 160, Railways: railways, Gauge: "1435", Price: 50000, Image: "vectron_dm"},
 	{ID: "dampflok", Name: "Dampflok mit Tender", Kind: KindLoco, Mode: ModeRail, Traction: "steam",
 		PowerKW: 1500, MassT: 110, LengthM: 23, WidthM: 3.0, VmaxKmh: 100, Railways: railways, Gauge: "1435", Price: 30000, Image: "dampflok"},
@@ -143,6 +145,12 @@ var baseUnits = []UnitType{
 		MassT: 50, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 120, Railways: railways, Gauge: "1435", Standing: 40, Price: 18000, Image: "dosto"},
 	{ID: "dosto_steuer", Name: "Doppelstock-Steuerwagen", Kind: KindControl, Mode: ModeRail,
 		MassT: 52, LengthM: 27, WidthM: 2.8, VmaxKmh: 160, Seats: 100, Railways: railways, Gauge: "1435", Standing: 30, Price: 24000, Image: "dosto_steuer"},
+	// Schnelle Doppelstockwagen für den Regionalexpress über Schnellfahrstrecken (wie die Skoda-Wagen des
+	// München-Nürnberg-Express): 200 km/h; der Steuerwagen mit ETCS. Werte wie die übrigen Doppelstockwagen.
+	{ID: "dosto_200", Name: "Doppelstockwagen (200 km/h)", Kind: KindCar, Mode: ModeRail,
+		MassT: 50, LengthM: 27, WidthM: 2.8, VmaxKmh: 200, Seats: 120, Railways: railways, Gauge: "1435", Standing: 40, Price: 20000, Image: "dosto"},
+	{ID: "dosto_steuer_etcs", Signal: SignalETCS, Name: "Doppelstock-Steuerwagen (ETCS, 200 km/h)", Kind: KindControl, Mode: ModeRail,
+		MassT: 52, LengthM: 27, WidthM: 2.8, VmaxKmh: 200, Seats: 100, Railways: railways, Gauge: "1435", Standing: 30, Price: 27000, Image: "dosto_steuer"},
 	// Bombardier Twindexx Vario (DB-Doppelstockwagen der neuen Generation, bis 160 km/h im Regel-
 	// betrieb): Mittelwagen und Steuerwagen; Längen, Massen und Plätze Erfahrungswerte.
 	{ID: "twindexx_mittel", Name: "Bombardier Twindexx Vario – Mittelwagen", Kind: KindCar, Mode: ModeRail,
@@ -153,7 +161,7 @@ var baseUnits = []UnitType{
 	// Längen und Massen Erfahrungswerte.
 	{ID: "rj_wagen", Name: "ÖBB Railjet – Wagen", Kind: KindCar, Mode: ModeRail,
 		MassT: 46, LengthM: 26.5, WidthM: 2.8, VmaxKmh: 230, Seats: 62, Railways: railways, Gauge: "1435", Standing: 10, Price: 15000, Image: "rj_wagen"},
-	{ID: "rj_steuer", Name: "ÖBB Railjet – Steuerwagen", Kind: KindControl, Mode: ModeRail,
+	{ID: "rj_steuer", Signal: SignalETCS, Name: "ÖBB Railjet – Steuerwagen", Kind: KindControl, Mode: ModeRail,
 		MassT: 50, LengthM: 27.3, WidthM: 2.8, VmaxKmh: 230, Seats: 36, Railways: railways, Gauge: "1435", Standing: 10, Price: 22000, Image: "rj_steuer"},
 	{ID: "reisezugwagen", Name: "Reisezugwagen", Kind: KindCar, Mode: ModeRail,
 		MassT: 45, LengthM: 26.4, WidthM: 2.8, VmaxKmh: 200, Seats: 70, Railways: railways, Gauge: "1435", Standing: 10, Price: 12000, Image: "reisezugwagen"},
@@ -327,6 +335,8 @@ var basePresets = []Preset{
 	{ID: "ferkeltaxi_doppel", Name: "Ferkeltaxi in Doppeltraktion", Mode: ModeRail, Units: []string{"ferkeltaxi", "ferkeltaxi"}},
 	{ID: "re_traxx", Name: "Regionalexpress Diesel (TRAXX P160 DE, Wendezug)", Mode: ModeRail,
 		Units: append(append([]string{"traxx_p160de"}, repeat("dosto", 4)...), "dosto_steuer")},
+	{ID: "re_vectron_etcs", Name: "Regionalexpress Vectron mit Doppelstockwagen (ETCS-Wendezug, 200 km/h)", Mode: ModeRail,
+		Units: append(append([]string{"vectron_ac"}, repeat("dosto_200", 4)...), "dosto_steuer_etcs")},
 	{ID: "re_twindexx", Name: "Regionalexpress Twindexx Vario (Wendezug)", Mode: ModeRail,
 		Units: append(append([]string{"e_lok_regio"}, repeat("twindexx_mittel", 4)...), "twindexx_steuer")},
 	{ID: "rs1", Name: "Stadler Regio-Shuttle RS1 (BR 650)", Mode: ModeRail, Units: []string{"rs1"}},

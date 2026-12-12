@@ -456,6 +456,8 @@ ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS construction boolean NOT
 -- U-Bahn (Dez. 2026): Lage der Stromschiene und Lichtraumprofil – bis zum nächsten Import leer
 ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS rail_contact text;
 ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS profile text;
+-- Zugsicherung (Dez. 2026): ETCS, LZB, PZB je Gleis – bis zum nächsten Import leer
+ALTER TABLE IF EXISTS net.path ADD COLUMN IF NOT EXISTS protection text;
 -- Flügelzug (Dez. 2026): gekuppelte Fahrt mehrerer eigener Züge. attached = weitere Fahrzeuge hinter
 -- dem führenden (vehicle_id), composition = Zugbildung der ganzen Fahrt (NULL: die des Fahrzeugs),
 -- breakdown_vehicle = welches Fahrzeug bei einem Ausfall defekt ist (NULL: das führende).

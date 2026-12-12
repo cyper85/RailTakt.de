@@ -69,6 +69,7 @@ type artFamily struct {
 	// PowerEnds: Triebköpfe an beiden Enden (TGV) – nur sie haben Antrieb (je die Hälfte) und keine
 	// Plätze; die Mittelteile sind Wagen mit allen Plätzen.
 	PowerEnds bool
+	Signal    string // Zugsicherung an Bord (UnitType.Signal)
 }
 
 var artFamilies = []artFamily{
@@ -206,38 +207,64 @@ var artFamilies = []artFamily{
 		Sections:  []int{2}, Head: 23.28, Tails: tailCab, DefaultCab: true, Ref: 2,
 		Seats: 120, Standing: 110, MassT: 80, PowerKW: 1700, Price: 70000, VmaxKmh: 160, WidthM: 2.8, MaxVeh: 3,
 		Image: "m_mireo_b", Legacy: "mireo_b", LegacyName: "Siemens Mireo Plus B"},
+	// ── Schnelle Doppelstock-Triebzüge (Freischaltung „Elektrozüge“, ETCS an Bord) ──
+	// Immer die schnelle Ausführung. Werte aus Herstellerangaben, wo genannt; sonst geschätzt.
+	// Stadler KISS (200-km/h-Ausführung, wie WESTbahn): 6-teilig 150 m, 501 Sitzplätze, 296 t,
+	// bis 6.000 kW am Rad; auch 4-teilig. Stehplätze geschätzt.
+	{ID: "kiss", Signal: SignalETCS, Name: "Stadler KISS", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Sections: []int{4, 6}, Head: 26.8, Mid: 24.1, Tails: tailCab, DefaultCab: true, Ref: 6,
+		Seats: 501, Standing: 300, MassT: 296, PowerKW: 6000, Price: 150000, VmaxKmh: 200, WidthM: 2.8, MaxVeh: 2,
+		Image: "m_kiss", Legacy: "kiss", LegacyName: "Stadler KISS"},
+	// Siemens Desiro HC (schnelle Ausführung wie im Franken-Thüringen-Express Erfurt – Coburg – Nürnberg):
+	// 190 km/h, 4-teilig 105,3 m mit 380 Sitzplätzen, 6-teilig 157,3 m; 4.000 kW. Masse geschätzt.
+	{ID: "desiro_hc", Signal: SignalETCS, Name: "Siemens Desiro HC", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Sections: []int{4, 6}, Head: 27.43, Mid: 25.4, Tails: tailCab, DefaultCab: true, Ref: 4,
+		Seats: 380, Standing: 230, MassT: 220, PowerKW: 4000, Price: 110000, VmaxKmh: 190, WidthM: 2.82, MaxVeh: 2,
+		Image: "m_desiro_hc", Legacy: "desiro_hc", LegacyName: "Siemens Desiro HC"},
+	// Alstom Coradia Max (wie in Baden-Württemberg, mit ETCS): 200 km/h, 4-teilig 106 m mit 380 Sitz-
+	// plätzen; 3-teilig 265, 5-teilig 462 (DB Regio Nord). Leistung und Masse geschätzt.
+	{ID: "coradia_max", Signal: SignalETCS, Name: "Alstom Coradia Max", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Sections: []int{3, 4, 5}, Head: 27.9, Mid: 25.1, Tails: tailCab, DefaultCab: true, Ref: 4,
+		Seats: 380, Standing: 250, MassT: 210, PowerKW: 4000, Price: 105000, VmaxKmh: 200, WidthM: 2.8, MaxVeh: 2,
+		Image: "m_coradia_max", Legacy: "coradia_max", LegacyName: "Alstom Coradia Max"},
+	// CRRC DDEMU2 (WESTbahn-Baureihe 4100 „Panda“): 6-teilig 158 m, 571 Sitzplätze, 200 km/h,
+	// 2 Trieb- und 4 Beiwagen. Leistung und Masse geschätzt.
+	{ID: "ddemu2", Signal: SignalETCS, Name: "CRRC DDEMU2 (WESTbahn „Panda“)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockElectric,
+		Sections: []int{6}, Head: 27.5, Mid: 25.75, Tails: tailCab, DefaultCab: true, Ref: 6,
+		Seats: 571, Standing: 300, MassT: 300, PowerKW: 4800, Price: 140000, VmaxKmh: 200, WidthM: 2.8, MaxVeh: 2,
+		Image: "m_ddemu2", Legacy: "ddemu2", LegacyName: "CRRC DDEMU2 (WESTbahn „Panda“)"},
 	// ── Schnellzüge (Freischaltung „Schnellzüge“) ──
 	// Siemens ICE 4 (DB-Baureihe 412): 7-, 12- und 13-teilig (200 / 346 / 374 m), 12-teilig 830 Sitz-
 	// plätze, 9,9 MW, 670 t, 250 km/h; Wagen je ≈ 28,75 m.
-	{ID: "ice4", Name: "Siemens ICE 4 (BR 412)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+	{ID: "ice4", Signal: SignalETCS, Name: "Siemens ICE 4 (BR 412)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
 		Sections: []int{7, 12, 13}, Head: 28.75, Mid: 28.75, Tails: tailCab, DefaultCab: true, Ref: 12,
 		Seats: 830, Standing: 120, MassT: 670, PowerKW: 9900, Price: 380000, VmaxKmh: 250, WidthM: 2.85, MaxVeh: 2,
 		Image: "m_ice4", Legacy: "ice4", LegacyName: "Siemens ICE 4 (BR 412)"},
 	// Hitachi Frecciarossa 1000 (ETR 1000): 8-teilig 202 m, 457 Sitzplätze, 9,8 MW, ≈ 500 t;
 	// zugelassen 300 km/h (Auslegung 360 km/h).
-	{ID: "frecciarossa", Name: "Hitachi Frecciarossa 1000", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+	{ID: "frecciarossa", Signal: SignalETCS, Name: "Hitachi Frecciarossa 1000", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
 		Sections: []int{8}, Head: 26.25, Mid: 24.92, Tails: tailCab, DefaultCab: true, Ref: 8,
 		Seats: 457, Standing: 40, MassT: 500, PowerKW: 9800, Price: 330000, VmaxKmh: 300, WidthM: 2.92, MaxVeh: 2,
 		Image: "m_frecciarossa", Legacy: "frecciarossa", LegacyName: "Hitachi Frecciarossa 1000"},
 	// Eurostar e320 (Siemens Velaro): 16-teilig 400 m, 894 Sitzplätze, 16 MW, ≈ 965 t, 320 km/h.
-	{ID: "e320", Name: "Eurostar e320 (Siemens Velaro)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+	{ID: "e320", Signal: SignalETCS, Name: "Eurostar e320 (Siemens Velaro)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
 		Sections: []int{16}, Head: 25.7, Mid: 24.775, Tails: tailCab, DefaultCab: true, Ref: 16,
 		Seats: 894, Standing: 60, MassT: 965, PowerKW: 16000, Price: 600000, VmaxKmh: 320, WidthM: 2.95, MaxVeh: 1,
 		Image: "m_e320", Legacy: "e320", LegacyName: "Eurostar e320 (Siemens Velaro)"},
 	// Stadler Smile (SBB Giruno, RABe 501): 11-teilig 202 m, 403 Sitzplätze, 6 MW, ≈ 375 t, 250 km/h.
-	{ID: "smile", Name: "Stadler Smile (SBB Giruno)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+	{ID: "smile", Signal: SignalETCS, Name: "Stadler Smile (SBB Giruno)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
 		Sections: []int{11}, Head: 20, Mid: 18, Tails: tailCab, DefaultCab: true, Ref: 11,
 		Seats: 403, Standing: 80, MassT: 375, PowerKW: 6000, Price: 280000, VmaxKmh: 250, WidthM: 2.9, MaxVeh: 2,
 		Image: "m_smile", Legacy: "smile", LegacyName: "Stadler Smile (SBB Giruno)"},
 	// Alstom TGV M (Avelia Horizon), Doppelstock: 2 Triebköpfe + 5, 7 oder 9 Mittelwagen (Gelenk);
 	// 2 + 7 ≈ 200 m und bis 740 Plätze, 320 km/h. Leistung und Masse geschätzt.
-	{ID: "tgvm", Name: "Alstom TGV M (Duplex)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+	{ID: "tgvm", Signal: SignalETCS, Name: "Alstom TGV M (Duplex)", Mode: ModeRail, Traction: "electric", Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
 		Sections: []int{7, 9, 11}, Head: 20, Mid: 22.86, Tails: tailCab, DefaultCab: true, Ref: 9, PowerEnds: true,
 		Seats: 740, Standing: 40, MassT: 400, PowerKW: 8000, Price: 450000, VmaxKmh: 320, WidthM: 2.9, MaxVeh: 2,
 		Image: "m_tgvm", Legacy: "tgvm", LegacyName: "Alstom TGV M (Duplex)"},
 	// Talgo 230 (bei der DB als ICE L): Gelenkwagenzug mit kurzen Wagen (≈ 13,1 m) und Steuerwagen,
 	// gezogen von einer Lok; 17 Wagen ≈ 562 Sitzplätze, 230 km/h. Masse geschätzt.
-	{ID: "talgo230", Name: "Talgo 230", Mode: ModeRail, Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
+	{ID: "talgo230", Signal: SignalETCS, Name: "Talgo 230", Mode: ModeRail, Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
 		Sections: []int{13, 17}, Head: 13.14, Mid: 13.14, Tails: tailCab, DefaultCab: true, Ref: 17, Hauled: true, Loco: "vectron_ac",
 		Seats: 562, Standing: 40, MassT: 270, Price: 200000, VmaxKmh: 230, WidthM: 2.94, MaxVeh: 1,
 		Image: "m_talgo230", Legacy: "talgo230", LegacyName: "Talgo 230"},
@@ -368,6 +395,7 @@ func (f artFamily) module(part string, cab bool) UnitType {
 		WidthM: f.WidthM, VmaxKmh: f.VmaxKmh, Seats: int(math.Round(float64(f.Seats) * share)),
 		Standing: int(math.Round(float64(f.Standing) * share)), Price: int(math.Round(float64(f.Price)*share/100)) * 100,
 		Railways: f.Railways, Gauge: f.Gauge, Unlock: f.Unlock, Systems: f.Systems, BatteryKm: f.BatteryKm,
+		Signal: f.Signal,
 	}
 	switch {
 	case part == PartHead:

@@ -19,6 +19,9 @@ type Train struct {
 	// Flipped: Zug mit Führerstand an beiden Enden (Triebzug, Wendezug) steht umgekehrt – das hintere
 	// Ende (Steuerwagen) fährt vorn, z. B. nach dem Wenden am Ende des vorigen Zuglaufs. Nur Darstellung.
 	Flipped bool
+	// ETCS: Der Betreiber hat die Freischaltung ETCS – erst dann nutzt der Zug ein ETCS an Bord
+	// (sonst fährt er wie mit LZB). Siehe signals.go.
+	ETCS bool
 }
 
 // Höchstlänge je Verkehrsart (m) – längere Züge passen in kaum einen Bahnhof.
@@ -302,6 +305,26 @@ func (t Train) powerError(p *network.Path, run float64) error {
 	return fmt.Errorf("Strecke ohne Fahrdraht (%s) – der Zug braucht eine Diesel- oder Dampflok", where)
 }
 
+// Schnellfahrstrecken (Gleise ab HighSpeedKmh laut OSM): Dort dürfen nur Züge fahren, die mindestens
+// HighSpeedMinKmh schaffen – sonst bremst eine Dampflok oder ein 100-km/h-Güterzug alle schnellen
+// Züge aus. Langsamere, aber zugelassene Züge zahlen einen Zuschlag (siehe TrackFee).
+const (
+	HighSpeedKmh    = 200.0
+	HighSpeedMinKmh = 120.0
+)
+
+// HighSpeedTrack: Gehört das Gleis zu einer Schnellfahrstrecke? (Eisenbahn ab HighSpeedKmh.)
+func HighSpeedTrack(p *network.Path) bool {
+	return p.Railway == "rail" && p.Maxspeed >= HighSpeedKmh
+}
+
+func nameSuffix(name string) string {
+	if name == "" {
+		return ""
+	}
+	return " " + name
+}
+
 // Reversal beschreibt einen Richtungswechsel im Zuglauf – oder (InPlace) ein Umsetzen der Lok ohne
 // Richtungswechsel (siehe push.go).
 type Reversal struct {
@@ -329,6 +352,13 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 		if !p.FitsProfile(t.WidthM()) {
 			return nil, fmt.Errorf("Zug ist zu breit für das %s (%.2f m, erlaubt %.2f m)",
 				network.ProfileNames[p.Profile], t.WidthM(), network.ProfileWidth[p.Profile])
+		}
+		if err := t.signalFit(p); err != nil {
+			return nil, err
+		}
+		if HighSpeedTrack(p) && t.VmaxKmh() < HighSpeedMinKmh {
+			return nil, fmt.Errorf("Zug zu langsam für die Schnellfahrstrecke%s: höchstens %.0f km/h, dort mindestens %.0f km/h",
+				nameSuffix(p.Name), t.VmaxKmh(), HighSpeedMinKmh)
 		}
 		if t.CanDraw(p) {
 			run = 0

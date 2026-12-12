@@ -54,6 +54,9 @@ type TrackAttrs struct {
 	Profile string
 	// Construction: Baustellengleis (siehe construction.go) – eigener Pfad, Langsamfahrstelle
 	Construction bool
+	// Protection: Zugsicherung laut OSM (railway:etcs, railway:lzb, railway:pzb), z. B. "etcs;pzb"
+	// (siehe network.ParseSignals; leer = nichts getaggt)
+	Protection string
 }
 
 func attrsFromTags(t map[string]string) TrackAttrs {
@@ -70,6 +73,7 @@ func attrsFromTags(t map[string]string) TrackAttrs {
 		Ref:         t["ref"],
 
 		Construction: t[ConstructionTag] == "yes",
+		Protection:   network.ProtectionFromTags(t),
 	}
 	if strings.Contains(a.Electrified, "rail") {
 		switch c := t["electrified:rail"]; c {
@@ -100,7 +104,7 @@ func wayRailway(t map[string]string) string {
 // topoKey enthält die Eigenschaften, deren Wechsel einen Pfad beendet.
 func (a TrackAttrs) topoKey() string {
 	return a.Railway + "|" + a.Gauge + "|" + a.Service + "|" + a.Electrified + "|" + a.RailContact + "|" + a.Profile + "|" +
-		strconv.FormatBool(a.Construction)
+		strconv.FormatBool(a.Construction) + "|" + a.Protection
 }
 
 // gaugesCompatible prüft, ob es mindestens eine gemeinsame Spurweite gibt.

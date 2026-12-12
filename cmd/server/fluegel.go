@@ -150,6 +150,7 @@ func rowTrain(s *store.Schedule, i int, rep []game.Train) (game.Train, error) {
 		ids = append(ids, rep[j].IDs()...)
 	}
 	t, err := game.NewTrain(ids, rep[ps[0]].Gauge)
+	t.ETCS = rep[ps[0]].ETCS
 	if err != nil && len(ps) > 1 {
 		return t, userErr("Zeile %d: Die Zugteile lassen sich nicht kuppeln: %v", i+1, err)
 	}

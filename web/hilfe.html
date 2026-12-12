@@ -261,6 +261,23 @@
     <li><b>Trassengebühr:</b> je Kilometer nach Streckenart (Hauptbahn, Nebenbahn, Straßenbahn …) mal
       Zugfaktor (schwere und schnelle Züge zahlen mehr), dazu eine Stationsgebühr je Halt nach
       Bahnhofsgröße. Sie wird beim Losschicken bezahlt.</li>
+    <li><b>Schnellfahrstrecken</b> (Gleise ab 200 km/h, etwa Erfurt – Nürnberg oder Erfurt – Leipzig/Halle)
+      befahren nur Züge, die mindestens <b>120 km/h</b> schaffen – Dampfloks, Schienenbusse und Güterzüge
+      mit 100-km/h-Wagen (Kessel, Schüttgut, Silo) nicht. Es zählt das langsamste Fahrzeug im Zug.
+      Wer langsamer als 200 km/h ist, belegt die Strecke länger und zahlt dort einen <b>Zuschlag</b>:
+      200 / Höchstgeschwindigkeit, also ×1,25 bei 160 km/h und ×1,67 bei 120 km/h.</li>
+    <li><b>Zugsicherung:</b> Wie in Deutschland reicht die einfache Zugsicherung (PZB) bis 160 km/h.
+      Schneller fährt ein Zug nur, wenn Strecke und Zug <b>LZB</b> oder <b>ETCS</b> haben – sonst bremst
+      das Spiel ihn dort auf 160 km/h. Welche Zugsicherung ein Fahrzeug an Bord hat, steht im Katalog;
+      beim Wendezug zählt das schwächste Fahrzeug mit Führerstand (Lok und Steuerwagen).
+      Einige Neubaustrecken haben <b>nur ETCS</b> (Nürnberg – Erfurt, Erfurt – Leipzig/Halle,
+      Wendlingen – Ulm): Dort fahren nur Züge mit ETCS an Bord und mit der Freischaltung <b>ETCS</b>.
+      Mit ihr dürfen auch Güterzüge mit einer Vectron-Lok und Containerwagen über die Schnellfahrstrecke –
+      und schnelle Regionalexpresszüge wie Erfurt – Coburg – Nürnberg: die Doppelstock-Triebzüge KISS,
+      Desiro HC, Coradia Max und DDEMU2 oder ein Vectron mit 200-km/h-Doppelstockwagen und
+      ETCS-Steuerwagen.
+      Ohne Freischaltung fahren ETCS-Fahrzeuge wie mit LZB weiter – auf allen anderen Schnellfahrstrecken
+      also mit voller Geschwindigkeit.</li>
     <li>Aus den Gebühren speist sich ein <b>Infrastrukturfonds</b>, der die Gebühren für alle steuert.
       Große Unternehmen zahlen einen Größenzuschlag.</li>
     <li>Im Reiter <b>Finanzen</b> siehst du jede Buchung und kannst Freischaltungen kaufen.</li>
@@ -307,14 +324,15 @@
     <tr><td>Bildfahrplan</td><td>20.000&nbsp;€</td><td>Zeit-Weg-Diagramm je Umlauf, Startminute per Ziehen (setzt Takt voraus)</td></tr>
     <tr><td>Taktplaner Plus</td><td>15.000&nbsp;€</td><td>Zwischen Umlauf und Bildfahrplan springen, Züge direkt duplizieren (setzt Takt und Bildfahrplan voraus)</td></tr>
     <tr><td>Symmetrieminute</td><td>25.000&nbsp;€</td><td>Symmetrieachsen im Bildfahrplan, Umläufe symmetrisch ausrichten (setzt Takt und Bildfahrplan voraus)</td></tr>
+    <tr><td>ETCS</td><td>40.000&nbsp;€</td><td>Strecken nur mit ETCS (Nürnberg – Erfurt, Erfurt – Leipzig/Halle, Wendlingen – Ulm) mit ICE 4, TGV M, Frecciarossa, e320, Smile, Talgo 230, Railjet und Vectron befahren – auch mit schnellen Regionalzügen (KISS, Desiro HC, Coradia Max, DDEMU2, Wendezug mit ETCS-Steuerwagen) und Güterzügen</td></tr>
     <tr><td>Automatische Wartung</td><td>25.000&nbsp;€</td><td>Züge an der Basis gehen selbst in die Werkstatt – dringende sofort, fällige, wenn der Takt es zulässt</td></tr>
-    <tr><td>Elektrozüge</td><td>30.000&nbsp;€</td><td>E-Loks, Elektro- und Akkutriebzüge, S-Bahnen mit Stromschiene (Berlin, Hamburg), moderne Niederflur-Straßenbahnen</td></tr>
+    <tr><td>Elektrozüge</td><td>30.000&nbsp;€</td><td>E-Loks, Elektro- und Akkutriebzüge, schnelle Doppelstock-Triebzüge bis 200 km/h mit ETCS (KISS, Desiro HC, Coradia Max, DDEMU2), S-Bahnen mit Stromschiene (Berlin, Hamburg), moderne Niederflur-Straßenbahnen</td></tr>
     <tr><td>Flügelzug</td><td>30.000&nbsp;€</td><td>Umläufe mit Zugteilen: flügeln, stehen lassen, vereinigen (setzt Takt und Bildfahrplan voraus)</td></tr>
     <tr><td>Historische Züge</td><td>40.000&nbsp;€</td><td>Dampfloks und Museumstriebwagen für Sonderzüge, auch auf der Schmalspur</td></tr>
     <tr><td>Stadtbahn</td><td>50.000&nbsp;€</td><td>Straßenbahnen, die auch auf Eisenbahn- und Schmalspurstrecken fahren (setzt Elektrozüge voraus)</td></tr>
     <tr><td>U-Bahn</td><td>60.000&nbsp;€</td><td>Basen an U-Bahnhöfen und U-Bahn-Züge (setzt Elektrozüge voraus)</td></tr>
     <tr><td>Güterverkehr</td><td>60.000&nbsp;€</td><td>Güterwagen, Kunden an Anschlussgleisen</td></tr>
-    <tr><td>Schnellzüge</td><td>80.000&nbsp;€</td><td>ICE, Railjet &amp; Co., Fernverkehrsloks und -wagen über 160 km/h (setzt Elektrozüge voraus)</td></tr>
+    <tr><td>Schnellzüge</td><td>80.000&nbsp;€</td><td>ICE, Railjet &amp; Co., Fernverkehrsloks und -wagen über 160 km/h, schnelle Doppelstockwagen mit ETCS-Steuerwagen (setzt Elektrozüge voraus)</td></tr>
   </table>
 
   <h2 id="historisch">Historische und Nostalgiezüge</h2>

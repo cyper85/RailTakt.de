@@ -90,6 +90,10 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			writeErr(w, err)
 			return
 		}
+		if id == game.UnlockETCS {
+			_ = refreshETCS(r.Context(), pool)
+			invalidatePlans(0) // Fahrzeiten der ETCS-Züge ändern sich
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 

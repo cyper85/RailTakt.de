@@ -84,6 +84,7 @@ export function specHTML(ids: string[]): string {
   const facts = [
     `${length.toFixed(0)} m`,
     `${vmax} km/h`,
+    signalFact(us),
     `${(power / mass).toFixed(1)} kW/t`,
     seats ? `${seats} Sitz-${standing ? ` + ${standing} Steh` : ''}plätze` : '',
     cargoFacts(us),
@@ -216,10 +217,19 @@ export function railSystemLabel(sys: string): string {
   return `Stromschiene ${volt} V${where}`;
 }
 
+/** Zugsicherung eines Zuges (wie game.Train.Signals): die schwächste der Einheiten mit Führerstand oder Antrieb. */
+function signalFact(us: UnitType[]): string {
+  const cabs = us.filter((u) => u.kind !== 'car' && u.mode === 'rail');
+  if (!cabs.length) return '';
+  const rank = (u: UnitType) => (u.signal === 'etcs' ? 2 : u.signal === 'lzb' ? 1 : 0);
+  return ['', 'LZB', 'ETCS'][Math.min(...cabs.map(rank))];
+}
+
 export function unitFacts(u: UnitType): string {
   return [
     `${u.length_m} m`,
     `${u.vmax_kmh} km/h`,
+    u.kind !== 'car' && u.mode === 'rail' ? signalFact([u]) : '',
     tractionFact(u),
     u.seats || u.standing ? `${u.seats ?? 0} + ${u.standing ?? 0} Plätze` : '',
     u.cargo ? cargoFacts([u]) : '',

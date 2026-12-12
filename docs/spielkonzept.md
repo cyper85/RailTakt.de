@@ -773,16 +773,39 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Bildfahrplan | 20.000 € (nach Takt) | Zeit-Weg-Diagramm je Umlauf, Konflikte, Wartezeiten und Startminute per Ziehen (siehe 3) |
   | Taktplaner Plus | 15.000 € (nach Takt und Bildfahrplan) | Umlauf ↔ Bildfahrplan springen, Züge duplizieren (samt Stellplatz) im Formular und im Bildfahrplan (siehe 5) |
   | Symmetrieminute | 25.000 € (nach Takt und Bildfahrplan) | Symmetrieachsen und Abweichung im Bildfahrplan, Umlauf symmetrisch ausrichten (siehe 5) |
-  | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn |
-  | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen |
+  | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn, schnelle Doppelstock-Triebzüge mit ETCS (KISS 200, Desiro HC 190, Coradia Max 200, CRRC DDEMU2 200) |
+  | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen, Doppelstockwagen 200 km/h und Doppelstock-Steuerwagen mit ETCS (Vorlage re_vectron_etcs) |
   | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, 99.32 Molli, IV K, 99 4011), Triebwagen 479.2, Donnerbüchse; international: Selkirk, Krokodil, Flying Scotsman, K-36 mit ihren Wagen |
   | Stadtbahn (Tram-Train) | 50.000 € | Combino Duo, Citylink, Karlsruher Zweisystemwagen, Akku-Citadis (setzt Elektrozüge voraus) |
   | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
-  | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis gehen von selbst in die Werkstatt: defekt oder dringend (≤ 60 %) sofort, fällig (≤ 80 %) nur, wenn der Umlauf es zulässt (siehe 8) |
+  | ETCS | 40.000 € | Strecken nur mit ETCS (VDE 8.1/8.2, Wendlingen–Ulm) mit ETCS-Fahrzeugen befahren, auch Güterzüge (siehe 6, Zugsicherung) |
+| Automatische Wartung | 25.000 € | Züge an einer eigenen Basis gehen von selbst in die Werkstatt: defekt oder dringend (≤ 60 %) sofort, fällig (≤ 80 %) nur, wenn der Umlauf es zulässt (siehe 8) |
 
   Frei ohne Freischaltung: Einsteigerfahrzeuge, Dieselloks (auch TRAXX P160 DE und Vectron Dual Mode), Dieseltriebwagen, Doppelstockwagen,
   Straßenbahn-Beiwagen, Schmalspur-Triebwagen (Fischstäbchen, HSB 187 016–019) und -Wagen.
 - ❓ Höherer Tarif für Schnellzüge – noch offen. (Historische Züge: siehe unten, Stufen A–D.)
+
+**Schnellfahrstrecken (Dez. 2026)** – `game.HighSpeedTrack`: Eisenbahngleis mit `maxspeed` ≥ 200
+(dieselbe Grenze wie der Streckensatz 3,5 €/km). Zug-vmax (langsamste Einheit) < 120 km/h → `Train.Check`
+verweigert den Zuglauf. Zuschlag auf den Streckensatz dort: 200 / vmax (ab 200 km/h ×1).
+OSM-Prüfung (Overpass, 12.12.2026): Alle Gleise über 160 km/h in Deutschland tragen `highspeed=yes`;
+über 99 % haben `railway:lzb=yes` oder `railway:etcs=2` (Lücken: ca. 36 km Gleis, Kinzigtalbahn,
+Berlin–Hamburg). Nur ETCS ohne LZB/PZB: VDE 8.1/8.2 und Wendlingen–Ulm, Teile Karlsruhe–Basel.
+Thüringen: alle 294 km Gleis über 160 km/h `railway:etcs=2`.
+
+**Zugsicherung (Dez. 2026)** – `internal/network/signals.go`, `internal/game/signals.go`. Import:
+`railway:etcs` (≠ no), `railway:lzb=yes`, `railway:pzb=yes` → Spalte `net.path.protection` ("etcs;lzb;pzb"),
+Teil des topoKey. Gleis über 160 km/h ohne LZB/ETCS-Angabe zählt als LZB (Ersatzregel, auch für alte
+Importe). **Nur ETCS** = ETCS, kein LZB/PZB, über 160 km/h (Importgebiet Thüringen: 361 Gleis-km).
+Fahrzeuge: `UnitType.Signal` leer = PZB, `lzb`, `etcs` (ETCS: ICE 4, TGV M, Frecciarossa, e320, Smile,
+Talgo 230, Vectron AC/DM, Taurus, Railjet-Steuerwagen, KISS, Desiro HC, Coradia Max, DDEMU2,
+Doppelstock-Steuerwagen ETCS; LZB: E-Lok Fernverkehr). Schnelle Doppelstock-Triebzüge: immer die
+schnelle Ausführung; beide Ausführungen nur, wenn die langsame ein Extra hat (z. B. Akku). Coradia
+Duplex (SNCF TER 2N NG, 160 km/h) nicht aufgenommen: keine schnelle Ausführung, keine belastbaren Daten. Zug = schwächstes
+Fahrzeug außer Wagen. ETCS zählt nur mit Freischaltung **ETCS** (40.000 €, `Train.ETCS`, gesetzt in
+`trainOf` über `etcsAllowed`); ohne fährt ein ETCS-Fahrzeug wie mit LZB (Bestandsschutz). Regeln:
+Nur-ETCS-Gleis ohne ETCS → `Train.Check` verweigert; über 160 km/h ohne gemeinsames LZB/ETCS → in der
+Fahrzeit höchstens 160 km/h.
 
 **Einnahmen**
 - ✅ **Fahrgeld** je Fahrgast und Teilstrecke: 2,50 € + 0,80 € je km **Luftlinie** (Umwege bringen

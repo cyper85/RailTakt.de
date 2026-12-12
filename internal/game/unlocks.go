@@ -30,15 +30,16 @@ const (
 	UnlockSymmetry      = "symmetry"
 	UnlockPlannerPlus   = "planner_plus"
 	UnlockSubway        = "subway"
+	UnlockETCS          = "etcs"
 )
 
 var Unlocks = []Unlock{
 	{ID: UnlockSchedule, Name: "Takt", Passengers: 1000,
 		Description: "Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 Stunden, Straßenbahn alle 10–480 Minuten, U-Bahn alle 5–480 Minuten (Spielzeit)."},
 	{ID: UnlockElectric, Name: "Elektrozüge", Price: 30000 * 100,
-		Description: "E-Loks für den Regionalverkehr, Elektro- und Akkutriebzüge (FLIRT, Talent, Mireo), S-Bahnen mit Stromschiene (Berlin, Hamburg) und moderne Niederflur-Straßenbahnen."},
+		Description: "E-Loks für den Regionalverkehr, Elektro- und Akkutriebzüge (FLIRT, Talent, Mireo), schnelle Doppelstock-Triebzüge (KISS, Desiro HC, Coradia Max, DDEMU2 – bis 200 km/h, mit ETCS), S-Bahnen mit Stromschiene (Berlin, Hamburg) und moderne Niederflur-Straßenbahnen."},
 	{ID: UnlockExpress, Name: "Schnellzüge", Price: 80000 * 100, Requires: []string{UnlockElectric},
-		Description: "Schnellzüge (ICE 4, TGV M, Frecciarossa, Eurostar, Smile, Talgo, Railjet), Fernverkehrsloks und Reisezugwagen über 160 km/h."},
+		Description: "Schnellzüge (ICE 4, TGV M, Frecciarossa, Eurostar, Smile, Talgo, Railjet), Fernverkehrsloks und Reisezugwagen über 160 km/h, schnelle Doppelstockwagen mit ETCS-Steuerwagen."},
 	{ID: UnlockTramTrain, Name: "Stadtbahn (Tram-Train)", Price: 50000 * 100, Requires: []string{UnlockElectric},
 		Description: "Straßenbahnen, die auch auf Eisenbahn- und Schmalspurstrecken fahren (Combino Duo wie in Nordhausen, Citylink wie in Chemnitz, Zweisystemwagen wie in Karlsruhe) und Akku-Straßenbahnen für Abschnitte ohne Fahrdraht."},
 	{ID: UnlockSubway, Name: "U-Bahn", Price: 60000 * 100, Requires: []string{UnlockElectric},
@@ -59,6 +60,8 @@ var Unlocks = []Unlock{
 		Description: "Umläufe mit Zugteilen: gemeinsam losfahren, unterwegs flügeln (3 min), Teile stehen lassen und wieder vereinigen (7 min) – wie RB 23/46 Erfurt–Arnstadt–Saalfeld/Ilmenau."},
 	{ID: UnlockSymmetry, Name: "Symmetrieminute", Price: 25000 * 100, Requires: []string{UnlockSchedule, UnlockTimetable},
 		Description: "Integraler Taktfahrplan: Symmetrieachsen im Bildfahrplan, Abweichung je Bahnhof und Ausrichten per Knopf – damit mehrere Takte an Knoten zusammenpassen."},
+	{ID: UnlockETCS, Name: "ETCS", Price: 40000 * 100,
+		Description: "Zugsicherung ETCS: Züge mit ETCS an Bord (ICE 4, TGV M, Frecciarossa, e320, Smile, Talgo 230, Railjet, Vectron, KISS, Desiro HC, Coradia Max, DDEMU2, Doppelstock-Steuerwagen ETCS) befahren Strecken, die nur mit ETCS gesichert sind (Nürnberg–Erfurt, Erfurt–Leipzig/Halle, Wendlingen–Ulm) – auch Güterzüge mit Vectron ab 120 km/h."},
 	{ID: UnlockPlannerPlus, Name: "Taktplaner Plus", Price: 15000 * 100, Requires: []string{UnlockSchedule, UnlockTimetable},
 		Description: "Schneller planen: zwischen Umlauf und Bildfahrplan hin- und herspringen, Züge direkt im Umlauf oder Bildfahrplan duplizieren (bei voller Basis samt Stellplatz)."},
 }
@@ -67,7 +70,7 @@ var Unlocks = []Unlock{
 var unitUnlock = map[string]string{
 	"e_lok_regio": UnlockElectric, // Gelenkfahrzeuge: Feld Unlock der Familie (modules.go)
 	"e_lok_fern":  UnlockExpress, "reisezugwagen": UnlockExpress,
-	"vectron_ac": UnlockExpress, "taurus": UnlockExpress, "rj_wagen": UnlockExpress, "rj_steuer": UnlockExpress,
+	"vectron_ac": UnlockExpress, "taurus": UnlockExpress, "dosto_200": UnlockExpress, "dosto_steuer_etcs": UnlockExpress, "rj_wagen": UnlockExpress, "rj_steuer": UnlockExpress,
 	"dampflok": UnlockHistoric, "schmalspur_dampf": UnlockHistoric,
 	"br479": UnlockHistoric, "br99_73": UnlockHistoric, "br99_77": UnlockHistoric, "br99_23": UnlockHistoric, "iv_k": UnlockHistoric, "rbb_99_4011": UnlockHistoric,
 	"br99_32": UnlockHistoric, "donnerbuechse": UnlockHistoric,

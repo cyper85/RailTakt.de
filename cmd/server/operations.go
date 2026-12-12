@@ -49,6 +49,7 @@ func loadActive(g *network.Graph, runs []*store.Run) []*activeRun {
 		if err != nil {
 			continue
 		}
+		train.ETCS = etcsAllowed(r.PlayerID)
 		train.PushStart = r.PushStart
 		var flip struct {
 			FlipStart bool `json:"flip_start"`

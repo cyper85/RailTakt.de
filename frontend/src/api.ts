@@ -108,6 +108,7 @@ export interface UnitType {
   image: string;
   unlock?: string; // nötige Freischaltung
   cargo?: string; // Güterwagen: Ladegattung
+  signal?: 'lzb' | 'etcs'; // Zugsicherung an Bord über PZB hinaus (fehlt = nur PZB)
   cab_ends?: string; // Führerstände: leer = beide Enden, front = Einrichtungsfahrzeug, none = keiner
   coupling?: string; // Kupplungsfamilie
   part?: 'kopf' | 'mitte' | 'ende'; // Teil eines Gelenkfahrzeugs

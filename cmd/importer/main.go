@@ -19,6 +19,7 @@ import (
 
 	"trainsimulator/internal/demand"
 	"trainsimulator/internal/geo"
+	"trainsimulator/internal/network"
 	"trainsimulator/internal/osmdata"
 	"trainsimulator/internal/store"
 	"trainsimulator/internal/topology"
@@ -110,6 +111,7 @@ func main() {
 	}
 
 	printStats(net.Stats)
+	printProtection(net)
 	if opts.Core != nil {
 		fmt.Println("── Übergabebahnhöfe ───────────────────────")
 		for _, l := range net.WorldSummary() {
@@ -222,6 +224,40 @@ func parseBBox(s string, out *[4]float64) error {
 		out[i] = v
 	}
 	return nil
+}
+
+// printProtection: Gleis-km je Zugsicherung (OSM railway:etcs/lzb/pzb), getrennt nach über/bis 160 km/h.
+func printProtection(net *topology.Network) {
+	km := map[string]float64{}
+	for _, p := range net.Paths {
+		np := network.Path{Railway: p.Attrs.Railway, Maxspeed: network.ParseMaxspeed(p.Attrs.Maxspeed),
+			Signals: network.ParseSignals(p.Attrs.Protection)}
+		if np.Railway != "rail" {
+			continue
+		}
+		band := "bis 160 km/h"
+		if np.Maxspeed > network.PZBMaxKmh {
+			band = "über 160 km/h"
+		}
+		tag := p.Attrs.Protection
+		if tag == "" {
+			tag = "ohne Angabe"
+		}
+		km[band+", "+tag] += p.Length / 1000
+		if np.ETCSOnly() {
+			km["nur ETCS befahrbar"] += p.Length / 1000
+		}
+	}
+	keys := make([]string, 0, len(km))
+	for k := range km {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	fmt.Println("── Zugsicherung (Gleis-km) ────────────────")
+	for _, k := range keys {
+		fmt.Printf("  %-40s %8.1f\n", k, km[k])
+	}
+	fmt.Println()
 }
 
 func printStats(stats map[string]int) {
