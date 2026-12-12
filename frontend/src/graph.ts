@@ -457,7 +457,7 @@ export class Graph {
         continue;
       }
       fresh = true;
-      const p = fetch(`/api/net/${encodeURIComponent(net.v)}/${k}?f=2`) // f: Blockformat (RTG2) – alte Kacheln im Browser-Cache nicht nehmen
+      const p = fetch(`/api/net/${encodeURIComponent(net.v)}/${k}?f=3`) // f: Stand des Blockinhalts (RTG2, abzweigend nach Gleisart) – alte Kacheln im Browser-Cache nicht nehmen
         .then(async (r) => {
           if (r.status === 404) {
             this.onVersionChange?.();
