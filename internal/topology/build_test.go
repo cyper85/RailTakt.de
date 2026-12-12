@@ -134,6 +134,39 @@ func TestCrossingFollowsWays(t *testing.T) {
 	}
 }
 
+// Spitze Kreuzung direkt hinter einer Weiche, alle vier Ways enden am Kreuzungspunkt
+// (Nachbau Nürnberg Allersberger Straße/Wodanstraße, node/1696880262): Der Bogen von der Weiche
+// (307°) gehört zum Gleis nach Osten (107°), das Gegengleis fährt gerade durch (141° ↔ 320°).
+// Der Bogen wirkt mit dem Gegengleis-Süd (166°) gerader als mit seinem Partner (160°) – das darf
+// ihn nicht abhängen, egal in welcher Reihenfolge die Enden geprüft werden.
+func TestCrossingAllWaysEnd(t *testing.T) {
+	bearings := []float64{307, 107, 141, 320} // Bogen, Ost, Süd, Nord
+	pairOf := map[float64]float64{307: 107, 107: 307, 141: 320, 320: 141}
+	perms := [][]int{{0, 1, 2, 3}, {3, 2, 1, 0}, {1, 0, 3, 2}, {2, 3, 0, 1}, {0, 2, 1, 3}, {3, 1, 2, 0}}
+	for _, perm := range perms {
+		td := newTestData()
+		td.node(1, 11.0, 49.0, "railway", "railway_crossing")
+		wayBearing := map[int64]float64{}
+		for k, idx := range perm {
+			rad := bearings[idx] * math.Pi / 180
+			id := int64(2 + k)
+			td.node(id, 11.0+8*math.Sin(rad)/(111195*math.Cos(49*math.Pi/180)), 49.0+8*math.Cos(rad)/111195)
+			td.way(int64(10+k), []int64{1, id}, "railway", "tram")
+			wayBearing[int64(10+k)] = bearings[idx]
+		}
+		net := build(t, td)
+		if len(net.Transitions) != 2 {
+			t.Fatalf("Reihenfolge %v: %d Übergänge, erwartet 2", perm, len(net.Transitions))
+		}
+		for _, tr := range net.Transitions {
+			a, b := wayBearing[net.Paths[tr.A.Path-1].WayIDs[0]], wayBearing[net.Paths[tr.B.Path-1].WayIDs[0]]
+			if pairOf[a] != b {
+				t.Errorf("Reihenfolge %v: Übergang %.0f° ↔ %.0f°", perm, a, b)
+			}
+		}
+	}
+}
+
 // Mittelbahnsteig zwischen zwei parallelen Gleisen (ca. 4,5 m Abstand), keine
 // OSM-Halteposition. Erwartet: je Gleis eine aus dem Bahnsteig erzeugte Halteposition.
 func TestPlatformBetweenParallelTracks(t *testing.T) {

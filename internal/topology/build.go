@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 
 	"trainsimulator/internal/geo"
@@ -488,25 +489,28 @@ func (b *builder) crossingTransitions(nodeID int64, ends []PathEnd, angle func(i
 		}
 	}
 
-	// Rückfall: übrige Enden paarweise über den geradesten Winkel.
-	straightest := func(i int) int {
-		best, bestA := -1, -1.0
-		for j := range ends {
-			if j != i && !paired[j] && angle(i, j) > bestA {
-				best, bestA = j, angle(i, j)
+	// Rückfall: übrige Enden paarweise über den Winkel – das geradeste Paar zuerst, dann das
+	// geradeste der übrigen. (Früher suchte jedes Ende nacheinander seinen geradesten Partner;
+	// an spitzen Kreuzungen hinter einer Weiche, etwa Nürnberg Allersberger Straße/Wodanstraße,
+	// node/1696880262, blieb der Bogen dann unverbunden, wenn sein Wunschpartner schon vergeben war.)
+	type cand struct {
+		i, j int
+		a    float64
+	}
+	var cands []cand
+	for i := range ends {
+		for j := i + 1; j < len(ends); j++ {
+			if !paired[i] && !paired[j] && angle(i, j) >= 150 &&
+				gaugesCompatible(b.path(ends[i].Path).Attrs.Gauge, b.path(ends[j].Path).Attrs.Gauge) {
+				cands = append(cands, cand{i, j, angle(i, j)})
 			}
 		}
-		return best
 	}
-	for i := range ends {
-		if paired[i] {
-			continue
-		}
-		j := straightest(i)
-		if j > i && straightest(j) == i && angle(i, j) >= 150 &&
-			gaugesCompatible(b.path(ends[i].Path).Attrs.Gauge, b.path(ends[j].Path).Attrs.Gauge) {
-			found = append(found, Transition{Node: nodeID, A: ends[i], B: ends[j], Angle: angle(i, j)})
-			paired[i], paired[j] = true, true
+	sort.SliceStable(cands, func(x, y int) bool { return cands[x].a > cands[y].a })
+	for _, c := range cands {
+		if !paired[c.i] && !paired[c.j] {
+			found = append(found, Transition{Node: nodeID, A: ends[c.i], B: ends[c.j], Angle: c.a})
+			paired[c.i], paired[c.j] = true, true
 		}
 	}
 	return found
