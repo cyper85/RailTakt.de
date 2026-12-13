@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"sync"
 
 	"trainsimulator/internal/network"
 )
@@ -71,8 +73,10 @@ func ListReservations(ctx context.Context, db Querier, scheduleID int, openOnly 
 // OpenReservations: offene Takttrassen wie ListReservations(…, true), aber ohne Profil – das ist der
 // große Teil (Fahrkurve) und wird für Belegungen nur einmal gebraucht (siehe ReservationProfiles).
 func OpenReservations(ctx context.Context, db Querier, scheduleID int) ([]*Reservation, error) {
+	// Fahrweg (steps, halts, holds) ändert sich nach dem Anlegen nicht: nur für noch unbekannte
+	// Reservierungen laden und parsen – sonst las und parste jeder Aufruf (mehrmals je Takt) alle.
 	rows, err := db.Query(ctx, `
-		SELECT id, schedule_id, player_id, slot, route_idx, route_id, route_name, dep, steps, halts, holds,
+		SELECT id, schedule_id, player_id, slot, route_idx, route_id, route_name, dep,
 		       length_m, tram, network_version, fee, status, run_id
 		FROM game.reservation
 		WHERE ($1 = 0 OR schedule_id = $1) AND status = 'reserved'
@@ -80,22 +84,77 @@ func OpenReservations(ctx context.Context, db Querier, scheduleID int) ([]*Reser
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []*Reservation
 	for rows.Next() {
 		r := &Reservation{}
-		var steps, halts, holds []byte
 		if err := rows.Scan(&r.ID, &r.ScheduleID, &r.PlayerID, &r.Slot, &r.RouteIdx, &r.RouteID, &r.RouteName, &r.Dep,
-			&steps, &halts, &holds, &r.Length, &r.Tram, &r.NetworkVersion, &r.Fee, &r.Status, &r.RunID); err != nil {
-			return nil, err
-		}
-		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, holds, &r.Route.Holds); err != nil {
+			&r.Length, &r.Tram, &r.NetworkVersion, &r.Fee, &r.Status, &r.RunID); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var miss []int
+	resRouteMu.Lock()
+	for _, r := range out {
+		if _, ok := resRouteCache[r.ID]; !ok {
+			miss = append(miss, r.ID)
+		}
+	}
+	resRouteMu.Unlock()
+	if len(miss) > 0 {
+		rows, err := db.Query(ctx, `SELECT id, steps, halts, holds FROM game.reservation WHERE id = ANY($1)`, miss)
+		if err != nil {
+			return nil, err
+		}
+		loaded := map[int]network.Route{}
+		for rows.Next() {
+			var id int
+			var steps, halts, holds []byte
+			var rt network.Route
+			if err := rows.Scan(&id, &steps, &halts, &holds); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if err := unmarshalAll(steps, &rt.Steps, halts, &rt.Halts, holds, &rt.Holds); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			loaded[id] = rt
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		resRouteMu.Lock()
+		if len(resRouteCache)+len(loaded) > resRouteMax { // erledigte Reservierungen fallen so heraus
+			clear(resRouteCache)
+		}
+		for id, rt := range loaded {
+			resRouteCache[id] = rt
+		}
+		resRouteMu.Unlock()
+	}
+	resRouteMu.Lock()
+	for _, r := range out {
+		rt := resRouteCache[r.ID]
+		// Kopie: Aufrufer dürfen den Fahrweg verändern, ohne den Zwischenspeicher zu treffen
+		r.Route = network.Route{Steps: slices.Clone(rt.Steps), Halts: slices.Clone(rt.Halts), Holds: slices.Clone(rt.Holds)}
+	}
+	resRouteMu.Unlock()
+	return out, nil
 }
+
+const resRouteMax = 20000
+
+var (
+	resRouteMu    sync.Mutex
+	resRouteCache = map[int]network.Route{} // Reservierungs-ID → Fahrweg
+)
 
 // ReservationProfiles: Profile dieser Reservierungen (ID → JSON).
 func ReservationProfiles(ctx context.Context, db Querier, ids []int) (map[int][]byte, error) {
