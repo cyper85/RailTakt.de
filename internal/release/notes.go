@@ -8,6 +8,7 @@ var Notes = []Note{
 		Title:   "Filter Fahrdraht und Stromschiene beim Planen",
 		Items: []Item{
 			{New, "Zuglauf planen: Zwei Filter „Fahrdraht“ und „Stromschiene“ oben im Fenster. Eingeschaltet blendet die Karte alle anderen Gleise ab, und Ausfahrten über Gleise ohne passende Stromversorgung verschwinden aus der Liste (mit Hinweis, wie viele). Gleise ohne Angabe bleiben sichtbar. Die Einstellung bleibt im Browser gespeichert."},
+			{Fixed, "Zug umbauen: Die Liste „Fahrzeuge anhängen“ blieb manchmal leer („Nichts gefunden“), wenn vorher in einem anderen Katalog nach Hersteller gefiltert worden war – bei nur einem Hersteller war dieser Filter nicht einmal zu sehen. Ein Hersteller-Filter, der zum Katalog nicht passt, wird jetzt zurückgesetzt."},
 		},
 	},
 	{

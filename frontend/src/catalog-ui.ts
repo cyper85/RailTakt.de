@@ -280,6 +280,9 @@ export function catalogHTML(mode: string | undefined, gauge?: string, fit?: api.
   const list = units.filter((u) => u.mode === mode && fitsGauge(u, gauge));
   const tpl = presets.filter((p) => presetFits(p, mode, gauge));
   const makers = [...new Set([...list.map((u) => makerOf(u.name))])];
+  // Hersteller-Filter aus einem anderen Katalog (andere Verkehrsart) gilt hier nicht – sonst blieb
+  // die Liste leer, ohne dass ein Filter zu sehen war (bei nur einem Hersteller fehlt die Auswahl).
+  if (catFilter.maker && (makers.length < 2 || !makers.includes(catFilter.maker))) catFilter.maker = '';
   const unitRows = list
     .map((u) => {
       const d = unitDir(u);
