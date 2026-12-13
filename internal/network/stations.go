@@ -160,6 +160,10 @@ func (s *Station) LongDistance() bool {
 	return s.Class <= 3
 }
 
+// Hub: großer Fernverkehrsknoten (DB-Preisklasse 1–2) – das Fahrgastmodell gibt ihm mehr
+// Fernreisende (traffic.HubBoost).
+func (s *Station) Hub() bool { return s.LongDistance() && s.DBCategory > 0 && s.DBCategory <= 2 }
+
 // isolatedMinStops: So viele Fahrgast-Haltepositionen braucht ein zusammenhängendes Gleisnetz,
 // damit es als befahrbar gilt. Kleinere Stücke sind einzeln erfasste Anschluss- oder
 // Werksgleise ohne Verbindung (in OSM unterbrochen oder abgebaut).

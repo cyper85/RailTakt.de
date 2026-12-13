@@ -76,7 +76,7 @@ func main() {
 		excursion, leisure := traffic.ExcursionStation(s.Name, s.Mode, s.Lon, s.Lat, s.Residents, s.Jobs, s.Leisure)
 		stations = append(stations, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
 			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: leisure,
-			Excursion: excursion, LongDistance: s.LongDistance()})
+			Excursion: excursion, LongDistance: s.LongDistance(), Hub: s.Hub()})
 	}
 	e := traffic.NewEngine()
 	e.SetStations(stations)

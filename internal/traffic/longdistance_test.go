@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"fmt"
+	"math"
 	"testing"
 )
 
@@ -66,10 +67,33 @@ func TestTransferToLongDistance(t *testing.T) {
 	offT, offD := share(false)
 	onT, onD := share(true)
 	t.Logf("Umsteiger zum Fernzug: %.2f %% (vorher %.3f %%), direkt %.1f (vorher %.2f)", 100*onT, 100*offT, onD, offD)
-	if onT < 0.03 {
-		t.Errorf("nur %.1f %% der Umsteiger fahren mit dem Fernzug (ohne Fernverkehr %.2f %%)", 100*onT, 100*offT)
+	// fester Fernanteil (LongTransferShare) plus der kleine Anteil aus der allgemeinen Verteilung
+	if onT < LongTransferShare || onT > LongTransferShare+0.1 {
+		t.Errorf("%.1f %% der Umsteiger fahren mit dem Fernzug, erwartet etwas über %.0f %% (ohne Fernverkehr %.2f %%)",
+			100*onT, 100*LongTransferShare, 100*offT)
+	}
+	if offT > 0.01 {
+		t.Errorf("ohne Fernverkehrshalte %.1f %% Umsteiger zum Fernzug – der feste Anteil darf dann nicht greifen", 100*offT)
 	}
 	if onD < 20*offD {
 		t.Errorf("direkte Fernreisende %.2f, ohne Fernverkehr %.2f – erwartet ein Vielfaches", onD, offD)
+	}
+}
+
+// Große Knoten (Preisklasse 1–2) bekommen mehr Fernreisende, Nahverkehr bleibt gleich.
+func TestHubBoost(t *testing.T) {
+	a := &node{Station: &Station{Mode: "rail", LongDistance: true}}
+	d := &node{Station: &Station{Mode: "rail", LongDistance: true}}
+	plain := longPart(a, d, 150)
+	d.Hub = true
+	if got := longPart(a, d, 150); math.Abs(got-HubBoost*plain) > 1e-12 {
+		t.Errorf("Fernanteil mit Knoten %g, erwartet %g", got, HubBoost*plain)
+	}
+	if math.Abs(pairFactor(a, d, 150)-longPart(a, d, 150)-distanceFactor("rail", 150)) > 1e-12 {
+		t.Error("Nahverkehrsanteil verändert")
+	}
+	a.Mode, d.Mode = "tram", "tram"
+	if longPart(a, d, 150) != 0 {
+		t.Error("Fernanteil ausserhalb der Eisenbahn")
 	}
 }

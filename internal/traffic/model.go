@@ -45,6 +45,8 @@ type Station struct {
 	// LongDistance: Fernverkehrshalt – zwischen zwei solchen Bahnhöfen gibt es zusätzlich
 	// Fernreisende (longFactor), auch über maxDistKm hinaus.
 	LongDistance bool
+	// Hub: großer Fernverkehrsknoten (DB-Preisklasse 1–2) – mehr Fernreisende (HubBoost).
+	Hub bool
 }
 
 // Parameter – an einer Stelle, damit man sie beim Abstimmen findet.
@@ -62,6 +64,12 @@ var (
 	LongRampKm  = 40.0
 	LongRangeKm = 250.0
 	LongMaxKm   = 900.0
+	// HubBoost: Fernverkehr von oder zu einem großen Knoten (Station.Hub) zählt so viel mehr.
+	HubBoost = 1.5
+	// LongTransferShare: An einem Fernverkehrshalt mit Fernzügen fährt dieser Anteil der Umsteiger
+	// im Fernverkehr weiter – verteilt nach Größe × Fernfaktor. Ohne festen Anteil konkurrierte ein
+	// Fernziel mit jeder einzelnen Straßenbahnhaltestelle am Bahnhofsplatz (rund 1–2 % der Umsteiger).
+	LongTransferShare = 0.2
 )
 
 // Fahrtzwecke mit Quelle, Ziel und Tagesgang.
@@ -123,9 +131,18 @@ func longFactor(km float64) float64 {
 // pairFactor: Entfernungsfaktor der Relation a → d – Nahverkehr nach Verkehrsart, zwischen
 // Fernverkehrshalten der Eisenbahn zusätzlich Fernverkehr.
 func pairFactor(a, d *node, km float64) float64 {
-	f := distanceFactor(a.Mode, km)
-	if a.LongDistance && d.LongDistance && a.Mode == "rail" && d.Mode == "rail" {
-		f += longFactor(km)
+	return distanceFactor(a.Mode, km) + longPart(a, d, km)
+}
+
+// longPart: Fernverkehrsanteil des Entfernungsfaktors (0 außer zwischen Fernverkehrshalten der
+// Eisenbahn), an großen Knoten verstärkt.
+func longPart(a, d *node, km float64) float64 {
+	if !a.LongDistance || !d.LongDistance || a.Mode != "rail" || d.Mode != "rail" {
+		return 0
+	}
+	f := longFactor(km)
+	if a.Hub || d.Hub {
+		f *= HubBoost
 	}
 	return f
 }

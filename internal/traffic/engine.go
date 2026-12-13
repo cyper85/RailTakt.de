@@ -290,17 +290,21 @@ func (e *Engine) transfer(here *node, g Group, exclude map[string]bool, now floa
 		from, to *node
 		w        float64
 	}
-	var targets []target
-	total := 0.0
+	var targets, long []target
+	total, longTotal := 0.0, 0.0
 	for _, s := range e.clusters[here.cluster] {
 		for dk, pr := range e.reach[s.Key] {
 			if exclude[dk] || dk == g.From || pr.to.cluster == here.cluster {
 				continue
 			}
-			w := pr.to.mass * pairFactor(s, pr.to, Kilometers(s.Station, pr.to.Station))
-			if w > 0 {
+			km := Kilometers(s.Station, pr.to.Station)
+			if w := pr.to.mass * pairFactor(s, pr.to, km); w > 0 {
 				targets = append(targets, target{s, pr.to, w})
 				total += w
+			}
+			if w := pr.to.mass * longPart(s, pr.to, km); w > 0 {
+				long = append(long, target{s, pr.to, w})
+				longTotal += w
 			}
 		}
 	}
@@ -310,7 +314,12 @@ func (e *Engine) transfer(here *node, g Group, exclude map[string]bool, now floa
 	// 50 % steigen um, wenn es nur ein Ziel gibt, bis 70 % bei zehn und mehr Zielen.
 	share := 0.5 + 0.2*math.Min(1, float64(len(targets)-1)/9)
 	n := g.N * share
-	for _, t := range targets {
+	// Fährt hier Fernverkehr ab, nimmt ihn ein fester Teil der Umsteiger (LongTransferShare).
+	nLong := 0.0
+	if longTotal > 0 {
+		nLong = n * LongTransferShare
+	}
+	add := func(t target, w float64) {
 		k := poolKey{t.from.Key, t.to.Key, g.Level + 1}
 		p := e.poolOf(k)
 		if p == nil {
@@ -318,7 +327,13 @@ func (e *Engine) transfer(here *node, g Group, exclude map[string]bool, now floa
 			e.setPool(k, p)
 		}
 		e.advance(k, p, now)
-		p.W += n * t.w / total
+		p.W += w
+	}
+	for _, t := range targets {
+		add(t, (n-nLong)*t.w/total)
+	}
+	for _, t := range long {
+		add(t, nLong*t.w/longTotal)
 	}
 	return n
 }

@@ -265,7 +265,7 @@ func trafficStations(g *network.Graph) []traffic.Station {
 		excursion, leisure := traffic.ExcursionStation(s.Name, s.Mode, s.Lon, s.Lat, s.Residents, s.Jobs, s.Leisure)
 		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
 			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: leisure, Venues: venues,
-			Linked: linked[s.ID], Excursion: excursion, LongDistance: s.LongDistance()})
+			Linked: linked[s.ID], Excursion: excursion, LongDistance: s.LongDistance(), Hub: s.Hub()})
 	}
 	return out
 }

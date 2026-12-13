@@ -1004,6 +1004,11 @@ auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende
   für die Verteilung der Umsteiger: Wer mit Straßenbahn oder U-Bahn am Hauptbahnhof ankommt, fährt
   nun auch mit dem Fernzug weiter. Regionalzüge zwischen Fernverkehrshalten gewinnen wenig
   (RE Erfurt–Gera laut `cmd/econsim` +8 %).
+  Nachjustiert (13.12.): Beim Umsteigen konkurrierte ein Fernziel mit jeder einzelnen
+  Straßenbahnhaltestelle am Bahnhofsplatz – nur rund 1–2 % der Umsteiger kamen in den Fernzug.
+  Jetzt fährt an einem Halt mit Fernzügen ein **fester Anteil von 20 %** der Umsteiger im
+  Fernverkehr weiter (`LongTransferShare`, verteilt nach Größe × Fernanteil). Große Knoten
+  (DB-Preisklasse 1–2) bekommen den Fernanteil **×1,5** (`HubBoost`).
 - ✅ **Takt je Relation** (Nov. 2026, ersetzt die frühere Versorgung je Station): Die Nachfrage
   A → D hängt daran, wie oft ein Zug **direkt** von A nach D fährt – gleitende Zahl direkter
   Abfahrten, klingt über einen Spieltag ab (`internal/traffic/takt.go`). Ein gespeicherter
