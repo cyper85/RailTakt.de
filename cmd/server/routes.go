@@ -137,7 +137,8 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		writeJSON(w, http.StatusOK, nonNilSlice(routes))
 	})
 
-	// Fahrweg neu speichern (Bearbeiten im Planer) – nur, solange der Zuglauf in keinem Umlauf steckt.
+	// Fahrweg neu speichern (Bearbeiten im Planer) – nur, solange der Zuglauf in keinem Umlauf steckt
+	// (Ausnahme: nach einem Neuimport zu prüfen, siehe unten).
 	// Eine Variante ist dagegen ein neuer Zuglauf (POST).
 	mux.HandleFunc("PUT /api/routes/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, player *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
@@ -172,13 +173,21 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			serverError(w, err)
 			return
 		}
-		if len(rec.Schedules) > 0 {
+		// Ausnahme: Ein Zuglauf, der nach einem Neuimport zu prüfen ist, darf auch im Umlauf neu geplant
+		// werden – mit gleich vielen Halten, damit Fahrplan und Haltezeiten des Umlaufs weiter passen.
+		inSchedule := len(rec.Schedules) > 0
+		if inSchedule && rec.Status == "ok" {
 			clientError(w, "„"+rec.Name+"“ fährt im Umlauf „"+rec.Schedules[0].Name+"“ – erst dort herausnehmen oder als Variante speichern")
 			return
 		}
 		plan, err := g.PlanFor(req.Route)
 		if err != nil {
 			clientError(w, err.Error())
+			return
+		}
+		if inSchedule && len(plan.Halts()) != len(rec.Halts) {
+			clientError(w, fmt.Sprintf("„%s“ fährt im Umlauf „%s“ – der neue Fahrweg braucht dieselbe Zahl an Halten (%d statt %d)",
+				rec.Name, rec.Schedules[0].Name, len(rec.Halts), len(plan.Halts())))
 			return
 		}
 		if name := strings.TrimSpace(req.Name); name != "" {
@@ -191,6 +200,9 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			return
 		}
 		go econ.routesChanged(context.Background())
+		if inSchedule {
+			invalidatePlans(0) // Umlaufpläne mit diesem Zuglauf neu rechnen
+		}
 		setPlaces(g, rec)
 		writeJSON(w, http.StatusOK, rec)
 	}))
@@ -243,6 +255,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			Name    *string `json:"name"`
 			Halts   []int   `json:"halts"`    // Positionen im Zuglauf; nil = Halte unverändert
 			OpHalts []int   `json:"op_halts"` // Betriebshalte (Positionen); nil = unverändert
+			Accept  bool    `json:"accept"`   // automatisch neu verlegten Fahrweg übernehmen
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			clientError(w, "ungültiges JSON: "+err.Error())
@@ -270,6 +283,19 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 				return
 			}
 			rec.Name = name
+		}
+		if req.Accept {
+			if rec.Status == "ok" || len(rec.Route.Steps) == 0 {
+				clientError(w, "Kein neu verlegter Fahrweg zum Übernehmen")
+				return
+			}
+			plan, err := g.PlanFor(rec.Route)
+			if err != nil {
+				clientError(w, err.Error())
+				return
+			}
+			rec.Plan, rec.Halts, rec.Length = plan, plan.Halts(), plan.Length
+			rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", ""
 		}
 		if req.Halts != nil || req.OpHalts != nil {
 			if rec.Status != "ok" || len(rec.Route.Steps) == 0 {
@@ -300,7 +326,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			serverError(w, err)
 			return
 		}
-		if req.Halts != nil || req.OpHalts != nil {
+		if req.Halts != nil || req.OpHalts != nil || req.Accept {
 			go econ.routesChanged(context.Background()) // andere Verbindungen für das Fahrgastmodell
 			invalidatePlans(0)                          // Umlaufpläne mit diesem Zuglauf neu rechnen
 		}
@@ -389,6 +415,10 @@ func resolve(g *network.Graph, rec *store.RouteRecord) {
 		}
 	} else {
 		route, err = g.Resolve(rec.Plan)
+		if err != nil {
+			resolveLoose(g, rec, err)
+			return
+		}
 	}
 	if err != nil {
 		// Der Plan bleibt erhalten – nur die aufgelöste Form passt nicht mehr.
@@ -399,10 +429,55 @@ func resolve(g *network.Graph, rec *store.RouteRecord) {
 	rec.Route, rec.Length = route, g.Length(route)
 	rec.Status, rec.Problem = "ok", ""
 	// Deutlich andere Länge: vermutlich eine andere Strecke erwischt – prüfen lassen.
-	if diff := rec.Length - rec.Plan.Length; diff > 0.05*rec.Plan.Length || -diff > 0.05*rec.Plan.Length {
+	if !similarLength(rec.Length, rec.Plan.Length) {
 		rec.Status = "review"
 		rec.Problem = "Länge hat sich nach dem Neuimport um mehr als 5 % geändert"
 	}
+}
+
+func similarLength(a, b float64) bool { return a-b <= 0.05*b && b-a <= 0.05*b }
+
+// resolveLoose: Der genaue Nachbau ist gescheitert (exact) – Ersatz-Nachbau über die Wegpunkte des Plans.
+// Kaum andere Länge: Der Weg gilt als derselbe, der Plan wird auf das neue Netz umgestellt und der Zuglauf
+// fährt weiter. Sonst bleibt der alte Plan, der Zuglauf ist zu prüfen – mit dem neuen Weg als Vorschlag,
+// den der Spieler übernehmen oder im Planer ändern kann.
+func resolveLoose(g *network.Graph, rec *store.RouteRecord, exact error) {
+	route, err := g.ResolveLoose(rec.Plan)
+	if err != nil {
+		rec.Route = network.Route{}
+		rec.Status, rec.Problem = "review", exact.Error()
+		return
+	}
+	length := g.Length(route)
+	if similarLength(length, rec.Plan.Length) {
+		if plan, err := g.PlanFor(route); err == nil {
+			rec.Plan, rec.Halts = plan, plan.Halts()
+			rec.Route, rec.Length = route, length
+			rec.Status, rec.Problem = "ok", ""
+			log.Printf("Zuglauf %d (%s) nach dem Neuimport über seine Wegpunkte nachgebaut (%s)", rec.ID, rec.Name, exact)
+			return
+		}
+	}
+	rec.Route, rec.Length = route, length
+	rec.Status = "review"
+	rec.Problem = fmt.Sprintf("Nach dem Neuimport automatisch neu verlegt (%s): jetzt %.1f km statt %.1f km – bitte prüfen und übernehmen oder neu planen",
+		exact, length/1000, rec.Plan.Length/1000)
+}
+
+// looseTried: Zugläufe, die schon vor dem Ersatz-Nachbau als „prüfen“ ohne Fahrweg gespeichert wurden,
+// bekommen je Netzstand und Serverlauf einen Versuch.
+var looseTried sync.Map // "id|version" → true
+
+// needsResolve: Muss der Zuglauf (erneut) auf das aktuelle Netz übertragen werden?
+func needsResolve(g *network.Graph, rec *store.RouteRecord) bool {
+	if rec.NetworkVersion != g.Version || rec.Plan.Version != network.PlanVersion {
+		return true
+	}
+	if rec.Status != "review" || len(rec.Route.Steps) > 0 {
+		return false
+	}
+	_, tried := looseTried.LoadOrStore(fmt.Sprintf("%d|%s", rec.ID, g.Version), true)
+	return !tried
 }
 
 func nonNilSlice[T any](s []T) []T {
@@ -424,7 +499,7 @@ func loadRoutes(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, play
 		return nil, nil, err
 	}
 	for _, rec := range routes {
-		if rec.NetworkVersion == g.Version && rec.Plan.Version == network.PlanVersion {
+		if !needsResolve(g, rec) {
 			continue
 		}
 		resolve(g, rec)

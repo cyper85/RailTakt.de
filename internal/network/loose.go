@@ -1,0 +1,409 @@
+package network
+
+import (
+	"cmp"
+	"container/heap"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+)
+
+// Ersatz-Nachbau: Lässt sich ein Plan nicht genau nachbauen (z. B. weil sich die Bahnhofsbereiche
+// geändert haben), setzt ResolveLoose den Weg aus den gespeicherten Wegpunkten neu zusammen – Halte,
+// gewählte Weichenrichtungen, Ausfahrten, Wendepunkte und Betriebshalte, in Fahrtreihenfolge. Zwischen
+// zwei Wegpunkten nimmt er den kürzesten Weg, ohne Rücksicht auf Bahnhofsbereiche. Die Zahl der Halte
+// bleibt dieselbe, damit Fahrpläne und Umläufe weiter passen. Das Ergebnis ist ein Vorschlag: Der
+// Aufrufer vergleicht die Länge mit dem Plan.
+
+// looseLegMinCost / looseLegFactor begrenzen die Suche je Abschnitt: höchstens so viel Weg wie
+// das Vielfache der Luftlinie plus ein Sockel – sonst durchsucht ein unerreichbares Ziel das ganze Netz.
+const (
+	looseLegMinCost = 20000.0
+	looseLegFactor  = 4.0
+	looseLegMaxSeen = 400000
+)
+
+type looseWaypoint struct {
+	kind     string  // halt, op, step, reverse, via
+	nodes    []int64 // halt/op/reverse: Zielknoten
+	ref      PointRef
+	anyTrack bool
+	label    string
+
+	// via: gespeicherter Weg durch einen Bahnhofsbereich; fallback = dieselben Angaben als einzelne Wegpunkte
+	via       []PointRef
+	exit      *PointRef
+	haltNodes []int64
+	opNodes   []int64
+	fallback  []looseWaypoint
+}
+
+// ResolveLoose baut den Plan über seine Wegpunkte nach (siehe oben).
+func (g *Graph) ResolveLoose(plan Plan) (Route, error) {
+	if plan.Version != planVersion || len(plan.Items) < 2 || plan.Items[0].Kind != "halt" {
+		return Route{}, errors.New("Plan in veraltetem oder ungültigem Format")
+	}
+	first := plan.Items[0]
+	starts, err := g.looseStopNodes(*first.Halt, first.AnyTrack)
+	if err != nil {
+		return Route{}, fmt.Errorf("Start: %w", err)
+	}
+	wps, err := g.looseWaypoints(plan)
+	if err != nil {
+		return Route{}, err
+	}
+
+	// Mehrere Startgleise (Gleis egal): das mit dem kürzesten Gesamtweg.
+	var best Route
+	bestLen := math.Inf(1)
+	var lastErr error
+	for _, s := range starts {
+		r, err := g.looseFrom(s, plan.Start, wps)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if first.AnyTrack && g.ZoneOf(s) != nil {
+			r.AnyTrack = append([]int{0}, r.AnyTrack...)
+		}
+		if l := g.Length(r); l < bestLen {
+			best, bestLen = r, l
+		}
+	}
+	if bestLen == math.Inf(1) {
+		return Route{}, lastErr
+	}
+	if err := g.Validate(best); err != nil {
+		return Route{}, err
+	}
+	return best, nil
+}
+
+// looseWaypoints zerlegt den Plan (ohne Start) in Wegpunkte.
+func (g *Graph) looseWaypoints(plan Plan) ([]looseWaypoint, error) {
+	var out []looseWaypoint
+	for _, it := range plan.Items[1:] {
+		switch it.Kind {
+		case "halt":
+			nodes, err := g.looseStopNodes(*it.Halt, it.AnyTrack)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, looseWaypoint{kind: "halt", nodes: nodes, anyTrack: it.AnyTrack, label: it.Halt.Name})
+		case "switch":
+			if it.Next == nil {
+				return nil, errors.New("Weiche ohne Richtung im Plan")
+			}
+			out = append(out, looseWaypoint{kind: "step", ref: *it.Next, label: "Weiche"})
+		case "reverse":
+			if it.Node == nil {
+				return nil, errors.New("Wendepunkt ohne Knoten im Plan")
+			}
+			out = append(out, looseWaypoint{kind: "reverse", nodes: g.nodesNear(*it.Node), label: "Wendepunkt"})
+		case "zone":
+			var wps []looseWaypoint
+			label := "Ausfahrt"
+			if it.Zone != "" {
+				label = "Ausfahrt " + it.Zone
+			}
+			via := looseWaypoint{kind: "via", via: it.Via, exit: it.Exit, anyTrack: it.AnyTrack, label: label}
+			if it.OpHalt != nil {
+				via.opNodes = g.nodesNear(*it.OpHalt)
+				wps = append(wps, looseWaypoint{kind: "op", nodes: via.opNodes, label: OpHaltName(it.Zone)})
+			}
+			if it.Halt != nil {
+				nodes, err := g.looseStopNodes(*it.Halt, it.AnyTrack)
+				if err != nil {
+					return nil, err
+				}
+				via.haltNodes = nodes
+				wps = append(wps, looseWaypoint{kind: "halt", nodes: nodes, anyTrack: it.AnyTrack, label: it.Halt.Name})
+			}
+			if it.Exit != nil {
+				wps = append(wps, looseWaypoint{kind: "step", ref: *it.Exit, label: label})
+			}
+			if len(it.Via) > 0 {
+				via.fallback = wps
+				wps = []looseWaypoint{via}
+			}
+			out = append(out, wps...)
+		default:
+			return nil, fmt.Errorf("unbekannte Angabe %q im Plan", it.Kind)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("Plan ohne Ziel")
+	}
+	if l := out[len(out)-1]; l.kind != "halt" && (l.kind != "via" || l.haltNodes == nil || l.exit != nil) {
+		return nil, errors.New("Plan endet nicht an einem Halt")
+	}
+	return out, nil
+}
+
+// looseStopNodes: Haltepositionen zu einem Halt – bei „Gleis egal“ alle gleichnamigen in der Nähe.
+func (g *Graph) looseStopNodes(h HaltRef, anyTrack bool) ([]int64, error) {
+	var out []int64
+	if node, ok := g.findStop(h); ok {
+		out = append(out, node)
+	}
+	if anyTrack && h.Name != "" {
+		for _, s := range g.Stops {
+			if s.Name == h.Name && !slices.Contains(out, s.Node) && dist(s.Lon, s.Lat, h.Lon, h.Lat) <= 1000 {
+				out = append(out, s.Node)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("Halt %q (Gleis %s) nicht mehr gefunden", h.Name, h.TrackRef)
+	}
+	return out, nil
+}
+
+// nodesNear: Knoten zu einer Referenz (über die OSM-ID, sonst in der Nähe der Koordinate).
+func (g *Graph) nodesNear(ref PointRef) []int64 {
+	if ref.ID != 0 {
+		if _, ok := g.Nodes[ref.ID]; ok {
+			return []int64{ref.ID}
+		}
+	}
+	var out []int64
+	for id, n := range g.Nodes {
+		if math.Abs(n.Lat-ref.Lat) > stopBoxDeg || math.Abs(n.Lon-ref.Lon) > stopBoxDeg {
+			continue
+		}
+		if dist(n.Lon, n.Lat, ref.Lon, ref.Lat) <= nodeMatchRadius {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// looseState: der bisher gebaute Weg und wie es weitergeht.
+type looseState struct {
+	r        Route
+	opts     []Step // mögliche nächste Schritte
+	last     Step
+	prevStep bool // letzter Wegpunkt war ein Schritt (Weiche, Ausfahrt)
+	here     *Node
+}
+
+func (st *looseState) clone() looseState {
+	c := *st
+	c.r = Route{Steps: slices.Clone(st.r.Steps), Halts: slices.Clone(st.r.Halts),
+		AnyTrack: slices.Clone(st.r.AnyTrack), OpHalts: slices.Clone(st.r.OpHalts)}
+	return c
+}
+
+func (g *Graph) looseFrom(start int64, dir *PointRef, wps []looseWaypoint) (Route, error) {
+	st := &looseState{r: Route{Halts: []int{0}}, opts: g.Departures(start), here: g.Nodes[start]}
+	if dir != nil {
+		if s, ok := g.matchStep(st.opts, *dir); ok {
+			st.opts = []Step{s} // Abfahrtsrichtung wie geplant, sofern noch vorhanden
+		}
+	}
+	if err := g.looseSeq(st, wps); err != nil {
+		return Route{}, err
+	}
+	return st.r, nil
+}
+
+// looseSeq hängt die Wege zu allen Wegpunkten an. Bei mehreren möglichen Haltepositionen (Gleis egal)
+// entscheidet auch der Weg zum nächsten Wegpunkt: Vom nächstgelegenen Bahnsteig ist die Ausfahrt
+// womöglich gar nicht erreichbar.
+func (g *Graph) looseSeq(st *looseState, wps []looseWaypoint) error {
+	for i, wp := range wps {
+		if wp.kind != "halt" || len(wp.nodes) < 2 || i+1 == len(wps) {
+			if err := g.looseNext(st, wp); err != nil {
+				return err
+			}
+			continue
+		}
+		var best *looseState
+		bestLen := math.Inf(1)
+		var firstErr error
+		for _, n := range wp.nodes {
+			one := wp
+			one.nodes = []int64{n}
+			cand := st.clone()
+			if err := g.looseNext(&cand, one); err != nil {
+				firstErr = cmp.Or(firstErr, err)
+				continue
+			}
+			ahead := cand.clone()
+			if err := g.looseNext(&ahead, wps[i+1]); err != nil {
+				firstErr = cmp.Or(firstErr, err)
+				continue
+			}
+			if l := g.Length(ahead.r); l < bestLen {
+				best, bestLen = &cand, l
+			}
+		}
+		if best == nil {
+			return firstErr
+		}
+		*st = *best
+	}
+	return nil
+}
+
+// looseNext hängt den Weg bis zum Wegpunkt wp an.
+func (g *Graph) looseNext(st *looseState, wp looseWaypoint) error {
+	if wp.kind == "via" {
+		saved := st.clone()
+		if g.looseVia(st, wp) {
+			return nil
+		}
+		*st = saved // gespeicherter Weg durch den Bereich geht nicht mehr: einzeln über Halt und Ausfahrt
+		return g.looseSeq(st, wp.fallback)
+	}
+
+	var goal func(Step) bool
+	var tLon, tLat float64
+	switch wp.kind {
+	case "step":
+		goal = func(s Step) bool { return g.pointMatches(wp.ref, g.firstPoint(s)) }
+		tLon, tLat = wp.ref.Lon, wp.ref.Lat
+	default:
+		goal = func(s Step) bool { return slices.Contains(wp.nodes, g.Exit(s)) }
+		if len(wp.nodes) == 0 {
+			return fmt.Errorf("%s nicht mehr gefunden", wp.label)
+		}
+		n := g.Nodes[wp.nodes[0]]
+		tLon, tLat = n.Lon, n.Lat
+	}
+	// Schon erreicht (z. B. Halt direkt am Ende des Ausfahrtsschritts)? Dann kein neuer Abschnitt.
+	if !(st.prevStep && goal(st.last)) {
+		limit := max(looseLegMinCost, looseLegFactor*dist(st.here.Lon, st.here.Lat, tLon, tLat))
+		leg := g.looseSearch(st.opts, goal, limit)
+		if leg == nil {
+			return fmt.Errorf("kein Weg mehr zu %s", wp.label)
+		}
+		st.r.Steps = append(st.r.Steps, leg...)
+		st.last = leg[len(leg)-1]
+	}
+	st.prevStep = wp.kind == "step"
+	pos := len(st.r.Steps)
+	node := g.Exit(st.last)
+	st.here = g.Nodes[node]
+	switch wp.kind {
+	case "halt":
+		st.r.Halts = append(st.r.Halts, pos)
+		if wp.anyTrack && g.ZoneOf(node) != nil {
+			st.r.AnyTrack = append(st.r.AnyTrack, pos)
+		}
+		st.opts = g.DeparturesAfterHalt(st.last)
+	case "op":
+		st.r.Halts = append(st.r.Halts, pos)
+		st.r.OpHalts = append(st.r.OpHalts, pos)
+		st.opts = g.Continuations(st.last)
+	case "reverse":
+		if !g.CanShunt(node) {
+			return fmt.Errorf("Richtungswechsel am %s nicht mehr erlaubt", wp.label)
+		}
+		st.opts = []Step{{Path: st.last.Path, Dir: -st.last.Dir}}
+	default:
+		st.opts = g.Continuations(st.last)
+	}
+	return nil
+}
+
+// looseVia folgt dem gespeicherten Weg durch einen Bahnhofsbereich (Item.Via) – samt Rangierwenden wie
+// zoneByVia – bis zur Ausfahrt; Halt und Betriebshalt müssen auf diesem Weg liegen. false: geht nicht mehr.
+func (g *Graph) looseVia(st *looseState, wp looseWaypoint) bool {
+	if err := g.looseNext(st, looseWaypoint{kind: "step", ref: wp.via[0], label: wp.label}); err != nil {
+		return false
+	}
+	from := len(st.r.Steps) - 1 // Index des ersten Schritts im Bereich
+	refs := slices.Clone(wp.via[1:])
+	if wp.exit != nil {
+		refs = append(refs, *wp.exit)
+	}
+	for _, ref := range refs {
+		opts := g.Continuations(st.last)
+		if g.CanShunt(g.Exit(st.last)) {
+			opts = append(opts, Step{Path: st.last.Path, Dir: -st.last.Dir})
+		}
+		s, ok := g.matchStep(opts, ref)
+		if !ok {
+			return false
+		}
+		st.r.Steps = append(st.r.Steps, s)
+		st.last = s
+	}
+	steps := st.r.Steps[from:]
+	find := func(nodes []int64, n int) int {
+		for i, s := range steps[:n] {
+			if slices.Contains(nodes, g.Exit(s)) {
+				return from + i + 1
+			}
+		}
+		return -1
+	}
+	var halts []int
+	haltPos := -1
+	if wp.haltNodes != nil {
+		if haltPos = find(wp.haltNodes, len(steps)); haltPos < 0 {
+			return false
+		}
+		halts = append(halts, haltPos)
+	}
+	if wp.opNodes != nil {
+		opPos := find(wp.opNodes, len(steps)-1) // nicht am Ausfahrtsschritt
+		if opPos < 0 || opPos == haltPos {
+			return false
+		}
+		halts = append(halts, opPos)
+		st.r.OpHalts = append(st.r.OpHalts, opPos)
+	}
+	slices.Sort(halts)
+	st.r.Halts = append(st.r.Halts, halts...)
+	if haltPos >= 0 && wp.anyTrack && g.ZoneOf(g.Exit(st.r.Steps[haltPos-1])) != nil {
+		st.r.AnyTrack = append(st.r.AnyTrack, haltPos)
+	}
+	st.prevStep = wp.exit != nil
+	st.here = g.Nodes[g.Exit(st.last)]
+	st.opts = g.Continuations(st.last)
+	return true
+}
+
+// looseSearch: kürzester Weg (Dijkstra über Schritte) von den Startschritten bis zum ersten Schritt,
+// der goal erfüllt – einschließlich der Startschritte selbst. nil, wenn innerhalb von limit keiner.
+func (g *Graph) looseSearch(starts []Step, goal func(Step) bool, limit float64) []Step {
+	dist := make(map[Step]float64)
+	prev := make(map[Step]Step)
+	isStart := make(map[Step]bool)
+	pq := &stepQueue{}
+	for _, s := range starts {
+		c := g.cost(s)
+		if old, ok := dist[s]; !ok || c < old {
+			dist[s] = c
+			isStart[s] = true
+			heap.Push(pq, queued{s, c})
+		}
+	}
+	done := make(map[Step]bool)
+	for pq.Len() > 0 && len(done) < looseLegMaxSeen {
+		q := heap.Pop(pq).(queued)
+		if done[q.step] {
+			continue
+		}
+		done[q.step] = true
+		if goal(q.step) {
+			return backtrack(q.step, prev, isStart)
+		}
+		if q.cost > limit {
+			return nil
+		}
+		for _, next := range g.Continuations(q.step) {
+			c := q.cost + g.cost(next)
+			if old, ok := dist[next]; !ok || c < old {
+				dist[next] = c
+				prev[next] = q.step
+				delete(isStart, next)
+				heap.Push(pq, queued{next, c})
+			}
+		}
+	}
+	return nil
+}

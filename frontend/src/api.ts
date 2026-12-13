@@ -78,7 +78,7 @@ export const saveRoute = (name: string, route: RouteData) => post<SavedRoute>('/
 export const replaceRoute = (id: number, name: string, route: RouteData) =>
   request<SavedRoute>(`/api/routes/${id}`, { method: 'PUT', body: JSON.stringify({ name, route }) });
 export const deleteRoute = (id: number) => request<void>(`/api/routes/${id}`, { method: 'DELETE' });
-export const updateRoute = (id: number, change: { name?: string; halts?: number[]; op_halts?: number[] }) =>
+export const updateRoute = (id: number, change: { name?: string; halts?: number[]; op_halts?: number[]; accept?: boolean }) =>
   request<SavedRoute>(`/api/routes/${id}`, { method: 'PATCH', body: JSON.stringify(change) });
 
 // ── Spieler, Basen, Fahrzeuge, Fahrten ───────────────────────────────────────

@@ -218,7 +218,7 @@ func (e *economy) loadRoutes(ctx context.Context, g *network.Graph) error {
 	}
 	var lists [][]string
 	for _, rec := range routes {
-		if rec.NetworkVersion != g.Version || rec.Plan.Version != network.PlanVersion {
+		if needsResolve(g, rec) {
 			resolve(g, rec)
 			if err := store.UpdateResolved(ctx, e.pool, rec); err != nil {
 				return err

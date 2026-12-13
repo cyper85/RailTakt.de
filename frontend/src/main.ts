@@ -2415,13 +2415,23 @@ function routesHTML(): string {
     ? saved
         .map((r) => {
           const halts = r.halts ?? [];
-          const review = r.status === 'review' ? `<div class="warn">Prüfen: ${esc(r.problem ?? '')}</div>` : '';
+          // Nach einem Neuimport automatisch neu verlegt: übernehmen oder im Planer korrigieren (auch im Umlauf).
+          const fixable = r.status === 'review' && r.route.steps.length > 0;
+          const accept = fixable
+            ? ` <button class="link" data-route-accept="${r.id}" title="Den neu verlegten Fahrweg (auf der Karte anzeigen per Klick auf den Zuglauf) so übernehmen">Übernehmen</button>`
+            : '';
+          const review =
+            r.status === 'review'
+              ? `<div class="warn">Prüfen: ${esc(r.problem ?? '')}${accept}${r.route.steps.length ? '' : ' – Fahrweg bitte neu anlegen.'}</div>`
+              : '';
           const notes = (r.notes ?? []).map((n) => `<div class="route-note muted">ⓘ ${esc(n)}</div>`).join('');
           const scheds = r.schedules ?? [];
           const inSched = scheds.length
             ? `<div class="route-scheds muted">im Umlauf ${scheds.map((s) => `<button class="link" data-goto-sched="${s.id}">${esc(s.name)}</button>`).join(', ')}</div>`
             : '';
-          const replan = scheds.length
+          const replan = fixable
+            ? `<button class="icon" data-route-replan="${r.id}" title="Fahrweg im Planer korrigieren${scheds.length ? ' – bleibt im Umlauf, dafür mit gleich vielen Halten' : ''}">⤳</button>`
+            : scheds.length
             ? `<button class="icon" disabled title="Fahrweg gesperrt: steckt im Umlauf ${esc(scheds.map((s) => `„${s.name}“`).join(', '))}. Als Variante bearbeiten geht trotzdem.">⤳</button>`
             : `<button class="icon" data-route-replan="${r.id}" title="Fahrweg im Planer nachbearbeiten">⤳</button>`;
           const variant = scheds.length
@@ -2451,6 +2461,14 @@ function openRouteEdit(id: number | null) {
     if (r.route.steps.length) fitTo(graph.line(r.route.steps));
   }
   render();
+}
+
+/** Nach einem Neuimport automatisch neu verlegten Fahrweg übernehmen. */
+async function onAcceptRoute(id: number) {
+  const r = saved.find((s) => s.id === id);
+  if (!r) return;
+  await act(() => api.updateRoute(id, { accept: true }), `Fahrweg von „${r.name}“ übernommen.`);
+  await loadSaved();
 }
 
 async function onSaveRouteEdit() {
@@ -3205,6 +3223,7 @@ function registerActions() {
   };
   on('[data-route-replan]', (el) => replan(Number(el.dataset.routeReplan), false));
   on('[data-route-variant]', (el) => replan(Number(el.dataset.routeVariant), true));
+  on('[data-route-accept]', (el) => void onAcceptRoute(Number(el.dataset.routeAccept)));
   on('[data-any-track]', (el) => {
     planner.toggleAnyTrack(Number(el.dataset.anyTrack));
     render();
@@ -3240,7 +3259,7 @@ function registerActions() {
     render();
   });
   // Klick auf "Löschen" soll nicht zusätzlich die Anzeige umschalten.
-  stopAt('[data-delete], [data-route-edit], [data-route-replan], [data-route-variant], [data-goto-sched]');
+  stopAt('[data-delete], [data-route-edit], [data-route-replan], [data-route-variant], [data-route-accept], [data-goto-sched]');
 
   onEvent('input', '#schedule input[name="name"]', (el) => {
     draft.nameAuto = (el as HTMLInputElement).value.trim() === ''; // geleert: wieder der Vorschlag
