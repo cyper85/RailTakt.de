@@ -9,6 +9,8 @@ var Notes = []Note{
 		Items: []Item{
 			{New, "Zuglauf planen: Zwei Filter „Fahrdraht“ und „Stromschiene“ oben im Fenster. Eingeschaltet blendet die Karte alle anderen Gleise ab, und Ausfahrten über Gleise ohne passende Stromversorgung verschwinden aus der Liste (mit Hinweis, wie viele). Gleise ohne Angabe bleiben sichtbar. Die Einstellung bleibt im Browser gespeichert."},
 			{Fixed, "Zug umbauen: Die Liste „Fahrzeuge anhängen“ blieb manchmal leer („Nichts gefunden“), wenn vorher in einem anderen Katalog nach Hersteller gefiltert worden war – bei nur einem Hersteller war dieser Filter nicht einmal zu sehen. Ein Hersteller-Filter, der zum Katalog nicht passt, wird jetzt zurückgesetzt."},
+			{Fixed, "Netz: Nah beieinanderliegende Stationen mit Weichen dazwischen (z. B. Hasenbuck und Frankenstraße in Nürnberg, Halle Nietleben, Halle-Neustadt und Halle Zscherbener Straße) galten als ein Bahnhofsbereich – ein Zuglauf durfte nur an einer davon halten. Bahnhofsbereiche fassen verschiedene Stationen jetzt nicht mehr zusammen (wirkt mit dem nächsten Netz-Update)."},
+			{Changed, "Zuglauf planen: Schlägt das Speichern fehl, steht die Meldung jetzt direkt über dem Speichern-Knopf statt oben im Panel."},
 		},
 	},
 	{

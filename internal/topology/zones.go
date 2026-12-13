@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 
 	"trainsimulator/internal/geo"
 
@@ -78,7 +79,14 @@ func (b *builder) buildZones() {
 	}
 
 	// Verbindungen bewerten: welche Ketten verbinden Weichen zu einer Zone?
-	var merged []chain
+	type link struct {
+		s     int64 // Startweiche
+		c     chain
+		once  bool     // diese Richtung kommt in die Zone (jede Kette nur einmal)
+		names []string // Stationen der Haltepositionen auf der Kette
+	}
+	stationNames := b.stopStationNames()
+	var throats, platforms, heads []link
 	for _, s := range switchNodes {
 		for _, pe := range b.ends[s] {
 			c := b.walkChain(s, pe)
@@ -89,18 +97,63 @@ func (b *builder) buildZones() {
 			}
 			lim := zoneLimitsByRailway[c.railway]
 			toKind := b.net.Nodes[c.toNode].Kind
+			l := link{s: s, c: c, once: s < c.toNode || (s == c.toNode && pe.Path <= c.to.Path)}
+			for _, n := range append(slices.Clone(c.inner), c.toNode) {
+				l.names = append(l.names, stationNames[n]...)
+			}
 			switch {
 			case isSwitchLike(toKind):
-				if c.length <= lim.throat || (c.hasStop && c.length <= lim.platform) {
-					if s < c.toNode || (s == c.toNode && pe.Path <= c.to.Path) { // jede Kette nur einmal
-						merged = append(merged, c)
-					}
-					union(s, c.toNode)
+				if len(l.names) == 0 && c.length <= lim.throat {
+					throats = append(throats, l)
+				} else if c.length <= lim.throat || (c.hasStop && c.length <= lim.platform) {
+					platforms = append(platforms, l)
 				}
 			case toKind == KindEnd && c.hasStop && c.length <= lim.platform:
-				merged = append(merged, c) // Kopfbahnhofsgleis
+				l.once = true
+				heads = append(heads, l) // Kopfbahnhofsgleis
 			}
 		}
+	}
+	// Weichenstraßen verbinden immer; Bahnsteiggleise (kürzeste zuerst) nur, wenn dabei nicht zwei
+	// verschiedene Stationen in einen Bereich fallen. Sonst wurde z. B. ein 566 m langes U-Bahn-Gleis
+	// von Hasenbuck bis zu den Weichen von Frankenstraße (Nürnberg) Bahnsteiggleis – beide Stationen
+	// waren ein Bereich, und ein Zuglauf durfte nur an einer davon halten.
+	var merged []chain
+	names := map[int64][]string{} // Wurzel → Stationsnamen der Gruppe
+	join := func(a, c int64) {
+		ra, rc := find(a), find(c)
+		if ra == rc {
+			return
+		}
+		all := append(names[ra], names[rc]...)
+		delete(names, ra)
+		delete(names, rc)
+		union(a, c)
+		names[find(a)] = all
+	}
+	for _, l := range throats {
+		if l.once {
+			merged = append(merged, l.c)
+		}
+		join(l.s, l.c.toNode)
+	}
+	for _, l := range heads {
+		r := find(l.s)
+		names[r] = append(names[r], l.names...)
+		merged = append(merged, l.c)
+	}
+	slices.SortStableFunc(platforms, func(a, c link) int { return cmp.Compare(a.c.length, c.c.length) })
+	for _, l := range platforms {
+		ra, rc := find(l.s), find(l.c.toNode)
+		if ra != rc && !sameStation(slices.Concat(names[ra], names[rc], l.names)) {
+			continue
+		}
+		if l.once {
+			merged = append(merged, l.c)
+		}
+		join(l.s, l.c.toNode)
+		r := find(l.s)
+		names[r] = append(names[r], l.names...)
 	}
 
 	// Gruppen einsammeln.
@@ -174,6 +227,35 @@ func (b *builder) buildZones() {
 			b.issue("zone_large", fmt.Sprintf("Zone %q ist sehr groß (%.0f km Gleis)", z.Name, z.TrackM/1000), "node", n.ID, n.Point)
 		}
 	}
+}
+
+// stopStationNames: Stationsnamen der Fahrgast-Haltepositionen je Knoten.
+func (b *builder) stopStationNames() map[int64][]string {
+	byID := make(map[int]string, len(b.net.Stations))
+	for _, s := range b.net.Stations {
+		byID[s.ID] = s.Name
+	}
+	out := map[int64][]string{}
+	for _, sp := range b.net.Stops {
+		if name := byID[sp.Station]; name != "" && b.passengerStop(sp.Node) {
+			out[sp.Node] = append(out[sp.Node], name)
+		}
+	}
+	return out
+}
+
+// sameStation: Gehören die Namen zu einer Station? Gleich oder einer beginnt mit dem anderen
+// („München Hbf“ / „München Hbf Gl. 27-36“), Groß-/Kleinschreibung egal.
+func sameStation(names []string) bool {
+	for i := range names {
+		for j := i + 1; j < len(names); j++ {
+			a, c := strings.ToLower(names[i]), strings.ToLower(names[j])
+			if !strings.HasPrefix(a, c) && !strings.HasPrefix(c, a) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // walkChain läuft von Weiche s über Pfad-Ende pe, bis eine Weiche oder ein Gleisende kommt.

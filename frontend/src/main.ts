@@ -96,6 +96,10 @@ let schedView: number | 'new' | null = null; // Umlauf im Seitenfenster (oder Ne
 let renderPending = false; // Neuzeichnen aufgeschoben, weil ein Eingabefeld den Fokus hat (renderSoon)
 let schedFormError: string | null = null; // Fehler beim Speichern des Umlaufs – im Formular, nicht im Panel
 let routeNameTyped: string | null = null; // selbst eingetippter Name eines neuen Zuglaufs (null: Vorschlag)
+/** Fehler beim Speichern des Zuglaufs – steht über dem Speichern-Knopf (oben im Panel war er oft
+ *  weggescrollt), solange der Plan unverändert ist. */
+let saveError: { text: string; plan: string } | null = null;
+const planKey = () => `${planner.startNode}|${planner.steps.length}|${[...planner.halts].join(',')}`;
 let schedEditing = false; // Seitenfenster zeigt das Formular statt der Details
 // übrige Eingaben des Umlauf-Formulars (bleiben beim Neuzeichnen erhalten); id = bearbeiteter Umlauf
 let draft = {
@@ -1064,8 +1068,9 @@ async function onSave(name: string, asVariant = false) {
     routeNameTyped = null;
     shownRoute = rec.id;
     message = { text: `„${rec.name}“ gespeichert.` };
+    saveError = null;
   } catch (err) {
-    message = { text: `Speichern fehlgeschlagen: ${(err as Error).message}`, error: true };
+    saveError = { text: `Speichern fehlgeschlagen: ${(err as Error).message}`, plan: planKey() };
   }
   render();
 }
@@ -2619,6 +2624,7 @@ function planningHTML(): string {
       <input name="name" placeholder="Name des Zuglaufs" required value="${esc(routeNameTyped ?? routeNameSuggestion())}" data-route-name>
       <button type="submit" ${result ? '' : 'disabled'}>Speichern</button>
     </form>`;
+  const saveErr = saveError && saveError.plan === planKey() ? `<p class="error">${esc(saveError.text)}</p>` : '';
   return `
     <h2>${edit ? `Zuglauf „${esc(edit.name)}“ bearbeiten` : 'Zuglauf planen'}</h2>
     <p>Start: <b>${esc(graph.stopAt(planner.startNode!)?.station ?? '?')}</b></p>
@@ -2629,6 +2635,7 @@ function planningHTML(): string {
     <ul class="stops">${stops}</ul>
     <p>Länge bis zum letzten Halt: <b>${km(result ? graph.length(result.steps) : 0)}</b></p>
     ${result ? powerHTML(result.steps) : ''}
+    ${saveErr}
     ${saveForm}
     <div class="row">
       <button data-undo ${planner.canUndo() ? '' : 'disabled'}>Rückgängig</button>
