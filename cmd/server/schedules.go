@@ -612,10 +612,19 @@ func (e *economy) runSchedules(ctx context.Context) error {
 	bookMu.Lock()
 	defer bookMu.Unlock()
 	ctx = withTickCache(ctx) // laufende Fahrten und Zugläufe einmal je Durchlauf laden (tickCache)
+	t0 := time.Now()
+	var tReserve, tLoop time.Duration
+	defer func() {
+		if d := time.Since(t0); d > slowPhase {
+			log.Printf("Langsam: Takt aufgeteilt – Takttrassen reservieren %v, %d Umläufe %v, Rest %v", tReserve.Round(time.Millisecond),
+				len(schedules), tLoop.Round(time.Millisecond), (d - tReserve - tLoop).Round(time.Millisecond))
+		}
+	}()
 	// Takttrassen im Vorlauf reservieren (Ausbaustufe B)
 	if err := e.reserveSchedules(ctx, schedules); err != nil {
 		log.Printf("Takttrassen: %v", err)
 	}
+	tReserve = time.Since(t0)
 	open, err := store.OpenReservations(ctx, e.pool, 0) // Profile braucht das Losschicken nicht
 	if err != nil {
 		return err
@@ -625,12 +634,14 @@ func (e *economy) runSchedules(ctx context.Context) error {
 		resOf[r.ScheduleID] = append(resOf[r.ScheduleID], r)
 	}
 	nowGame := gameNow()
+	tl := time.Now()
+	defer func() { tLoop = time.Since(tl) }()
 	for _, s := range schedules {
-		t0 := time.Now()
+		t1 := time.Now()
 		if err := e.runSchedule(ctx, s, resOf, nowGame); err != nil {
 			return err
 		}
-		if d := time.Since(t0); d > slowPhase {
+		if d := time.Since(t1); d > slowPhase {
 			log.Printf("Langsam: Umlauf %d (%s) %v", s.ID, s.Name, d.Round(time.Millisecond))
 		}
 	}

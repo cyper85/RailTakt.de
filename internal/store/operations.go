@@ -19,7 +19,10 @@ func UpdateRunPlan(ctx context.Context, db Querier, runID int, prof game.Profile
 // LastArrival: Ankunft der letzten Fahrt eines Fahrzeugs (ok = false, wenn es noch keine gab).
 func LastArrival(ctx context.Context, db Querier, vehicleID int) (time.Time, bool, error) {
 	var t *time.Time
-	err := db.QueryRow(ctx, `SELECT max(arrives_at) FROM game.run WHERE (vehicle_id = $1 OR $1 = ANY(attached)) AND status = 'arrived'`, vehicleID).Scan(&t)
+	// attached @> statt $1 = ANY(attached): nur so nutzt Postgres die Indizes (run_vehicle, run_attached) –
+	// sonst liest jede Abfrage die ganze Fahrtentabelle, und der Takt fragt das für jeden wartenden Zug.
+	err := db.QueryRow(ctx, `SELECT max(arrives_at) FROM game.run
+		WHERE (vehicle_id = $1 OR (attached <> '{}' AND attached @> ARRAY[$1]::int[])) AND status = 'arrived'`, vehicleID).Scan(&t)
 	if err != nil || t == nil {
 		return time.Time{}, false, err
 	}
