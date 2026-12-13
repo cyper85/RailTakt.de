@@ -256,18 +256,64 @@ func plan(g *network.Graph, route network.Route, train game.Train, booked []game
 	return b, scaledFee(game.TrackFee(g, route, train), feeFactor), nil
 }
 
-// activeRunOccupations: Belegungen aller laufenden Fahrten auf dem aktuellen Netz.
+// activeRunOccupations: Belegungen aller laufenden Fahrten auf dem aktuellen Netz. Gemerkt je Fahrt und
+// Prüfsumme (store.ActiveRunDigests): Geladen und neu gerechnet werden nur neue und geänderte Fahrten –
+// vorher bei jedem Takt alle (ein Viertel der Server-CPU).
 func activeRunOccupations(ctx context.Context, db store.Querier, g *network.Graph) ([]game.Occupation, error) {
-	runs, err := store.ListActiveRuns(ctx, db)
+	digests, err := store.ActiveRunDigests(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	var out []game.Occupation
+	key := func(id int) string { return g.Version + "|" + digests[id] }
+	var miss []int
+	runOccMu.Lock()
+	for id := range digests {
+		if e, ok := runOccCache[id]; !ok || e.key != key(id) {
+			miss = append(miss, id)
+		}
+	}
+	runOccMu.Unlock()
+	runs, err := store.ListActiveRunsByID(ctx, db, miss)
+	if err != nil {
+		return nil, err
+	}
+	fresh := map[int]runOccEntry{}
 	for _, run := range runs {
-		out = append(out, runOccupations(g, run)...)
+		fresh[run.ID] = runOccEntry{key(run.ID), runOccupations(g, run)}
+	}
+	runOccMu.Lock()
+	defer runOccMu.Unlock()
+	for id := range runOccCache {
+		if _, ok := digests[id]; !ok {
+			delete(runOccCache, id) // angekommen oder abgebrochen
+		}
+	}
+	for id, e := range fresh {
+		runOccCache[id] = e
+	}
+	ids := make([]int, 0, len(digests))
+	for id := range digests {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids) // feste Reihenfolge wie vorher (nach Fahrt-ID)
+	var out []game.Occupation
+	for _, id := range ids {
+		if e, ok := runOccCache[id]; ok && e.key == key(id) {
+			out = append(out, e.occ...)
+		}
 	}
 	return out, nil
 }
+
+type runOccEntry struct {
+	key string
+	occ []game.Occupation
+}
+
+var (
+	runOccMu    sync.Mutex
+	runOccCache = map[int]runOccEntry{} // Fahrt-ID → Belegungen (activeRunOccupations)
+)
 
 // runOccupations: Belegungen einer laufenden Fahrt (nil, wenn sie nicht auf dem aktuellen Netz fährt).
 func runOccupations(g *network.Graph, run *store.Run) []game.Occupation {
@@ -295,15 +341,16 @@ func runOccupations(g *network.Graph, run *store.Run) []game.Occupation {
 // je Spieler einmal geladen statt bei jeder Abfahrt neu – bei vielen Abfahrten je Takt (dichter
 // Straßenbahntakt) dauerte ein Durchlauf sonst über eine Minute und hielt alle Klicks auf.
 type tickCache struct {
-	version string
-	runs    []game.Occupation // nil = noch nicht geladen
-	routes  map[int][]*store.RouteRecord
+	version  string
+	runs     []game.Occupation // nil = noch nicht geladen
+	routes   map[int][]*store.RouteRecord
+	vehicles map[int][]*store.Vehicle // je Spieler; nach jeder Abfahrt verworfen (vehiclesTick)
 }
 
 type tickCacheKey struct{}
 
 func withTickCache(ctx context.Context) context.Context {
-	return context.WithValue(ctx, tickCacheKey{}, &tickCache{routes: map[int][]*store.RouteRecord{}})
+	return context.WithValue(ctx, tickCacheKey{}, &tickCache{routes: map[int][]*store.RouteRecord{}, vehicles: map[int][]*store.Vehicle{}})
 }
 
 func tickCacheOf(ctx context.Context) *tickCache {
@@ -331,6 +378,30 @@ func bookedOccupations(ctx context.Context, db store.Querier, g *network.Graph) 
 	// Takttrassen (Reservierungen) sind ebenfalls belegt
 	reserved, err := reservedOccupations(ctx, db, g)
 	return append(out, reserved...), err
+}
+
+// vehiclesTick: Fahrzeuge eines Spielers, im Taktdurchlauf einmal je Spieler geladen (vorher je Umlauf:
+// bei 80 Umläufen und 275 Zügen gut 20 000 Zeilen je Takt). Wer Fahrzeuge verändert (Abfahrt,
+// Flügeln), ruft danach forgetVehiclesTick.
+func vehiclesTick(ctx context.Context, db store.Querier, playerID int) ([]*store.Vehicle, error) {
+	tc := tickCacheOf(ctx)
+	if tc == nil {
+		return store.ListVehicles(ctx, db, playerID)
+	}
+	if list, ok := tc.vehicles[playerID]; ok {
+		return list, nil
+	}
+	list, err := store.ListVehicles(ctx, db, playerID)
+	if err == nil {
+		tc.vehicles[playerID] = list
+	}
+	return list, err
+}
+
+func forgetVehiclesTick(ctx context.Context, playerID int) {
+	if tc := tickCacheOf(ctx); tc != nil {
+		delete(tc.vehicles, playerID)
+	}
 }
 
 // loadRoutesTick: loadRoutes, im Taktdurchlauf einmal je Spieler.

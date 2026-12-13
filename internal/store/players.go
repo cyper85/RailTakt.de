@@ -299,6 +299,43 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.
 func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
+	return listActiveRuns(ctx, db, true, nil)
+}
+
+// ListActiveRunsByID liefert die laufenden Fahrten mit den genannten IDs.
+func ListActiveRunsByID(ctx context.Context, db Querier, ids []int) ([]*Run, error) {
+	if len(ids) == 0 {
+		return []*Run{}, nil
+	}
+	return listActiveRuns(ctx, db, false, ids)
+}
+
+// ActiveRunDigests: je laufender Fahrt eine Prüfsumme über alles, was ihre Belegungen bestimmt
+// (Netzstand, Abfahrt, Zugbildung, Fahrweg, Fahrkurve) – ändert sie sich nicht, gelten die
+// gemerkten Belegungen weiter, ohne die Fahrt ganz zu laden.
+func ActiveRunDigests(ctx context.Context, db Querier) (map[int]string, error) {
+	rows, err := db.Query(ctx, `
+		SELECT r.id, md5(concat_ws('|', r.network_version, r.departed_at::text, v.type,
+		                           coalesce(r.composition, v.composition)::text, r.steps::text, r.holds::text, r.profile::text))
+		FROM game.run r JOIN game.vehicle v ON v.id = r.vehicle_id
+		WHERE r.status = 'running'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]string{}
+	for rows.Next() {
+		var id int
+		var d string
+		if err := rows.Scan(&id, &d); err != nil {
+			return nil, err
+		}
+		out[id] = d
+	}
+	return out, rows.Err()
+}
+
+func listActiveRuns(ctx context.Context, db Querier, all bool, ids []int) ([]*Run, error) {
 	rows, err := db.Query(ctx, `
 		SELECT r.id, r.vehicle_id, r.player_id, p.name,
 		       v.name || coalesce((SELECT string_agg(' + ' || a.name, '' ORDER BY array_position(r.attached, a.id))
@@ -312,7 +349,7 @@ func ListActiveRuns(ctx context.Context, db Querier) ([]*Run, error) {
 		       r.op_halts,
 		       coalesce((SELECT c.title FROM game.charter c WHERE c.run_id = r.id AND c.status = 'running' LIMIT 1), '')
 		FROM game.run r JOIN game.player p ON p.id = r.player_id JOIN game.vehicle v ON v.id = r.vehicle_id
-		WHERE r.status = 'running' ORDER BY r.id`)
+		WHERE r.status = 'running' AND ($1 OR r.id = ANY($2)) ORDER BY r.id`, all, ids)
 	if err != nil {
 		return nil, err
 	}

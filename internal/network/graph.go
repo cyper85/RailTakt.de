@@ -87,6 +87,7 @@ type Graph struct {
 	angle       map[[2]End]float64 // Winkel je Übergang (beide Richtungen)
 	nodeEnds    map[int64][]End    // Pfad-Enden je Knoten
 	stopsByNode map[int64]*Stop
+	stopMemo    sync.Map // HaltRef → stopHit: Ergebnisse von findStop (das Netz ändert sich nicht)
 	zoneOfNode  map[int64]*Zone
 	fnets       freightNets // Güternetze (freightnet.go), beim ersten Gebrauch berechnet
 	blocksOnce  sync.Once

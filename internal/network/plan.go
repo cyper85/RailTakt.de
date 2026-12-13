@@ -591,10 +591,34 @@ func (g *Graph) matchStep(options []Step, ref PointRef) (Step, bool) {
 }
 
 // findStop sucht die Halteposition: bevorzugt gleiche OSM-Herkunft, sonst die nächste.
+// findStop sucht die Halteposition zu h. Die Suche läuft über alle Halte des Netzes (bundesweit
+// zehntausende) – der Betrieb fragt dieselben Positionen in jedem Takt viele Male ab, daher gemerkt.
 func (g *Graph) findStop(h HaltRef) (int64, bool) {
+	if v, ok := g.stopMemo.Load(h); ok {
+		hit := v.(stopHit)
+		return hit.node, hit.ok
+	}
+	node, ok := g.searchStop(h)
+	g.stopMemo.Store(h, stopHit{node, ok})
+	return node, ok
+}
+
+type stopHit struct {
+	node int64
+	ok   bool
+}
+
+// stopBoxDeg: grobe Vorauswahl vor der genauen Distanz – deutlich mehr als stopMatchRadius
+// (50 m ≈ 0,00045° Breite, bis 60° Breite ≈ 0,0009° Länge).
+const stopBoxDeg = 0.002
+
+func (g *Graph) searchStop(h HaltRef) (int64, bool) {
 	var best *Stop
 	bestDist := math.Inf(1)
 	for _, s := range g.Stops {
+		if math.Abs(s.Lat-h.Lat) > stopBoxDeg || math.Abs(s.Lon-h.Lon) > stopBoxDeg {
+			continue
+		}
 		d := dist(s.Lon, s.Lat, h.Lon, h.Lat)
 		sameOrigin := h.OSMID != 0 && s.OSMType == h.OSMType && s.OSMID == h.OSMID
 		if (sameOrigin && d <= stopMatchRadius) || d <= stopAnyRadius {

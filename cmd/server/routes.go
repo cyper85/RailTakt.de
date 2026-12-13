@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -25,9 +26,21 @@ type graphCache struct {
 	pool *pgxpool.Pool
 	mu   sync.Mutex // schützt g: HTTP-Handler laufen in Go parallel (je Anfrage eine Goroutine)
 	g    *network.Graph
+	seen time.Time // letzte Prüfung des Importstands
 }
 
+// graphCheckEvery: so lange gilt der Graph ohne erneute Prüfung des Importstands (der Betrieb fragt
+// je Takt einige hundert Mal; ein neuer Import wird so höchstens ein paar Sekunden später geladen).
+const graphCheckEvery = 3 * time.Second
+
 func (c *graphCache) get(ctx context.Context) (*network.Graph, error) {
+	c.mu.Lock()
+	if c.g != nil && time.Since(c.seen) < graphCheckEvery {
+		g := c.g
+		c.mu.Unlock()
+		return g, nil
+	}
+	c.mu.Unlock()
 	var version string
 	if err := c.pool.QueryRow(ctx, `SELECT value::text FROM net.import_meta WHERE key = 'imported_at'`).Scan(&version); err != nil {
 		return nil, err
@@ -42,6 +55,7 @@ func (c *graphCache) get(ctx context.Context) (*network.Graph, error) {
 		log.Printf("Netz geladen: %d Knoten, %d Pfade (Import %s)", len(g.Nodes), len(g.Paths), g.Version)
 		c.g = g
 	}
+	c.seen = time.Now()
 	return c.g, nil
 }
 

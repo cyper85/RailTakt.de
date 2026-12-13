@@ -612,12 +612,13 @@ func (e *economy) runSchedules(ctx context.Context) error {
 	bookMu.Lock()
 	defer bookMu.Unlock()
 	ctx = withTickCache(ctx) // laufende Fahrten und Zugläufe einmal je Durchlauf laden (tickCache)
+	ctx, qs := withQueryStats(ctx)
 	t0 := time.Now()
 	var tReserve, tLoop time.Duration
 	defer func() {
 		if d := time.Since(t0); d > slowPhase {
-			log.Printf("Langsam: Takt aufgeteilt – Takttrassen reservieren %v, %d Umläufe %v, Rest %v", tReserve.Round(time.Millisecond),
-				len(schedules), tLoop.Round(time.Millisecond), (d - tReserve - tLoop).Round(time.Millisecond))
+			log.Printf("Langsam: Takt aufgeteilt – Takttrassen reservieren %v, %d Umläufe %v, Rest %v; Datenbank: %s", tReserve.Round(time.Millisecond),
+				len(schedules), tLoop.Round(time.Millisecond), (d - tReserve - tLoop).Round(time.Millisecond), qs.summary(8))
 		}
 	}()
 	// Takttrassen im Vorlauf reservieren (Ausbaustufe B)
@@ -668,7 +669,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 		return nil
 	}
 	items := plan.items
-	vehicles, err := store.ListVehicles(ctx, e.pool, p.ID)
+	vehicles, err := vehiclesTick(ctx, e.pool, p.ID)
 	if err != nil {
 		return err
 	}
@@ -677,6 +678,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 		vByID[v.ID] = v
 	}
 	if s.Fluegel() {
+		defer forgetVehiclesTick(ctx, p.ID) // Flügeln kuppelt und trennt Fahrzeuge
 		if err := e.runFluegel(ctx, g, p, s, items, resOf[s.ID], vByID, nowGame); err != nil {
 			return err
 		}
@@ -698,6 +700,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 			own = &slotRef{s.ID, *slot}
 		}
 		run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, nil, 0, &fixed, res, own, cargoAhead(g, items, idx))
+		forgetVehiclesTick(ctx, p.ID) // der Zug ist unterwegs (bzw. sicherheitshalber neu laden)
 		if err != nil {
 			logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s: %s – %v", label, v.Name, err))
 			return false
