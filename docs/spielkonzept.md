@@ -1120,7 +1120,10 @@ auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende
     keine Weitergabe der Fahrplandaten). Die Quellenangabe steht im Impressum.
   - Später denkbar: DELFI-Feed (bundesweit) für die Nachbarländer.
   - Analyse und Abgleich: `cmd/busstats`.
-- ✅ **Wartende verfallen** mit einer Zeitkonstante von 3 Spielstunden.
+- ✅ **Wartende verfallen** mit einer Zeitkonstante von 3 Spielstunden, Fernreisende erst nach 6
+  (`LongTau`, Dez. 2026). Jede Relation bekommt ihre Zeitkonstante gemischt nach ihrem Fernverkehrsanteil
+  (Fernteil des Entfernungsfaktors, Korridor-Fahrgäste ganz): 3 h + 3 h × Anteil (`pair.tau`) – kein
+  eigener Pool, keine zusätzliche Rechnung je Pool.
 - ✅ **Einsteigen:** Ein Zug nimmt Wartende zu allen seinen späteren Halten mit, bis er voll ist
   (Sitz- + Stehplätze); reicht der Platz nicht, anteilig je Ziel.
 - ✅ **Keine Fahrt in die Gegenrichtung:** Kommt der Zug vor dem Ziel noch einmal an der
@@ -1595,7 +1598,7 @@ Flächen, Güterkunden und Busse; das Spiel blieb unberührt).
   Netz zeichnet das Spiel selbst. Ist der Server nicht erreichbar, nimmt das Frontend die bisherige
   entsättigte Rasterkarte.
 
-## 11a-2. Spielwelten und Übergabebahnhöfe (Dez. 2026, Stufe 1 umgesetzt)
+## 11a-2. Spielwelten und Übergabebahnhöfe (Dez. 2026, Stufen 1–3 umgesetzt)
 
 Statt eines riesigen Netzes (Lissabon – Shanghai wäre möglich, aber unrealistisch) gibt es **regionale
 Spielwelten mit kuratiertem Netz**. Deutschland bleibt eine Welt (nicht weiter aufteilen); weitere Welten
@@ -1644,13 +1647,39 @@ Spielwelten mit kuratiertem Netz**. Deutschland bleibt eine Welt (nicht weiter a
     Teilnetze ohne Verbindung ins Kerngebiet werden abgebaut. Das Protokoll listet alle
     Übergabebahnhöfe zum Prüfen.
   - Im Spiel: violett umrandete Haltepunkte, Hinweis im Bahnhofsfenster, keine Basis (Server lehnt ab).
-    Enden und Wenden geht wie an jedem Bahnhof. Fahrgäste und Güter von dort („Rest der Welt“) kommen
-    in Stufe 2 – dazu gehören auch die Güter-Übergabepunkte, die bisher nur für Thüringen von Hand
-    gesetzt sind (`internal/freight/nodes.go`).
+    Enden und Wenden geht wie an jedem Bahnhof. Fahrgäste und Güter von dort („Rest der Welt“) siehe
+    Stufe 2 und 3.
   - Bekannte Grenzfälle: Strecken, die nur kurz durchs Ausland führen (Singen – Schaffhausen –
     Erzingen), bekommen an beiden Grenzen einen Übergabebahnhof (Thayngen bzw. Trasadingen); die
     Gleise dazwischen bleiben befahrbar. Ausnahmen je Welt (Liste in der Weltkonfiguration) folgen bei
     Bedarf.
+- **Umgesetzt (Stufe 2, Dez. 2026) – Nahverkehr über die Grenze, automatisch:** Die Größe eines
+  Übergabebahnhofs kommt aus den Orten jenseits der Grenze (`place=city|town|village` aus den
+  Nachbarauszügen, `data/places-<region>.osm.pbf` aus `prepare-data.sh`; Einwohner aus `population`, sonst
+  50.000/8.000/800 nach Ortsart). Jeder Ort außerhalb des Kerngebiets zählt für den nächsten
+  Übergabebahnhof derselben Verkehrsart (Bahn bis 60 km, Abfall e^(−km/15); Straßenbahn bis 10 km,
+  e^(−km/3)), bei fast gleichem Abstand (2 km) für den mit Güter- und Fernverkehr (Salzburg Hbf statt der
+  S-Bahn-Station). 30 % der gewichteten Einwohner gelten als Einwohner des Bahnhofs, dazu 0,5
+  Arbeitsplätze und 0,05 Freizeit je Einwohner; daraus Größe und Größenklasse wie im Inland
+  (`cmd/importer/handover.go`). Probeimport: Basel Bad Bf, Straßburg, Salzburg, Zevenaar, Welkenraedt,
+  Stettin Klasse 1; kleine Grenzorte (Vojtanov, Plesná, Dolní Poustevna) Klasse 6–7. Keine Liste von
+  Hand – das Verfahren gilt für jede Welt.
+- **Umgesetzt (Stufe 3, Dez. 2026) – Korridore für Fern- und Güterverkehr:** Fernziele hinter der Grenze
+  (Skandinavien hinter Padborg, Rotterdam hinter Zevenaar, Italien über Gotthard und Brenner, Wien,
+  Prag …) stehen in der Weltkonfiguration `internal/world/corridors.go` (15 Korridore für Deutschland,
+  Werte geschätzt). Ein Korridor hängt per Koordinate am nächsten Übergabebahnhof für alles (höchstens
+  15 km; fehlt er nach einem Import, steht das im Log) und hat:
+  - **Fahrgäste/Tag:** zusätzliche Nachfrage (Freizeitzweck) zwischen dem Übergabebahnhof und den
+    Fernverkehrsbahnhöfen der Welt, verteilt nach Größe und Fernverkehrsfaktor der Entfernung vom
+    Hinterland, große Knoten mit Zuschlag (`internal/traffic/corridor.go`). Hin und zurück je die Hälfte.
+    Eigener Tagesgang rund um die Uhr (`corridorProfile`: leichter Bogen, nachts etwa halb so viel wie
+    tagsüber, kein Wochenendfaktor) – damit lohnen auch Nachtzüge.
+  - **Güter:** Jeder Übergabebahnhof für alles mit Güternetz ist ein Güter-Übergabepunkt
+    („Übergabe …“, Empfang und Versand bis `GatewayMax` = 10 Wagen am Tag, 100 km Lauf draußen). Mit
+    Korridor gilt dessen Menge (Wagen/Tag), Lauflänge draußen und Güterauswahl, und Transit zwischen
+    zwei Korridoren durch die Welt ist möglich (`cmd/server/corridors.go`).
+  - Die 13 von Hand gesetzten Übergabepunkte in Thüringen (`internal/freight/nodes.go`) sind entfallen;
+    dort stehen nur noch die Güterknoten im Inland.
 - **Betrieb (Vorschlag, noch nicht entschieden):** ein Server-Image, je Welt ein eigener Container (Prozess)
   mit eigener Datenbank in einem gemeinsamen PostgreSQL; davor ein Reverse-Proxy (Subdomain je Welt). Welten im
   selben Prozess müssten jede Abfrage, jeden Takt-Durchlauf und alle Caches um eine Welt erweitern.

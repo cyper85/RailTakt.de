@@ -47,13 +47,19 @@ type Station struct {
 	LongDistance bool
 	// Hub: großer Fernverkehrsknoten (DB-Preisklasse 1–2) – mehr Fernreisende (HubBoost).
 	Hub bool
+	// Corridors: Übergabebahnhof mit großen Verkehrsströmen dahinter (internal/world) – zusätzliche
+	// Fernreisende von und nach dem Hinterland, siehe corridor.go.
+	Corridors []Corridor
 }
 
 // Parameter – an einer Stelle, damit man sie beim Abstimmen findet.
 var (
-	Tau            = 3 * 3600.0 // s Spielzeit: so lange warten Fahrgäste im Mittel, dann verfallen sie
-	TransferRadius = 300.0      // m: Stationen in diesem Abstand bilden einen Umsteigeknoten (auch Bahn ↔ Straßenbahn)
-	MaxLevel       = 2          // so oft darf ein Fahrgast umsteigen
+	Tau = 3 * 3600.0 // s Spielzeit: so lange warten Fahrgäste im Mittel, dann verfallen sie
+	// LongTau: so lange warten Fernreisende – lange Aufenthalte sind auf Fernreisen normal. Eine Relation
+	// wartet nach ihrem Fernverkehrsanteil gemischt zwischen Tau und LongTau (pair.tau).
+	LongTau        = 6 * 3600.0
+	TransferRadius = 300.0 // m: Stationen in diesem Abstand bilden einen Umsteigeknoten (auch Bahn ↔ Straßenbahn)
+	MaxLevel       = 2     // so oft darf ein Fahrgast umsteigen
 	// Takt: Abfahrten je Relation → Faktor, siehe taktCurve in takt.go
 	ServiceMin    = 0.1     // Versorgung ohne Bedienung: 10 % des Möglichen
 	ServiceMemory = 86400.0 // s Spielzeit: so lange wirken Abfahrten auf die Versorgung nach
@@ -160,6 +166,13 @@ var weekendFactor = [numPurposes]float64{0.25, 0.25, 2, 2}
 
 var hourShare [numPurposes][24]float64
 
+// corridorProfile: Tagesgang der Fernreisenden aus den Korridoren – ein leichter Bogen, rund um die Uhr
+// (Nachtzüge), tagsüber etwa das Doppelte der Nacht; am Wochenende gleich. Wird auf Summe 1 normiert.
+var corridorProfile = [24]float64{0.6, 0.5, 0.5, 0.5, 0.6, 0.8, 1.0, 1.2, 1.3, 1.3, 1.3, 1.3,
+	1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.2, 1.1, 1.0, 0.9, 0.8, 0.7}
+
+var corridorShare [24]float64
+
 // NightShare: Grundverkehr – jede Stunde bekommt mindestens diesen Anteil des Tagesaufkommens
 // (sonst ist es nachts völlig tot, und das wirkt wie ein Fehler).
 const NightShare = 0.015
@@ -178,6 +191,13 @@ func init() {
 		for h := range hourShare[p] {
 			hourShare[p][h] /= total
 		}
+	}
+	sum := 0.0
+	for _, v := range corridorProfile {
+		sum += v
+	}
+	for h, v := range corridorProfile {
+		corridorShare[h] = v / sum
 	}
 }
 
@@ -200,12 +220,15 @@ type node struct {
 	mass      float64              // für die Verteilung der Umsteiger
 	bus       float64              // 1 + BusBonus: Fahrgäste kommen mit dem Bus und fahren mit ihm weiter
 	eventNorm float64              // Veranstaltungsort: Summe Einwohner × Entfernungsfaktor im Umkreis
+	corrNorm  []float64            // je Korridor: Σ Gewicht aller Ziele (corridor.go)
 }
 
 // pair ist eine verbundene Relation A → D mit ihrer Nachfrage.
 type pair struct {
 	from, to *node
 	daily    [numPurposes]float64 // Fahrten je Tag bei voller Versorgung
+	corridor float64              // davon nicht erfasst: Fernreisende aus Korridoren je Tag (eigener Tagesgang)
+	tau      float64              // mittlere Wartezeit (s) nach Fernverkehrsanteil, Tau … LongTau
 	// Ausflügler je Tag bei vollem Angebot historischer Züge (excursion.go)
 	excursionDaily float64
 	// Veranstaltungen: Anreise zu Orten am Ziel bzw. Abreise von Orten am Start (siehe events.go)
@@ -222,8 +245,18 @@ func (p *pair) ratePerSecond(t float64) float64 {
 		}
 		r += f
 	}
+	r += corridorShare[hour] * p.corridor
 	r += eventRate(p.eventTo, t, false) + eventRate(p.eventBack, t, true)
 	return r / 3600
+}
+
+// total: neue Fahrgäste je Tag bei voller Versorgung (ohne Ausflüge und Veranstaltungen).
+func (p *pair) total() float64 {
+	sum := p.corridor
+	for _, v := range p.daily {
+		sum += v
+	}
+	return sum
 }
 
 // Kilometers: Luftlinie zwischen zwei Stationen.
@@ -296,6 +329,9 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 		if len(n.Venues) > 0 {
 			n.eventNorm = eventNorm(n, list)
 		}
+		for _, c := range n.Corridors {
+			n.corrNorm = append(n.corrNorm, corridorNorm(n, c, list))
+		}
 	}
 	return nodes, clusters
 }
@@ -303,13 +339,21 @@ func buildNodes(stations []Station) (map[string]*node, map[int][]*node) {
 func newPair(a, d *node) *pair {
 	pr := &pair{from: a, to: d}
 	pr.eventTo, pr.eventBack = eventParts(a, d), eventParts(d, a)
-	f := pairFactor(a, d, Kilometers(a.Station, d.Station))
+	km := Kilometers(a.Station, d.Station)
+	f := pairFactor(a, d, km)
 	for p := range numPurposes {
 		if a.norm[p] > 0 {
 			pr.daily[p] = alpha[p] * origin(p, a.Station) * a.bus * attraction(p, d.Station) * d.bus * f / a.norm[p]
 		}
 	}
 	pr.excursionDaily = excursionDaily(pr.daily, d)
+	pr.corridor = corridorDaily(a, d) + corridorDaily(d, a)
+	// Fernverkehrsanteil: der Fernteil des Entfernungsfaktors, Korridor-Fahrgäste ganz
+	pr.tau = Tau
+	if total := pr.total(); total > 0 && f > 0 {
+		long := (total-pr.corridor)*longPart(a, d, km)/f + pr.corridor
+		pr.tau = Tau + (LongTau-Tau)*long/total
+	}
 	return pr
 }
 

@@ -38,14 +38,15 @@ var (
 	MinKm, MaxKm = 5.0, 250.0  // Luftlinie zwischen Quelle und Ziel
 )
 
-// Übergabepunkte und Umschlagplätze (9b) – siehe nodes.go.
+// Übergabepunkte (Übergabebahnhöfe mit Güterverkehr, cmd/server) und Umschlagplätze (9b, nodes.go).
 var (
-	GatewayMax       = 100.0 // Wagen je Tag je Ware höchstens (wächst mit der Bedienung)
+	GatewayMax       = 10.0  // Wagen je Tag je Ware höchstens ohne Korridor (Customer.Max; wächst mit der Bedienung)
+	GatewayOutsideKm = 100.0 // Weg außerhalb ohne Korridor
 	GatewayBaseShare = 0.05  // Grundangebot ohne Bedienung (statt BaseShare)
 	GatewayWeight    = 4.0   // Gewicht als Ziel eines Kunden (wie ein mittlerer Kunde, ohne Entfernungsabschlag)
 	GatewayDests     = 2     // zusätzliche Ziele je Quelle: Übergabepunkte (Fernverkehrsgüter; sonst 1)
 	OutsideShare     = 0.3   // Übergabezuschlag: Anteil des Kilometersatzes für den Weg außerhalb
-	TransitMax       = 20.0  // Transit zwischen zwei Übergabepunkten: Wagen je Tag höchstens
+	TransitMax       = 20.0  // Transit zwischen zwei Übergabepunkten mit Korridor: Wagen je Tag höchstens
 	TransitMinKm     = 100.0 // … nur über größere Entfernungen
 	TransitDests     = 3     // … zu so vielen anderen Übergabepunkten je Ware
 	TransitGoods     = []string{"container", "autos", "chemie", "stahl"}
@@ -83,6 +84,8 @@ type Customer struct {
 	Kind      string   // "" (Kunde), KindGateway oder KindHub
 	OutsideKm float64  // Übergabepunkt: Weg außerhalb des Spielgebiets (für den Zuschlag)
 	Goods     []string // Übergabepunkt: Waren (leer = alle)
+	Max       float64  // Übergabepunkt: Wagen je Tag je Ware höchstens (0 = GatewayMax)
+	Transit   bool     // Übergabepunkt eines Korridors: Transit zu anderen solchen
 	// Nets: Güternetze, an denen der Kunde liegt (leer = unbekannt, gilt als überall erreichbar).
 	// Ziele gibt es nur im selben Netz oder in einem, das über Umladestellen erreichbar ist.
 	Nets []int
@@ -93,6 +96,9 @@ type Customer struct {
 // capacity: Wagen je Tag, die ein Kunde je Ware höchstens versendet bzw. gewichtet empfängt.
 func (c *Customer) capacity() float64 {
 	if c.Kind == KindGateway {
+		if c.Max > 0 {
+			return c.Max
+		}
 		return GatewayMax
 	}
 	v := math.Min(50, 2+0.4*c.AreaHa)
@@ -327,9 +333,9 @@ func (e *Engine) SetCustomers(now float64, customers []Customer) {
 			}
 		}
 	}
-	// Transit zwischen Übergabepunkten: begrenzt, nur Fernverkehrsgüter über größere Entfernungen
+	// Transit zwischen Übergabepunkten mit Korridor: begrenzt, nur Fernverkehrsgüter über größere Entfernungen
 	for _, a := range list {
-		if a.Kind != KindGateway {
+		if a.Kind != KindGateway || !a.Transit {
 			continue
 		}
 		for _, gid := range TransitGoods {
@@ -339,7 +345,7 @@ func (e *Engine) SetCustomers(now float64, customers []Customer) {
 			}
 			var dests []*Customer
 			for _, d := range consumers[gid] {
-				if d != a && d.Kind == KindGateway && e.reachable(a, d) && Kilometers(a.Lon, a.Lat, d.Lon, d.Lat) >= TransitMinKm {
+				if d != a && d.Kind == KindGateway && d.Transit && e.reachable(a, d) && Kilometers(a.Lon, a.Lat, d.Lon, d.Lat) >= TransitMinKm {
 					dests = append(dests, d)
 				}
 			}

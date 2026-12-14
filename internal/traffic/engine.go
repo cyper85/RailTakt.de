@@ -125,18 +125,22 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 	if t <= p.T {
 		return
 	}
-	p.Th *= math.Exp(-(t - p.T) / Tau) // Durchfahrende verfallen wie alle Wartenden
 	var pr *pair
 	if k.Level == 0 || k.Level == excursionLevel {
 		pr = e.reach[k.From][k.To]
 	}
+	tau := Tau
+	if pr != nil && k.Level == 0 && pr.tau > 0 {
+		tau = pr.tau // Fernreisende warten länger
+	}
+	p.Th *= math.Exp(-(t - p.T) / tau) // Durchfahrende verfallen wie alle Wartenden
 	if pr == nil {
-		p.W *= math.Exp(-(t - p.T) / Tau)
+		p.W *= math.Exp(-(t - p.T) / tau)
 		p.T = t
 		return
 	}
-	if t-p.T > 16*Tau { // lange nichts passiert: was vorher war, ist längst verfallen
-		p.W, p.T = 0, t-16*Tau
+	if t-p.T > 16*tau { // lange nichts passiert: was vorher war, ist längst verfallen
+		p.W, p.T = 0, t-16*tau
 	}
 	excursion := k.Level == excursionLevel
 	level := e.relLevel(k.From, k.To, t)
@@ -151,8 +155,8 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 		if excursion {
 			r = pr.excursionRatePerSecond(p.T) * svc
 		}
-		x := math.Exp(-dt / Tau)
-		p.W = p.W*x + r*Tau*(1-x)
+		x := math.Exp(-dt / tau)
+		p.W = p.W*x + r*tau*(1-x)
 		p.T = end
 	}
 }

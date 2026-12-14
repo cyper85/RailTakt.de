@@ -1,13 +1,9 @@
 package freight
 
-// NodeDef ist ein Übergabepunkt oder Umschlagplatz – gepflegt, nicht aus OSM erkannt. Er liegt an
-// einem vorhandenen Bahnhof (Name und ungefähre Lage, um den richtigen zu finden); Züge laden und
-// entladen dort wie an einer Ladestelle.
-//
-// Übergabepunkte liegen an Strecken, die das Importgebiet verlassen (am Rand des Rechtecks
-// 9,59–12,94 °O / 50,02–51,83 °N, siehe scripts/prepare-data.sh). Hinterland: wohin die Ware
-// draußen geht – bei einem späteren Deutschland-Server werden daraus echte Bahnhöfe (Häfen,
-// Fähranleger), der Grenzbahnhof fällt dann weg.
+// NodeDef ist ein Umschlagplatz – gepflegt, nicht aus OSM erkannt. Er liegt an einem vorhandenen
+// Bahnhof (Name und ungefähre Lage, um den richtigen zu finden); Züge laden und entladen dort wie an
+// einer Ladestelle. (Übergabepunkte standen bis Dez. 2026 auch hier, für das frühere Thüringen-Rechteck;
+// heute sind es die Übergabebahnhöfe an der Grenze, siehe cmd/server/freight.go und internal/world.)
 type NodeDef struct {
 	Kind      string   // KindGateway oder KindHub
 	Station   string   // Name des Bahnhofs
@@ -29,46 +25,8 @@ type TransferDef struct {
 // Nordhausen Nord – Nordhausen, Quedlinburg, Benndorf – Klostermannsfeld u. a.).
 var Transfers = []TransferDef{}
 
-// Nodes ist die gepflegte Liste (Entwurf Nov. 2026 – zum Durchsehen).
+// Nodes ist die gepflegte Liste der Umschlagplätze.
 var Nodes = []NodeDef{
-	// Übergabepunkte – Norden
-	{Kind: KindGateway, Station: "Einbeck-Salzderhelden", Lon: 9.9228, Lat: 51.7982, OutsideKm: 300,
-		Name:  "Übergabe Richtung Hannover · Seehäfen Hamburg, Bremerhaven",
-		Goods: []string{"container", "autos", "chemie", "kali", "stahl", "papier", "holz", "getreide", "oel"}},
-	{Kind: KindGateway, Station: "Wulfen", Lon: 11.9219, Lat: 51.8189, OutsideKm: 250,
-		Name:  "Übergabe Richtung Magdeburg · Seehafen Rostock",
-		Goods: []string{"container", "getreide", "kali", "chemie", "oel"}},
-	{Kind: KindGateway, Station: "Bergwitz", Lon: 12.5764, Lat: 51.8037, OutsideKm: 100,
-		Name:  "Übergabe Richtung Berlin",
-		Goods: []string{"container", "stueckgut", "autos", "kies", "zement", "stahl"}},
-	{Kind: KindGateway, Station: "Gatersleben", Lon: 11.2913, Lat: 51.8281, OutsideKm: 100,
-		Name:  "Übergabe Richtung Halberstadt · Salzgitter, Braunschweig",
-		Goods: []string{"stahl", "schrott", "kohle", "autos", "zement"}},
-	// Osten
-	{Kind: KindGateway, Station: "Mockrehna", Lon: 12.8195, Lat: 51.5056, OutsideKm: 200,
-		Name:  "Übergabe Richtung Torgau · Cottbus, Polen",
-		Goods: []string{"kohle", "holz", "container", "stahl", "chemie"}},
-	{Kind: KindGateway, Station: "Kühren", Lon: 12.8337, Lat: 51.3494, OutsideKm: 150,
-		Name:  "Übergabe Richtung Dresden · Tschechien",
-		Goods: []string{"container", "chemie", "autos", "stueckgut", "papier"}},
-	// Süden
-	{Kind: KindGateway, Station: "Arzberg (Oberfr)", Lon: 12.1977, Lat: 50.0547, OutsideKm: 150,
-		Name:  "Übergabe Richtung Cheb · Tschechien",
-		Goods: []string{"kohle", "holz", "chemie", "container", "autos"}},
-	{Kind: KindGateway, Station: "Wunsiedel-Holenbrunn", Lon: 12.0339, Lat: 50.0511, OutsideKm: 200,
-		Name:  "Übergabe Richtung Marktredwitz · Regensburg",
-		Goods: []string{"container", "chemie", "holz", "kies"}},
-	{Kind: KindGateway, Station: "Zapfendorf", Lon: 10.9300, Lat: 50.0184, OutsideKm: 200,
-		Name: "Übergabe Richtung Bamberg · Nürnberg, München"},
-	{Kind: KindGateway, Station: "Schweinfurt Hbf", Lon: 10.2120, Lat: 50.0351, OutsideKm: 200,
-		Name:  "Übergabe Richtung Würzburg · Stuttgart",
-		Goods: []string{"container", "autos", "stahl", "stueckgut", "getreide"}},
-	// Westen
-	{Kind: KindGateway, Station: "Sterbfritz", Lon: 9.6255, Lat: 50.3129, OutsideKm: 100,
-		Name: "Übergabe Richtung Hanau · Rhein-Main"},
-	{Kind: KindGateway, Station: "Morschen Altmorschen", Lon: 9.6109, Lat: 51.0674, OutsideKm: 300,
-		Name: "Übergabe Richtung Kassel · Ruhrgebiet, Rotterdam"},
-
 	// Umschlagplätze (Rangier- und Güterbahnhöfe; der Personenbahnhof steht für den Güterbahnhof)
 	{Kind: KindHub, Station: "Arnstadt Hbf", Lon: 10.9481, Lat: 50.8421, Name: "Umschlag Arnstadt Rbf"},
 	{Kind: KindHub, Station: "Vieselbach", Lon: 11.1384, Lat: 50.9929, Name: "Umschlag Erfurt-Vieselbach"},

@@ -269,6 +269,7 @@ func trafficStations(g *network.Graph) []traffic.Station {
 			linked[b.ID] = append(linked[b.ID], a.Key)
 		}
 	}
+	corridors := corridorsAt(g)
 	for _, s := range g.Stations {
 		if s.Freight() {
 			continue // Güterkunden haben keine Fahrgäste
@@ -280,7 +281,8 @@ func trafficStations(g *network.Graph) []traffic.Station {
 		excursion, leisure := traffic.ExcursionStation(s.Name, s.Mode, s.Lon, s.Lat, s.Residents, s.Jobs, s.Leisure)
 		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,
 			Class: s.Class, BusFeeders: s.BusFeeders, Residents: s.Residents, Jobs: s.Jobs, Leisure: leisure, Venues: venues,
-			Linked: linked[s.ID], Excursion: excursion, LongDistance: s.LongDistance(), Hub: s.Hub()})
+			Linked: linked[s.ID], Excursion: excursion, LongDistance: s.LongDistance(), Hub: s.Hub(),
+			Corridors: trafficCorridors(corridors[s.ID])})
 	}
 	return out
 }
@@ -298,8 +300,9 @@ func freightCustomers(g *network.Graph) []freight.Customer {
 		out = append(out, freight.Customer{Key: s.Key, Name: s.Name, Category: s.FreightCat,
 			Lon: s.Lon, Lat: s.Lat, AreaHa: s.FreightAreaHa, Nets: nets})
 	}
+	out = append(out, handoverGateways(g, corridorsAt(g))...) // Übergabebahnhöfe (Grenze)
 	transfers := freightTransfers(g)
-	for _, n := range freightNodes(g) { // Übergabepunkte und Umschlagplätze (9b)
+	for _, n := range freightNodes(g) { // Umschlagplätze (9b)
 		c := nodeCustomer(g, n)
 		if t := transfers[n.station.ID]; t != nil { // Umschlagplatz, an dem auch umgeladen wird
 			c.Links = t.Links

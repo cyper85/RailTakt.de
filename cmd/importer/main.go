@@ -36,6 +36,7 @@ func main() {
 	busOSM := flag.String("bus", "data/bus-thueringen.osm.pbf", "OSM-Buslinien (scripts/prepare-bus.sh)")
 	busGTFS := flag.String("gtfs", "data/gtfs-thueringen.zip", "GTFS-Fahrplan (ZIP oder Verzeichnis) für die Bus-Zubringer (optional, scripts/prepare-bus.sh)")
 	gtfsDay := flag.String("gtfs-day", "", "Stichtag JJJJMMTT (leer: Dienstag mit den meisten Busfahrten)")
+	places := flag.String("places", "", "Orte jenseits der Grenze (scripts/prepare-data.sh): Einzugsgebiet der Übergabebahnhöfe")
 	busOnly := flag.Bool("bus-only", false, "nur die Bus-Zubringer neu berechnen (Netz bleibt)")
 	core := flag.String("core", "", "Kerngebiet einer Spielwelt (GeoJSON oder .poly): nur Bahnhöfe darin spielbar, Übergabebahnhöfe an der Grenze "+
 		"(leer: Rechteck -bbox; -region germany: data/core-germany.geojson von scripts/prepare-data.sh)")
@@ -44,7 +45,7 @@ func main() {
 		"soweit nicht einzeln angegeben (Dateien von scripts/prepare-*.sh mit REGION=<region>)")
 	flag.Parse()
 	if err := applyRegion(*region, map[string]*string{
-		"in": in, "bbox": bbox, "core": core, "buildings": buildings, "context": contextData, "freight": freightData, "bus": busOSM, "gtfs": busGTFS,
+		"in": in, "bbox": bbox, "core": core, "places": places, "buildings": buildings, "context": contextData, "freight": freightData, "bus": busOSM, "gtfs": busGTFS,
 	}); err != nil {
 		log.Fatalf("-region: %v", err)
 	}
@@ -108,6 +109,12 @@ func main() {
 
 	if err := computeSizes(ctx, pool, net, opts, *buildings, *contextData); err != nil {
 		log.Printf("Bahnhofsgröße übersprungen: %v", err)
+	}
+
+	if opts.Core != nil {
+		if err := handoverSizes(net, opts.Core, *places); err != nil {
+			log.Printf("Einzugsgebiet der Übergabebahnhöfe übersprungen: %v", err)
+		}
 	}
 
 	printStats(net.Stats)
@@ -300,6 +307,7 @@ func applyRegion(region string, flags map[string]*string) error {
 		"freight":   "data/freight-" + region + ".geojsonseq",
 		"bus":       "data/bus-" + region + ".osm.pbf",
 		"gtfs":      "data/gtfs-" + region + ".zip",
+		"places":    "data/places-" + region + ".osm.pbf",
 	}
 	for name, v := range flags {
 		if !set[name] {

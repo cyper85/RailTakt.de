@@ -90,6 +90,12 @@ var landuseAsBuilding = map[string]string{"residential": "residential", "commerc
 // nicht entsprechend getaggt sind.
 var amenityJobs = map[string]float64{"hospital": 800, "university": 2000, "college": 500}
 
+// Score: Bewertung einer Station aus Einwohnern, Arbeitsplätzen und Freizeit (wie Compute).
+func Score(residents, jobs, leisure float64) float64 { return residents + jobWeight*jobs + leisure }
+
+// ClassOf: Größenklasse 1 … 7 zu einer Bewertung (Einwohner + 0,8 · Arbeitsplätze + Freizeit).
+func ClassOf(score float64, mode string) int { return classOf(score, mode) }
+
 func classOf(score float64, mode string) int {
 	thresholds, ok := classThresholds[mode]
 	if !ok {

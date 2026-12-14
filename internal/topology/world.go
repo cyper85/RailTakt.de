@@ -456,7 +456,8 @@ func (n *Network) WorldSummary() []string {
 	var out []string
 	for _, st := range n.Stations {
 		if st.Kind == "handover" {
-			out = append(out, fmt.Sprintf("%-40s %-5s %-10s %.4f,%.4f", st.Name, st.Mode, st.Handover, st.Point.Lat, st.Point.Lon))
+			out = append(out, fmt.Sprintf("%-40s %-5s %-10s %.4f,%.4f  Klasse %d, %.0f Einwohner", st.Name, st.Mode, st.Handover,
+				st.Point.Lat, st.Point.Lon, st.SizeClass, st.Residents))
 		}
 	}
 	slices.Sort(out)

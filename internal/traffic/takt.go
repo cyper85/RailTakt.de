@@ -129,10 +129,7 @@ func (e *Engine) relations(key string, t float64) []RelationInfo {
 	var out []RelationInfo
 	for dk, pr := range e.reach[key] {
 		lvl := e.relLevel(key, dk, t)
-		daily := 0.0
-		for p := range numPurposes {
-			daily += pr.daily[p]
-		}
+		daily := pr.total()
 		name := dk
 		if d := e.nodes[dk]; d != nil {
 			name = d.Name

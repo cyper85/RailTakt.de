@@ -35,8 +35,8 @@ func TestGatewayRelations(t *testing.T) {
 	e := NewEngine()
 	e.SetCustomers(0, []Customer{
 		{Key: "gvz", Name: "GVZ", Category: "logistik", Lon: 11.0, Lat: 51.0, AreaHa: 40},
-		{Key: "nord", Name: "Übergabe Nord", Kind: KindGateway, Lon: 11.0, Lat: 51.8, OutsideKm: 300, Goods: []string{"container"}},
-		{Key: "sued", Name: "Übergabe Süd", Kind: KindGateway, Lon: 11.0, Lat: 50.1, OutsideKm: 200, Goods: []string{"container"}},
+		{Key: "nord", Name: "Übergabe Nord", Kind: KindGateway, Lon: 11.0, Lat: 51.8, OutsideKm: 300, Goods: []string{"container"}, Transit: true},
+		{Key: "sued", Name: "Übergabe Süd", Kind: KindGateway, Lon: 11.0, Lat: 50.1, OutsideKm: 200, Goods: []string{"container"}, Transit: true},
 	})
 	out := relOf(e, "gvz", "nord", "container")
 	if out == nil {
@@ -158,5 +158,26 @@ func TestGatewayDestinations(t *testing.T) {
 		if got := relOf(e, "stein", to, "kies") != nil; got != want {
 			t.Errorf("Kies → %s: %v, erwartet %v", to, got, want)
 		}
+	}
+}
+
+// Übergabebahnhof ohne Korridor: kleine Obergrenze (GatewayMax), kein Transit; mit Korridor die
+// Obergrenze des Korridors.
+func TestGatewayCorridor(t *testing.T) {
+	e := NewEngine()
+	e.SetCustomers(0, []Customer{
+		{Key: "gvz", Name: "GVZ", Category: "logistik", Lon: 11.0, Lat: 51.0, AreaHa: 40},
+		{Key: "klein", Kind: KindGateway, Lon: 11.0, Lat: 51.8, OutsideKm: GatewayOutsideKm, Goods: []string{"container"}},
+		{Key: "hafen", Kind: KindGateway, Lon: 11.0, Lat: 50.1, OutsideKm: 300, Goods: []string{"container"}, Max: 120, Transit: true},
+	})
+	if relOf(e, "klein", "hafen", "container") != nil || relOf(e, "hafen", "klein", "container") != nil {
+		t.Error("Transit über einen Übergabebahnhof ohne Korridor")
+	}
+	small, big := relOf(e, "klein", "gvz", "container"), relOf(e, "hafen", "gvz", "container")
+	if small == nil || big == nil {
+		t.Fatal("Übergabepunkt versendet nichts an den Kunden")
+	}
+	if small.max > GatewayMax+1e-9 || big.max <= small.max {
+		t.Errorf("Obergrenzen: ohne Korridor %.1f, mit Korridor %.1f je Tag", small.max, big.max)
 	}
 }

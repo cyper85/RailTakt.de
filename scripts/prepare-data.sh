@@ -6,7 +6,8 @@
 #   docker compose run --rm -e REGION=germany osmium sh scripts/prepare-data.sh       # Spielwelt Deutschland
 #
 # Erwartet: data/raw/germany-latest.osm.pbf  (https://download.geofabrik.de/europe/germany-latest.osm.pbf)
-# Erzeugt:  data/rail-<REGION>.osm.pbf, bei einer Spielwelt zusätzlich data/core-<REGION>.geojson
+# Erzeugt:  data/rail-<REGION>.osm.pbf, bei einer Spielwelt zusätzlich data/core-<REGION>.geojson und
+#           data/places-<REGION>.osm.pbf (Orte der Nachbarn: Einzugsgebiet der Übergabebahnhöfe)
 #
 # 1. Aus ganz Deutschland nur bahnrelevante Objekte behalten (plus die Knoten, die deren Ways brauchen).
 # 2. Thüringen: davon eine Bounding-Box mit ca. 20 km Puffer ausschneiden, damit Strecken
@@ -57,6 +58,7 @@ if [ -n "${CORE_RELATION:-}" ]; then
 
   mkdir -p data/raw/neighbors
   parts="$FILTERED"
+  places=""
   for r in $NEIGHBORS; do
     name=$(echo "$r" | tr / -)
     raw=data/raw/neighbors/$name-latest.osm.pbf
@@ -71,7 +73,18 @@ if [ -n "${CORE_RELATION:-}" ]; then
       filter "$raw" "$nb"
     fi
     parts="$parts $nb"
+    pl=data/places-nb-$name.osm.pbf
+    if [ ! -f "$pl" ] || [ "$raw" -nt "$pl" ]; then
+      echo "==> Orte $r"
+      osmium tags-filter "$raw" n/place=city,town,village --overwrite -o "$pl"
+    fi
+    places="$places $pl"
   done
+  echo "==> Orte der Nachbarn → data/places-$REGION.osm.pbf"
+  # shellcheck disable=SC2086
+  osmium merge $places --overwrite -o data/places-merged-$REGION.osh.pbf
+  osmium time-filter data/places-merged-$REGION.osh.pbf --overwrite -o "data/places-$REGION.osm.pbf"
+  rm -f data/places-merged-$REGION.osh.pbf
   echo "==> Füge Deutschland und Nachbarn zusammen, schneide $BBOX aus"
   # Gleiche Objekte aus mehreren Auszügen in verschiedenen Versionen: merge behält jede Version –
   # das Ergebnis ist wie eine Historie; time-filter (ohne Zeit = jetzt) behält je Objekt die neueste.
