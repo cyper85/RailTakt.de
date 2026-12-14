@@ -781,7 +781,7 @@ func lastRunEnd(ctx context.Context, db store.Querier, g *network.Graph, v *stor
 // die letzte Fahrt beendet hat – und noch einmal umgedreht, wenn er im selben Bahnhof in die
 // Gegenrichtung abfährt (auch von einem anderen Gleis). Nur für die Darstellung.
 func startFlip(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train, r network.Route) bool {
-	if !train.CabBothEnds() || len(r.Steps) == 0 {
+	if !train.CabBothEnds() || len(r.Steps) == 0 || startsAtHandover(g, r) {
 		return false
 	}
 	arrival, _, endFlip, ok := lastRunEnd(ctx, db, g, v, train)
@@ -794,6 +794,12 @@ func startFlip(ctx context.Context, db store.Querier, g *network.Graph, v *store
 	ax, ay := heading(g, arrival, true)
 	dx, dy := heading(g, r.Steps[0], false)
 	return endFlip != (ax*dx+ay*dy < 0) // Gegenrichtung: gewendet
+}
+
+// startsAtHandover: An Übergabebahnhöfen beginnen Zugläufe stets vorwärts – Lok vorn, nicht umgedreht
+// (der Zug kommt aus dem Ausland; siehe handoverSeconds).
+func startsAtHandover(g *network.Graph, r network.Route) bool {
+	return len(r.Steps) > 0 && g.StationAt(g.NodeAt(r, 0)).IsHandover()
 }
 
 // heading: Fahrtrichtung (Vektor, Ost/Nord) am Ende bzw. am Anfang eines Schritts.
@@ -817,6 +823,9 @@ func heading(g *network.Graph, s network.Step, atEnd bool) (float64, float64) {
 // Richtung, schiebt er weiter; wendet er am Start, zieht er (oder schiebt, wenn er gezogen kam und
 // nicht umsetzen kann – game.Train.Turn).
 func startPush(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train, r network.Route) bool {
+	if startsAtHandover(g, r) {
+		return false
+	}
 	arrival, endPush, ok := arrivalState(ctx, db, g, v, train)
 	if !ok || len(r.Steps) == 0 || g.Entry(r.Steps[0]) != g.Exit(arrival) {
 		return false

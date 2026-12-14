@@ -892,6 +892,21 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 // steht zur nächsten Taktabfahrt am richtigen Gleis bereit (Spielsekunden). Danach Lok vorn.
 const layoverSeconds = 15 * 60.0
 
+// handoverSeconds: Übergang an einem Übergabebahnhof (Rand des Spielgebiets): Der Zug fährt ins
+// Ausland weiter und kommt später zurück. Dafür darf der nächste Zuglauf auf einem anderen Gleis und in
+// jeder Richtung beginnen – stets vorwärts (Lok vorn, nicht umgedreht). Die lange Zeit macht den
+// Übergabebahnhof nicht zur bequemen Wende und entspricht dem Auslandsumlauf.
+const handoverSeconds = 60 * 60.0
+
+// handoverAt: Endet a an einem Übergabebahnhof, an dem b beginnt?
+func handoverAt(g *network.Graph, a, b network.Route) bool {
+	if len(a.Halts) == 0 || len(b.Steps) == 0 {
+		return false
+	}
+	end, start := g.NodeAt(a, a.Halts[len(a.Halts)-1]), g.NodeAt(b, 0)
+	return g.StationAt(end).IsHandover() && g.PlaceOf(end) == g.PlaceOf(start)
+}
+
 // linkMaxLen: so lang darf eine Verbindungsfahrt zwischen zwei Zugläufen höchstens sein (m).
 const linkMaxLen = 1000.0
 
@@ -900,12 +915,16 @@ const linkMaxLen = 1000.0
 //   - Verbindungsfahrt ohne Wenden (z. B. durch eine Wendeschleife): Fahrzeit mit Anfahren und Bremsen
 //   - Wenden am Endpunkt, unterwegs oder am Start von b – wie im Zuglauf (game.Train.Turn):
 //     Führerstand wechseln, Lok umsetzen (nur im Bahnhof) oder Kopf machen und schieben
+//   - Übergabebahnhof: handoverSeconds, beliebiges Gleis, b beginnt vorwärts
 //
 // endPush: Der Zug kommt geschoben an (Lok hinten). Liefert auch, ob b geschoben beginnt.
 // Sonst passen die Zugläufe nicht zusammen – ein Sprung aufs Gegengleis wäre ein Wenden ohne Wendestelle.
 func transitionTime(g *network.Graph, a, b *store.RouteRecord, t game.Train, endPush bool) (float64, bool, error) {
 	if len(a.Route.Steps) == 0 || len(b.Route.Steps) == 0 || len(a.Route.Halts) == 0 {
 		return 0, false, userErr("„%s“ oder „%s“ ist leer", a.Name, b.Name)
+	}
+	if handoverAt(g, a.Route, b.Route) {
+		return handoverSeconds, false, nil
 	}
 	arrival := a.Route.Steps[a.Route.Halts[len(a.Route.Halts)-1]-1]
 	first := b.Route.Steps[0]

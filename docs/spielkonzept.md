@@ -1618,6 +1618,11 @@ Spielwelten mit kuratiertem Netz**. Deutschland bleibt eine Welt (nicht weiter a
   und Ziel: auf Nebenstrecken, Straßen- und Stadtbahnen (z. B. Straßburg – Kehl) **nur Fahrgäste**, auf
   Hauptstrecken (`usage=main`) **auch Güter und Fernverkehr**. Je Übergabebahnhof in der Weltkonfiguration
   überschreibbar. Später: Übergabe von Zügen an eine Nachbarwelt.
+- **Übergang im Umlauf (Dez. 2026):** Endet ein Zuglauf an einem Übergabebahnhof und beginnt der nächste
+  dort, darf er auf einem anderen Gleis und in jeder Richtung beginnen – stets vorwärts (Lok vorn, nicht
+  umgedreht; `startsAtHandover`). Dafür zählt der Übergang immer **60 Spielminuten** (`handoverSeconds`,
+  „Auslandsumlauf“), damit der Übergabebahnhof keine bequeme Wende ist; durchgehende Fahrgäste steigen
+  dort aus (Standzeit über 15 min).
 - **Weltkonfiguration** je Welt statt `REGION=`: Kerngebiet (Polygon), Rand (15 km), optionale Korridore,
   Datenquellen (GTFS nur, wo vorhanden; sonst Fahrgäste aus OSM-Gebäuden).
 - **Umgesetzt (Stufe 1, Dez. 2026) – Netz und Kennzeichnung:**
