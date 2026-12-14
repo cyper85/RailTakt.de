@@ -12,6 +12,7 @@ var Notes = []Note{
 			{Changed, "Stromsysteme: Fahrdraht mit Gleichstrom 3 kV (Tschechien, Polen, Belgien) und 1,5 kV (Niederlande, Zugspitz- und Wendelsteinbahn) ist jetzt ein eigenes System und nicht mehr derselbe wie der Fahrdraht der Straßenbahn. Dort fahren nur Mehrsystemfahrzeuge; Planer und Katalog nennen das System."},
 			{New, "Züge für die Zahnradbahnen auf Wendelstein und Zugspitze (Meterspur, 1,5 kV): je der erste Zug als historischer Zug (Freischaltung „Historische Züge“) – Wendelsteinbahn 1912 mit Lok aus Esslingen und Vorstellwagen, Zugspitzbahn 1929 mit AEG-Zahnradlok und zwei Wagen – und der heutige (Freischaltung „Elektrozüge“): Stadler HGe 2/2 der Wendelsteinbahn (2022) mit zwei Wagen und der Stadler-Doppeltriebwagen der Zugspitzbahn (2006). Die Lok schiebt, vorn fährt ein Vorstellwagen mit Brems- bzw. Steuerstand – der Zug wendet ohne Umsetzen."},
 			{New, "SVT Görlitz (DR VT 18.16, Freischaltung „Historische Züge“): der dieselhydraulische Schnelltriebzug der Reichsbahn aus den 1960ern, mit dem Vindobona, Neptun und Karlex fuhren – 160 km/h, 4-, 5- oder 6-teilig, als Museumszug in Elfenbein und Weinrot."},
+			{Changed, "Kontoauszug: Fahrgeld, Frachterlöse, Trassengebühren und Taktbuchungen, die älter als zwei Tage sind, stehen dort als Summe je Stunde (mit Zahl der Buchungen) statt einzeln. Die Beträge bleiben gleich; das hält den Server bei vielen Fahrten schnell."},
 		},
 	},
 	{

@@ -47,6 +47,42 @@ func BookFares(ctx context.Context, db Querier, playerID, runID int, amount int6
 	return err
 }
 
+// LedgerCompactAge: Ab diesem Alter fasst CompactLedger Routinebuchungen je Stunde zusammen. Länger
+// als das Fenster von WeekRevenue (7 Spieltage = 42 echte Stunden), damit dort nichts verschoben wird.
+const LedgerCompactAge = 48 * time.Hour
+
+// compactKinds: Routinebuchungen, die bei jeder Fahrt bzw. Taktbuchung entstehen, mit ihrem Namen in
+// der Stundensumme. Alles andere (Käufe, Werkstatt, Ereignisse …) bleibt einzeln stehen.
+const compactLabel = `CASE kind WHEN 'fares' THEN 'Fahrgeld' WHEN 'freight' THEN 'Frachterlöse'
+	WHEN 'fee' THEN 'Trassengebühren' ELSE 'Taktbuchungen' END`
+
+// CompactLedger fasst höchstens limit alte Einzelbuchungen (Fahrgeld, Fracht, Trassengebühren,
+// Taktbuchungen) zu einer Zeile je Spieler, Art und Stunde zusammen – sonst wächst das Konto um
+// Zehntausende Zeilen je Spieler und Tag. Summen bleiben gleich; eine schon verdichtete Stunde
+// nimmt spätere Teile auf. Liefert die Zahl der zusammengefassten Einzelbuchungen.
+func CompactLedger(ctx context.Context, db Querier, limit int) (int64, error) {
+	var n int64
+	err := db.QueryRow(ctx, `
+		WITH del AS (
+		  DELETE FROM game.ledger WHERE id IN (
+		    SELECT id FROM game.ledger
+		    WHERE entries IS NULL AND kind IN ('fares', 'freight', 'fee', 'reservation') AND at < now() - make_interval(secs => $2)
+		    ORDER BY id LIMIT $1)
+		  RETURNING player_id, kind, at, amount
+		), ins AS (
+		  INSERT INTO game.ledger AS l (player_id, at, amount, kind, text, entries)
+		  SELECT player_id, date_trunc('hour', at), sum(amount), kind,
+		         `+compactLabel+` || ' (' || count(*) || ' Buchungen, Stundensumme)', count(*)
+		  FROM del GROUP BY player_id, kind, date_trunc('hour', at)
+		  ON CONFLICT (player_id, kind, at) WHERE entries IS NOT NULL DO UPDATE SET
+		      amount = l.amount + excluded.amount,
+		      entries = l.entries + excluded.entries,
+		      text = regexp_replace(l.text, '\(\d+ ', '(' || (l.entries + excluded.entries) || ' ')
+		)
+		SELECT count(*) FROM del`, limit, LedgerCompactAge.Seconds()).Scan(&n)
+	return n, err
+}
+
 type LedgerEntry struct {
 	At     time.Time `json:"at"`
 	Amount int64     `json:"amount"`

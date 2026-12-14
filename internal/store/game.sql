@@ -390,7 +390,17 @@ CREATE INDEX IF NOT EXISTS run_player ON game.run (player_id) INCLUDE (passenger
 -- Umsatz eines Spielers je Buchungsart und Zeit (WeekRevenue, häufig)
 ALTER TABLE game.reservation ADD COLUMN IF NOT EXISTS arr double precision
     GENERATED ALWAYS AS (dep + coalesce((profile->>'duration')::float8, 0)) STORED;
-CREATE INDEX IF NOT EXISTS ledger_player_kind ON game.ledger (player_id, kind, at);
+-- mit amount, damit die Summe allein aus dem Index kommt (Index-Only-Scan statt Tabellenzugriff je Zeile)
+CREATE INDEX IF NOT EXISTS ledger_player_kind_amount ON game.ledger (player_id, kind, at) INCLUDE (amount);
+DROP INDEX IF EXISTS game.ledger_player_kind;
+-- Das Ledger wächst nur: Ohne häufiges Vacuum sind gerade die frischen Zeilen (die WeekRevenue liest)
+-- nicht als sichtbar markiert, und der Index-Only-Scan muss doch in die Tabelle. Standard wäre erst
+-- nach 20 % neuen Zeilen.
+-- Verdichtung (CompactLedger): Routinebuchungen werden nach LedgerCompactAge je Spieler, Art und Stunde
+-- zu einer Zeile zusammengefasst; entries = Zahl der Einzelbuchungen (NULL = Einzelbuchung).
+ALTER TABLE game.ledger ADD COLUMN IF NOT EXISTS entries int;
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_compact ON game.ledger (player_id, kind, at) WHERE entries IS NOT NULL;
+ALTER TABLE game.ledger SET (autovacuum_vacuum_insert_scale_factor = 0.01, autovacuum_vacuum_insert_threshold = 2000);
 
 -- Gefahrene Fahrten werden nach einiger Zeit gelöscht (PurgeRuns) – was daraus gezählt wird, steht hier:
 -- Gesamtsummen der gelöschten Fahrten je Spieler (Freischaltungen, Nutzerkonto) …

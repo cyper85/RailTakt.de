@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"sync"
 	"time"
 
 	"trainsimulator/internal/game"
@@ -38,6 +39,38 @@ func activeFactor(f float64, until, hour int64) float64 {
 	return 1
 }
 
+// weekRevenueTTL: so lange gilt ein gelesener Wochenumsatz. Die Summe über 7 Spieltage ändert sich in
+// einer Minute kaum, wurde aber je Abfahrt neu gelesen (Dutzende Male je Takt, je ~40 ms).
+const weekRevenueTTL = time.Minute
+
+var weekRevenueCache = struct {
+	sync.Mutex
+	m map[int]cachedRevenue
+}{m: map[int]cachedRevenue{}}
+
+type cachedRevenue struct {
+	cents int64
+	at    time.Time
+}
+
+// weekRevenue: Umsatz der letzten 7 Spieltage (Cent), höchstens weekRevenueTTL alt.
+func weekRevenue(ctx context.Context, db store.Querier, playerID int, now time.Time) (int64, error) {
+	weekRevenueCache.Lock()
+	c, ok := weekRevenueCache.m[playerID]
+	weekRevenueCache.Unlock()
+	if ok && now.Sub(c.at) < weekRevenueTTL && !now.Before(c.at) {
+		return c.cents, nil
+	}
+	cents, err := store.WeekRevenue(ctx, db, playerID, weekAgo(now))
+	if err != nil {
+		return 0, err
+	}
+	weekRevenueCache.Lock()
+	weekRevenueCache.m[playerID] = cachedRevenue{cents: cents, at: now}
+	weekRevenueCache.Unlock()
+	return cents, nil
+}
+
 func playerFeeFactors(ctx context.Context, db store.Querier, p *store.Player) (feeFactors, error) {
 	now := time.Now()
 	inf, err := store.GetInfra(ctx, db)
@@ -54,7 +87,7 @@ func playerFeeFactors(ctx context.Context, db store.Querier, p *store.Player) (f
 			assets += game.ResaleValue(t.IDs())
 		}
 	}
-	week, err := store.WeekRevenue(ctx, db, p.ID, weekAgo(now))
+	week, err := weekRevenue(ctx, db, p.ID, now)
 	if err != nil {
 		return feeFactors{}, err
 	}

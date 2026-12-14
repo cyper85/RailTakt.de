@@ -143,6 +143,12 @@ func (e *economy) run(ctx context.Context) {
 			} else if n > 0 {
 				log.Printf("Alte Fahrten gelöscht: %d", n)
 			}
+			// alte Routinebuchungen je Stunde zusammenfassen (siehe store.CompactLedger)
+			if n, err := store.CompactLedger(ctx, e.pool, 20000); err != nil && ctx.Err() == nil {
+				log.Printf("Kontoauszug verdichten: %v", err)
+			} else if n > 0 {
+				log.Printf("Kontoauszug verdichtet: %d Buchungen", n)
+			}
 			if d := time.Since(t0); d > slowPhase {
 				log.Printf("Langsam: Wartung/Infrastruktur/Aufräumen %v", d.Round(time.Millisecond))
 			}

@@ -186,7 +186,7 @@ func (e *economy) randomEvents(ctx context.Context, inf *store.Infra, now time.T
 		if err != nil {
 			continue
 		}
-		week, _ := store.WeekRevenue(ctx, e.pool, p.ID, weekAgo(now))
+		week, _ := weekRevenue(ctx, e.pool, p.ID, now)
 		pid := p.ID
 		s, _ := store.ServiceTotals(ctx, e.pool, p.ID, hour-24)
 		switch {
