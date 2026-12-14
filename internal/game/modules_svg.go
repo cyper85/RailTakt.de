@@ -46,6 +46,7 @@ var familyStyles = map[string]svgStyle{
 	"e320":             {Body: "#f3f4f6", Stripe: "#1e3a8a", Stroke: "#9ca3af", Rail: true},
 	"smile":            {Body: "#f3f4f6", Stripe: "#dc2626", Stroke: "#9ca3af", Rail: true},
 	"tgvm":             {Body: "#e5e7eb", Stripe: "#7c2d12", Stroke: "#6b7280", Rail: true},
+	"svt_goerlitz":     {Body: "#f1e6c8", Stripe: "#7f1d1d", Stroke: "#7f1d1d", Rail: true},
 	"talgo230":         {Body: "#f8fafc", Stripe: "#c8102e", Stroke: "#9ca3af", Rail: true},
 	"br481":            {Body: "#b91c1c", Stripe: "#d97706", Stroke: "#7f1d1d", Rail: true},
 	"br483":            {Body: "#b91c1c", Stripe: "#facc15", Stroke: "#7f1d1d", Rail: true},

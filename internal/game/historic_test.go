@@ -91,3 +91,28 @@ func TestNostalgiaTrain(t *testing.T) {
 		}
 	}
 }
+
+// SVT Görlitz (DR VT 18.16): 4-, 5- und 6-teilig, ganz historisch (Museumszug) mit der Freischaltung
+// „Historische Züge“; Länge wie das Vorbild.
+func TestSVTGoerlitz(t *testing.T) {
+	for id, length := range map[string]float64{"svt_goerlitz": 98.06, "svt_goerlitz_5z": 121.58, "svt_goerlitz_6z": 145.1} {
+		tr := train(t, id)
+		if !tr.Museum() {
+			t.Errorf("%s: kein Museumszug", id)
+		}
+		if got := tr.Length(); got < length-0.05 || got > length+0.05 {
+			t.Errorf("%s: Länge %.2f m, erwartet %.2f", id, got, length)
+		}
+		if tr.VmaxKmh() != 160 {
+			t.Errorf("%s: %v km/h", id, tr.VmaxKmh())
+		}
+		for _, u := range tr.Units {
+			if UnitUnlock(u.ID) != UnlockHistoric {
+				t.Errorf("%s: Freischaltung %q", u.ID, UnitUnlock(u.ID))
+			}
+		}
+	}
+	if got := train(t, "svt_goerlitz").Seats(); got < 152 || got > 154 { // je Teil gerundet
+		t.Errorf("Plätze %d, erwartet ≈ 153", got)
+	}
+}

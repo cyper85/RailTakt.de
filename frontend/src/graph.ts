@@ -456,7 +456,7 @@ export class Graph {
         continue;
       }
       fresh = true;
-      const p = fetch(`/api/net/${encodeURIComponent(net.v)}/${k}?f=4`) // f: Stand des Blockinhalts (RTG3, Weichengeschwindigkeit) – alte Kacheln im Browser-Cache nicht nehmen
+      const p = fetch(`/api/net/${encodeURIComponent(net.v)}/${k}?f=5`) // f: Stand des Blockinhalts (RTG3, Weichengeschwindigkeit, Bahn-Gleichstrom 1,5/3 kV) – alte Kacheln im Browser-Cache nicht nehmen
         .then(async (r) => {
           if (r.status === 404) {
             this.onVersionChange?.();

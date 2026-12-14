@@ -262,6 +262,14 @@ var artFamilies = []artFamily{
 		Sections: []int{7, 9, 11}, Head: 20, Mid: 22.86, Tails: tailCab, DefaultCab: true, Ref: 9, PowerEnds: true,
 		Seats: 740, Standing: 40, MassT: 400, PowerKW: 8000, Price: 450000, VmaxKmh: 320, WidthM: 2.9, MaxVeh: 2,
 		Image: "m_tgvm", Legacy: "tgvm", LegacyName: "Alstom TGV M (Duplex)"},
+	// SVT Görlitz (DR VT 18.16, später 175): dieselhydraulischer Schnelltriebzug von VEB Waggonbau Görlitz
+	// (1963–1968) für Vindobona, Neptun und Karlex. 4-, 5- oder 6-teilig (98,06 / 121,58 / 145,10 m,
+	// daraus Endwagen 25,51 m und Mittelwagen 23,52 m), 4-teilig 214,4 t, 130 Plätze + 23 im Speiseraum,
+	// 2 × 736 kW, 160 km/h (6-teilig real nur 140). Breite geschätzt. Historisch (historic.go).
+	{ID: "svt_goerlitz", Name: "SVT Görlitz (DR VT 18.16)", Mode: ModeRail, Traction: "diesel", Railways: railways, Gauge: "1435", Unlock: UnlockHistoric,
+		Sections: []int{4, 5, 6}, Head: 25.51, Mid: 23.52, Tails: tailCab, DefaultCab: true, Ref: 4,
+		Seats: 153, Standing: 20, MassT: 214.4, PowerKW: 1472, Price: 90000, VmaxKmh: 160, WidthM: 2.83, MaxVeh: 1,
+		Image: "m_svt_goerlitz", Legacy: "svt_goerlitz", LegacyName: "SVT Görlitz (DR VT 18.16)"},
 	// Talgo 230 (bei der DB als ICE L): Gelenkwagenzug mit kurzen Wagen (≈ 13,1 m) und Steuerwagen,
 	// gezogen von einer Lok; 17 Wagen ≈ 562 Sitzplätze, 230 km/h. Masse geschätzt.
 	{ID: "talgo230", Signal: SignalETCS, Name: "Talgo 230", Mode: ModeRail, Railways: railways, Gauge: "1435", Unlock: UnlockExpress,
@@ -347,7 +355,7 @@ var artFamilies = []artFamily{
 }
 
 // Standardausführungen, die direkt in der Kaufauswahl der Basen stehen.
-var shopFamilies = map[string]bool{"kt4d": true, "vt_regio": true, "et_regio": true, "dt5": true, "bvg_j": true}
+var shopFamilies = map[string]bool{"kt4d": true, "vt_regio": true, "et_regio": true, "dt5": true, "bvg_j": true, "svt_goerlitz": true}
 
 // Bisherige IDs der G4-65-Hälften bleiben (Bestandsfahrzeuge, Verschleiß, Grafiken).
 var partIDs = map[string]map[string]string{

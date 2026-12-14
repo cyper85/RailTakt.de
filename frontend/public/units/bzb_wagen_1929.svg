@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 26" width="120" height="26">
+  <title>Bayerische Zugspitzbahn Personenwagen (1929) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="118" height="24" fill="#991b1b" rx="2" stroke="#450a0a" stroke-width="1.5"/>
+  <rect x="5" y="4" width="110" height="18" fill="#e7e5e4" rx="1.5"/>
+  <line x1="32" y1="4" x2="32" y2="22" stroke="#a8a29e" stroke-width="1"/>
+  <line x1="60" y1="4" x2="60" y2="22" stroke="#a8a29e" stroke-width="1"/>
+  <line x1="88" y1="4" x2="88" y2="22" stroke="#a8a29e" stroke-width="1"/>
+  <rect x="44" y="9" width="5" height="8" fill="#78716c" rx="1"/>
+  <rect x="71" y="9" width="5" height="8" fill="#78716c" rx="1"/>
+</svg>

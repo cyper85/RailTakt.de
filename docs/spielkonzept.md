@@ -64,8 +64,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     nicht eingerechnet) – so ist die Flachstrecke Lichtenhain–Cursdorf an die Schwarzatalbahn angebunden.
   - Güter: wie eine Umladestelle (9c), aber ohne Spurwechsel – der Wagen fährt auf der Güterbühne mit:
     30 Spielminuten, keine Umladegebühr; nur wenn die beiden Stationen in verschiedenen Güternetzen liegen.
-  - Später (Deutschland-Netz): Zahnradbahnen (`rack=*`) sind normale Gleise – dort sollten nur
-    Zahnradfahrzeuge fahren dürfen.
+  - Offen: Zahnradbahnen (`rack=*`) sind normale Gleise – dort sollten nur Zahnradfahrzeuge fahren
+    dürfen. Eigene Zahnradbahn-Züge gibt es seit Dez. 2026 (Wendelstein, Zugspitze), die Zahnstange
+    selbst prüft das Spiel noch nicht.
 - ✅ **Haltepositionen** über eine Fallback-Kette: OSM-`stop_position` → Bahnsteig auf angrenzende
   Gleise projiziert → Bahnhofspunkt auf nahe Streckengleise (gleiche Gleisart).
   Sonderfälle: Bus-`stop_area`s, falsch getaggte Bussteige, Duplikate gleichen Namens, benachbarte
@@ -360,9 +361,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   ältere Importe ergänzt der Server sie aus `net.path`). Derzeit 3 Stellen: Ilfelder Viadukt und ein
   750-mm-Way im Vogtland (zwei Gleisstücke).
 - ✅ **Stromsysteme (Nov. 2026, `network.PowerSystems`, `Train.Check`):** vereinfacht auf
-  **Gleichstrom** (Straßen-/Stadtbahn, bis 3 kV) und **Bahnstrom** (Wechselstrom, 15 kV und 25 kV wie
+  **Gleichstrom** (Straßen-/Stadtbahn, unter 1 kV) und **Bahnstrom** (Wechselstrom, 15 kV und 25 kV wie
   die Rübelandbahn). Eisenbahn-Elektrofahrzeuge fahren mit Bahnstrom, Straßenbahnen mit Gleichstrom,
-  Zweisystemfahrzeuge mit beidem (`Systems`). Abschnitte ohne passenden Fahrdraht befahren:
+  Zweisystemfahrzeuge mit beidem (`Systems`). Seit Dez. 2026 eigene Systeme für **Bahn-Gleichstrom**
+  am Fahrdraht: `dc_1500` (ab 1 kV: Niederlande, Zugspitz-/Wendelsteinbahn) und `dc_3000` (ab 2,2 kV:
+  Tschechien, Polen, Belgien) – nur für Mehrsystemloks: Taurus 3 (ÖBB/ČD 1216, Wechselstrom + 3 kV,
+  230 km/h, Vorlage „ČD Railjet“) und Vectron MS (alle Systeme, 200 km/h) – sowie die Zahnradbahn-Züge
+  (1,5 kV, Meterspur): Wendelsteinbahn 1912 und Zugspitzbahn 1929 als Museumszüge, HGe 2/2 (2022) und
+  Stadler-Doppeltriebwagen (2006) als heutige; Vorstellwagen zählen als Steuerwagen. Abschnitte ohne passenden Fahrdraht befahren:
   Diesel-, Dampf- und Zweikraftfahrzeuge unbegrenzt, **Akkufahrzeuge** höchstens `BatteryKm` am Stück
   (geladen wird unter passendem Fahrdraht; Mireo Plus B 80 km, Citadis-Akku 3 km), reine
   Elektrofahrzeuge gar nicht. Fehlende Angaben (Fahrdraht oder Spannung unbekannt) zählen als passend.
@@ -785,7 +791,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Symmetrieminute | 25.000 € (nach Takt und Bildfahrplan) | Symmetrieachsen und Abweichung im Bildfahrplan, Umlauf symmetrisch ausrichten (siehe 5) |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn, schnelle Doppelstock-Triebzüge mit ETCS (KISS 200, Desiro HC 190, Coradia Max 200, CRRC DDEMU2 200) |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen, Doppelstockwagen 200 km/h und Doppelstock-Steuerwagen mit ETCS (Vorlage re_vectron_etcs) |
-  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, 99.32 Molli, IV K, 99 4011), Triebwagen 479.2, Donnerbüchse; international: Selkirk, Krokodil, Flying Scotsman, K-36 mit ihren Wagen |
+  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, 99.32 Molli, IV K, 99 4011), Triebwagen 479.2, Donnerbüchse, SVT Görlitz (VT 18.16), Zahnradbahn-Züge 1912/1929; international: Selkirk, Krokodil, Flying Scotsman, K-36 mit ihren Wagen |
   | Stadtbahn (Tram-Train) | 50.000 € | Combino Duo, Citylink, Karlsruher Zweisystemwagen, Akku-Citadis (setzt Elektrozüge voraus) |
   | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
   | ETCS | 40.000 € | Strecken nur mit ETCS (VDE 8.1/8.2, Wendlingen–Ulm) mit ETCS-Fahrzeugen befahren, auch Güterzüge (siehe 6, Zugsicherung) |
@@ -829,7 +835,8 @@ Fahrzeit höchstens 160 km/h.
     (DRG Ci-28: 13,92 m, 58 Sitzplätze, 90 km/h) und die **Molli-Lok 99.32** (O&K 1932, 900 mm, 338 kW, 43,7 t, 50 km/h).
     Vorlagen: Brockenzug, **Bäderbahn Molli**, **Rasender Roland** (99.77–79, 750 mm), **Dampf-Sonderzug mit
     Donnerbüchsen** (vorher mit modernen Reisezugwagen). Im Katalog Kennzeichen „historisch“; ein gemischter Zug
-    bekommt den Hinweis, welche Fahrzeuge modern sind.
+    bekommt den Hinweis, welche Fahrzeuge modern sind. **SVT Görlitz** (DR VT 18.16, Dez. 2026): Gelenkfamilie
+    `svt_goerlitz` (4/5/6-teilig, 98,06/121,58/145,10 m, 2 × 736 kW, 160 km/h; 6-teilig real nur 140 km/h).
     **International** (für spätere Netze, schon jetzt kaufbar): Canadian Pacific T1 **„Selkirk“** (2-10-4) mit
     nordamerikanischen Heavyweight-Wagen, SBB Ce 6/8 II **„Krokodil“** mit Leichtstahlwagen C4ü, **Flying Scotsman**
     (LNER A3) mit Gresley-Teakwagen, **Durango & Silverton** (D&RGW K-36, 3 ft = 914 mm, Meterspur-Klasse) mit

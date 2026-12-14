@@ -110,6 +110,16 @@ var baseUnits = []UnitType{
 		PowerKW: 6400, MassT: 90, LengthM: 18.98, WidthM: 3.0, VmaxKmh: 230, Railways: railways, Gauge: "1435", Price: 55000, Image: "vectron_ac"},
 	{ID: "taurus", Signal: SignalETCS, Name: "Siemens Taurus (ÖBB 1116)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 6400, MassT: 86, LengthM: 19.28, WidthM: 3.0, VmaxKmh: 230, Railways: railways, Gauge: "1435", Price: 55000, Image: "taurus"},
+	// Mehrsystemloks für den grenzüberschreitenden Verkehr: Siemens Taurus 3 (ES64U4, ÖBB/ČD 1216) zieht die
+	// ČD-Railjets nach Prag – 15/25 kV Wechselstrom und 3 kV Gleichstrom (Tschechien), 230 km/h. Siemens
+	// Vectron MS: alle vier Systeme (auch 1,5 kV: Niederlande), 200 km/h. Leistung unter Gleichstrom
+	// etwas geringer – im Spiel vereinfacht gleich.
+	{ID: "taurus_ms", Signal: SignalETCS, Name: "Siemens Taurus 3 (ÖBB/ČD 1216, Mehrsystem)", Kind: KindLoco, Mode: ModeRail,
+		Traction: "electric", Systems: network.PowerAC + ";" + network.PowerDC3000,
+		PowerKW: 6400, MassT: 87, LengthM: 19.58, WidthM: 3.0, VmaxKmh: 230, Railways: railways, Gauge: "1435", Price: 62000, Image: "taurus_ms"},
+	{ID: "vectron_ms", Signal: SignalETCS, Name: "Siemens Vectron MS (Mehrsystem)", Kind: KindLoco, Mode: ModeRail,
+		Traction: "electric", Systems: network.PowerAC + ";" + network.PowerDC1500 + ";" + network.PowerDC3000,
+		PowerKW: 6400, MassT: 90, LengthM: 18.98, WidthM: 3.0, VmaxKmh: 200, Railways: railways, Gauge: "1435", Price: 60000, Image: "vectron_ms"},
 	{ID: "e_lok_fern", Signal: SignalLZB, Name: "E-Lok (Fernverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
 		PowerKW: 6400, MassT: 87, LengthM: 19, WidthM: 3.0, VmaxKmh: 220, Railways: railways, Gauge: "1435", Price: 60000, Image: "e_lok_fern"},
 	{ID: "e_lok_gueter", Name: "E-Lok (Güterverkehr)", Kind: KindLoco, Mode: ModeRail, Traction: "electric",
@@ -278,6 +288,43 @@ var baseUnits = []UnitType{
 	{ID: "hsb_187_016", Name: "HSB 187 016–019 (Halberstädter Neubautriebwagen)", Kind: KindMU, Mode: ModeNarrowGauge, Traction: "diesel",
 		PowerKW: 242, MassT: 34, LengthM: 17.3, WidthM: 2.6, VmaxKmh: 50, Seats: 45, Standing: 40, Railways: narrowways, Gauge: "1000",
 		Price: 22000, Image: "hsb_187_016"},
+	// Zahnradbahnen (Meterspur, Gleichstrom 1,5 kV): Die Zahnstange selbst bildet das Spiel nicht ab,
+	// wohl aber Spurweite und Stromsystem. Die Lok steht immer talseitig und schiebt; vorn bergseitig
+	// fährt ein Vorstellwagen mit Brems- bzw. Steuerstand – im Spiel ein Steuerwagen, damit der Zug ohne
+	// Umsetzen wendet. Belegt (de.wikipedia): Wendelstein-Lok 1912 17 t, 2 × 100 kW, Zahnstange
+	// 8–10 km/h, Vorstellwagen 50 Plätze; HGe 2/2 Nr. 5 700 kW. Übrige Maße, Massen, Plätze und die
+	// Zugspitzbahn-Werte sind geschätzt.
+	{ID: "wendelstein_lok_1912", Name: "Wendelsteinbahn Lok 1–3 (Esslingen/BBC, 1912)", Kind: KindLoco, Mode: ModeNarrowGauge,
+		Traction: "electric", Systems: network.PowerDC1500,
+		PowerKW: 200, MassT: 17, LengthM: 6.0, WidthM: 2.4, VmaxKmh: 15, Railways: narrowways, Gauge: "1000", Price: 9000, Image: "wendelstein_lok_1912"},
+	{ID: "wendelstein_vorstell_1912", Name: "Wendelsteinbahn Vorstellwagen (MAN, 1912)", Kind: KindControl, Mode: ModeNarrowGauge,
+		MassT: 7, LengthM: 10.5, WidthM: 2.4, VmaxKmh: 15, Seats: 50, Standing: 10, Railways: narrowways, Gauge: "1000",
+		Price: 4500, Image: "wendelstein_vorstell_1912"},
+	{ID: "wendelstein_hge22", Name: "Stadler HGe 2/2 (Wendelsteinbahn Nr. 5, 2022)", Kind: KindLoco, Mode: ModeNarrowGauge,
+		Traction: "electric", Systems: network.PowerDC1500,
+		PowerKW: 700, MassT: 24, LengthM: 8.0, WidthM: 2.5, VmaxKmh: 25, Railways: narrowways, Gauge: "1000", Price: 28000, Image: "wendelstein_hge22"},
+	{ID: "wendelstein_wagen", Name: "Wendelsteinbahn Personenwagen (modernisiert)", Kind: KindCar, Mode: ModeNarrowGauge,
+		MassT: 8, LengthM: 10.5, WidthM: 2.4, VmaxKmh: 25, Seats: 50, Standing: 15, Railways: narrowways, Gauge: "1000",
+		Price: 6000, Image: "wendelstein_wagen"},
+	{ID: "wendelstein_steuer", Name: "Wendelsteinbahn Vorstellwagen mit Steuerstand (fernbedient)", Kind: KindControl, Mode: ModeNarrowGauge,
+		MassT: 8.5, LengthM: 10.5, WidthM: 2.4, VmaxKmh: 25, Seats: 46, Standing: 15, Railways: narrowways, Gauge: "1000",
+		Price: 8000, Image: "wendelstein_steuer"},
+	// Bayerische Zugspitzbahn (1929/30): AEG-Zahnradloks 11–18 schoben bis Eibsee drei, darüber zwei Wagen.
+	{ID: "bzb_lok_1929", Name: "Bayerische Zugspitzbahn Zahnradlok 11–18 (AEG, 1929)", Kind: KindLoco, Mode: ModeNarrowGauge,
+		Traction: "electric", Systems: network.PowerDC1500,
+		PowerKW: 450, MassT: 30, LengthM: 8.0, WidthM: 2.6, VmaxKmh: 25, Railways: narrowways, Gauge: "1000", Price: 12000, Image: "bzb_lok_1929"},
+	{ID: "bzb_wagen_1929", Name: "Bayerische Zugspitzbahn Personenwagen (1929)", Kind: KindCar, Mode: ModeNarrowGauge,
+		MassT: 9, LengthM: 12, WidthM: 2.6, VmaxKmh: 25, Seats: 50, Standing: 20, Railways: narrowways, Gauge: "1000",
+		Price: 5000, Image: "bzb_wagen_1929"},
+	{ID: "bzb_vorstell_1929", Name: "Bayerische Zugspitzbahn Vorstellwagen mit Bremserstand (1929)", Kind: KindControl, Mode: ModeNarrowGauge,
+		MassT: 9.5, LengthM: 12, WidthM: 2.6, VmaxKmh: 25, Seats: 44, Standing: 20, Railways: narrowways, Gauge: "1000",
+		Price: 5500, Image: "bzb_vorstell_1929"},
+	// Stadler-Doppeltriebwagen 12, 14–16 (2006): dreiteilig, alle Drehgestelle mit Zahnradantrieb;
+	// 70 km/h auf der Talstrecke.
+	{ID: "bzb_stadler_2006", Name: "Stadler-Doppeltriebwagen (Bayerische Zugspitzbahn, 2006)", Kind: KindMU, Mode: ModeNarrowGauge,
+		Traction: "electric", Systems: network.PowerDC1500,
+		PowerKW: 1300, MassT: 62, LengthM: 31, WidthM: 2.65, VmaxKmh: 70, Seats: 100, Standing: 120, Railways: narrowways, Gauge: "1000",
+		Price: 45000, Image: "bzb_stadler_2006"},
 	// Wagen ohne feste Spurweite: Ausführung passend zur Basis (Maße typischer Bauarten, geschätzt)
 	{ID: "schmalspur_wagen", Name: "Schmalspur-Personenwagen (offene Bühnen)", Kind: KindCar, Mode: ModeNarrowGauge,
 		MassT: 12, LengthM: 11, WidthM: 2.5, VmaxKmh: 50, Seats: 40, Railways: narrowways, Standing: 10, Price: 4000, Image: "schmalspur_wagen"},
@@ -344,6 +391,8 @@ var basePresets = []Preset{
 	{ID: "br641", Name: "Alstom Coradia A TER (BR 641)", Mode: ModeRail, Units: []string{"br641"}},
 	{ID: "railjet", Name: "ÖBB Railjet", Mode: ModeRail,
 		Units: append(append([]string{"taurus"}, repeat("rj_wagen", 6)...), "rj_steuer")},
+	{ID: "railjet_cd", Name: "ČD Railjet (Mehrsystem, auch 3 kV)", Mode: ModeRail,
+		Units: append(append([]string{"taurus_ms"}, repeat("rj_wagen", 6)...), "rj_steuer")},
 	{ID: "ic_vectron_dm", Name: "Intercity mit Vectron Dual Mode", Mode: ModeRail,
 		Units: append([]string{"vectron_dm"}, repeat("reisezugwagen", 6)...)},
 	{ID: "gueter_container", Name: "Containerzug", Mode: ModeRail, Units: append([]string{"e_lok_gueter"}, repeat("containerwagen", 20)...)},
@@ -388,6 +437,15 @@ var basePresets = []Preset{
 		Units: append(append([]string{"hsb_199_8"}, repeat("schmalspur_owagen", 4)...), repeat("schmalspur_gwagen", 2)...)},
 	{ID: "ruegen_zug", Name: "99 4011 mit Personenzug (750 mm)", Mode: ModeNarrowGauge,
 		Units: append([]string{"rbb_99_4011", "schmalspur_packwagen"}, repeat("schmalspur_wagen", 3)...)},
+	// Zahnradbahnen (Meterspur, 1,5 kV): je der älteste Zug (historisch) und der modernste
+	{ID: "wendelstein_1912", Name: "Wendelsteinbahn 1912 (Lok 1–3 mit Vorstellwagen, historisch)", Mode: ModeNarrowGauge, Shop: true,
+		Units: []string{"wendelstein_lok_1912", "wendelstein_vorstell_1912"}},
+	{ID: "wendelstein_hge22", Name: "Wendelsteinbahn HGe 2/2 mit zwei Wagen (2022)", Mode: ModeNarrowGauge, Shop: true,
+		Units: []string{"wendelstein_hge22", "wendelstein_wagen", "wendelstein_steuer"}},
+	{ID: "bzb_1929", Name: "Zugspitzbahn 1929 (AEG-Zahnradlok mit zwei Wagen, historisch)", Mode: ModeNarrowGauge, Shop: true,
+		Units: []string{"bzb_lok_1929", "bzb_wagen_1929", "bzb_vorstell_1929"}},
+	{ID: "bzb_stadler_2006", Name: "Zugspitzbahn Stadler-Doppeltriebwagen (2006)", Mode: ModeNarrowGauge, Shop: true,
+		Units: []string{"bzb_stadler_2006"}},
 }
 
 func PresetByID(id string) (Preset, bool) {

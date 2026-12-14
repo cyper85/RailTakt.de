@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 105 25" width="105" height="25">
+  <title>Wendelsteinbahn Vorstellwagen (MAN, 1912) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1" y="1" width="103" height="23" fill="#78350f" rx="2" stroke="#451a03" stroke-width="1.5"/>
+  <rect x="5" y="4" width="85" height="17" fill="#92400e" rx="1.5"/>
+  <line x1="22" y1="4" x2="22" y2="21" stroke="#451a03" stroke-width="1"/>
+  <line x1="39" y1="4" x2="39" y2="21" stroke="#451a03" stroke-width="1"/>
+  <line x1="56" y1="4" x2="56" y2="21" stroke="#451a03" stroke-width="1"/>
+  <line x1="73" y1="4" x2="73" y2="21" stroke="#451a03" stroke-width="1"/>
+  <rect x="91" y="3" width="11" height="19" fill="#d6d3d1" rx="1"/>
+  <rect x="95" y="9" width="4" height="7" fill="#57534e" rx="1"/>
+</svg>

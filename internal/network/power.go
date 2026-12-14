@@ -5,22 +5,37 @@ import (
 	"strings"
 )
 
-// Stromsysteme, vereinfacht: Fahrdraht mit Gleichstrom (Straßen- und Stadtbahn, bis 3 kV) oder
-// Wechselstrom (Bahnstrom 15 kV 16,7 Hz und 25 kV 50 Hz) und Stromschienen (U-Bahn, S-Bahn Berlin
-// und Hamburg). Eisenbahn-Elektrofahrzeuge können im Spiel beide Wechselstromsysteme, Straßenbahnen
-// nur Gleichstrom – Zweisystemfahrzeuge beides.
+// Stromsysteme, vereinfacht: Fahrdraht mit Gleichstrom der Straßen- und Stadtbahn (unter 1 kV),
+// Bahn-Gleichstrom 1,5 kV (Niederlande, Zahnradbahnen) und 3 kV (Tschechien, Polen, Belgien), Wechselstrom
+// (Bahnstrom 15 kV 16,7 Hz und 25 kV 50 Hz) und Stromschienen (U-Bahn, S-Bahn Berlin und Hamburg).
+// Eisenbahn-Elektrofahrzeuge können im Spiel beide Wechselstromsysteme, Straßenbahnen nur Gleichstrom –
+// Zwei- und Mehrsystemfahrzeuge mehrere.
 //
 // Eine Stromschiene ist ein eigenes System je Spannungsklasse und Lage des Stromabnehmers:
 // „rail_bottom_750“ (von unten bestrichen, 750 V: Berliner S-Bahn, U-Bahn-Großprofil, München,
 // Nürnberg), „rail_top_750“ (Berliner Kleinprofil), „rail_side_750“ (Hamburger U-Bahn),
 // „rail_side_1200“ (Hamburger S-Bahn). Ist die Lage unbekannt, passt jede (RailSystemsMatch).
 const (
-	PowerDC = "dc"
-	PowerAC = "ac"
+	PowerDC     = "dc"
+	PowerAC     = "ac"
+	PowerDC1500 = "dc_1500" // Bahn-Gleichstrom 1,5 kV (Fahrdraht ab 1 kV)
+	PowerDC3000 = "dc_3000" // Bahn-Gleichstrom 3 kV (Fahrdraht ab 2,2 kV)
 )
 
 // PowerNames: Anzeigenamen der Stromsysteme.
-var PowerNames = map[string]string{PowerDC: "Gleichstrom (Straßen-/Stadtbahn)", PowerAC: "Bahnstrom (Wechselstrom)"}
+var PowerNames = map[string]string{PowerDC: "Gleichstrom (Straßen-/Stadtbahn)", PowerAC: "Bahnstrom (Wechselstrom)",
+	PowerDC1500: "Gleichstrom 1,5 kV", PowerDC3000: "Gleichstrom 3 kV"}
+
+// wireDC: Gleichstromsystem eines Fahrdrahts mit volt Volt.
+func wireDC(volt int) string {
+	switch {
+	case volt >= 2200:
+		return PowerDC3000
+	case volt >= 1000:
+		return PowerDC1500
+	}
+	return PowerDC
+}
 
 // PowerName: Anzeigename, auch für Stromschienen („Stromschiene 750 V, von unten“).
 func PowerName(sys string) string {
@@ -84,7 +99,7 @@ func (p *Path) PowerSystems() []string {
 		if err != nil || volt <= 0 {
 			continue
 		}
-		sys := PowerDC
+		sys := wireDC(volt)
 		switch {
 		case volt >= 5000:
 			sys = PowerAC

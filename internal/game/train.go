@@ -297,7 +297,7 @@ func (t Train) powerError(p *network.Path, run float64) error {
 		if t.OffWireKm() > 0 {
 			return fmt.Errorf("%.1f km am Stück mit fremdem Stromsystem (%s, %s) – der Akku reicht nur %.0f km", run/1000, network.PowerName(have[0]), where, t.OffWireKm())
 		}
-		return fmt.Errorf("anderes Stromsystem (%s) auf %s – nur mit Zweisystem-, Zweikraft- oder Dieselfahrzeugen", network.PowerName(have[0]), where)
+		return fmt.Errorf("anderes Stromsystem (%s) auf %s – nur mit Zwei-/Mehrsystem-, Zweikraft- oder Dieselfahrzeugen", network.PowerName(have[0]), where)
 	}
 	if t.OffWireKm() > 0 {
 		return fmt.Errorf("%.1f km am Stück ohne Fahrdraht (bis %s) – der Akku reicht nur %.0f km", run/1000, where, t.OffWireKm())

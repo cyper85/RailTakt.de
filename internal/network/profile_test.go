@@ -57,3 +57,21 @@ func TestRailPowerSystems(t *testing.T) {
 		t.Errorf("PowerName: %q", n)
 	}
 }
+
+// Bahn-Gleichstrom (Tschechien 3 kV, Niederlande und Zahnradbahnen 1,5 kV) ist nicht der Fahrdraht der
+// Straßenbahn.
+func TestWireDCSystems(t *testing.T) {
+	for volt, want := range map[string]string{"600": PowerDC, "750": PowerDC, "1500": PowerDC1500, "1650": PowerDC1500,
+		"3000": PowerDC3000, "15000": PowerAC, "25000": PowerAC} {
+		p := &Path{Electrified: "contact_line", Voltage: volt}
+		if got := p.PowerSystems(); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s V: %v, erwartet %s", volt, got, want)
+		}
+	}
+	if PowerMatch(PowerDC, PowerDC3000) || PowerMatch(PowerDC1500, PowerDC3000) {
+		t.Error("Gleichstromsysteme verschiedener Spannung passen zusammen")
+	}
+	if n := PowerName(PowerDC3000); n != "Gleichstrom 3 kV" {
+		t.Errorf("PowerName: %q", n)
+	}
+}

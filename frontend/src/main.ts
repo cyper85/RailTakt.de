@@ -27,7 +27,7 @@ import { articulated, type Family, partsFee, partsRebuild, withVehicle } from '.
 import { freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
 import {
   applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, fitReason, goods, powerInfo, presetFits, presetPrice,
-  presets, presetUnlocked, setCatalog, setPriceFactor, specHTML, stripHTML, trainDir, units, unitURL,
+  presets, presetUnlocked, setCatalog, setPriceFactor, specHTML, stripHTML, systemLabel, trainDir, units, unitURL,
 } from './catalog-ui';
 
 // Farben der Planer-Optionen: rot, blau, grün, orange, violett, türkis, rosa, senf, braun, hellgrün.
@@ -1169,7 +1169,7 @@ function powerFits(power: string): boolean {
   if (!powerFilter.wire && !powerFilter.rail) return true;
   if (power === '' || power === '?') return true;
   const sys = power.split(';');
-  return (powerFilter.wire && (sys.includes('ac') || sys.includes('dc'))) || (powerFilter.rail && sys.includes('rail'));
+  return (powerFilter.wire && sys.some((s) => s === 'ac' || s.startsWith('dc'))) || (powerFilter.rail && sys.includes('rail'));
 }
 
 /** Führt eine Ausfahrt bis zur nächsten Entscheidung nur über passende Gleise? */
@@ -2673,10 +2673,14 @@ function powerHTML(steps: { path: number }[]): string {
   const railFirst = ps.find((p) => p.power !== '' && p.power !== 'n')?.power.split(';').includes('rail');
   const own = ps[0].railway === 'subway' || railFirst ? 'rail' : tram || ps[0].railway === 'narrow_gauge' ? 'dc' : 'ac';
   let none = 0, other = 0, ok = 0, unknown = 0, run = 0, longest = 0;
+  const others = new Set<string>(); // andere Stromsysteme unterwegs
   for (const p of ps) {
     const fits = p.power === '' || p.power.split(';').includes(own); // unbekannt zählt (wie im Server) als passend
     if (p.power === 'n') none += p.length;
-    else if (!fits) other += p.length;
+    else if (!fits) {
+      other += p.length;
+      for (const s of p.power.split(';')) others.add(s);
+    }
     else if (p.power === '') unknown += p.length;
     else ok += p.length;
     run = fits ? 0 : run + p.length;
@@ -2695,9 +2699,12 @@ function powerHTML(steps: { path: number }[]): string {
   }
   const parts: string[] = [];
   if (none) parts.push(`${km(none)} ohne Fahrdraht`);
-  if (other) parts.push(`${km(other)} mit ${own === 'rail' ? 'anderem Stromsystem' : own === 'dc' ? 'Bahnstrom (Wechselstrom)' : 'Gleichstrom der Straßen-/Stadtbahn'}`);
+  if (other) {
+    const names = [...others].filter((s) => s !== 'rail').map((s) => (s === 'ac' ? 'Bahnstrom (Wechselstrom)' : s === 'dc' ? 'Gleichstrom der Straßen-/Stadtbahn' : systemLabel(s)));
+    parts.push(`${km(other)} mit ${own === 'rail' || !names.length ? 'anderem Stromsystem' : names.join(' bzw. ')}`);
+  }
   const who = other && !none
-    ? tram ? 'nur Zweisystem-, Zweikraft- oder Akkufahrzeuge' : 'nur Zweisystem-, Diesel-, Zweikraft- oder Akkufahrzeuge'
+    ? tram ? 'nur Zweisystem-, Zweikraft- oder Akkufahrzeuge' : 'nur Zwei-/Mehrsystem-, Diesel-, Zweikraft- oder Akkufahrzeuge'
     : tram ? 'nur Zweikraft- oder Akku-Straßenbahnen' : 'reine Elektrofahrzeuge fahren hier nicht – Diesel, Zweikraft oder Akku';
   return `<p class="warn">⚡ ${parts.join(', ')}: ${who} (längstes Stück ${km(longest)})</p>`;
 }

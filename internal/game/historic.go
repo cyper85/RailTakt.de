@@ -18,6 +18,11 @@ var historicUnits = map[string]bool{
 	"dampflok": true, "donnerbuechse": true, "br479": true,
 	"schmalspur_dampf": true, "br99_73": true, "br99_77": true, "br99_23": true, "br99_32": true,
 	"iv_k": true, "rbb_99_4011": true, "schmalspur_wagen": true, "schmalspur_packwagen": true,
+	// SVT Görlitz (DR VT 18.16): alle Teile der Familie
+	"svt_goerlitz_kopf": true, "svt_goerlitz_mitte": true, "svt_goerlitz_ende_fs": true,
+	// Zahnradbahnen: die ersten Züge von Wendelstein (1912) und Zugspitze (1929)
+	"wendelstein_lok_1912": true, "wendelstein_vorstell_1912": true,
+	"bzb_lok_1929": true, "bzb_wagen_1929": true, "bzb_vorstell_1929": true,
 	// international
 	"cpr_selkirk": true, "heavyweight_coach": true, "sbb_krokodil": true, "sbb_leichtstahl": true,
 	"lner_a3": true, "gresley_teak": true, "drgw_k36": true,
