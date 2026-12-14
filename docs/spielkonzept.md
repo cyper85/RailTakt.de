@@ -1418,6 +1418,11 @@ Getreidewagen über 44 km brachte 174 € (so viel wie vier Fahrgäste), der Zug
     wegen des Mindestabstands weg (vor allem im Ruhrgebiet, in Köln und Hannover). Der Name kommt vom
     zugeordneten Bahnhof und ist nicht immer der des Rangierbahnhofs (Mannheim ARENA/Maimarkt,
     Galluswarte) – umbenennen über einen Eintrag in `Nodes` mit demselben Bahnhof.
+    Gepflegt (Dez. 2026): Rbf-Namen für Mannheim, Frankfurt, Leipzig-Engelsdorf, Duisburg, Nürnberg,
+    Hamm, Köln-Gremberghoven und Hamburg-Eidelstedt; München Nord Rbf (Allach) statt der Abstellanlagen
+    an der Donnersbergerbrücke; `NoHub` für Berlin-Lichtenberg (Rummelsburg) und Berlin-Charlottenburg
+    (Grunewald) – Berlin wird über Seddin, Elstal (Wustermark) und Eberswalde bedient. Ergebnis im
+    Probeimport: 17 gepflegte und 43 automatische Umschlagplätze.
   - Start (29. 11. 2026): 2.841 Wagenladungen warten, davon 588 an Übergabepunkten; das GVZ Erfurt
     schickt Container Richtung Hamburg/Bremerhaven (996 €/Wagen) und Rotterdam.
 - ✅ **9c: Erreichbarkeit und Umladestellen zwischen Spurweiten** (30. 11. 2026):

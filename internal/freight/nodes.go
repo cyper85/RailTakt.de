@@ -44,7 +44,10 @@ type NoHubDef struct {
 }
 
 // NoHub: Ausschlüsse der automatischen Erkennung.
-var NoHub = []NoHubDef{}
+var NoHub = []NoHubDef{
+	{Name: "Berlin-Lichtenberg", Lon: 13.4961, Lat: 52.5098, Reason: "Betriebsbahnhof Rummelsburg: Abstellanlage des Personenverkehrs"},
+	{Name: "Berlin-Charlottenburg", Lon: 13.3026, Lat: 52.5043, Reason: "Abstellbahnhof Grunewald: Personenverkehr"},
+}
 
 // Nodes ist die gepflegte Liste der Umschlagplätze.
 var Nodes = []NodeDef{
@@ -57,4 +60,17 @@ var Nodes = []NodeDef{
 	{Kind: KindHub, Station: "Nordhausen", Lon: 10.7892, Lat: 51.4928, Name: "Umschlag Nordhausen"},
 	{Kind: KindHub, Station: "Großkorbetha", Lon: 12.0220, Lat: 51.2672, Name: "Umschlag Großkorbetha"},
 	{Kind: KindHub, Station: "Halle (Saale) Hauptbahnhof", Lon: 11.9873, Lat: 51.4775, Name: "Umschlag Halle (Saale)"},
+
+	// Große Rangierbahnhöfe, die die automatische Erkennung findet, aber nach einem S-Bahnhof benennen
+	// würde (Name des zugeordneten Bahnhofs) – hier mit dem Namen des Rangierbahnhofs.
+	{Kind: KindHub, Station: "Mannheim ARENA/Maimarkt", Lon: 8.5159, Lat: 49.4600, Name: "Umschlag Mannheim Rbf"},
+	{Kind: KindHub, Station: "Galluswarte", Lon: 8.6444, Lat: 50.1044, Name: "Umschlag Frankfurt (Main)"},
+	{Kind: KindHub, Station: "Leipzig Werkstättenstraße", Lon: 12.4564, Lat: 51.3406, Name: "Umschlag Leipzig-Engelsdorf"},
+	{Kind: KindHub, Station: "Landschaftspark Duisburg Nord", Lon: 6.7807, Lat: 51.4796, Name: "Umschlag Duisburg"},
+	{Kind: KindHub, Station: "Nürnberg-Dutzendteich", Lon: 11.1177, Lat: 49.4368, Name: "Umschlag Nürnberg Rbf"},
+	{Kind: KindHub, Station: "Hamm (Westf) Süd RLG", Lon: 7.8174, Lat: 51.6692, Name: "Umschlag Hamm Rbf"},
+	{Kind: KindHub, Station: "Köln Frankfurter Straße", Lon: 7.0515, Lat: 50.9154, Name: "Umschlag Köln-Gremberghoven"},
+	{Kind: KindHub, Station: "Eidelstedt Zentrum", Lon: 9.9012, Lat: 53.6100, Name: "Umschlag Hamburg-Eidelstedt"},
+	// München: der Rangierbahnhof München Nord (Allach) statt der Abstellanlagen an der Donnersbergerbrücke
+	{Kind: KindHub, Station: "Allach", Lon: 11.4681, Lat: 48.1900, Name: "Umschlag München Nord Rbf"},
 }

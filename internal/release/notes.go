@@ -7,7 +7,7 @@ var Notes = []Note{
 		Date:    "2026-12-14",
 		Title:   "Umschlagplätze an den großen Rangierbahnhöfen",
 		Items: []Item{
-			{New, "Umschlagplätze in ganz Deutschland: Jeder große Rangierbahnhof – etwa Maschen, Seelze, Hamm, Köln-Gremberghoven, Mannheim, Kornwestheim oder Halle – ist jetzt ein Umschlagplatz, an dem Ladung den Zug wechselt (höchstens einer im Umkreis von 20 km). Bisher gab es sie nur rund um Thüringen; die Thüringer bleiben. Wirkt mit dem nächsten Netz-Update."},
+			{New, "Umschlagplätze in ganz Deutschland: Jeder große Rangierbahnhof – etwa Maschen, Seelze, Hamm, Köln-Gremberghoven, Mannheim, Kornwestheim oder Halle – ist jetzt ein Umschlagplatz, an dem Ladung den Zug wechselt (höchstens einer im Umkreis von 20 km). Bisher gab es sie nur rund um Thüringen; die Thüringer bleiben. Mannheim, Frankfurt, Leipzig-Engelsdorf, Duisburg, Nürnberg, Hamm, Köln-Gremberghoven, Hamburg-Eidelstedt und München Nord gibt es sofort, die übrigen mit dem nächsten Netz-Update."},
 		},
 	},
 	{
