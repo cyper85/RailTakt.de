@@ -109,8 +109,10 @@ Alle 2 Sekunden (`tickInterval`):
    (Fahrgastmodell), Laden und Entladen (Gütermodell), Fahrgeld und Frachterlöse buchen, Statistik.
    Fahrgäste und Güter über Zuglaufgrenzen: `paxahead.go`, `cargoahead.go`.
 3. **Takt** (`runSchedules` in `schedules.go`, `reservations.go`): fällige Taktfahrten der Umläufe
-   losschicken, Takttrassen reservieren, Flügelzüge (`fluegel.go`), Übergabebahnhöfe (60 min
-   Auslandsumlauf).
+   losschicken, Takttrassen reservieren (eine Transaktion je Umlauf, höchstens `reserveBudget` = 5 s je
+   Takt, der Rest im nächsten), Flügelzüge (`fluegel.go`), Übergabebahnhöfe (60 min Auslandsumlauf).
+   Der Takt hält `bookMu`; Spieleraktionen, die buchen, warten so lange (Entstören höchstens 20 s,
+   `fixLockWait`, dann Abbruchmeldung).
 
 Jede 15. Runde (≈ 30 s): ETCS-Freischaltungen nachladen, automatische Wartung (`maintenance.go`),
 Infrastrukturkasse (`infra.go`), Sonderzug-Aufträge (`charters.go`), ruhende Umläufe (`suspend.go`),

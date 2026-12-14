@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"slices"
 	"sync"
@@ -155,8 +156,14 @@ type resKey struct {
 	idx   int
 }
 
+// reserveBudget: So lange darf das Reservieren einen Takt höchstens beschäftigen; den Rest erledigen
+// die nächsten Takte (Vorlauf reserveAhead). Nach einem Neuimport werden alle Takttrassen neu
+// reserviert – ohne Budget hielt das den Takt (und mit bookMu alle Spieleraktionen) über 30 s auf.
+const reserveBudget = 5 * time.Second
+
 // reserveSchedules reserviert die Taktfahrten aller aktiven Umläufe im Vorlauf (unter bookMu).
 func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Schedule) error {
+	start := time.Now()
 	now := gameNow()
 	if err := store.ExpireReservations(ctx, e.pool, now-reserveTolerance); err != nil {
 		return err
@@ -165,130 +172,215 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 	if err != nil {
 		return err
 	}
-	// Neuer Import: Takttrassen vom alten Stand stornieren (erstattet) und neu reservieren
+	// Neuer Import: Takttrassen vom alten Stand stornieren (erstattet) und neu reservieren – alle
+	// Stornierungen in einer Transaktion
 	if open, err := store.OpenReservations(ctx, e.pool, 0); err == nil {
-		stale := map[int]bool{}
+		var stale []int
+		seen := map[int]bool{}
 		for _, r := range open {
-			if r.NetworkVersion != g.Version {
-				stale[r.ScheduleID] = true
+			if r.NetworkVersion != g.Version && !seen[r.ScheduleID] {
+				seen[r.ScheduleID] = true
+				stale = append(stale, r.ScheduleID)
 			}
 		}
-		for sid := range stale {
-			if err := cancelReservations(ctx, e.pool, sid); err != nil {
+		if len(stale) > 0 {
+			if err := inTx(ctx, e.pool, func(tx pgx.Tx) error {
+				for _, sid := range stale {
+					if err := cancelReservationsTx(ctx, tx, sid); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
 				return err
 			}
 		}
 	}
-	var booked []game.Occupation // laufende Fahrten und offene Reservierungen (erst bei Bedarf geladen)
+	rs := &reserveState{g: g, now: now, existing: map[resKey]existingRes{}}
 	// Bestehende Takttrassen der letzten zwei Spieltage und der Zukunft (ältere spielen für die nächsten
 	// Takte keine Rolle) – nur Schlüssel, Status und Ankunft, nicht Fahrweg und Profil.
 	all, err := store.ReservationSlots(ctx, e.pool, now-2*86400)
 	if err != nil {
 		return err
 	}
-	existing := map[resKey]existingRes{}
 	for _, r := range all {
-		existing[resKey{r.ScheduleID, r.Slot, r.RouteIdx}] = existingRes{end: r.End, expired: r.Status == "expired"}
+		rs.existing[resKey{r.ScheduleID, r.Slot, r.RouteIdx}] = existingRes{end: r.End, expired: r.Status == "expired"}
 	}
-	for _, s := range schedules {
-		if !s.Active || len(s.Vehicles) == 0 || len(s.Routes) == 0 || s.IntervalMin <= 0 {
-			continue
+	for i, s := range schedules {
+		if time.Since(start) > reserveBudget {
+			log.Printf("Takttrassen: Zeitbudget %v erreicht, %d von %d Umläufen folgen im nächsten Takt",
+				reserveBudget, len(schedules)-i, len(schedules))
+			break
 		}
-		plan, err := umlaufPlanFor(ctx, e.pool, e.cache, s) // beim Speichern gerechnet, hier nur gelesen
-		if err != nil {
-			if ctx.Err() == nil {
-				resLog(ctx, e.pool, s.ID, "Umlauf passt so nicht: "+err.Error())
-			}
-			continue
-		}
-		chain := plan.items
-		// Spieler, Gebührenfaktoren und Belegungen erst, wenn wirklich etwas zu reservieren ist
-		var p *store.Player
-		var factors feeFactors
-		prepare := func() error {
-			if p != nil {
-				return nil
-			}
-			pl, err := store.GetPlayer(ctx, e.pool, s.PlayerID)
-			if err != nil {
-				return err
-			}
-			if factors, err = playerFeeFactors(ctx, e.pool, pl); err != nil {
-				return err
-			}
-			if booked == nil {
-				if booked, err = bookedOccupations(ctx, e.pool, g); err != nil {
-					return err
-				}
-			}
-			p = pl
-			return nil
-		}
-		interval := float64(s.IntervalMin) * 60
-		cycle := chainEnd(chain)
-		offset := float64(s.OffsetMin) * 60
-	slots:
-		for slot := int64(math.Floor((now - cycle - offset) / interval)); float64(slot)*interval+offset <= now+reserveAhead; slot++ {
-			t := float64(slot)*interval + offset
-			if !game.Operates(s.HourFrom, s.HourTo, s.Days, t) {
-				continue
-			}
-			ex := map[int]existingRes{}
-			need := false
-			for i, it := range chain {
-				if er, ok := existing[resKey{s.ID, slot, i}]; ok {
-					ex[i] = er
-				} else if dep := t + it.off; dep > now+30 && dep <= now+reserveAhead {
-					need = true
-				}
-			}
-			if !need {
-				continue // nichts Neues – ohne Datenbank und Buchung weiter
-			}
-			if err := prepare(); err != nil {
-				return err
-			}
-			plans, failed, err := planSlot(g, chain, t, now, booked, ex)
-			if err != nil {
-				resLog(ctx, e.pool, s.ID, fmt.Sprintf("Takttrasse %s „%s“: %v", gameClock(t+chain[failed].off), chain[failed].rec.Name, err))
-			}
-			for _, pl := range plans {
-				i, it, tr, b, dep := pl.idx, chain[pl.idx], pl.train, pl.booking, pl.dep
-				key := resKey{s.ID, slot, i}
-				fee := scaledFee(game.TrackFee(g, it.route, tr), factors.Total)
-				prof, _ := json.Marshal(b.Profile)
-				res := &store.Reservation{ScheduleID: s.ID, PlayerID: p.ID, Slot: slot, RouteIdx: i, RouteID: it.rec.ID,
-					RouteName: it.rec.Name, Dep: dep + b.Delay, Route: it.route, Profile: prof, Length: it.length,
-					Tram: tr.Mode() == game.ModeTram, NetworkVersion: g.Version,
-					Fee: int64(math.Round(float64(fee.Total) * reservationShare))}
-				text := fmt.Sprintf("Takttrasse „%s“ %s", it.rec.Name, gameClock(res.Dep))
-				err = inTx(ctx, e.pool, func(tx pgx.Tx) error {
-					if err := store.InsertReservation(ctx, tx, res); err != nil {
-						return err
-					}
-					if err := charge(ctx, tx, p.ID, res.Fee, "reservation", text, nil); err != nil {
-						return err
-					}
-					if err := store.AddScheduleStat(ctx, tx, store.ScheduleStat{ScheduleID: s.ID, PlayerID: p.ID, Hour: statHour(time.Now()),
-						ScheduleFinance: store.ScheduleFinance{Reservation: res.Fee}}); err != nil {
-						return err
-					}
-					if err := store.AddRouteStat(ctx, tx, store.RouteStat{PlayerID: p.ID, RouteID: it.rec.ID, Hour: statHour(time.Now()),
-						RouteName: it.rec.Name, Fees: res.Fee}); err != nil {
-						return err
-					}
-					return store.InfraBook(ctx, tx, statHour(time.Now()), res.Fee, "fees", &p.ID, text)
-				})
-				if err != nil {
-					resLog(ctx, e.pool, s.ID, fmt.Sprintf("%s nicht reserviert: %v", text, err))
-					break slots
-				}
-				existing[key] = existingRes{end: res.Dep + b.Profile.Duration}
-				booked = append(booked, reservationOcc(g, res)...)
-			}
+		if err := e.reserveSchedule(ctx, rs, s); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// reserveState: gemeinsamer Stand eines Reservierungsdurchlaufs über alle Umläufe.
+type reserveState struct {
+	g        *network.Graph
+	now      float64
+	existing map[resKey]existingRes
+	booked   []game.Occupation // laufende Fahrten und offene Reservierungen (erst bei Bedarf geladen)
+	loaded   bool
+}
+
+// reserveSchedule reserviert die fälligen Taktfahrten eines Umlaufs – alle in einer Transaktion,
+// jede Takttrasse in einem eigenen Savepoint (fehlt das Geld für die dritte, bleiben die ersten zwei).
+// Die Statistik je Stunde und Zuglauf wird zusammengefasst geschrieben (gleiche Summen).
+func (e *economy) reserveSchedule(ctx context.Context, rs *reserveState, s *store.Schedule) error {
+	if !s.Active || len(s.Vehicles) == 0 || len(s.Routes) == 0 || s.IntervalMin <= 0 {
+		return nil
+	}
+	g, now := rs.g, rs.now
+	plan, err := umlaufPlanFor(ctx, e.pool, e.cache, s) // beim Speichern gerechnet, hier nur gelesen
+	if err != nil {
+		if ctx.Err() == nil {
+			resLog(ctx, e.pool, s.ID, "Umlauf passt so nicht: "+err.Error())
+		}
+		return nil
+	}
+	chain := plan.items
+	// Spieler, Gebührenfaktoren und Belegungen erst, wenn wirklich etwas zu reservieren ist
+	var p *store.Player
+	var factors feeFactors
+	prepare := func() error {
+		if p != nil {
+			return nil
+		}
+		pl, err := store.GetPlayer(ctx, e.pool, s.PlayerID)
+		if err != nil {
+			return err
+		}
+		if factors, err = playerFeeFactors(ctx, e.pool, pl); err != nil {
+			return err
+		}
+		if !rs.loaded {
+			if rs.booked, err = bookedOccupations(ctx, e.pool, g); err != nil {
+				return err
+			}
+			rs.loaded = true
+		}
+		p = pl
+		return nil
+	}
+	var tx pgx.Tx
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback(ctx) // nach Commit wirkungslos
+		}
+	}()
+	hour := statHour(time.Now())
+	var schedFee int64
+	routeFee := map[int]int64{}
+	routeName := map[int]string{}
+	var added []resKey
+
+	interval := float64(s.IntervalMin) * 60
+	cycle := chainEnd(chain)
+	offset := float64(s.OffsetMin) * 60
+slots:
+	for slot := int64(math.Floor((now - cycle - offset) / interval)); float64(slot)*interval+offset <= now+reserveAhead; slot++ {
+		t := float64(slot)*interval + offset
+		if !game.Operates(s.HourFrom, s.HourTo, s.Days, t) {
+			continue
+		}
+		ex := map[int]existingRes{}
+		need := false
+		for i, it := range chain {
+			if er, ok := rs.existing[resKey{s.ID, slot, i}]; ok {
+				ex[i] = er
+			} else if dep := t + it.off; dep > now+30 && dep <= now+reserveAhead {
+				need = true
+			}
+		}
+		if !need {
+			continue // nichts Neues – ohne Datenbank und Buchung weiter
+		}
+		if err := prepare(); err != nil {
+			return err
+		}
+		plans, failed, err := planSlot(g, chain, t, now, rs.booked, ex)
+		if err != nil {
+			resLog(ctx, e.pool, s.ID, fmt.Sprintf("Takttrasse %s „%s“: %v", gameClock(t+chain[failed].off), chain[failed].rec.Name, err))
+		}
+		for _, pl := range plans {
+			i, it, tr, b, dep := pl.idx, chain[pl.idx], pl.train, pl.booking, pl.dep
+			key := resKey{s.ID, slot, i}
+			fee := scaledFee(game.TrackFee(g, it.route, tr), factors.Total)
+			prof, _ := json.Marshal(b.Profile)
+			res := &store.Reservation{ScheduleID: s.ID, PlayerID: p.ID, Slot: slot, RouteIdx: i, RouteID: it.rec.ID,
+				RouteName: it.rec.Name, Dep: dep + b.Delay, Route: it.route, Profile: prof, Length: it.length,
+				Tram: tr.Mode() == game.ModeTram, NetworkVersion: g.Version,
+				Fee: int64(math.Round(float64(fee.Total) * reservationShare))}
+			text := fmt.Sprintf("Takttrasse „%s“ %s", it.rec.Name, gameClock(res.Dep))
+			if tx == nil {
+				if tx, err = e.pool.Begin(ctx); err != nil {
+					return err
+				}
+			}
+			if err := reserveOne(ctx, tx, res, p.ID, hour, text); err != nil {
+				resLog(ctx, e.pool, s.ID, fmt.Sprintf("%s nicht reserviert: %v", text, err))
+				break slots
+			}
+			schedFee += res.Fee
+			routeFee[it.rec.ID] += res.Fee
+			routeName[it.rec.ID] = it.rec.Name
+			added = append(added, key)
+			rs.existing[key] = existingRes{end: res.Dep + b.Profile.Duration}
+			rs.booked = append(rs.booked, reservationOcc(g, res)...)
+		}
+	}
+	if tx == nil {
+		return nil
+	}
+	err = func() error {
+		if err := store.AddScheduleStat(ctx, tx, store.ScheduleStat{ScheduleID: s.ID, PlayerID: p.ID, Hour: hour,
+			ScheduleFinance: store.ScheduleFinance{Reservation: schedFee}}); err != nil {
+			return err
+		}
+		for rid, fee := range routeFee {
+			if err := store.AddRouteStat(ctx, tx, store.RouteStat{PlayerID: p.ID, RouteID: rid, Hour: hour,
+				RouteName: routeName[rid], Fees: fee}); err != nil {
+				return err
+			}
+		}
+		return tx.Commit(ctx)
+	}()
+	if err != nil {
+		if ctx.Err() == nil {
+			resLog(ctx, e.pool, s.ID, fmt.Sprintf("Takttrassen nicht reserviert: %v", err))
+		}
+		// Was dieser Umlauf vorgemerkt hat, gilt nicht – der nächste Takt versucht es neu.
+		for _, k := range added {
+			delete(rs.existing, k)
+		}
+		rs.loaded = false
+	}
+	return nil
+}
+
+// reserveOne legt eine Takttrasse in einem Savepoint an und bucht die Gebühr (Konto und
+// Infrastrukturkasse). Schlägt etwas fehl, ist nur diese Trasse zurückgerollt.
+func reserveOne(ctx context.Context, tx pgx.Tx, res *store.Reservation, playerID int, hour int64, text string) error {
+	sp, err := tx.Begin(ctx) // Savepoint
+	if err != nil {
+		return err
+	}
+	defer sp.Rollback(ctx) // nach Commit wirkungslos
+	if err := store.InsertReservation(ctx, sp, res); err != nil {
+		return err
+	}
+	if err := charge(ctx, sp, playerID, res.Fee, "reservation", text, nil); err != nil {
+		return err
+	}
+	if err := store.InfraBook(ctx, sp, hour, res.Fee, "fees", &playerID, text); err != nil {
+		return err
+	}
+	return sp.Commit(ctx)
 }
 
 // existingRes: schon vorhandene Reservierung eines Zuglaufs der Taktfahrt.
@@ -351,7 +443,13 @@ func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game
 // (der Spieler hat den Umlauf geändert – das soll nicht bestraft werden). Beim nächsten Takt
 // reserviert der Betrieb neu.
 func cancelReservations(ctx context.Context, pool *pgxpool.Pool, scheduleID int) error {
-	return inTx(ctx, pool, func(tx pgx.Tx) error {
+	return inTx(ctx, pool, func(tx pgx.Tx) error { return cancelReservationsTx(ctx, tx, scheduleID) })
+}
+
+// cancelReservationsTx: wie cancelReservations, in einer bestehenden Transaktion (nach einem
+// Neuimport alle Umläufe in einer).
+func cancelReservationsTx(ctx context.Context, tx pgx.Tx, scheduleID int) error {
+	{
 		list, err := store.DeleteReservations(ctx, tx, scheduleID)
 		if err != nil {
 			return err
@@ -378,7 +476,7 @@ func cancelReservations(ctx context.Context, pool *pgxpool.Pool, scheduleID int)
 			return err
 		}
 		return store.InfraBook(ctx, tx, statHour(time.Now()), -sum, "fees", &playerID, text)
-	})
+	}
 }
 
 // reservationFor: offene Reservierung einer Taktfahrt und eines Zuglaufs (nil = keine).

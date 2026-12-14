@@ -686,6 +686,12 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     - **Storno mit Erstattung:** Bearbeiten, Wartezeit, Startminute, Anhalten oder Löschen storniert die
       offenen Reservierungen des Umlaufs und erstattet die Gebühr – Planen wird nicht bestraft; beim
       nächsten Takt reserviert der Betrieb neu.
+    - **Neuer Netzstand:** Nach einem Import werden alle offenen Takttrassen storniert (erstattet, alle
+      Umläufe in einer Transaktion) und neu reserviert. Reserviert wird je Umlauf in einer Transaktion
+      (jede Trasse in einem Savepoint: fehlt das Geld für eine, bleiben die vorigen) und höchstens
+      **5 s je Takt** (`reserveBudget`); der Rest folgt in den nächsten Takten. Vorher eine Transaktion je
+      Trasse: Der erste Takt nach dem Import im Dez. 2026 brauchte 37 s (534 Trassen, 665 Commits), und
+      Spieleraktionen warteten so lange (Entstören brach nach 20 s ab).
     - **Bildfahrplan:** reservierte Fahrten dünn durchgezogen („reserviert“), Vorschau gestrichelt.
       Fremde Takte sind zu sehen, ändern kann man nur eigene.
     - **Im Betrieb geprüft (28. 11. 2026):** 334 Takttrassen verbraucht, 71 verfallen (meist „kein Zug
