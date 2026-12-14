@@ -417,6 +417,29 @@ func modeAllows(mode string, w *osmdata.Way) bool {
 	}
 }
 
+// isHaltGroup: reiner Haltepunkt (railway=halt) – am Stationselement oder, wenn es keins gibt bzw. der
+// Halt-Knoten auf dem Gleis liegt (dann ist er Halteposition), an den Haltepositionen. Ein
+// railway=station irgendwo in der Gruppe macht ihn zum Bahnhof.
+func isHaltGroup(b *builder, g *stationGroup) bool {
+	tags := make([]map[string]string, 0, len(g.stops)+1)
+	for _, id := range g.stops {
+		tags = append(tags, b.data.Nodes[id].Tags)
+	}
+	if g.station != nil {
+		tags = append(tags, g.station.tags)
+	}
+	halt := false
+	for _, t := range tags {
+		switch t["railway"] {
+		case "station":
+			return false
+		case "halt":
+			halt = true
+		}
+	}
+	return halt
+}
+
 func (b *builder) resolveGroup(g *stationGroup, index *segIndex) []pendingInsert {
 	st := &Station{ID: len(b.net.Stations) + 1, Name: g.name, Mode: g.mode, Point: g.center}
 	if g.station != nil {
@@ -425,6 +448,7 @@ func (b *builder) resolveGroup(g *stationGroup, index *segIndex) []pendingInsert
 	} else if g.relID != 0 {
 		st.OSMType, st.OSMID = "relation", g.relID
 	}
+	st.Halt = isHaltGroup(b, g)
 	b.net.Stations = append(b.net.Stations, st)
 	r := radiiByMode[g.mode]
 

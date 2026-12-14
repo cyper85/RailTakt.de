@@ -1609,7 +1609,9 @@ Spielwelten mit kuratiertem Netz**. Deutschland bleibt eine Welt (nicht weiter a
   Kernnetz und Stummel ohne Bahnhof am Rand fallen weg.
 - **Übergabebahnhöfe** am Ende von Strecken ins Ausland bzw. in die Nachbarregion, im Spiel erkennbar:
   1. der erste Bahnhof jenseits der Grenze, wenn er im 15-km-Rand liegt (Venlo, Salzburg, Kufstein, Forbach,
-     Cheb, Basel, Straßburg …);
+     Cheb, Basel, Straßburg …); reine Haltepunkte (`railway=halt`) überspringt die Suche, solange bis zum
+     Rand noch ein richtiger Bahnhof kommt (Dez. 2026: Salzburg Hbf statt Liefering, Cheb statt Pomezí,
+     Schärding statt Wernstein) – sonst bleibt der Haltepunkt Übergabebahnhof;
   2. sonst ein künstlicher Übergabepunkt an der Grenze („Grenze bei …“);
   3. Strecken, die nur durchs Ausland führen und wieder in die Region zurückkommen (Singen – Schaffhausen –
      Erzingen, Zittau über Polen), haben keinen Übergabebahnhof – die Bahnhöfe dort sind nur Durchfahrt bzw.

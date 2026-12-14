@@ -164,6 +164,8 @@ type Station struct {
 
 	// DB-Preisklasse aus OSM (railway:station_category), 0 = unbekannt – nur zum Kalibrieren.
 	Category int
+	// Halt: reiner Haltepunkt (railway=halt) – zählt jenseits der Grenze nur als Ersatz-Übergabebahnhof.
+	Halt bool
 	// Größe (siehe internal/demand), vom Importer nachträglich gesetzt.
 	Residents, Jobs, Leisure, SizeScore float64
 	TopLeisure                          string

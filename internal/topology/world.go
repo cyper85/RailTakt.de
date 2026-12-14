@@ -6,8 +6,9 @@ package topology
 //   - Gleise bleiben bis Options.Margin (15 km) jenseits der Grenze, damit Strecken, die die Grenze
 //     mehrfach kreuzen, ganz bleiben. Weiter draußen wird abgeschnitten.
 //   - Übergabebahnhöfe: Von jedem Grenzübergang aus (Gleis vom Kerngebiet nach draußen) ist der erste
-//     Bahnhof jenseits der Grenze ein Übergabebahnhof. Liegt bis zum Rand keiner, entsteht an der Grenze
-//     ein künstlicher („Grenze bei …“). Alle anderen Bahnhöfe draußen entfallen, ihre Gleise bleiben
+//     Bahnhof jenseits der Grenze ein Übergabebahnhof. Reine Haltepunkte (railway=halt) zählen nur,
+//     wenn bis zum Rand kein richtiger Bahnhof mehr kommt (Salzburg Hbf statt Liefering). Liegt bis
+//     zum Rand gar keiner, entsteht an der Grenze ein künstlicher („Grenze bei …“). Alle anderen Bahnhöfe draußen entfallen, ihre Gleise bleiben
 //     (nur Durchfahrt).
 //   - Gleise draußen, die nirgends hinführen (Stummel ohne Übergabebahnhof), und Teilnetze ohne
 //     Verbindung ins Kerngebiet fallen weg.
@@ -103,7 +104,8 @@ func (b *builder) applyWorld() {
 		return best
 	}
 
-	// 3. Von jedem Grenzübergang nach draußen laufen, bis ein Bahnhof erreicht ist. Übergänge, deren
+	// 3. Von jedem Grenzübergang nach draußen laufen, bis ein Bahnhof erreicht ist – über reine
+	//    Haltepunkte hinweg (Ersatz, falls bis zum Rand kein richtiger Bahnhof kommt). Übergänge, deren
 	//    Bereiche sich berühren, bilden eine Gruppe (z. B. die beiden Gleise einer Strecke).
 	type crossing struct {
 		inner, outer int64
@@ -135,6 +137,7 @@ func (b *builder) applyWorld() {
 	}
 	owner := make(map[int64]int) // Knoten draußen → Übergang, der ihn zuerst erreicht hat
 	reached := make(map[int][]int)
+	halts := make(map[int][]int) // überfahrene Haltepunkte je Übergang (Ersatz)
 	leaves := make(map[int]bool)
 	for i, c := range crossings {
 		if j, ok := owner[c.outer]; ok {
@@ -151,8 +154,13 @@ func (b *builder) applyWorld() {
 			n, tram := queue[0].n, queue[0].tram
 			queue = queue[1:]
 			if st := wallOf(n, tram); st != 0 {
-				reached[i] = append(reached[i], st)
-				continue
+				if !stationByID[st].Halt {
+					reached[i] = append(reached[i], st)
+					continue
+				}
+				if !slices.Contains(halts[i], st) {
+					halts[i] = append(halts[i], st)
+				}
 			}
 			adj := b.adj[n]
 			if cut[n] || (len(adj) == 1 && b.data.Nodes[n].Tags["railway"] != "buffer_stop") {
@@ -171,6 +179,11 @@ func (b *builder) applyWorld() {
 				owner[e.to] = i
 				queue = append(queue, item{e.to, isTramWay(e)})
 			}
+		}
+	}
+	for i := range crossings {
+		if len(reached[i]) == 0 {
+			reached[i] = halts[i]
 		}
 	}
 	step(fmt.Sprintf("%d Grenzübergänge abgesucht", len(crossings)))

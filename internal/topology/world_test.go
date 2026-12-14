@@ -61,6 +61,21 @@ func TestWorldHandover(t *testing.T) {
 	td.node(65, 11.05, 51.9005, stop("Geteilt")...)
 	td.node(66, 11.07, 51.9005)
 	td.way(65, []int64{65, 66}, "railway", "rail")
+	// G: hinter der Grenze erst ein Haltepunkt, dann ein Bahnhof im Rand (Freilassing → Liefering →
+	//    Salzburg Hbf): der Bahnhof wird Übergabebahnhof, der Haltepunkt entfällt.
+	halt := func(name string) []string { return []string{"railway", "halt", "train", "yes", "name", name} }
+	td.node(71, 10.90, 51.1)
+	td.node(72, 10.95, 51.1, stop("Innen fünf")...)
+	td.node(73, 11.02, 51.1, halt("Vorort-Halt")...)
+	td.node(74, 11.08, 51.1, "railway", "station", "train", "yes", "name", "Großstadt Hbf")
+	td.node(75, 11.12, 51.1)
+	td.way(70, []int64{71, 72, 73, 74, 75}, "railway", "rail", "usage", "main")
+	// H: nur ein Haltepunkt bis zum Rand – er bleibt Übergabebahnhof
+	td.node(81, 10.90, 51.4)
+	td.node(82, 10.95, 51.4, stop("Innen sechs")...)
+	td.node(83, 11.03, 51.4, halt("Einziger Halt")...)
+	td.node(84, 11.50, 51.4)
+	td.way(80, []int64{81, 82, 83, 84}, "railway", "rail")
 
 	core, err := geo.NewArea([][]geo.Point{{{Lon: 10, Lat: 50}, {Lon: 11, Lat: 50}, {Lon: 11, Lat: 52}, {Lon: 10, Lat: 52}}})
 	if err != nil {
@@ -76,6 +91,15 @@ func TestWorldHandover(t *testing.T) {
 	byName := map[string]*Station{}
 	for _, st := range net.Stations {
 		byName[st.Name] = st
+	}
+	if st := byName["Großstadt Hbf"]; st == nil || st.Kind != "handover" || st.Handover != HandoverAll {
+		t.Errorf("Bahnhof hinter dem Haltepunkt: %+v", st)
+	}
+	if st := byName["Vorort-Halt"]; st != nil {
+		t.Errorf("Haltepunkt vor dem Bahnhof sollte entfallen: %+v", st)
+	}
+	if st := byName["Einziger Halt"]; st == nil || st.Kind != "handover" {
+		t.Errorf("einziger Haltepunkt bis zum Rand: %+v", st)
 	}
 	if st := byName["Draußen eins"]; st == nil || st.Kind != "handover" || st.Handover != HandoverAll {
 		t.Errorf("Draußen eins: %+v", st)
