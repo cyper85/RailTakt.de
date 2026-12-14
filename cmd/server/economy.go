@@ -84,6 +84,10 @@ func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*ec
 // warten Klicks wie Entstören auf bookMu.
 const slowPhase = 2 * time.Second
 
+// compactLogMin: Verdichtungen des Kontoauszugs erst ab so vielen Buchungen ins Log (Rückstau, etwa
+// nach einem Deploy) – der laufende Betrieb verdichtet in jedem Durchlauf nur wenige Dutzend.
+const compactLogMin = 1000
+
 func slowLog(name string, fn func() error) error {
 	t0 := time.Now()
 	err := fn()
@@ -143,10 +147,11 @@ func (e *economy) run(ctx context.Context) {
 			} else if n > 0 {
 				log.Printf("Alte Fahrten gelöscht: %d", n)
 			}
-			// alte Routinebuchungen je Stunde zusammenfassen (siehe store.CompactLedger)
+			// alte Routinebuchungen je Stunde zusammenfassen (siehe store.CompactLedger). Laufend werden
+			// jede Minute ein paar Dutzend Buchungen alt genug – gemeldet wird nur ein Rückstau.
 			if n, err := store.CompactLedger(ctx, e.pool, 20000); err != nil && ctx.Err() == nil {
 				log.Printf("Kontoauszug verdichten: %v", err)
-			} else if n > 0 {
+			} else if n >= compactLogMin {
 				log.Printf("Kontoauszug verdichtet: %d Buchungen", n)
 			}
 			if d := time.Since(t0); d > slowPhase {
