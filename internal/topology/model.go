@@ -179,6 +179,9 @@ type Station struct {
 	Handover      string
 	FreightCat    string
 	FreightAreaHa float64
+	// YardKm: Rangiergleise (km) außerhalb von Werksflächen, die diesem Personenbahnhof zugeordnet
+	// sind (yards.go) – der Server macht große Rangierbahnhöfe zu Umschlagplätzen.
+	YardKm float64
 }
 
 // Quellen einer Halteposition – entspricht der Fallback-Kette.

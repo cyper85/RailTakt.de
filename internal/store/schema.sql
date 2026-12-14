@@ -63,6 +63,7 @@ CREATE TABLE net.station (
     handover    text,                        -- Übergabebahnhof: passengers | all (auch Güter und Fernverkehr)
     freight_cat text,                        -- Kundenart (siehe internal/freight)
     freight_area_ha double precision,        -- Fläche des Kunden
+    yard_km     double precision,            -- Rangiergleise im Umkreis (km, ohne Werksflächen) → Umschlagplätze
     geom     geometry(Point, 4326) NOT NULL
 );
 

@@ -150,6 +150,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 	b.buildPaths()
 	b.propagateProfiles()
 	b.checkFreightIsolated()
+	b.measureYards() // Rangiergleise je Bahnhof (Umschlagplätze)
 	b.buildTransitions()
 	b.buildSignals()
 	b.buildZones()

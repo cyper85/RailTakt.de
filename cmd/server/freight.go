@@ -149,7 +149,8 @@ type freightNode struct {
 	station *network.Station
 }
 
-// freightNodes löst die gepflegte Liste auf: Bahnhof mit diesem Namen im Umkreis von 3 km.
+// freightNodes: Umschlagplätze – die gepflegte Liste (Bahnhof mit diesem Namen im Umkreis von 3 km)
+// und die automatisch erkannten großen Rangierbahnhöfe (hubs.go).
 // Nicht gefundene werden gemeldet und übergangen.
 func freightNodes(g *network.Graph) []freightNode {
 	var out []freightNode
@@ -170,14 +171,14 @@ func freightNodes(g *network.Graph) []freightNode {
 		}
 		out = append(out, freightNode{def, best})
 	}
-	return out
+	return append(out, autoHubs(g, out)...)
 }
 
 var missingLogged sync.Map
 
 func missingNode(name string) {
 	if _, seen := missingLogged.LoadOrStore(name, true); !seen {
-		log.Printf("Güterverkehr: Bahnhof „%s“ (Übergabepunkt/Umschlagplatz) nicht gefunden", name)
+		log.Printf("Güterverkehr: Bahnhof „%s“ (Umschlagplatz) nicht gefunden", name)
 	}
 }
 

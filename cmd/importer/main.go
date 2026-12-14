@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"trainsimulator/internal/demand"
+	"trainsimulator/internal/freight"
 	"trainsimulator/internal/geo"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/osmdata"
@@ -126,6 +127,11 @@ func main() {
 		}
 		fmt.Println()
 	}
+	fmt.Printf("── Rangierbahnhöfe (ab %.0f km Rangiergleis Umschlagplatz, siehe internal/freight/nodes.go) ──\n", freight.HubYardKm)
+	for _, l := range net.YardSummary(freight.HubYardKm * 0.6) {
+		fmt.Println("  " + l)
+	}
+	fmt.Println()
 
 	if *dryRun {
 		return

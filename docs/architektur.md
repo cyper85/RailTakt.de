@@ -70,8 +70,9 @@ Ablauf (`main.go`):
    Baustellengleise aktivieren → Gleise auswählen → Stationen und Haltepositionen auflösen
    (Korrekturen aus `custom.stop_position_override`) → Güterkunden an Anschlussgleisen → Nachbarschaft
    → Spielwelt (`world.go`: Rand abschneiden, Übergabebahnhöfe an der Grenze) → Knoten klassifizieren →
-   Pfade zwischen Knoten → Profile (Strom, Spur, Geschwindigkeit) → isolierte Güterkunden → erlaubte
-   Übergänge an Weichen → Signale und Blöcke → Bahnhofsbereiche (Zonen) → Statistik.
+   Pfade zwischen Knoten → Profile (Strom, Spur, Geschwindigkeit) → isolierte Güterkunden →
+   Rangiergleise je Bahnhof (`yards.go`: Gleisgruppen mit `service=yard` ohne Werksflächen →
+   `Station.YardKm`, im Protokoll „Rangierbahnhöfe“) → erlaubte Übergänge an Weichen → Signale und Blöcke → Bahnhofsbereiche (Zonen) → Statistik.
 3. **Bahnhofsgröße** (`internal/demand`): Einwohner, Arbeitsplätze, Freizeitwert je Station aus
    Gebäuden (`buildings-<region>.osm.pbf`) und Umgebung (`context-<region>.geojsonseq`), Korrekturen
    der Freizeitziele aus `custom.leisure_override` (`leisure.go`). Bei einer Spielwelt dazu das
@@ -134,7 +135,7 @@ Go-Standardrouter (`http.ServeMux` mit Methoden und Platzhaltern), gzip, Same-Or
 | `fleet.go`, `bases.go`, `vehicles.go`, `runs.go`, `presets.go` | Spieler, Basen, Fahrzeuge (Kauf, Umbau, Werkstatt), Fahrten, Zug-Editor |
 | `schedules.go`, `umlaufplan.go`, `fluegel.go`, `timetable.go`, `symmetry.go` | Umläufe, Taktplanung, Bildfahrplan, Symmetrieminute |
 | `stations.go`, `departures.go`, `passengerflow.go` | Bahnhofsinfo, Abfahrten, Fahrgastfluss |
-| `freight.go`, `corridors.go` | Güterkunden; Übergabebahnhöfe als Fahrgast- und Güterquelle (Korridore) |
+| `freight.go`, `hubs.go`, `corridors.go` | Güterkunden; Umschlagplätze (gepflegte Liste plus große Rangierbahnhöfe); Übergabebahnhöfe als Fahrgast- und Güterquelle (Korridore) |
 | `player.go`, `stats.go`, `infra.go`, `news.go`, `charters.go` | Konto und Kontoauszug, Statistik, Infrastrukturkasse, Nachrichten, Sonderzüge |
 | `auth.go`, `account.go`, `tutorial.go`, `releases.go` | OAuth-Anmeldung, Nutzerkonto, Tutorial und Hinweise, Neuigkeiten |
 | `httpx.go` | Helfer: JSON, Fehler, angemeldeter Spieler, Transaktionen |
@@ -168,7 +169,7 @@ Datenbank noch HTTP – der Server übersetzt Stationen und Fahrten in ihre Eing
 PostgreSQL 17 mit PostGIS, drei Schemata:
 
 - **`net`** – vom Importer, bei jedem Import ersetzt: `node`, `path` (Gleisstücke mit Geometrie und
-  Eigenschaften), `transition` (erlaubte Übergänge an Knoten), `station` (mit Größe, Art, Übergabe),
+  Eigenschaften), `transition` (erlaubte Übergänge an Knoten), `station` (mit Größe, Art, Übergabe, Rangiergleisen `yard_km`),
   `stop_position`, `signal`, `zone` (+ `zone_node`, `zone_path`, `zone_port`), `station_bus`,
   `station_venue`, `issue`, `import_meta`.
 - **`custom`** – eigene Korrekturen, überleben Importe: `stop_position_override`, `freight_override`,

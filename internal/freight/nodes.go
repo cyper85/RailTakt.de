@@ -25,6 +25,27 @@ type TransferDef struct {
 // Nordhausen Nord – Nordhausen, Quedlinburg, Benndorf – Klostermannsfeld u. a.).
 var Transfers = []TransferDef{}
 
+// Umschlagplätze entstehen automatisch an großen Rangierbahnhöfen (cmd/server/hubs.go): Der Importer
+// misst je Personenbahnhof die Rangiergleise im Umkreis ohne Werksflächen (net.station.yard_km). Ab
+// HubYardKm wird der Bahnhof Umschlagplatz, wenn im Umkreis von HubSpacingKm noch keiner liegt – der
+// größere Rangierbahnhof zuerst. Die Liste Nodes ergänzt die Erkennung und hat Vorrang; NoHub schließt
+// Stellen aus (Abstellanlagen des Personenverkehrs, Werksbahnen ohne Fläche in OSM …).
+const (
+	HubYardKm    = 25.0 // km Rangiergleis, ab dem ein Bahnhof Umschlagplatz wird
+	HubSpacingKm = 20.0 // km Mindestabstand zwischen zwei Umschlagplätzen
+	NoHubKm      = 3.0  // km: Umkreis eines Ausschlusses um seine Lage
+)
+
+// NoHubDef: Hier entsteht kein automatischer Umschlagplatz (Bahnhöfe im Umkreis von NoHubKm).
+type NoHubDef struct {
+	Name     string // zur Orientierung, nicht ausgewertet
+	Lon, Lat float64
+	Reason   string
+}
+
+// NoHub: Ausschlüsse der automatischen Erkennung.
+var NoHub = []NoHubDef{}
+
 // Nodes ist die gepflegte Liste der Umschlagplätze.
 var Nodes = []NodeDef{
 	// Umschlagplätze (Rangier- und Güterbahnhöfe; der Personenbahnhof steht für den Güterbahnhof)

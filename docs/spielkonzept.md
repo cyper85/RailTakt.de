@@ -1399,6 +1399,25 @@ Getreidewagen über 44 km brachte 174 € (so viel wie vier Fahrgäste), der Zug
     **30 Spielminuten Umschlag** steht die Ladung zur Weiterfahrt bereit (wartet höchstens 2 Spieltage).
     Den Grundbetrag fürs Be- und Entladen gibt es nur im ersten Abschnitt. Am Zug steht „über …“, im
     Fenster des Umschlagplatzes die wartende Ladung (↻).
+  - **Automatische Umschlagplätze (Dez. 2026, Spielwelt Deutschland):** Der Importer fasst Rangiergleise
+    (`service=yard`, Regelspur) zu Gleisgruppen zusammen (Gleise höchstens 250 m auseinander) und
+    schreibt ihre Länge dem nächsten Vollbahn-Personenbahnhof im Umkreis von 3 km gut (Haltepunkte mit
+    doppeltem Abstand, damit möglichst ein richtiger Bahnhof den Namen gibt; `net.station.yard_km`,
+    `internal/topology/yards.go`). Gleise auf Werksflächen (Flächen der Güterkunden) und außerhalb des
+    Kerngebiets zählen nicht – die Werksbahnen von Thyssen Duisburg (ohne Abzug 278 km) oder Salzgitter
+    (216 km) sind keine Rangierbahnhöfe, Basel-Muttenz liegt in der Schweiz. Der
+    Server macht ab **25 km** Rangiergleis einen Umschlagplatz („Umschlag <Bahnhof>“), wenn im Umkreis
+    von **20 km** noch keiner liegt – der größere zuerst (`cmd/server/hubs.go`; Werte in
+    `internal/freight/nodes.go`, wirken ohne Neuimport). Die gepflegte Liste `Nodes` bleibt und hat
+    Vorrang (Arnstadt, Gera, Vieselbach … erkennt die Automatik nicht); `NoHub` schließt Stellen aus
+    (Abstellanlagen des Personenverkehrs wie ICE-Werke). Alle Umschlagplätze verhalten sich gleich,
+    auch sehr große Rangierbahnhöfe wie Maschen (Sonderrolle bewusst offen gelassen). Messung im
+    Dez. 2026 (Probeimport): Maschen 174 km, Nürnberg Rbf 124, Hamburg-Eidelstedt 101, Hamm 93,
+    Köln-Gremberghoven 92, Mannheim 89, Seelze 83, Halle 74, Kornwestheim 70, Seddin 61, Erfurt 30,
+    Saalfeld 27 – zusammen 53 automatische Umschlagplätze plus die 8 gepflegten; 31 Kandidaten fallen
+    wegen des Mindestabstands weg (vor allem im Ruhrgebiet, in Köln und Hannover). Der Name kommt vom
+    zugeordneten Bahnhof und ist nicht immer der des Rangierbahnhofs (Mannheim ARENA/Maimarkt,
+    Galluswarte) – umbenennen über einen Eintrag in `Nodes` mit demselben Bahnhof.
   - Start (29. 11. 2026): 2.841 Wagenladungen warten, davon 588 an Übergabepunkten; das GVZ Erfurt
     schickt Container Richtung Hamburg/Bremerhaven (996 €/Wagen) und Rotterdam.
 - ✅ **9c: Erreichbarkeit und Umladestellen zwischen Spurweiten** (30. 11. 2026):
