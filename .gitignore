@@ -10,3 +10,6 @@
 
 # Zugangsdaten (OAuth-Anbieter) – Vorlage: .env.example
 .env
+
+# Threagile-Auswertung (docs/architektur.md Abschnitt 11)
+threagile-out/

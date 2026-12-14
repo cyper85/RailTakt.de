@@ -1,0 +1,910 @@
+# Threagile-Bedrohungsmodell von RailTakt (https://threagile.io)
+#
+# Beschreibt Bausteine, Daten, Datenflüsse und Vertrauensgrenzen des Produktivbetriebs
+# (docs/installation.md) und der Datenaufbereitung (docs/architektur.md). Threagile leitet daraus
+# Risiken, Diagramme und einen Bericht ab:
+#
+#   docker run --rm -v "$PWD:/app/work" threagile/threagile \
+#     -model /app/work/docs/threagile.yaml -output /app/work/threagile-out
+#
+# Bei Änderungen an Diensten, Datenflüssen, Anmeldung oder gespeicherten personenbezogenen Daten
+# nachziehen (AGENTS.md).
+
+threagile_version: 1.0.0
+
+title: RailTakt
+date: 2026-12-14
+
+author:
+  name: RailTakt
+  homepage: https://railtakt.de
+
+management_summary_comment: >
+  Browserspiel auf dem Gleisnetz aus OpenStreetMap. Ein Go-Prozess (API und Spielbetrieb) hinter nginx,
+  PostgreSQL/PostGIS im internen Docker-Netz. Anmeldung ausschließlich über OAuth-Anbieter, keine
+  eigenen Passwörter. Gespeichert werden Spielername, Anbieterkennung und Spielstand – keine E-Mail-Adressen.
+
+business_criticality: important # archive, operational, important, critical, mission-critical
+
+business_overview:
+  description: >
+    Spieler planen Zugläufe und Umläufe auf einem gemeinsamen Netz, kaufen Fahrzeuge und verdienen
+    Spielgeld mit Fahrgästen und Gütern. Kein Echtgeld, keine Zahlungsdaten.
+  images: []
+
+technical_overview:
+  description: >
+    Netzdaten werden aus OSM-Auszügen aufbereitet (osmium) und vom Importer in das Schema net
+    geschrieben. Der Server hält Netz und Modelle im Speicher, liefert API, Vektorkacheln und das
+    gebaute Frontend aus und rechnet den Spielbetrieb im 2-Sekunden-Takt. Details: docs/architektur.md.
+  images: []
+
+questions:
+  Wie werden die Sicherungen außerhalb des Servers verschlüsselt abgelegt?: ""
+  Wer hat SSH-Zugang zum Spielserver, und ist er auf Schlüssel beschränkt?: ""
+
+abuse_cases:
+  Kontoübernahme: >
+    Ein Angreifer stiehlt ein Sitzungs-Cookie oder missbraucht den OAuth-Rücksprung und spielt mit
+    fremdem Konto (Spielgeld, Fahrzeuge, Konto löschen).
+  Überlastung: >
+    Viele teure Anfragen (Routenplanung, Statistik, Kacheln) bremsen den gemeinsamen Spielbetrieb für alle.
+  Manipulierte Netzdaten: >
+    Bewusst falsche OSM-Daten oder manipulierte Aufbereitungsdateien verfälschen das Netz beim nächsten Import.
+  Abfluss personenbezogener Daten: >
+    Datenbank, Sicherungen oder nginx-Protokolle (IP-Adressen) gelangen nach außen.
+
+security_requirements:
+  Keine eigenen Passwörter: Anmeldung nur über OAuth-Anbieter (Authorization Code, PKCE wo möglich).
+  Sitzungen: Zufallsschlüssel im Cookie (HttpOnly, Secure, SameSite), in der Datenbank nur als SHA-256.
+  Datenbank intern: Kein veröffentlichter Port; nur über das Docker-Netz backend erreichbar.
+  Geheimnisse: OAuth-Secrets und DB-Passwort nur in /etc/railtakt (Rechte 600) bzw. Docker-Secrets, nie im Repo oder Image.
+  Datensparsamkeit: Keine E-Mail-Adressen; Sicherungen und Protokolle mit Löschfristen (Datenschutzerklärung).
+  Gehärteter Container: read_only, cap_drop ALL, no-new-privileges, Speicher- und Prozessgrenzen.
+
+tags_available:
+  - go
+  - typescript
+  - postgres
+  - nginx
+  - docker
+  - oauth
+  - osm
+  - gitea
+
+data_assets:
+
+  Spielerkonto:
+    id: player-account
+    description: Spielername, verknüpfte Anbieterkennungen (game.player, game.identity), Hinweise und Einstellungen.
+    usage: business
+    tags: [postgres, oauth]
+    origin: Spieler und OAuth-Anbieter
+    owner: Betreiber
+    quantity: many
+    confidentiality: confidential
+    integrity: important
+    availability: operational
+    justification_cia_rating: Personenbezogen (Pseudonym plus Anbieterkennung), aber ohne E-Mail oder Klarnamen.
+
+  Sitzung:
+    id: session-token
+    description: Sitzungs-Cookie rt_session und kurzlebige Cookies rt_oauth (state, PKCE) und rt_signup.
+    usage: business
+    tags: [oauth]
+    origin: Server
+    owner: Betreiber
+    quantity: many
+    confidentiality: confidential
+    integrity: critical
+    availability: operational
+    justification_cia_rating: Wer ein Cookie besitzt, handelt als der Spieler.
+
+  Spielstand:
+    id: game-state
+    description: Zugläufe, Umläufe, Basen, Fahrzeuge, Fahrten, Kontoauszug, Statistik, Freischaltungen (Schema game).
+    usage: business
+    tags: [postgres]
+    origin: Spieler und Spielbetrieb
+    owner: Betreiber
+    quantity: very-many
+    confidentiality: internal
+    integrity: critical
+    availability: important
+    justification_cia_rating: Verlust oder Verfälschung zerstört den Fortschritt aller Spieler.
+
+  Modellzustand:
+    id: traffic-state
+    description: Gesicherter Zustand des Fahrgastmodells (game.traffic_state), minütlich und beim Beenden.
+    usage: business
+    tags: [postgres]
+    origin: Server
+    owner: Betreiber
+    quantity: few
+    confidentiality: internal
+    integrity: important
+    availability: operational
+    justification_cia_rating: Lässt sich bei Verlust neu aufbauen (Wartende beginnen bei null).
+
+  Netzdaten:
+    id: network-data
+    description: Gleisnetz, Stationen, Signale, Bahnhofsgrößen (Schema net), vom Importer erzeugt.
+    usage: business
+    tags: [postgres, osm]
+    origin: OpenStreetMap über den Importer
+    owner: Betreiber
+    quantity: very-many
+    confidentiality: public
+    integrity: important
+    availability: important
+    justification_cia_rating: Öffentliche OSM-Daten; jederzeit neu importierbar, ohne sie läuft das Spiel nicht.
+
+  Netzkorrekturen:
+    id: custom-corrections
+    description: Eigene Korrekturen an Haltepositionen, Güterkunden und Freizeitzielen (Schema custom).
+    usage: devops
+    tags: [postgres]
+    origin: Betreiber
+    owner: Betreiber
+    quantity: few
+    confidentiality: internal
+    integrity: important
+    availability: operational
+    justification_cia_rating: Von Hand gepflegt, nicht aus OSM wiederherstellbar.
+
+  OSM-Rohdaten:
+    id: osm-raw-data
+    description: Geofabrik-Auszüge und daraus aufbereitete Dateien in data/ (rail-, buildings-, context-, freight-, places-*).
+    usage: devops
+    tags: [osm]
+    origin: Geofabrik / OpenStreetMap (ODbL)
+    owner: OpenStreetMap-Mitwirkende
+    quantity: very-many
+    confidentiality: public
+    integrity: important
+    availability: operational
+    justification_cia_rating: Öffentlich; Verfälschung würde beim nächsten Import ins Spiel gelangen.
+
+  Fahrplandaten:
+    id: gtfs-data
+    description: GTFS-Fahrpläne für die Bus-Zubringer (VMT, gtfs.de/DELFI).
+    usage: devops
+    tags: []
+    origin: Verkehrsverbünde
+    owner: Datenanbieter
+    quantity: many
+    confidentiality: public
+    integrity: operational
+    availability: operational
+    justification_cia_rating: Öffentliche Open Data.
+
+  Kartenkacheln:
+    id: map-tiles
+    description: Hintergrundkarte (Vektorkacheln) und Netz-Kacheln für die Spielkarte.
+    usage: business
+    tags: [osm]
+    origin: Kachelserver bzw. RailTakt-Server
+    owner: Betreiber
+    quantity: very-many
+    confidentiality: public
+    integrity: operational
+    availability: important
+    justification_cia_rating: Öffentlich; ohne Karte ist das Spiel kaum bedienbar.
+
+  Frontend:
+    id: web-content
+    description: Statische Seiten und gebautes Spiel-Frontend (web/, web/play/).
+    usage: business
+    tags: [typescript]
+    origin: Repository (Vite-Build)
+    owner: Betreiber
+    quantity: many
+    confidentiality: public
+    integrity: critical
+    availability: important
+    justification_cia_rating: Manipuliertes JavaScript liefe im Browser jedes Spielers mit dessen Sitzung.
+
+  OAuth-Secrets:
+    id: oauth-secrets
+    description: Client-ID und -Secret je Anbieter (OSM, Google, GitHub, Discord) in /etc/railtakt/server.env.
+    usage: devops
+    tags: [oauth]
+    origin: OAuth-Anbieter
+    owner: Betreiber
+    quantity: very-few
+    confidentiality: strictly-confidential
+    integrity: important
+    availability: important
+    justification_cia_rating: Erlaubt, sich gegenüber den Anbietern als RailTakt auszugeben.
+
+  DB-Zugang:
+    id: db-credentials
+    description: DATABASE_URL bzw. Docker-Secret db_password.
+    usage: devops
+    tags: [postgres]
+    origin: Betreiber
+    owner: Betreiber
+    quantity: very-few
+    confidentiality: strictly-confidential
+    integrity: important
+    availability: important
+    justification_cia_rating: Voller Zugriff auf Spielstand und Konten.
+
+  Zugriffsprotokolle:
+    id: access-logs
+    description: nginx- und Server-Protokolle mit IP-Adressen und Anfragen.
+    usage: devops
+    tags: [nginx]
+    origin: nginx, Server
+    owner: Betreiber
+    quantity: very-many
+    confidentiality: confidential
+    integrity: operational
+    availability: operational
+    justification_cia_rating: IP-Adressen sind personenbezogen; Aufbewahrung laut Datenschutzerklärung begrenzt.
+
+  Sicherungen:
+    id: backups
+    description: Tägliche pg_dump-Sicherung der Schemata game und custom (14 Tage).
+    usage: devops
+    tags: [postgres]
+    origin: Datenbank
+    owner: Betreiber
+    quantity: few
+    confidentiality: confidential
+    integrity: critical
+    availability: important
+    justification_cia_rating: Enthält alle Konten und Spielstände; einzige Wiederherstellungsquelle.
+
+  Quellcode:
+    id: source-code
+    description: Repository mit Go-Server, Importer, Frontend und Skripten.
+    usage: devops
+    tags: [go, typescript, gitea]
+    origin: Entwickler
+    owner: Betreiber
+    quantity: many
+    confidentiality: internal
+    integrity: critical
+    availability: operational
+    justification_cia_rating: Wird zu Server-Image und Frontend gebaut; Manipulation träfe alle Spieler.
+
+technical_assets:
+
+  Browser:
+    id: browser
+    description: Browser des Spielers mit dem Spiel-Frontend (TypeScript, MapLibre).
+    type: external-entity
+    usage: business
+    used_as_client_by_human: true
+    out_of_scope: false
+    justification_out_of_scope:
+    size: application
+    technology: browser
+    tags: [typescript]
+    internet: true
+    machine: physical
+    encryption: none
+    owner: Spieler
+    confidentiality: confidential
+    integrity: important
+    availability: operational
+    justification_cia_rating: Hält die Sitzung des Spielers.
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: true
+    data_assets_processed: [player-account, session-token, game-state, network-data, map-tiles, web-content]
+    data_assets_stored: [session-token]
+    data_formats_accepted: [json, file]
+    communication_links:
+      Spiel-API:
+        target: nginx
+        description: API, Netz-Kacheln, Binärblock /api/graph, statische Seiten (HTTPS).
+        protocol: https
+        authentication: session-id
+        authorization: enduser-identity-propagation
+        tags: []
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: business
+        data_assets_sent: [session-token, game-state]
+        data_assets_received: [game-state, network-data, map-tiles, web-content, player-account]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Hintergrundkarte:
+        target: tile-server
+        description: Vektorkacheln der Hintergrundkarte (nur lesend).
+        protocol: https
+        authentication: none
+        authorization: none
+        tags: [osm]
+        vpn: false
+        ip_filtered: false
+        readonly: true
+        usage: business
+        data_assets_sent: []
+        data_assets_received: [map-tiles]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Anmeldung beim Anbieter:
+        target: oauth-provider
+        description: Weiterleitung zum OAuth-Anbieter und zurück (Authorization Code mit state und PKCE).
+        protocol: https
+        authentication: externalized
+        authorization: enduser-identity-propagation
+        tags: [oauth]
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: business
+        data_assets_sent: []
+        data_assets_received: []
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+
+  nginx:
+    id: nginx
+    description: Reverse-Proxy auf dem Host – TLS, Weiterleitungen, Sicherheitsheader, Ratenbegrenzung.
+    type: process
+    usage: business
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: service
+    technology: reverse-proxy
+    tags: [nginx]
+    internet: true
+    machine: virtual
+    encryption: none
+    owner: Betreiber
+    confidentiality: confidential
+    integrity: important
+    availability: important
+    justification_cia_rating: Einziger Zugang aus dem Internet.
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed: [session-token, game-state, network-data, map-tiles, web-content, player-account]
+    data_assets_stored: [access-logs]
+    data_formats_accepted: [json, file]
+    communication_links:
+      Weiterleitung an den Server:
+        target: railtakt-server
+        description: HTTP an 127.0.0.1:8080 (nur lokal).
+        protocol: http
+        authentication: session-id
+        authorization: enduser-identity-propagation
+        tags: []
+        vpn: false
+        ip_filtered: true
+        readonly: false
+        usage: business
+        data_assets_sent: [session-token, game-state]
+        data_assets_received: [game-state, network-data, map-tiles, web-content, player-account]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+
+  RailTakt-Server:
+    id: railtakt-server
+    description: >
+      Go-Prozess (cmd/server): HTTP-API, Vektorkacheln, statische Seiten, OAuth-Anmeldung und Spielbetrieb
+      im 2-s-Takt mit Fahrgast- und Gütermodell im Speicher. Container read_only, cap_drop ALL.
+    type: process
+    usage: business
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: application
+    technology: application-server
+    tags: [go, docker, oauth]
+    internet: false
+    machine: container
+    encryption: none
+    owner: Betreiber
+    confidentiality: confidential
+    integrity: critical
+    availability: important
+    justification_cia_rating: Verarbeitet alle Konten und den gesamten Spielstand.
+    multi_tenant: true
+    redundant: false
+    custom_developed_parts: true
+    data_assets_processed: [player-account, session-token, game-state, traffic-state, network-data, map-tiles, web-content, oauth-secrets, db-credentials]
+    data_assets_stored: [web-content, access-logs]
+    data_formats_accepted: [json]
+    communication_links:
+      Datenbankzugriff:
+        target: database
+        description: pgx über das interne Docker-Netz backend (ohne TLS, kein veröffentlichter Port).
+        protocol: sql-access-protocol
+        authentication: credentials
+        authorization: technical-user
+        tags: [postgres]
+        vpn: false
+        ip_filtered: true
+        readonly: false
+        usage: business
+        data_assets_sent: [player-account, session-token, game-state, traffic-state]
+        data_assets_received: [player-account, game-state, traffic-state, network-data, custom-corrections]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Token-Abruf beim Anbieter:
+        target: oauth-provider
+        description: Code gegen Token tauschen und Kennung abfragen (Client-Secret, Scope nur openid bzw. identify).
+        protocol: https
+        authentication: credentials
+        authorization: technical-user
+        tags: [oauth]
+        vpn: false
+        ip_filtered: false
+        readonly: true
+        usage: business
+        data_assets_sent: [oauth-secrets]
+        data_assets_received: [player-account]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+
+  Datenbank:
+    id: database
+    description: PostgreSQL 17 mit PostGIS; Schemata net, custom, game. Nur im Docker-Netz backend erreichbar.
+    type: datastore
+    usage: business
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: service
+    technology: database
+    tags: [postgres, docker]
+    internet: false
+    machine: container
+    encryption: none
+    owner: Betreiber
+    confidentiality: confidential
+    integrity: critical
+    availability: important
+    justification_cia_rating: Hält alle Konten und Spielstände.
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed: [player-account, session-token, game-state, traffic-state, network-data, custom-corrections]
+    data_assets_stored: [player-account, session-token, game-state, traffic-state, network-data, custom-corrections]
+    data_formats_accepted: []
+    communication_links:
+      Sicherung:
+        target: backup-storage
+        description: Täglicher pg_dump der Schemata game und custom, verschlüsselt außer Haus.
+        protocol: ssh
+        authentication: credentials
+        authorization: technical-user
+        tags: []
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent: [backups]
+        data_assets_received: []
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+
+  Importer:
+    id: importer
+    description: Go-Programm (cmd/importer), baut aus den aufbereiteten Dateien das Schema net. Läuft nur bei Netz-Updates.
+    type: process
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: application
+    technology: batch-processing
+    tags: [go, osm]
+    internet: false
+    machine: container
+    encryption: none
+    owner: Betreiber
+    confidentiality: internal
+    integrity: important
+    availability: operational
+    justification_cia_rating: Schreibt das Netz für alle Spieler.
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: true
+    data_assets_processed: [osm-raw-data, gtfs-data, network-data, custom-corrections, db-credentials]
+    data_assets_stored: []
+    data_formats_accepted: [file]
+    communication_links:
+      Netz schreiben:
+        target: database
+        description: Schreibt net in einer Transaktion, liest custom.
+        protocol: sql-access-protocol
+        authentication: credentials
+        authorization: technical-user
+        tags: [postgres]
+        vpn: false
+        ip_filtered: true
+        readonly: false
+        usage: devops
+        data_assets_sent: [network-data]
+        data_assets_received: [custom-corrections]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Aufbereitete Dateien lesen:
+        target: data-files
+        description: data/*.osm.pbf, *.geojsonseq, GTFS-ZIP.
+        protocol: local-file-access
+        authentication: none
+        authorization: none
+        tags: []
+        vpn: false
+        ip_filtered: false
+        readonly: true
+        usage: devops
+        data_assets_sent: []
+        data_assets_received: [osm-raw-data, gtfs-data]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+
+  Datenaufbereitung:
+    id: data-prep
+    description: Shell-Skripte scripts/prepare-*.sh mit osmium-tool (Container osmium) bzw. curl für GTFS.
+    type: process
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: component
+    technology: tool
+    tags: [osm, docker]
+    internet: false
+    machine: container
+    encryption: none
+    owner: Betreiber
+    confidentiality: public
+    integrity: important
+    availability: operational
+    justification_cia_rating: Verarbeitet nur öffentliche Daten.
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: true
+    data_assets_processed: [osm-raw-data, gtfs-data]
+    data_assets_stored: []
+    data_formats_accepted: [file]
+    communication_links:
+      OSM-Auszüge laden:
+        target: geofabrik
+        description: Deutschland- und Nachbarauszüge (PBF).
+        protocol: https
+        authentication: none
+        authorization: none
+        tags: [osm]
+        vpn: false
+        ip_filtered: false
+        readonly: true
+        usage: devops
+        data_assets_sent: []
+        data_assets_received: [osm-raw-data]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      GTFS laden:
+        target: gtfs-source
+        description: GTFS-ZIP der Verkehrsverbünde.
+        protocol: https
+        authentication: none
+        authorization: none
+        tags: []
+        vpn: false
+        ip_filtered: false
+        readonly: true
+        usage: devops
+        data_assets_sent: []
+        data_assets_received: [gtfs-data]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Dateien schreiben:
+        target: data-files
+        description: Aufbereitete Dateien nach data/.
+        protocol: local-file-access
+        authentication: none
+        authorization: none
+        tags: []
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent: [osm-raw-data, gtfs-data]
+        data_assets_received: []
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+
+  Datendateien:
+    id: data-files
+    description: Verzeichnis data/ mit Roh- und aufbereiteten Dateien (nicht im Repository).
+    type: datastore
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: component
+    technology: local-file-system
+    tags: [osm]
+    internet: false
+    machine: virtual
+    encryption: none
+    owner: Betreiber
+    confidentiality: public
+    integrity: important
+    availability: operational
+    justification_cia_rating: Öffentliche Daten, jederzeit neu ladbar.
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed: [osm-raw-data, gtfs-data]
+    data_assets_stored: [osm-raw-data, gtfs-data]
+    data_formats_accepted: [file]
+    communication_links: {}
+
+  Administrator:
+    id: admin
+    description: Betreiber mit SSH-Zugang zum Spielserver (Deployment, Import, Sicherung).
+    type: external-entity
+    usage: devops
+    used_as_client_by_human: true
+    out_of_scope: false
+    justification_out_of_scope:
+    size: system
+    technology: devops-client
+    tags: []
+    internet: true
+    machine: physical
+    encryption: none
+    owner: Betreiber
+    confidentiality: strictly-confidential
+    integrity: critical
+    availability: operational
+    justification_cia_rating: Vollzugriff auf Server, Geheimnisse und Datenbank.
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed: [oauth-secrets, db-credentials, source-code]
+    data_assets_stored: []
+    data_formats_accepted: []
+    communication_links:
+      Serverzugang:
+        target: railtakt-server
+        description: SSH auf den Host, docker compose (Deployment, Logs, psql).
+        protocol: ssh
+        authentication: client-certificate
+        authorization: technical-user
+        tags: [docker]
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent: [oauth-secrets, db-credentials]
+        data_assets_received: [access-logs]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Import starten:
+        target: importer
+        description: Netz-Update auf dem Server (docker compose run).
+        protocol: ssh
+        authentication: client-certificate
+        authorization: technical-user
+        tags: [docker]
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent: []
+        data_assets_received: []
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Code pflegen:
+        target: git-repo
+        description: Push ins Repository.
+        protocol: ssh
+        authentication: client-certificate
+        authorization: enduser-identity-propagation
+        tags: [gitea]
+        vpn: false
+        ip_filtered: false
+        readonly: false
+        usage: devops
+        data_assets_sent: [source-code]
+        data_assets_received: [source-code]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+
+  Repository:
+    id: git-repo
+    description: Gitea-Repository mit Actions (CI) und Renovate für Abhängigkeiten.
+    type: process
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: system
+    technology: sourcecode-repository
+    tags: [gitea]
+    internet: true
+    machine: virtual
+    encryption: none
+    owner: Betreiber
+    confidentiality: internal
+    integrity: critical
+    availability: operational
+    justification_cia_rating: Quelle für Server-Image und Frontend.
+    multi_tenant: false
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed: [source-code]
+    data_assets_stored: [source-code]
+    data_formats_accepted: [file]
+    communication_links: {}
+
+  OAuth-Anbieter:
+    id: oauth-provider
+    description: OpenStreetMap, Google, GitHub, Discord – bestätigen die Identität des Spielers.
+    type: external-entity
+    usage: business
+    used_as_client_by_human: false
+    out_of_scope: true
+    justification_out_of_scope: Fremde Dienste; betrachtet wird nur die Anbindung.
+    size: system
+    technology: identity-provider
+    tags: [oauth]
+    internet: true
+    machine: virtual
+    encryption: transparent
+    owner: Anbieter
+    confidentiality: confidential
+    integrity: critical
+    availability: important
+    justification_cia_rating: Ohne Anbieter keine Anmeldung.
+    multi_tenant: true
+    redundant: true
+    custom_developed_parts: false
+    data_assets_processed: [player-account]
+    data_assets_stored: []
+    data_formats_accepted: [json]
+    communication_links: {}
+
+  Kachelserver:
+    id: tile-server
+    description: Eigener TileServer GL für die Hintergrundkarte (vtile.stadtplan-ilmenau.de), nicht Teil dieser Installation.
+    type: external-entity
+    usage: business
+    used_as_client_by_human: false
+    out_of_scope: true
+    justification_out_of_scope: Getrennt betrieben; liefert nur öffentliche Kacheln.
+    size: service
+    technology: web-server
+    tags: [osm]
+    internet: true
+    machine: virtual
+    encryption: none
+    owner: Betreiber
+    confidentiality: public
+    integrity: operational
+    availability: important
+    justification_cia_rating: Öffentliche Kartendaten.
+    multi_tenant: true
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed: [map-tiles]
+    data_assets_stored: [map-tiles]
+    data_formats_accepted: []
+    communication_links: {}
+
+  Geofabrik:
+    id: geofabrik
+    description: Download-Server der OSM-Auszüge.
+    type: external-entity
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: true
+    justification_out_of_scope: Fremder Dienst mit öffentlichen Daten.
+    size: system
+    technology: file-server
+    tags: [osm]
+    internet: true
+    machine: virtual
+    encryption: none
+    owner: Geofabrik GmbH
+    confidentiality: public
+    integrity: important
+    availability: operational
+    justification_cia_rating: Öffentliche Daten.
+    multi_tenant: true
+    redundant: true
+    custom_developed_parts: false
+    data_assets_processed: [osm-raw-data]
+    data_assets_stored: [osm-raw-data]
+    data_formats_accepted: []
+    communication_links: {}
+
+  GTFS-Quelle:
+    id: gtfs-source
+    description: Open-Data-Portale der Verkehrsverbünde (VMT, gtfs.de).
+    type: external-entity
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: true
+    justification_out_of_scope: Fremder Dienst mit öffentlichen Daten.
+    size: system
+    technology: file-server
+    tags: []
+    internet: true
+    machine: virtual
+    encryption: none
+    owner: Datenanbieter
+    confidentiality: public
+    integrity: operational
+    availability: operational
+    justification_cia_rating: Öffentliche Daten.
+    multi_tenant: true
+    redundant: false
+    custom_developed_parts: false
+    data_assets_processed: [gtfs-data]
+    data_assets_stored: [gtfs-data]
+    data_formats_accepted: []
+    communication_links: {}
+
+  Sicherungsziel:
+    id: backup-storage
+    description: Verschlüsselter Speicher außerhalb des Servers (restic, borg o. Ä.).
+    type: datastore
+    usage: devops
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: system
+    technology: block-storage
+    tags: []
+    internet: true
+    machine: virtual
+    encryption: data-with-symmetric-shared-key
+    owner: Betreiber
+    confidentiality: confidential
+    integrity: critical
+    availability: important
+    justification_cia_rating: Einzige Wiederherstellungsquelle.
+    multi_tenant: true
+    redundant: true
+    custom_developed_parts: false
+    data_assets_processed: [backups]
+    data_assets_stored: [backups]
+    data_formats_accepted: [file]
+    communication_links: {}
+
+trust_boundaries:
+
+  Spielserver:
+    id: game-host
+    description: Linux-Server beim Hoster mit Docker; nginx auf dem Host.
+    type: network-dedicated-hoster
+    tags: [docker]
+    technical_assets_inside: [nginx, data-files, importer, data-prep]
+    trust_boundaries_nested: [backend-net]
+
+  Docker-Netz backend:
+    id: backend-net
+    description: Internes Docker-Netz; die Datenbank hat keinen veröffentlichten Port, der Server nur 127.0.0.1:8080.
+    type: network-virtual-lan
+    tags: [docker]
+    technical_assets_inside: [railtakt-server, database]
+    trust_boundaries_nested: []
+
+shared_runtimes:
+
+  Docker auf dem Spielserver:
+    id: docker-runtime
+    description: Docker Engine mit Compose; Server, Datenbank, Importer und osmium als Container.
+    tags: [docker]
+    technical_assets_running: [railtakt-server, database, importer, data-prep]
+
+individual_risk_categories: {}
+
+risk_tracking: {}
+
+diagram_tweak_nodesep: 2
+diagram_tweak_ranksep: 2

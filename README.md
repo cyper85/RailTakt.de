@@ -143,6 +143,7 @@ markiert statt stillschweigend verändert. Pläne im alten Format (vor den Zonen
 Laden automatisch umgestellt.
 
 Spielkonzept, Entscheidungen und offene Ideen: [docs/spielkonzept.md](docs/spielkonzept.md).
+Aufbau des Programms, Datenfluss und alle Hilfsprogramme: [docs/architektur.md](docs/architektur.md).
 
 Kartendaten © OpenStreetMap-Mitwirkende, ODbL.
 Bus-Fahrplandaten (Bus-Zubringer): VMT GmbH, Open Data, CC BY – Verwendung vom VMT bestätigt (siehe docs/spielkonzept.md).
