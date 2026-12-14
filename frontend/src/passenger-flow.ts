@@ -95,17 +95,20 @@ function loadBar(h: HaltFlow, last: boolean): string {
 }
 
 function routeHTML(r: PassengerFlow['routes'][number]): string {
+  // Durchfahrende (bleiben am Anfang bzw. Ende des Zuglaufs im Zug): eigene Spalte, nur wenn es welche gibt
+  const through = r.halts.some((h) => h.runs && (h.through ?? 0) / h.runs >= 0.05);
   const rows = r.halts
     .map((h, i) => {
       const last = i === r.halts.length - 1;
-      return `<tr><td>${esc(h.name || '–')}</td><td>${avg(h.boarded, h.runs)}</td><td>${avg(h.alighted, h.runs)}</td>
+      const th = through ? `<td title="bleiben im Zug (Weiterfahrt im Umlauf bzw. Flügelzug)">${h.through ? avg(h.through, h.runs) : ''}</td>` : '';
+      return `<tr><td>${esc(h.name || '–')}</td><td>${avg(h.boarded, h.runs)}</td><td>${avg(h.alighted, h.runs)}</td>${th}
         <td${h.left_behind / Math.max(1, h.runs) >= 0.5 ? ' class="flag"' : ''}>${avg(h.left_behind, h.runs)}</td>
         <td class="flow-cell">${loadBar(h, last)}</td></tr>`;
     })
     .join('');
   return `<h3>${esc(r.name || `Zuglauf ${r.route_id}`)} <span class="muted">· ${r.runs} Fahrt${r.runs === 1 ? '' : 'en'}</span></h3>
     <div class="stat-table-wrap"><table class="stat-table flow-table">
-      <thead><tr><th>Halt</th><th>ein</th><th>aus</th><th>zurück</th><th>Besetzung danach</th></tr></thead>
+      <thead><tr><th>Halt</th><th>ein</th><th>aus</th>${through ? '<th>durch</th>' : ''}<th>zurück</th><th>Besetzung danach</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
 }
 
@@ -136,5 +139,6 @@ export function flowHTML(ctx: Ctx, fixedTarget?: string): string {
   return `${head}${body}
     <p class="muted">Mittel je Fahrt über die letzten ${d.keep_days} Spieltage${s.hours === 'all' ? '' : ' zur gewählten Tageszeit'}.
       Balken: Besetzung bis zum nächsten Halt, Strich = Sitzplätze; orange = es wird gestanden, rot = voll.
-      „zurück“: Wartende, die nicht mehr hineinpassten.</p>`;
+      „zurück“: Wartende, die nicht mehr hineinpassten. „durch“: bleiben am Anfang bzw. Ende des Zuglaufs
+      im Zug sitzen – derselbe Zug fährt im Umlauf gleich weiter (beim Flügelzug im passenden Zugteil).</p>`;
 }

@@ -808,6 +808,7 @@ export interface HaltFlow {
   load: number; // Fahrgäste nach dem Halt
   seats: number;
   capacity: number;
+  through: number; // Durchfahrende (Umlauf, Flügelzug): bleiben im Zug, nicht bei ein/aus
 }
 
 export interface PassengerFlow {

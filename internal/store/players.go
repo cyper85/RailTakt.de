@@ -267,6 +267,9 @@ type Run struct {
 	// Zugläufe – so lädt der Zug auch für Ziele hinter dem Ende dieses Zuglaufs.
 	StartCargo []freight.Lot `json:"-"`
 	CargoAhead []string      `json:"-"`
+	// Fahrgäste im Umlauf: je Weiterfahrt desselben Zuges (Flügelzug: je Zugteil) deren Halte – wer
+	// dorthin will, steigt schon in dieser Fahrt ein und bleibt sitzen (traffic.HaltInput.Ahead).
+	PaxAhead [][]string `json:"-"`
 }
 
 func InsertRun(ctx context.Context, db Querier, r *Run) error {
@@ -287,14 +290,18 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 	if len(r.CargoAhead) > 0 {
 		ahead, _ = json.Marshal(r.CargoAhead)
 	}
+	var paxAhead []byte
+	if len(r.PaxAhead) > 0 {
+		paxAhead, _ = json.Marshal(r.PaxAhead)
+	}
 	return db.QueryRow(ctx, `
 		INSERT INTO game.run (vehicle_id, player_id, route_id, route_name, steps, halts, halt_names, profile,
 		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys, waits, breakdown_d, cargo_capacity, push_start, holds, op_halts,
-		                      attached, composition, breakdown_vehicle, cargo, cargo_ahead)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING id`,
+		                      attached, composition, breakdown_vehicle, cargo, cargo_ahead, pax_ahead)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING id`,
 		r.VehicleID, r.PlayerID, r.RouteID, r.RouteName, steps, halts, names, []byte(r.Profile),
 		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys, waits, r.BreakdownD, cargoCap(r.CargoCap), r.PushStart, holds, ops,
-		nonNil(r.Attached), comp, r.BreakdownVehicle, startCargo, ahead).Scan(&r.ID)
+		nonNil(r.Attached), comp, r.BreakdownVehicle, startCargo, ahead, paxAhead).Scan(&r.ID)
 }
 
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.

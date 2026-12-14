@@ -109,7 +109,8 @@ type PendingRun struct {
 	Gauge       string // Spurweite des Zuges (bei Dreischienengleisen entscheidet sie das Netz)
 	ScheduleID  int    // Umlauf (über die Takttrasse), 0 = keiner – für die Statistik je Umlauf
 	VehicleID   int
-	Ahead       []string // Haltekeys der folgenden Zugläufe im Umlauf (nur Güter, siehe Run.CargoAhead)
+	Ahead       []string   // Haltekeys der folgenden Zugläufe im Umlauf (nur Güter, siehe Run.CargoAhead)
+	PaxAhead    [][]string // Fahrgäste: Halte der Weiterfahrt desselben Zuges (siehe Run.PaxAhead)
 }
 
 // ListPendingRuns liefert alle Fahrten, deren Halte noch nicht alle abgerechnet sind.
@@ -122,7 +123,7 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 		       coalesce(r.halt_names, '[]'::jsonb), coalesce(r.composition, v.composition, '[]'::jsonb),
 		       coalesce((r.steps->0->>'path')::int, 0), coalesce(v.gauge, ''),
 		       coalesce((SELECT schedule_id FROM game.reservation res WHERE res.run_id = r.id LIMIT 1), 0),
-		       r.vehicle_id, coalesce(r.cargo_ahead, '[]'::jsonb)
+		       r.vehicle_id, coalesce(r.cargo_ahead, '[]'::jsonb), coalesce(r.pax_ahead, '[]'::jsonb)
 		FROM game.run r JOIN game.vehicle v ON v.id = r.vehicle_id
 		WHERE r.departed_at > now() - interval '12 hours' -- Index run_departed; längste Fahrten etwa 6 h
 		  AND r.halt_keys IS NOT NULL AND r.halts_done < jsonb_array_length(r.halt_keys)`)
@@ -133,13 +134,13 @@ func ListPendingRuns(ctx context.Context, db Querier) ([]*PendingRun, error) {
 	var out []*PendingRun
 	for rows.Next() {
 		r := &PendingRun{}
-		var keys, arr, load, cargo, cargoCap, hd, names, comp, ahead []byte
+		var keys, arr, load, cargo, cargoCap, hd, names, comp, ahead, paxAhead []byte
 		if err := rows.Scan(&r.ID, &r.PlayerID, &r.RouteName, &r.DepartedAt, &keys, &arr, &r.HaltsDone, &load, &r.Capacity, &cargo, &cargoCap,
-			&r.RouteID, &hd, &names, &comp, &r.FirstPath, &r.Gauge, &r.ScheduleID, &r.VehicleID, &ahead); err != nil {
+			&r.RouteID, &hd, &names, &comp, &r.FirstPath, &r.Gauge, &r.ScheduleID, &r.VehicleID, &ahead, &paxAhead); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(keys, &r.HaltKeys, arr, &r.HaltArr, load, &r.Load, cargo, &r.Cargo, cargoCap, &r.CargoCap,
-			hd, &r.HaltD, names, &r.HaltNames, comp, &r.Composition, ahead, &r.Ahead); err != nil {
+			hd, &r.HaltD, names, &r.HaltNames, comp, &r.Composition, ahead, &r.Ahead, paxAhead, &r.PaxAhead); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

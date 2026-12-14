@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"sync"
 )
@@ -24,8 +25,9 @@ type poolKey struct {
 
 // pool: Wartende an einer Station mit gleichem Ziel.
 type pool struct {
-	W float64 // Wartende
-	T float64 // Spielzeit der letzten Berechnung
+	W  float64 // Wartende
+	T  float64 // Spielzeit der letzten Berechnung
+	Th float64 // davon Durchfahrende: am Ende eines Zuglaufs übergeben, sie fahren im selben Zug weiter
 }
 
 // service: Abfahrten (gleitende Summe) – je Relation für den Takt (takt.go).
@@ -123,6 +125,7 @@ func (e *Engine) advance(k poolKey, p *pool, t float64) {
 	if t <= p.T {
 		return
 	}
+	p.Th *= math.Exp(-(t - p.T) / Tau) // Durchfahrende verfallen wie alle Wartenden
 	var pr *pair
 	if k.Level == 0 || k.Level == excursionLevel {
 		pr = e.reach[k.From][k.To]
@@ -163,17 +166,26 @@ type HaltInput struct {
 	Load     []Group  // Fahrgäste im Zug vor dem Halt
 	Capacity int
 	Historic bool // historischer Zug: nimmt auch Ausflügler mit (excursion.go)
+	// Ahead: Halte, die derselbe Zug nach dem Ende dieser Fahrt anfährt (Umlauf, durchgehende Verbindungen),
+	// je Weiterfahrt eine Liste – beim Flügelzug eine je Zugteil. Wer dorthin will, steigt schon hier ein
+	// und wird am Endhalt an die Weiterfahrt übergeben (Through).
+	Ahead [][]string
 }
 
 // HaltResult ist das Ergebnis eines Halts.
 type HaltResult struct {
 	Load        []Group
 	Alighted    float64
-	Boarded     float64
+	Boarded     float64 // alle Einsteiger, auch durchfahrende (ThroughIn)
 	Transferred float64 // davon steigen hier um
 	Left        float64 // wollten mit, passten aber nicht mehr hinein (Zug voll)
-	Revenue     float64 // Euro für die Fahrgäste, die hier ausgestiegen sind
+	Revenue     float64 // Euro für die Fahrgäste, die hier ausgestiegen sind (bzw. übergeben wurden)
+	ThroughOut  float64 // Endhalt: an die Weiterfahrt übergeben (nicht ausgestiegen)
+	ThroughIn   float64 // davon eingestiegen, die schon im Zug saßen (aus der vorigen Fahrt übergeben)
 }
+
+// FareBase: Grundpreis eines Fahrscheins (Euro). Durchfahrende zahlen ihn nur einmal.
+const FareBase = 2.5
 
 // Halt: Aussteigen (und Bezahlen), Umsteigen, Einsteigen.
 func (e *Engine) Halt(in HaltInput) HaltResult {
@@ -210,6 +222,11 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 		for _, h := range in.Halts {
 			exclude[h] = true
 		}
+		for _, l := range in.Ahead { // auch nicht dorthin, wohin derselbe Zug weiterfährt
+			for _, h := range l {
+				exclude[h] = true
+			}
+		}
 		for _, g := range arrived {
 			if g.Level >= MaxLevel {
 				continue
@@ -224,7 +241,7 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 		// Nur Ziele bis zur nächsten Wiederkehr dieser Station (bzw. ihres Umsteigeknotens):
 		// Wer weiter will, fährt nicht erst in die Gegenrichtung, sondern steigt beim nächsten
 		// Durchgang ein.
-		dests := e.destinations(in.Halts, in.Index)
+		dests := e.boardingDests(in)
 		later := map[string]bool{}
 		for _, h := range dests {
 			later[h] = true
@@ -264,6 +281,11 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 			if n < minGroup {
 				continue
 			}
+			if c.p.Th > 0 { // Durchfahrende steigen anteilig mit ein
+				th := math.Min(c.p.Th, c.p.Th*share)
+				c.p.Th -= th
+				res.ThroughIn += th
+			}
 			c.p.W -= n
 			res.Boarded += n
 			load = addGroup(load, Group{From: c.k.From, To: c.k.To, Level: c.k.Level, N: n})
@@ -279,8 +301,49 @@ func (e *Engine) Halt(in HaltInput) HaltResult {
 			}
 		}
 	}
+	// 4. Endhalt: Wer noch im Zug sitzt, fährt mit der Weiterfahrt desselben Zuges (Umlauf, Flügelzug)
+	// weiter. Er wartet so lange am Halt; der Grundpreis ist schon bezahlt, berechnet wird nur die
+	// Strecke bis hier.
+	if here != nil && in.Index == len(in.Halts)-1 {
+		for _, g := range load {
+			k := poolKey{key, g.To, g.Level}
+			p := e.poolOf(k)
+			if p == nil {
+				p = &pool{T: in.Now}
+				e.setPool(k, p)
+			}
+			e.advance(k, p, in.Now)
+			p.W += g.N
+			p.Th += g.N
+			res.ThroughOut += g.N
+			if from := e.nodes[g.From]; from != nil {
+				res.Revenue += g.N * (Fare(Kilometers(from.Station, here.Station)) - FareBase) * fareFactor(from, here, g.Level)
+			}
+		}
+		load = nil
+	}
 	res.Load = load
 	return res
+}
+
+// boardingDests: Ziele, zu denen man am Halt einsteigt – in dieser Fahrt und, bei Ahead, in der
+// Weiterfahrt desselben Zuges (beim Flügelzug je Zugteil; zusammen).
+func (e *Engine) boardingDests(in HaltInput) []string {
+	if len(in.Ahead) == 0 {
+		return e.destinations(in.Halts, in.Index)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, l := range in.Ahead {
+		halts := append(slices.Clip(in.Halts), l...)
+		for _, d := range e.destinations(halts, in.Index) {
+			if !seen[d] {
+				seen[d] = true
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }
 
 // transfer verteilt Umsteiger einer angekommenen Gruppe auf die Ziele, die vom
@@ -447,6 +510,7 @@ type SnapPool struct {
 	Level int     `json:"l"`
 	W     float64 `json:"w"`
 	T     float64 `json:"ts"`
+	Th    float64 `json:"th,omitempty"` // davon Durchfahrende
 }
 
 // Snapshot liefert den Zustand zum Speichern. Fast leere Umsteiger-Pools fallen weg.
@@ -463,7 +527,7 @@ func (e *Engine) Snapshot(now float64) Snapshot {
 					continue
 				}
 			}
-			s.Pools = append(s.Pools, SnapPool{k.From, k.To, k.Level, p.W, p.T})
+			s.Pools = append(s.Pools, SnapPool{k.From, k.To, k.Level, p.W, p.T, p.Th})
 		}
 		if len(ps) == 0 {
 			delete(e.pools, from)
@@ -505,7 +569,7 @@ func (e *Engine) Restore(s Snapshot) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, p := range s.Pools {
-		e.setPool(poolKey{p.From, p.To, p.Level}, &pool{W: p.W, T: p.T})
+		e.setPool(poolKey{p.From, p.To, p.Level}, &pool{W: p.W, T: p.T, Th: p.Th})
 	}
 	for _, v := range s.Relations {
 		e.relService[relKey{v.From, v.To}] = &service{D: v.D, T: v.T, P: v.P}
@@ -564,8 +628,9 @@ func (e *Engine) LoadByDestination(load []Group) []WaitingDest {
 }
 
 // destinations: Ziele, zu denen man am Halt i einsteigt – alle späteren Halte bis zur Wiederkehr
-// dieser Station bzw. ihres Umsteigeknotens (z. B. Rundfahrt: wer weiter will, fährt nicht erst in
-// die Gegenrichtung, sondern steigt beim nächsten Durchgang ein). Halte im selben Umsteigeknoten
+// dieser Station bzw. ihres Umsteigeknotens oder einer anderen schon angefahrenen Station (z. B.
+// Rundfahrt, Wende im Umlauf: wer weiter will, fährt nicht erst in die Gegenrichtung oder einen Umweg,
+// sondern steigt beim nächsten Durchgang ein bzw. um). Halte im selben Umsteigeknoten
 // direkt danach (Wendeschleife neben der Endhaltestelle) zählen noch nicht als Wiederkehr – erst,
 // wenn der Zug den Knoten zwischendurch verlassen hat. Ziele im eigenen Knoten gibt es nicht.
 func (e *Engine) destinations(halts []string, i int) []string {
@@ -579,6 +644,7 @@ func (e *Engine) destinations(halts []string, i int) []string {
 	}
 	var out []string
 	left := false
+	seen := map[string]bool{}
 	for _, h := range halts[i+1:] {
 		n := e.nodes[h]
 		if h == key || (n != nil && n.cluster == a.cluster) {
@@ -587,6 +653,10 @@ func (e *Engine) destinations(halts []string, i int) []string {
 			}
 			continue
 		}
+		if seen[h] { // schon angefahren: wer dorthin will, fährt nicht erst den Umweg mit
+			break
+		}
+		seen[h] = true
 		left = true
 		if n != nil {
 			out = append(out, h)

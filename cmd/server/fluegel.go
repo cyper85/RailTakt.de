@@ -341,7 +341,12 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 			own = &slotRef{s.ID, *slot}
 		}
 		fixed := items[i].route
-		run, err := dispatchRun(ctx, e.pool, e.cache, p, lead.ID, items[i].rec.ID, attach, 0, &fixed, res, own, nil)
+		var parts []int // Zugteile dieser Fahrt: Fahrgäste nur für deren Weiterfahrten
+		for _, sv := range svs {
+			parts = append(parts, sv.Part)
+		}
+		run, err := dispatchRun(ctx, e.pool, e.cache, p, lead.ID, items[i].rec.ID, attach, 0, &fixed, res, own, nil,
+			paxAhead(g, s, items, i, parts))
 		if err != nil {
 			logOnce(ctx, e.pool, s.ID, lead.ID, fmt.Sprintf("%s: %s – %v", label, strings.Join(names, " + "), err))
 			return false

@@ -699,7 +699,8 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 		if slot != nil {
 			own = &slotRef{s.ID, *slot}
 		}
-		run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, nil, 0, &fixed, res, own, cargoAhead(g, items, idx))
+		run, err := dispatchRun(ctx, e.pool, e.cache, p, v.ID, route.ID, nil, 0, &fixed, res, own, cargoAhead(g, items, idx),
+			paxAhead(g, s, items, idx, nil))
 		forgetVehiclesTick(ctx, p.ID) // der Zug ist unterwegs (bzw. sicherheitshalber neu laden)
 		if err != nil {
 			logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s: %s – %v", label, v.Name, err))

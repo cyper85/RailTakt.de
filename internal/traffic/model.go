@@ -317,7 +317,7 @@ func newPair(a, d *node) *pair {
 // Die Luftlinie zählt, nicht der gefahrene Umweg – Fahrgäste zahlen für ihr Ziel.
 // Abgestimmt so, dass ein Einsteigerzug im regelmäßigen Betrieb seinen Preis in etwa 1–1,5 echten
 // Stunden einfährt (siehe cmd/econsim).
-func Fare(km float64) float64 { return 2.5 + 0.8*km }
+func Fare(km float64) float64 { return FareBase + 0.8*km }
 
 // forEachFar ruft fn für Paare von Fernverkehrshalten jenseits von maxDistKm auf (die näheren
 // kommen schon über forEachNear). Fernverkehrshalte sind wenige, daher jeder mit jedem.

@@ -514,3 +514,9 @@ CREATE TABLE IF NOT EXISTS game.stat_halt (
     PRIMARY KEY (player_id, schedule_id, route_id, idx, hour)
 );
 CREATE INDEX IF NOT EXISTS stat_halt_hour ON game.stat_halt (hour);
+
+-- Durchgehende Fahrgäste im Umlauf und Flügelzug (Dez. 2026): pax_ahead = je Weiterfahrt desselben Zuges
+-- die Haltekeys (Liste von Listen); through = Durchfahrende am Halt (Endhalt: übergeben, Starthalt:
+-- aus der vorigen Fahrt) – sie zählen nicht bei ein/aus.
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS pax_ahead jsonb;
+ALTER TABLE game.stat_halt ADD COLUMN IF NOT EXISTS through double precision NOT NULL DEFAULT 0;

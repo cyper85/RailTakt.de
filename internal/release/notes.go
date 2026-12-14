@@ -3,6 +3,16 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.6",
+		Date:    "2026-12-14",
+		Title:   "Durchgehende Fahrgäste im Umlauf und im Flügelzug",
+		Items: []Item{
+			{New, "Durchgehende Fahrgäste: Fährt derselbe Zug im Umlauf nach dem Ende eines Zuglaufs gleich weiter (höchstens 15 Minuten Standzeit), bleiben die Fahrgäste sitzen. Beim Flügelzug steigen sie in Erfurt ein und fahren in Arnstadt im richtigen Zugteil weiter nach Saalfeld oder Ilmenau – vorher galten sie dort als Umsteiger, von denen nur ein Teil weiterfuhr, und Erfurt – Saalfeld war gar keine direkte Verbindung. Jetzt entsteht auf solchen durchgehenden Verbindungen Nachfrage wie bei einem einzigen Zuglauf, der Grundpreis wird nur einmal berechnet. Nach einer Wende geht es nicht in die Gegenrichtung weiter: Ziele, die der Zug seit dem Einsteigen schon angefahren hat, zählen nicht."},
+			{Changed, "Fahrgastfluss: Neue Spalte „durch“ für Fahrgäste, die am Anfang bzw. Ende eines Zuglaufs im Zug sitzen bleiben. Sie zählen nicht mehr bei „ein“ und „aus“."},
+			{Fixed, "Fahrgastfluss (im Umlauf und in der Statistik): Die Auswahl der Tageszeit bzw. des Umlaufs wirkte erst, wenn man danach irgendwo anders hinklickte. Jetzt wird sofort neu geladen."},
+		},
+	},
+	{
 		Version: "2026.12.5",
 		Date:    "2026-12-13",
 		Title:   "Filter Fahrdraht und Stromschiene beim Planen",

@@ -287,7 +287,8 @@ type HaltStat struct {
 	PlayerID, ScheduleID, RouteID, Idx int
 	Hour                               int64
 	Key, Name                          string
-	Boarded, Alighted, LeftBehind      float64
+	Boarded, Alighted, LeftBehind      float64 // ohne Durchfahrende
+	Through                            float64 // Durchfahrende (Umlauf, Flügelzug): bleiben im Zug
 	Load                               float64 // Fahrgäste im Zug nach dem Halt
 	Seats, Capacity                    int
 }
@@ -296,8 +297,8 @@ type HaltStat struct {
 func AddHaltStat(ctx context.Context, db Querier, s HaltStat) error {
 	_, err := db.Exec(ctx, `
 		INSERT INTO game.stat_halt (player_id, schedule_id, route_id, idx, hour, station_key, name, runs,
-		                            boarded, alighted, left_behind, load, seats, capacity)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,1,$8,$9,$10,$11,$12,$13)
+		                            boarded, alighted, left_behind, load, seats, capacity, through)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,1,$8,$9,$10,$11,$12,$13,$14)
 		ON CONFLICT (player_id, schedule_id, route_id, idx, hour) DO UPDATE SET
 		    station_key = excluded.station_key, name = excluded.name,
 		    runs = game.stat_halt.runs + 1,
@@ -306,9 +307,10 @@ func AddHaltStat(ctx context.Context, db Querier, s HaltStat) error {
 		    left_behind = game.stat_halt.left_behind + excluded.left_behind,
 		    load = game.stat_halt.load + excluded.load,
 		    seats = game.stat_halt.seats + excluded.seats,
-		    capacity = game.stat_halt.capacity + excluded.capacity`,
+		    capacity = game.stat_halt.capacity + excluded.capacity,
+		    through = game.stat_halt.through + excluded.through`,
 		s.PlayerID, s.ScheduleID, s.RouteID, s.Idx, s.Hour, s.Key, s.Name, s.Boarded, s.Alighted, s.LeftBehind,
-		s.Load, float64(s.Seats), float64(s.Capacity))
+		s.Load, float64(s.Seats), float64(s.Capacity), s.Through)
 	return err
 }
 
@@ -332,6 +334,7 @@ type HaltFlow struct {
 	Load       float64 `json:"load"`
 	Seats      float64 `json:"seats"`
 	Capacity   float64 `json:"capacity"`
+	Through    float64 `json:"through"` // Durchfahrende (bleiben im Zug)
 }
 
 // HaltFlows: Halte eines Spielers ab Spielstunde from, nur zu Tagesstunden in [hourFrom, hourTo)
@@ -340,7 +343,7 @@ func HaltFlows(ctx context.Context, db Querier, playerID int, from int64, hourFr
 	rows, err := db.Query(ctx, `
 		SELECT schedule_id, route_id, idx, coalesce((array_agg(station_key ORDER BY hour DESC))[1], ''),
 		       coalesce((array_agg(name ORDER BY hour DESC))[1], ''), sum(runs), sum(boarded), sum(alighted),
-		       sum(left_behind), sum(load), sum(seats), sum(capacity)
+		       sum(left_behind), sum(load), sum(seats), sum(capacity), sum(through)
 		FROM game.stat_halt
 		WHERE player_id = $1 AND hour >= $2 AND (hour % 24) >= $3 AND (hour % 24) < $4
 		GROUP BY schedule_id, route_id, idx
@@ -353,7 +356,7 @@ func HaltFlows(ctx context.Context, db Querier, playerID int, from int64, hourFr
 	for rows.Next() {
 		var h HaltFlow
 		if err := rows.Scan(&h.ScheduleID, &h.RouteID, &h.Idx, &h.Key, &h.Name, &h.Runs, &h.Boarded, &h.Alighted,
-			&h.LeftBehind, &h.Load, &h.Seats, &h.Capacity); err != nil {
+			&h.LeftBehind, &h.Load, &h.Seats, &h.Capacity, &h.Through); err != nil {
 			return nil, err
 		}
 		out = append(out, h)

@@ -508,7 +508,17 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     anderen haben dort eine Lücke. Reservierte Takttrassen nennen die Teile („· A+B“). Im bearbeiteten
     Umlauf steht der Buchstabe am Anfang jedes Linienstücks. Wartezeiten und Startminute lassen sich wie
     gewohnt ziehen (je Zeile).
-  - ⏳ **Stufe 4:** durchgehende Fahrgäste (bleiben beim Flügeln im richtigen Teil).
+  - ✅ **Stufe 4, durchgehende Fahrgäste** (`cmd/server/paxahead.go`, Dez. 2026, auch im gewöhnlichen
+    Umlauf): Fährt derselbe Zug(teil) nach dem Ende eines Zuglaufs mit höchstens 15 min Standzeit (laut
+    Umlaufplan, zurück zur ersten Zeile mit dem Warten auf die nächste Taktfahrt) weiter, bekommt das
+    Fahrgastmodell die zusammengesetzte Halteliste als Verbindung (Nachfrage wie ein Zuglauf) und jede
+    Fahrt die Halte ihrer Weiterfahrten (`run.pax_ahead`, beim Flügelzug je beteiligtem Teil). Einsteigen
+    auch für Ziele der Weiterfahrt; am Endhalt werden die noch Sitzenden ohne Umsteigeverlust in den
+    Warte-Pool des Halts übergeben (`pool.Th`) und von der Weiterfahrt mitgenommen – so landen sie im
+    richtigen Zugteil, und fehlt ein Teil, warten sie einfach. Grundpreis nur einmal (am Übergang nur die
+    Strecke). Ziele enden an der ersten Station, die der Zug seit dem Einsteigen schon angefahren hat (kein
+    Umweg, keine Gegenrichtung nach der Wende). Fahrgastfluss: Spalte „durch“ (`stat_halt.through`), nicht
+    bei ein/aus. Höchstens 150 Halte je Weiterfahrt.
   - Kurswagen (Zugteil ohne Antrieb) sind im Datenmodell mitgedacht, aber noch nicht gebaut – eigene
     bezahlte Freischaltung (Wunsch Dez. 2026).
   - Freischaltung „Flügelzug“ setzt **Takt und Bildfahrplan** voraus (wie alle Takt-Erweiterungen dieser

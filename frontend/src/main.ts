@@ -3233,12 +3233,16 @@ function registerActions() {
     afterChange();
   });
   on('[data-goto-sched]', (el) => gotoSchedule(Number(el.dataset.gotoSched)));
-  onEvent('change', '[data-flow-target]', (el) =>
-    setFlowTarget(el.dataset.flowTarget as 'stats' | 'sched', (el as HTMLSelectElement).value),
-  );
-  onEvent('change', '[data-flow-hours]', (el) =>
-    setFlowHours(el.dataset.flowHours as 'stats' | 'sched', (el as HTMLSelectElement).value),
-  );
+  // Auswahl gleich anwenden: Fokus abgeben – sonst wartet das Neuzeichnen (auch nach dem Nachladen), bis
+  // das Feld den Fokus verliert (editingField), und die Auswahl scheint nichts zu bewirken.
+  onEvent('change', '[data-flow-target]', (el) => {
+    el.blur();
+    setFlowTarget(el.dataset.flowTarget as 'stats' | 'sched', (el as HTMLSelectElement).value);
+  });
+  onEvent('change', '[data-flow-hours]', (el) => {
+    el.blur();
+    setFlowHours(el.dataset.flowHours as 'stats' | 'sched', (el as HTMLSelectElement).value);
+  });
   setFlowRedraw(() => {
     if (tab === 'stats' || tab === 'takt') renderSoon();
   });

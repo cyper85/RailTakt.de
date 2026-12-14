@@ -70,7 +70,7 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 		}
 		bookMu.Lock()
 		defer bookMu.Unlock()
-		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, req.Attach, 0, nil, nil, nil, nil)
+		run, err := dispatchRun(r.Context(), pool, cache, p, req.VehicleID, req.RouteID, req.Attach, 0, nil, nil, nil, nil, nil)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -540,8 +540,9 @@ func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *st
 // dispatchRun schickt ein Fahrzeug auf einem Zuglauf los: prüfen, Trasse buchen, Gebühr
 // bezahlen, Störung auswürfeln. attach: angekuppelte Züge (Flügelzug) – eine gemeinsame Trasse,
 // eine Gebühr, die Plätze aller Teile. Der Aufrufer hält bookMu.
-// ahead: Haltekeys der folgenden Zugläufe im Umlauf (Güter über Zuglaufgrenzen, nil = keine).
-func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, attach []int, preferEnd int64, fixed *network.Route, res *store.Reservation, own *slotRef, ahead []string) (*store.Run, error) {
+// ahead: Haltekeys der folgenden Zugläufe im Umlauf (Güter über Zuglaufgrenzen, nil = keine);
+// paxAhead: Weiterfahrten desselben Zuges für durchgehende Fahrgäste (paxahead.go, nil = keine).
+func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *store.Player, vehicleID, routeID int, attach []int, preferEnd int64, fixed *network.Route, res *store.Reservation, own *slotRef, ahead []string, paxAhead [][]string) (*store.Run, error) {
 	if err := store.SettleRuns(ctx, pool); err != nil {
 		return nil, err
 	}
@@ -661,6 +662,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		if len(parts) == 0 {
 			run.CargoAhead = ahead
 		}
+		run.PaxAhead = paxAhead
 		// Verschleiß: Ob und wo der Zug liegen bleibt, wird jetzt verdeckt ausgewürfelt – beim
 		// Flügelzug für jeden Zugteil nach seinem Zustand; der erste Ausfall hält den ganzen Zug an.
 		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(v.ID)))
