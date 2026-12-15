@@ -530,3 +530,10 @@ CREATE INDEX IF NOT EXISTS stat_halt_hour ON game.stat_halt (hour);
 -- aus der vorigen Fahrt) – sie zählen nicht bei ein/aus.
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS pax_ahead jsonb;
 ALTER TABLE game.stat_halt ADD COLUMN IF NOT EXISTS through double precision NOT NULL DEFAULT 0;
+
+-- Gleiswechsel bei Konflikten (Dez. 2026): Halte der Fahrten (ohne Start und Betriebshalte) und davon die
+-- mit festem Gleis, an denen der Zug auf ein anderes ausgewichen ist – Abzug „Gleiswechsel“ auf die Zufriedenheit.
+ALTER TABLE game.stat_route ADD COLUMN IF NOT EXISTS halts int NOT NULL DEFAULT 0;
+ALTER TABLE game.stat_route ADD COLUMN IF NOT EXISTS track_changes int NOT NULL DEFAULT 0;
+-- je Halt der Fahrt „Gl. 3 statt 2“, wenn der Zug dort vom festen Gleis ausgewichen ist (sonst leer; NULL = nirgends)
+ALTER TABLE game.run ADD COLUMN IF NOT EXISTS halt_tracks jsonb;

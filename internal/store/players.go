@@ -235,6 +235,7 @@ type Run struct {
 	RouteName      string          `json:"route_name"`
 	Route          network.Route   `json:"route"`
 	HaltNames      []string        `json:"halt_names"`
+	HaltTracks     []string        `json:"halt_tracks,omitempty"` // je Halt: „Gl. 3 statt 2“ bei Gleiswechsel, sonst leer
 	Profile        json.RawMessage `json:"profile"`
 	NetworkVersion string          `json:"-"`
 	DepartedAt     time.Time       `json:"departed_at"`
@@ -276,6 +277,10 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 	steps, _ := json.Marshal(r.Route.Steps)
 	halts, _ := json.Marshal(r.Route.Halts)
 	names, _ := json.Marshal(r.HaltNames)
+	var tracks []byte
+	if len(r.HaltTracks) > 0 {
+		tracks, _ = json.Marshal(r.HaltTracks)
+	}
 	end, _ := json.Marshal(r.EndStop)
 	keys, _ := json.Marshal(r.HaltKeys)
 	waits, _ := json.Marshal(nonNil(r.Waits))
@@ -297,11 +302,11 @@ func InsertRun(ctx context.Context, db Querier, r *Run) error {
 	return db.QueryRow(ctx, `
 		INSERT INTO game.run (vehicle_id, player_id, route_id, route_name, steps, halts, halt_names, profile,
 		                      network_version, departed_at, arrives_at, end_stop, end_name, fee, capacity, halt_keys, waits, breakdown_d, cargo_capacity, push_start, holds, op_halts,
-		                      attached, composition, breakdown_vehicle, cargo, cargo_ahead, pax_ahead)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING id`,
+		                      attached, composition, breakdown_vehicle, cargo, cargo_ahead, pax_ahead, halt_tracks)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING id`,
 		r.VehicleID, r.PlayerID, r.RouteID, r.RouteName, steps, halts, names, []byte(r.Profile),
 		r.NetworkVersion, r.DepartedAt, r.ArrivesAt, end, r.EndName, r.Fee, r.Capacity, keys, waits, r.BreakdownD, cargoCap(r.CargoCap), r.PushStart, holds, ops,
-		nonNil(r.Attached), comp, r.BreakdownVehicle, startCargo, ahead, paxAhead).Scan(&r.ID)
+		nonNil(r.Attached), comp, r.BreakdownVehicle, startCargo, ahead, paxAhead, tracks).Scan(&r.ID)
 }
 
 // ListActiveRuns liefert alle laufenden Fahrten aller Spieler.
@@ -353,7 +358,7 @@ func listActiveRuns(ctx context.Context, db Querier, all bool, ids []int) ([]*Ru
 		       r.waits, r.breakdown_d, r.broken_since, r.broken_at_d,
 		       coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0),
 		       r.cargo_capacity, coalesce((SELECT sum((g->>'n')::int) FROM jsonb_array_elements(r.cargo) g), 0), r.push_start, r.holds,
-		       r.op_halts,
+		       r.op_halts, r.halt_tracks,
 		       coalesce((SELECT c.title FROM game.charter c WHERE c.run_id = r.id AND c.status = 'running' LIMIT 1), '')
 		FROM game.run r JOIN game.player p ON p.id = r.player_id JOIN game.vehicle v ON v.id = r.vehicle_id
 		WHERE r.status = 'running' AND ($1 OR r.id = ANY($2)) ORDER BY r.id`, all, ids)
@@ -365,11 +370,11 @@ func listActiveRuns(ctx context.Context, db Querier, all bool, ids []int) ([]*Ru
 	for rows.Next() {
 		r := &Run{}
 		// profile als rohe Bytes: in einen json.RawMessage gescannt, prüft pgx das (große) JSON jedes Mal
-		var steps, halts, names, comp, waits, cargo, holds, ops, profile []byte
+		var steps, halts, names, comp, waits, cargo, holds, ops, tracks, profile []byte
 		if err := rows.Scan(&r.ID, &r.VehicleID, &r.PlayerID, &r.PlayerName, &r.VehicleName, &r.VehicleType, &comp, &r.Attached,
 			&r.RouteID, &r.RouteName, &steps, &halts, &names, &profile, &r.NetworkVersion,
 			&r.DepartedAt, &r.ArrivesAt, &r.EndName,
-			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard, &cargo, &r.Wagons, &r.PushStart, &holds, &ops, &r.Charter); err != nil {
+			&r.Fee, &r.Revenue, &r.Capacity, &r.HaltsDone, &r.Passengers, &waits, &r.BreakdownD, &r.BrokenSince, &r.BrokenAtD, &r.OnBoard, &cargo, &r.Wagons, &r.PushStart, &holds, &ops, &tracks, &r.Charter); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(steps, &r.Route.Steps, halts, &r.Route.Halts, names, &r.HaltNames, waits, &r.Waits, cargo, &r.CargoCap, holds, &r.Route.Holds,
@@ -378,6 +383,9 @@ func listActiveRuns(ctx context.Context, db Querier, all bool, ids []int) ([]*Ru
 		}
 		if comp != nil {
 			_ = json.Unmarshal(comp, &r.Composition)
+		}
+		if tracks != nil {
+			_ = json.Unmarshal(tracks, &r.HaltTracks)
 		}
 		r.Profile = profile
 		out = append(out, r)

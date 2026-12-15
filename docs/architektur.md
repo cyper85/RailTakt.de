@@ -110,7 +110,7 @@ Alle 2 Sekunden (`tickInterval`):
    Fahrgäste und Güter über Zuglaufgrenzen: `paxahead.go`, `cargoahead.go`.
 3. **Takt** (`runSchedules` in `schedules.go`, `reservations.go`): fällige Taktfahrten der Umläufe
    losschicken, Takttrassen reservieren (eine Transaktion je Umlauf, höchstens `reserveBudget` = 5 s je
-   Takt, der Rest im nächsten), Flügelzüge (`fluegel.go`), Übergabebahnhöfe (60 min Auslandsumlauf).
+   Takt, der Rest im nächsten; bei Konflikten Gleiswechsel unterwegs über `trackswitch.go`), Flügelzüge (`fluegel.go`), Übergabebahnhöfe (60 min Auslandsumlauf).
    Der Takt hält `bookMu`; Spieleraktionen, die buchen, warten so lange (Entstören höchstens 20 s,
    `fixLockWait`, dann Abbruchmeldung).
 
@@ -134,7 +134,7 @@ Go-Standardrouter (`http.ServeMux` mit Methoden und Platzhaltern), gzip, Same-Or
 | `routes.go` | Zugläufe planen, prüfen, speichern, nachbauen; `graphCache` |
 | `graphbin.go`, `nettiles.go`, `netjson.go` | Netz für den Browser: Binärblock `/api/graph`, Rasterzellen, vorbereitete große Antworten |
 | `tiles.go`, `inspector.go` | Vektorkacheln für Spielkarte und Netz-Inspektor; `main.go`: GeoJSON-Ebenen `/api/layer/{name}` |
-| `fleet.go`, `bases.go`, `vehicles.go`, `runs.go`, `presets.go` | Spieler, Basen, Fahrzeuge (Kauf, Umbau, Werkstatt), Fahrten, Zug-Editor |
+| `fleet.go`, `bases.go`, `vehicles.go`, `runs.go`, `presets.go` | Spieler, Basen, Fahrzeuge (Kauf, Umbau, Werkstatt), Fahrten, Zug-Editor; `trackswitch.go`: Gleiswahl bei Konflikten (Losschicken und Takttrassen) |
 | `schedules.go`, `umlaufplan.go`, `fluegel.go`, `timetable.go`, `symmetry.go` | Umläufe, Taktplanung, Bildfahrplan, Symmetrieminute |
 | `stations.go`, `departures.go`, `passengerflow.go` | Bahnhofsinfo, Abfahrten, Fahrgastfluss |
 | `freight.go`, `hubs.go`, `corridors.go` | Güterkunden; Umschlagplätze (gepflegte Liste plus große Rangierbahnhöfe); Übergabebahnhöfe als Fahrgast- und Güterquelle (Korridore) |

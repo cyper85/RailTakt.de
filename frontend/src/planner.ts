@@ -317,6 +317,7 @@ export class Planner {
     this.reset();
     this.startNode = stopNode;
     this.halts.add(0);
+    if (this.canAnyTrack(0)) this.anyTrack.add(0); // Standard: „Gleis egal“ – er fährt, wo er steht
     this.autoAdvance();
   }
 
@@ -364,12 +365,13 @@ export class Planner {
     this.autoAdvance();
   }
 
-  /** In einer Zone an einem Gleis halten. */
-  chooseHalt(choice: HaltChoice) {
+  /** In einer Zone an einem Gleis halten. anyByDefault: „Gleis egal“, wo die Station mehrere Gleise hat
+   *  (Standard beim Klick in die Karte); sonst gilt die Wahl (bestimmtes Gleis bzw. beliebiges Gleis). */
+  chooseHalt(choice: HaltChoice, anyByDefault = false) {
     this.snapshot();
     this.steps.push(...choice.path);
     this.halts.add(this.steps.length);
-    if (choice.anyTrack) this.anyTrack.add(this.steps.length);
+    if (choice.anyTrack || (anyByDefault && this.canAnyTrack(this.steps.length))) this.anyTrack.add(this.steps.length);
   }
 
   /** Richtung an der Spitze wechseln (freie Strecke). */

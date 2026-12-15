@@ -116,3 +116,23 @@ func TestSVTGoerlitz(t *testing.T) {
 		t.Errorf("Plätze %d, erwartet ≈ 153", got)
 	}
 }
+
+// Abzug „Gleiswechsel“: anteilig bis 5 Punkte ab 10 % der Halte.
+func TestTrackChangeMalus(t *testing.T) {
+	if m := TrackChangeMalus(0, 100); m != 0 {
+		t.Errorf("ohne Wechsel %.1f", m)
+	}
+	if m := TrackChangeMalus(5, 100); m != 2.5 {
+		t.Errorf("5 %% %.1f", m)
+	}
+	if m := TrackChangeMalus(30, 100); m != TrackChangeMalusMax {
+		t.Errorf("30 %% %.1f", m)
+	}
+	base := ServiceInput{Runs: 10, Boarded: 100, PKM: 100, AgeDays: 10, Halts: 100}
+	with := base
+	with.TrackChanges = 10
+	a, b := Rate(base), Rate(with)
+	if b.Malus == nil || b.Malus.Points != -5 || a.Score-b.Score != 5 {
+		t.Errorf("Zufriedenheit %.1f → %.1f, Abzug %+v", a.Score, b.Score, b.Malus)
+	}
+}

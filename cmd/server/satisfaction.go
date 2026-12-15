@@ -28,6 +28,7 @@ func playerSatisfaction(ctx context.Context, db store.Querier, p *store.Player, 
 		return game.Satisfaction{}, err
 	}
 	in := game.ServiceInput{Runs: s.Runs, StarterRuns: s.StarterRuns, HistoricRuns: s.HistoricRuns, Breakdowns: s.Breakdowns,
+		Halts: s.Halts, TrackChanges: s.TrackChanges,
 		Boarded: s.Boarded, LeftBehind: s.LeftBehind, DelayS: s.DelayS, PKM: s.PKM, CrowdPKM: s.CrowdWPKM, StandPKM: s.CrowdPKM,
 		AgeDays: ageDays(p, now)}
 	if withPeaks {
@@ -124,6 +125,8 @@ func stationSatisfaction(ctx context.Context, db store.Querier, g *network.Graph
 			in.Runs += t.Runs
 			in.StarterRuns += t.StarterRuns
 			in.HistoricRuns += t.HistoricRuns
+			in.Halts += t.Halts
+			in.TrackChanges += t.TrackChanges
 			in.Breakdowns += t.Breakdowns
 			in.DelayS += t.DelayS
 			in.PKM += t.PKM

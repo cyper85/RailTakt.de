@@ -22,6 +22,18 @@ func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
 	if len(r.Steps) == 0 || !slices.Contains(r.AnyTrack, pos) {
 		return nil
 	}
+	return g.haltVariants(r, pos)
+}
+
+// reversesAt: Wendet der Zuglauf an Position pos (Schritt pos fährt denselben Pfad zurück)?
+func reversesAt(r Route, pos int) bool {
+	return pos > 0 && pos < len(r.Steps) && r.Steps[pos].Path == r.Steps[pos-1].Path && r.Steps[pos].Dir == -r.Steps[pos-1].Dir
+}
+
+// haltVariants: der Zuglauf über jedes Bahnsteiggleis derselben Station im Bereich des Halts an
+// Position pos – gleiche Einfahrt, gleiche Ausfahrt. Gewendet wird am anderen Gleis nur, wenn der
+// Zuglauf auch am geplanten Gleis wendet (ein Gleiswechsel macht aus einer Durchfahrt keine Wende).
+func (g *Graph) haltVariants(r Route, pos int) []TrackVariant {
 	own := g.NodeAt(r, pos)
 	out := []TrackVariant{{Node: own, Route: r}}
 	stop := g.StopAt(own)
@@ -103,6 +115,7 @@ func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
 	}
 	prefix := r.Steps[:zp.from]
 	toHalt := g.ZoneHalts(z, g.Continuations(r.Steps[zp.from-1]))
+	turn := reversesAt(r, pos)
 	for _, t := range targets {
 		legA, ok := toHalt[t]
 		if !ok {
@@ -114,13 +127,109 @@ func (g *Graph) TrackVariants(r Route, pos int) []TrackVariant {
 			build(t, head, haltPos)
 			continue
 		}
-		for exit, legB := range g.ZoneExits(z, g.DeparturesAfterHalt(legA[len(legA)-1])) {
+		arrival := legA[len(legA)-1]
+		deps := g.Continuations(arrival)
+		if turn {
+			deps = nil
+			if g.CanReverse(t) {
+				deps = []Step{{Path: arrival.Path, Dir: -arrival.Dir}}
+			}
+		}
+		for exit, legB := range g.ZoneExits(z, deps) {
 			if exit == r.Steps[exitStep] {
 				build(t, append(head, legB...), haltPos)
 			}
 		}
 	}
 	return out
+}
+
+// SwitchPos: Stelle eines Zuglaufs, an der der Betrieb bei einem Konflikt das Gleis wechseln darf.
+type SwitchPos struct {
+	Pos   int  // Halt bzw. Einfahrt in den Bereich (Durchfahrt)
+	Halt  bool // Halt (sonst Durchfahrt)
+	Fixed bool // festes Gleis bzw. fester Weg – Wechsel nur bei deutlichem Gewinn
+}
+
+// SwitchPositions: alle Stellen, an denen das Gleis wechseln darf, vom Ziel her (absteigend):
+//   - Halte mit „Gleis egal“ (frei) und Durchfahrten mit „Gleis egal“ (frei);
+//   - der einzige Halt eines Bereichs mit festem Gleis (kein Betriebshalt);
+//   - Durchfahrten ohne Halt auf festem Weg.
+//
+// Nie der Start (dort fährt der Zug, wo er steht). Feste Stellen nur, wenn der Zug im Bereich nicht
+// rangiert (Wende außer am Halt selbst) – ein selbst gewählter Rangierweg bleibt, wie er ist.
+func (g *Graph) SwitchPositions(r Route) []SwitchPos {
+	var out []SwitchPos
+	for _, zp := range g.zonePasses(r) {
+		if zp.startHere {
+			continue
+		}
+		end := zp.to
+		var halts []int
+		for _, h := range r.Halts {
+			if h >= zp.from && h <= end {
+				halts = append(halts, h)
+			}
+		}
+		shunts := false // Wende im Bereich außer am Halt
+		for k := zp.from + 1; k < end; k++ {
+			if reversesAt(r, k) && !slices.Contains(halts, k) {
+				shunts = true
+			}
+		}
+		if len(halts) == 0 {
+			if zp.exitStep < 0 {
+				continue
+			}
+			if slices.Contains(r.AnyPass, zp.from) {
+				out = append(out, SwitchPos{Pos: zp.from})
+			} else if !shunts {
+				out = append(out, SwitchPos{Pos: zp.from, Fixed: true})
+			}
+			continue
+		}
+		for _, h := range halts {
+			switch {
+			case h == 0:
+			case slices.Contains(r.AnyTrack, h):
+				out = append(out, SwitchPos{Pos: h, Halt: true})
+			case len(halts) == 1 && !shunts && !slices.Contains(r.OpHalts, h):
+				out = append(out, SwitchPos{Pos: h, Halt: true, Fixed: true})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b SwitchPos) int { return b.Pos - a.Pos })
+	return out
+}
+
+// SwitchVariants: die Varianten an einer Stelle aus SwitchPositions, die geplante zuerst.
+func (g *Graph) SwitchVariants(r Route, sp SwitchPos) []TrackVariant {
+	if len(r.Steps) == 0 {
+		return nil
+	}
+	if sp.Halt {
+		return g.haltVariants(r, sp.Pos)
+	}
+	return g.passVariants(r, sp.Pos)
+}
+
+// TrackChanges: An welchen Halten mit festem Gleis fährt der Zuglauf r über ein anderes Gleis als
+// geplant (Index in Halts; Abzug „Gleiswechsel“)? Dazu die Zahl der Halte, die zählen (ohne Start und
+// Betriebshalte).
+func (g *Graph) TrackChanges(planned, r Route) (changed []int, halts int) {
+	if len(planned.Halts) != len(r.Halts) || len(planned.Steps) == 0 || len(r.Steps) == 0 {
+		return nil, 0
+	}
+	for i, h := range planned.Halts {
+		if i == 0 || slices.Contains(planned.OpHalts, h) {
+			continue
+		}
+		halts++
+		if !slices.Contains(planned.AnyTrack, h) && g.NodeAt(planned, h) != g.NodeAt(r, r.Halts[i]) {
+			changed = append(changed, i)
+		}
+	}
+	return changed, halts
 }
 
 // passVariants: Durchfahrt mit beliebigem Gleis (Einfahrt an Position pos, in r.AnyPass) – der

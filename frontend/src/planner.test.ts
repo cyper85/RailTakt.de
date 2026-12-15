@@ -39,6 +39,17 @@ describe('Planer', () => {
     expect(v.lines[0].anyPass).toBe(true);
   });
 
+  it('Klick in die Karte: Halt mit „Gleis egal“, in der Liste gilt das gewählte Gleis', () => {
+    const p = toZoneB();
+    const v = p.view()!;
+    if (v.mode !== 'zoneEntry') throw new Error(v.mode);
+    p.chooseHalt(v.halts.find((h) => h.stop.trackRef === '2' && !h.anyTrack)!, true);
+    expect(p.anyTrack.has(3)).toBe(true);
+    p.undo();
+    p.chooseHalt(v.halts.find((h) => h.stop.trackRef === '2' && !h.anyTrack)!);
+    expect(p.anyTrack.has(3)).toBe(false);
+  });
+
   it('hält an Gleis 2, fährt bis C durch und speichert bis zum letzten Halt', () => {
     const p = toZoneB();
     const v = p.view()!;

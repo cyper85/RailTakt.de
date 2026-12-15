@@ -214,7 +214,11 @@ function satisfactionHTML(s: SatisfactionInfo): string {
     ? `<p class="sat-bonus">✚ <b>Ansehen – ${esc(s.bonus.label)}: +${s.bonus.points.toLocaleString('de-DE')} Punkte</b>
         <span class="muted">· ${esc(s.bonus.detail)}</span></p>`
     : '';
-  return `${head}<div class="sat-parts">${parts}</div>${bonus}`;
+  const malus = s.malus
+    ? `<p class="sat-malus">− <b>Ansehen – ${esc(s.malus.label)}: ${s.malus.points.toLocaleString('de-DE')} Punkte</b>
+        <span class="muted">· ${esc(s.malus.detail)}</span></p>`
+    : '';
+  return `${head}<div class="sat-parts">${parts}</div>${bonus}${malus}`;
 }
 
 function satStationList(list: StationSat[]): string {

@@ -823,7 +823,7 @@ function onMapClick(e: MapMouseEvent) {
     return;
   }
   const halt = map.queryRenderedFeatures(box, { layers: ['zone-halts'] })[0];
-  if (halt) return chooseHalt(halt.properties.choice);
+  if (halt) return chooseHalt(halt.properties.choice, true);
   const cand = map.queryRenderedFeatures(box, { layers: ['candidates'] })[0];
   if (cand) chooseLine(cand.properties.option);
 }
@@ -977,10 +977,11 @@ function chooseLine(index: number) {
   followTip();
 }
 
-function chooseHalt(index: number) {
+/** fromMap: Klick auf einen Halt in der Karte – dann „Gleis egal“ (Standard); in der Liste gilt die Wahl. */
+function chooseHalt(index: number, fromMap = false) {
   const choice = view?.mode === 'zoneEntry' ? view.halts[index] : undefined;
   if (!choice) return;
-  planner.chooseHalt(choice);
+  planner.chooseHalt(choice, fromMap);
   render();
 }
 
@@ -1997,8 +1998,10 @@ function motionText(run: api.Run): string {
   const speed = `<b>${Math.round(m.kmh)} km/h</b>`;
   const name = m.halt >= 0 ? run.halt_names[m.halt] : undefined;
   if (!name) return speed;
-  if (m.stopped) return `${speed} · hält in <b>${esc(name)}</b>, Abfahrt in ${duration(m.inReal)}`;
-  return `${speed} · nächster Halt <b>${esc(name)}</b> in ${duration(m.inReal)}`;
+  const changed = run.halt_tracks?.[m.halt];
+  const track = changed ? ` <span class="warn" title="Ausgewichen: das geplante Gleis war belegt">(${esc(changed)})</span>` : '';
+  if (m.stopped) return `${speed} · hält in <b>${esc(name)}</b>${track}, Abfahrt in ${duration(m.inReal)}`;
+  return `${speed} · nächster Halt <b>${esc(name)}</b>${track} in ${duration(m.inReal)}`;
 }
 
 /** Detailansicht eines Zuges (im eigenen Fenster). */

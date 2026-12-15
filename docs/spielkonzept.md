@@ -99,7 +99,10 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 - ✅ **Keine automatische Wegsuche auf freier Strecke:** Der Spieler entscheidet an jeder Weiche.
 - ✅ **In Bahnhofsbereichen** wählt er nur Halt (festes Gleis, **beliebiges Gleis** oder Durchfahrt)
   und Ausfahrt; den Weg durch die Weichen sucht eine Wegsuche (später: der Betrieb dynamisch).
-  Gleis fest ist Standard – das Gleis kann die Weiterfahrt bestimmen (z. B. Jena-Göschwitz).
+  Seit Dez. 2026 ist **„Gleis egal“ Standard** für neue Zugläufe: Start und Halte, die in der Karte
+  angeklickt werden, bekommen es, sofern die Station im Bereich mehrere Gleise hat. Ein festes Gleis wählt
+  man in der Liste („Halten an … Gleis 2“) oder mit „festes Gleis“ – etwa, wenn das Gleis die Weiterfahrt
+  bestimmt (z. B. Jena-Göschwitz). Bestehende Zugläufe wurden nicht umgestellt.
 - ✅ **„Gleis egal“ (dynamisches Gleis)** an Start, Ziel und Halten im Bahnhofsbereich, sofern
   die Station dort mehrere Gleise hat. Umschalten in der Stationsliste des Planers („Gleis egal“
   bzw. „festes Gleis“) oder beim Halt über „beliebiges Gleis“. Der Plan merkt es sich, auch am
@@ -115,6 +118,10 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     fährt er einfach vom Ankunftsgleis ab. So finden endender und beginnender Zuglauf ein
     gemeinsames Gleis.
   - Die Fahrt speichert den tatsächlich gefahrenen Weg (Anzeige, Standort, nächste Abfahrt).
+  - **Bedingung für jedes andere Gleis** (Dez. 2026, `Graph.haltVariants`): gleiche Station im selben
+    Bereich, gleiche Einfahrt, gleiche Ausfahrt – und gewendet wird dort nur, wenn der Zuglauf auch am
+    geplanten Gleis wendet. Vorher ließ „Gleis egal“ auch ein Gleis zu, das nur mit einer Wende zur
+    Ausfahrt führte.
 - ✅ Ausfahrten: je Ausfahrtsgleis eine Option (der Weg durch die Weichen bis dorthin ist der
   kürzeste). Führen parallele Gleise zum selben Ziel, steht „rechtes Gleis“ / „linkes Gleis“ (in
   Fahrtrichtung) dabei, das rechte zuerst (bei drei und mehr: „ganz rechts“, „2. Gleis von
@@ -472,7 +479,7 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   gegen Abfahrt, auch von einem anderen Gleis). So fährt ein Wendezug nach dem Wenden mit dem Steuerwagen
   voraus – vorher stand bei jeder neuen Fahrt wieder die Lok vorn. Nur Darstellung.
 - ❓ Prüfung der Bahnsteiglänge (passt der Zug an den Bahnsteig?).
-- 🚧 **Flügelzug** (Dez. 2026, Vorbild RB 23/46 Erfurt–Arnstadt–Saalfeld/Ilmenau, TGV Paris–Bordeaux–Hendaye).
+- ✅ **Flügelzug** (Dez. 2026, Vorbild RB 23/46 Erfurt–Arnstadt–Saalfeld/Ilmenau, TGV Paris–Bordeaux–Hendaye).
   Zugteile sind eigene Fahrzeuge, die zeitweise gekuppelt fahren – keine Basis am Ort der größten Länge nötig.
   - ✅ **Stufe 1, Kern:** Beim Losschicken lassen sich bis zu 3 eigene Züge ankuppeln, die am selben Ort
     bereitstehen (gleiche Verkehrsart und Spurweite, nicht defekt, nicht in der Werkstatt, nicht im Umlauf).
@@ -525,9 +532,12 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     Strecke). Ziele enden an der ersten Station, die der Zug seit dem Einsteigen schon angefahren hat (kein
     Umweg, keine Gegenrichtung nach der Wende). Fahrgastfluss: Spalte „durch“ (`stat_halt.through`), nicht
     bei ein/aus. Höchstens 150 Halte je Weiterfahrt.
-  - Kurswagen (Zugteil ohne Antrieb) sind im Datenmodell mitgedacht, aber noch nicht gebaut – eigene
-    bezahlte Freischaltung (Wunsch Dez. 2026).
-  - Freischaltung „Flügelzug“ setzt **Takt und Bildfahrplan** voraus (wie alle Takt-Erweiterungen dieser
+  - ❓ Kurswagen (Zugteil ohne Antrieb) sind im Datenmodell mitgedacht, aber noch nicht gebaut – eigene
+    bezahlte Freischaltung (Wunsch Dez. 2026). **Zurückgestellt** (Dez. 2026): Der Nutzen ist zu gering
+    für Aufwand und Rechenleistung. Nötig wären ein Fahrzeug ohne Antrieb (`game.NewTrain` lehnt das ab)
+    und die Ausrichtung (Umsetzen, Wendezug, Schiebefahrt) im Flügelzug für Lokzüge; den Regionalverkehr
+    deckt der Flügelzug mit Triebwagen schon ab.
+  - ✅ Freischaltung „Flügelzug“ setzt **Takt und Bildfahrplan** voraus (wie alle Takt-Erweiterungen dieser
     Art, Wunsch Dez. 2026).
 
 ## 5. Spielablauf
@@ -1093,6 +1103,11 @@ auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende
   je Verbindung für die Spieler, die sie bedienen – gewichtet nach ihren direkten Abfahrten (das
   Fahrgastmodell merkt sich die Abfahrten je Relation und Spieler); Relationen ohne Abfahrten
   bleiben bei × 1. Der Server berechnet die Zufriedenheit jede Minute neu.
+  **Ansehen außerhalb der Gewichte:** Bonus „Traditionspflege“ (historische Züge, bis +5) und Abzug
+  **„Gleiswechsel“** (Dez. 2026, `game.TrackChangeMalus`): Halte mit festem Gleis, an denen der Zug wegen
+  eines Konflikts auf ein anderes Gleis ausweicht (Abschnitt 10) – bis **−5 Punkte**, voll ab **10 %**
+  der Halte (ohne Start und Betriebshalte), darunter anteilig. Statistik: `stat_route.halts` und
+  `track_changes`. Halte mit „Gleis egal“ zählen nicht – wer flexibel plant, verliert nichts.
   **Anzeige:** Statusleiste „☺ 76“ (Farbe und Text nach Stufe: zufrieden ≥ 75, geht so ≥ 50,
   unzufrieden ≥ 25, verärgert; Klick → Statistik); Statistik mit Wert, Wirkung und den fünf Teilen als
   Balken; Top 10 / Bottom 10 der Stationen (Warten dort, die übrigen Teile aus den eigenen Zugläufen,
@@ -1497,8 +1512,21 @@ Getreidewagen über 44 km brachte 174 € (so viel wie vier Fahrgäste), der Zug
   Bei 160 km/h rund 2 km, bei 100 km/h 1 km. Folgezüge brauchen nur einen freien Unterblock und
   können an dessen Grenze warten; die Richtungssperre gilt weiter für den ganzen Abschnitt.
   In Thüringen: 867 Abschnitte → 4.852 Unterblöcke, im Mittel 1,2 km.
-- ❓ In Bahnhofsbereichen wählt die Buchung noch kein anderes Gleis bzw. keinen anderen Weg bei
-  Konflikten – geplant.
+- ✅ **Gleiswechsel bei Konflikten** (Dez. 2026, `cmd/server/trackswitch.go`, `Graph.SwitchPositions`):
+  An Halten und Durchfahrten in Bahnhofsbereichen weicht die Buchung auf ein anderes Gleis aus –
+  gleiche Station, gleiche Einfahrt, gleiche Ausfahrt, keine zusätzliche Wende (siehe Abschnitt 3).
+  Probiert wird vom Ziel her, je Stelle die Variante mit der frühesten Ankunft:
+  - **„Gleis egal“** (Halt oder Durchfahrt): schon bei kleinem Gewinn (> 0,5 s), ohne Nachteil.
+  - **Festes Gleis** bzw. fester Weg: nur, wenn der Zug wegen Konflikten mindestens 2 min wartet und das
+    andere Gleis mindestens **2 min** (`fixedSwitchGain`) früher ankommt. An Halten kostet das Ansehen:
+    Abzug „Gleiswechsel“ auf die Zufriedenheit (Abschnitt 7). Durchfahrten ohne Halt: kein Abzug.
+    Nicht bei Betriebshalten, nicht wenn der Zug im Bereich rangiert (Wende außer am Halt), nie am Start.
+  - **Einzelfahrten:** beim Losschicken (`planTracks`) gegen die aktuelle Belegung.
+  - **Umläufe:** je Takttrasse (`planSlot`) gegen die tatsächliche Belegung – nur unterwegs; Start und
+    Ziel jedes Zuglaufs bleiben, wie der Umlaufplan sie gewählt hat (daran hängen Wende, Umsetzen und der
+    nächste Zuglauf). Damit das Zeitbudget je Takt reicht, wird nur probiert, wo die geplante Variante
+    wartet. Die Takttrasse speichert den gewählten Weg; die Fahrt fährt genau ihn.
+  - **Anzeige:** Am fahrenden Zug „nächster Halt Mitte (Gl. 3 statt 2)“ (`run.halt_tracks`).
 - ✅ Störungen (7b) blockieren ihren Abschnitt; die übrigen Fahrten werden dann neu geplant.
 
 ## 11. Anmeldung ✅

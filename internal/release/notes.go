@@ -3,6 +3,17 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.9",
+		Date:    "2026-12-15",
+		Title:   "Ausweichen auf ein freies Gleis",
+		Items: []Item{
+			{New, "Gleiswechsel bei Konflikten: Ist das geplante Gleis eines Bahnhofs belegt, weicht der Zug auf ein freies Gleis derselben Station aus – mit gleicher Einfahrt und gleicher Ausfahrt, nie mit einer zusätzlichen Wende. Das gilt beim Losschicken und jetzt auch für die Takttrassen im Umlauf (dort nur an Halten und Durchfahrten unterwegs; Start und Ziel jedes Zuglaufs bleiben). Bei „Gleis egal“ reicht ein kleiner Zeitgewinn."},
+			{New, "Feste Gleise und feste Wege durch einen Bahnhof weichen nur aus, wenn der Zug dadurch mindestens 2 Minuten früher ankommt. An einem Halt kostet das Ansehen: bis zu −5 Punkte Kundenzufriedenheit (voll ab 10 % der Halte mit Gleiswechsel). Am Zug steht dann z. B. „Gl. 3 statt 2“."},
+			{Changed, "Neue Zugläufe: Ein Halt, den du in der Karte anklickst, und der Start bekommen „Gleis egal“, wenn die Station mehrere Gleise hat. Ein bestimmtes Gleis wählst du in der Liste oder mit „festes Gleis“. Bestehende Zugläufe bleiben, wie sie sind."},
+			{Fixed, "„Gleis egal“ an einem Halt unterwegs konnte einen durchfahrenden Zug auf ein Gleis schicken, von dem er nur mit einer Wende weiterkam. Das andere Gleis muss jetzt ohne Wende zur geplanten Ausfahrt führen."},
+		},
+	},
+	{
 		Version: "2026.12.8",
 		Date:    "2026-12-14",
 		Title:   "Umschlagplätze an den großen Rangierbahnhöfen",

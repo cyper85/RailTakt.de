@@ -76,3 +76,66 @@ func TestPlanKeepsAnyTrackStart(t *testing.T) {
 		t.Errorf("AnyTrack %v", got.AnyTrack)
 	}
 }
+
+// Wechselstellen: fester Halt (Gleis 2) und Durchfahrt auf festem Weg; der Start nie.
+func TestSwitchPositions(t *testing.T) {
+	g := stationGraph(0)
+	r := Route{Steps: []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}, Halts: []int{0, 2, 4}}
+	sps := g.SwitchPositions(r)
+	if len(sps) != 1 || sps[0] != (SwitchPos{Pos: 2, Halt: true, Fixed: true}) {
+		t.Fatalf("Wechselstellen %+v", sps)
+	}
+	vs := g.SwitchVariants(r, sps[0])
+	if !slices.Equal(variantNodes(vs), []int64{4, 3}) {
+		t.Fatalf("Varianten %v", variantNodes(vs))
+	}
+	r.AnyTrack = []int{2}
+	if sps := g.SwitchPositions(r); len(sps) != 1 || sps[0].Fixed {
+		t.Errorf("Gleis egal: %+v", sps)
+	}
+	r.AnyTrack, r.OpHalts = nil, []int{2}
+	if sps := g.SwitchPositions(r); len(sps) != 0 {
+		t.Errorf("Betriebshalt: %+v", sps)
+	}
+	pass := Route{Steps: []Step{{1, 1}, {2, 1}, {3, 1}, {6, 1}}, Halts: []int{0, 4}}
+	sps = g.SwitchPositions(pass)
+	if len(sps) != 1 || sps[0] != (SwitchPos{Pos: 1, Fixed: true}) {
+		t.Fatalf("Durchfahrt %+v", sps)
+	}
+	if vs := g.SwitchVariants(pass, sps[0]); len(vs) != 2 || !slices.Equal(vs[1].Route.Steps, []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}) {
+		t.Errorf("Durchfahrt-Varianten %+v", vs)
+	}
+}
+
+// Wendet der Zug am geplanten Gleis, wendet er auch am anderen – und umgekehrt nie zusätzlich.
+func TestHaltVariantsKeepTurn(t *testing.T) {
+	g := stationGraph(0)
+	r := Route{Steps: []Step{{1, 1}, {4, 1}, {4, -1}, {1, -1}}, Halts: []int{0, 2, 4}}
+	vs := g.SwitchVariants(r, SwitchPos{Pos: 2, Halt: true, Fixed: true})
+	if len(vs) != 2 || !slices.Equal(vs[1].Route.Steps, []Step{{1, 1}, {2, 1}, {2, -1}, {1, -1}}) {
+		t.Fatalf("Varianten mit Wende %+v", vs)
+	}
+	// ohne Wende am geplanten Gleis: keine Variante, die zurück nach Westdorf führt
+	r = Route{Steps: []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}, Halts: []int{0, 2, 4}}
+	for _, v := range g.SwitchVariants(r, SwitchPos{Pos: 2, Halt: true, Fixed: true}) {
+		for k := range v.Route.Steps {
+			if reversesAt(v.Route, k) {
+				t.Errorf("Variante wendet: %+v", v.Route.Steps)
+			}
+		}
+	}
+}
+
+// Gleiswechsel zählen nur an Halten mit festem Gleis; Start und Betriebshalte zählen nicht mit.
+func TestTrackChanges(t *testing.T) {
+	g := stationGraph(0)
+	planned := Route{Steps: []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}, Halts: []int{0, 2, 4}}
+	moved := Route{Steps: []Step{{1, 1}, {2, 1}, {3, 1}, {6, 1}}, Halts: []int{0, 2, 4}}
+	if ch, n := g.TrackChanges(planned, moved); !slices.Equal(ch, []int{1}) || n != 2 {
+		t.Errorf("fest: %v von %d", ch, n)
+	}
+	planned.AnyTrack = []int{2}
+	if ch, n := g.TrackChanges(planned, moved); len(ch) != 0 || n != 2 {
+		t.Errorf("Gleis egal: %v von %d", ch, n)
+	}
+}

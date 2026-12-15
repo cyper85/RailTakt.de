@@ -636,6 +636,21 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		for i, h := range route.Halts {
 			names[i] = h.Name
 		}
+		// Halte mit festem Gleis, an denen der Zug wegen eines Konflikts auf ein anderes ausweicht (Ansehen,
+		// Anzeige „Gl. 3 statt 2“)
+		changed, countedHalts := g.TrackChanges(route.Route, rr)
+		var haltTracks []string
+		for _, i := range changed {
+			if haltTracks == nil {
+				haltTracks = make([]string, len(rr.Halts))
+			}
+			want, got := g.StopAt(g.NodeAt(route.Route, route.Route.Halts[i])), g.StopAt(g.NodeAt(rr, rr.Halts[i]))
+			if want != nil && got != nil && want.TrackRef != "" && got.TrackRef != "" {
+				haltTracks[i] = "Gl. " + got.TrackRef + " statt " + want.TrackRef
+			} else {
+				haltTracks[i] = "anderes Gleis"
+			}
+		}
 		// Muss der Zug auf eine freie Trasse warten, fährt er später ab.
 		now := time.Now().Add(time.Duration(booking.Delay / game.GameSpeed * float64(time.Second)))
 		realDuration := time.Duration(math.Ceil(prof.Duration/game.GameSpeed)) * time.Second
@@ -646,7 +661,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		run = &store.Run{
 			VehicleID: v.ID, PlayerID: p.ID, PlayerName: p.Name, VehicleName: vehicleName, VehicleType: v.Type,
 			Composition: train.IDs(),
-			RouteID:     &route.ID, RouteName: route.Name, Route: rr, HaltNames: names,
+			RouteID:     &route.ID, RouteName: route.Name, Route: rr, HaltNames: names, HaltTracks: haltTracks,
 			Profile: profJSON, NetworkVersion: g.Version, DepartedAt: now, ArrivesAt: now.Add(realDuration),
 			EndStop: endRef, EndName: g.StopAt(endNode).Name,
 			Fee: fee.Total, Capacity: train.Capacity(), HaltKeys: haltKeys(g, rr),
@@ -713,6 +728,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		if train.Historic() {
 			st.HistoricRuns = 1
 		}
+		st.TrackChanges, st.Halts = len(changed), countedHalts
 		if err := store.AddRouteStat(ctx, tx, st); err != nil {
 			return err
 		}
@@ -849,10 +865,11 @@ type tracked struct {
 // nächste Zuglauf des Umlaufs beginnt – dort wendet der Zug ohne Umweg über die Abstellung.
 const preferEndBonus = 600.0
 
-// planTracks: „beliebiges Gleis“ im Betrieb (network.TrackVariants).
-//   - Start: das Gleis, auf dem der Zug steht.
-//   - Übrige Halte (vom letzten zurück, damit die früheren Positionen gelten): die Variante mit der
-//     frühesten Ankunft; preferEnd (Knoten, 0 = keiner) bekommt am Ziel preferEndBonus.
+// planTracks: Gleiswahl beim Losschicken (network.TrackVariants, pickTracks).
+//   - Start: das Gleis, auf dem der Zug steht („Gleis egal“).
+//   - Übrige Halte und Durchfahrten (vom letzten zurück, damit die früheren Positionen gelten): bei
+//     „Gleis egal“ die Variante mit der frühesten Ankunft, bei festem Gleis nur bei einem Konflikt mit
+//     mindestens fixedSwitchGain Gewinn; preferEnd (Knoten, 0 = keiner) bekommt am Ziel preferEndBonus.
 func planTracks(ctx context.Context, db store.Querier, g *network.Graph, v *store.Vehicle, train game.Train,
 	r network.Route, booked []game.Occupation, feeFactor float64, preferEnd int64) (tracked, error) {
 	if v.Location != nil {
@@ -866,44 +883,24 @@ func planTracks(ctx context.Context, db store.Querier, g *network.Graph, v *stor
 	}
 	train.PushStart = startPush(ctx, db, g, v, train, r) // z. B. aus einem Anschlussgleis
 	train.Flipped = startFlip(ctx, db, g, v, train, r)   // Wendezug: Steuerwagen vorn?
-	try := func(r network.Route) (tracked, error) {
+	try := func(r network.Route) (tracked, float64, float64, error) {
 		b, fee, err := plan(g, r, train, booked, feeFactor)
-		return tracked{route: r, train: train, booking: b, fee: fee}, err
+		return tracked{route: r, train: train, booking: b, fee: fee}, b.Delay + b.Profile.Duration, b.TotalWait(), err
 	}
-	cur, err := try(r)
 	if len(r.Halts) == 0 {
+		cur, _, _, err := try(r)
 		return cur, err
 	}
 	last := r.Halts[len(r.Halts)-1]
-	positions := append(slices.Clone(r.AnyTrack), r.AnyPass...) // Halte und Durchfahrten mit beliebigem Gleis
-	slices.Sort(positions)
-	slices.Reverse(positions)
-	for _, pos := range positions {
-		if pos == 0 {
-			continue
-		}
-		var best *tracked
-		bestScore := 0.0
-		for i, tv := range g.TrackVariants(cur.route, pos) {
-			t, e := cur, err
-			if i > 0 {
-				t, e = try(tv.Route)
+	_, cur, err := pickTracks(g, r, switchOpts{
+		freeAlways: true,
+		bonus: func(sp network.SwitchPos, node int64) float64 {
+			if sp.Halt && sp.Pos == last && preferEnd != 0 && node == preferEnd {
+				return preferEndBonus
 			}
-			if e != nil {
-				continue
-			}
-			score := t.booking.Delay + t.booking.Profile.Duration
-			if pos == last && preferEnd != 0 && tv.Node == preferEnd {
-				score -= preferEndBonus
-			}
-			if best == nil || score < bestScore-0.5 { // bei Gleichstand das geplante Gleis
-				best, bestScore = &t, score
-			}
-		}
-		if best != nil {
-			cur, err = *best, nil
-		}
-	}
+			return 0
+		},
+	}, try)
 	return cur, err
 }
 

@@ -18,8 +18,11 @@ import (
 //   - Komfort (20): Anteil Stehender an den Personenkilometern, gewichtet nach Zugart
 //     (StandingWeight); 50 % → 0 Punkte.
 //
-// Dazu das Ansehen als reiner Bonus (TraditionBonus, historic.go): Fahrten mit historischen Zügen
-// bringen bis zu 5 Punkte obendrauf; ohne sie fehlt nichts.
+// Dazu das Ansehen außerhalb der Gewichte:
+//   - Bonus „Traditionspflege“ (TraditionBonus, historic.go): Fahrten mit historischen Zügen bringen bis zu
+//     5 Punkte obendrauf; ohne sie fehlt nichts.
+//   - Abzug „Gleiswechsel“ (TrackChangeMalus): Halte mit festem Gleis, an denen der Zug wegen eines
+//     Konflikts auf ein anderes Gleis ausweicht – bis zu 5 Punkte, voll ab 10 % der Halte.
 
 const (
 	SatisfactionHours = 72  // Spielstunden, über die gemessen wird
@@ -30,6 +33,7 @@ const (
 type ServiceInput struct {
 	Runs, StarterRuns, Breakdowns int
 	HistoricRuns                  int // Fahrten mit historischen Zügen (Ansehen, nur Bonus)
+	Halts, TrackChanges           int // Halte (ohne Start, Betriebshalte) und davon auf anderem Gleis (Ansehen, Abzug)
 	Boarded, LeftBehind           float64
 	DelayS, PKM                   float64
 	CrowdPKM                      float64 // Stehende, gewichtet nach Zugart – zählt für den Komfort
@@ -53,9 +57,11 @@ type Satisfaction struct {
 	Parts  []SatPart `json:"parts"`
 	// Bonus: Ansehen durch historische Züge („Traditionspflege“), schon in Score enthalten.
 	Bonus *SatBonus `json:"bonus,omitempty"`
+	// Abzug: Ansehen durch Gleiswechsel an Halten mit festem Gleis, schon in Score enthalten (Points negativ).
+	Malus *SatBonus `json:"malus,omitempty"`
 }
 
-// SatBonus: Pluspunkte außerhalb der gewichteten Teile.
+// SatBonus: Plus- bzw. Minuspunkte außerhalb der gewichteten Teile.
 type SatBonus struct {
 	Label  string  `json:"label"`
 	Points float64 `json:"points"`
@@ -137,8 +143,29 @@ func Rate(in ServiceInput) Satisfaction {
 			Detail: fmt.Sprintf("%d von %d Fahrten mit historischen Zügen", in.HistoricRuns, in.Runs)}
 		score = math.Min(100, score+pts)
 	}
+	var malus *SatBonus
+	if pts := TrackChangeMalus(in.TrackChanges, in.Halts); pts > 0 {
+		malus = &SatBonus{Label: "Gleiswechsel", Points: -pts,
+			Detail: fmt.Sprintf("%d von %d Halten auf anderem Gleis als geplant", in.TrackChanges, in.Halts)}
+		score = math.Max(0, score-pts)
+	}
 	score = math.Round(score*10) / 10
-	return Satisfaction{Score: score, Factor: SatisfactionFactor(score), Parts: parts, Bonus: bonus}
+	return Satisfaction{Score: score, Factor: SatisfactionFactor(score), Parts: parts, Bonus: bonus, Malus: malus}
+}
+
+// Abzug „Gleiswechsel“: bis zu TrackChangeMalusMax Punkte, voll ab TrackChangeFullShare der Halte.
+const (
+	TrackChangeMalusMax  = 5.0
+	TrackChangeFullShare = 0.1
+)
+
+// TrackChangeMalus: Punkte Abzug (positiv) für so viele Gleiswechsel an Halten mit festem Gleis.
+func TrackChangeMalus(changes, halts int) float64 {
+	if changes <= 0 || halts <= 0 {
+		return 0
+	}
+	share := float64(changes) / float64(halts)
+	return math.Round(TrackChangeMalusMax*math.Min(1, share/TrackChangeFullShare)*10) / 10
 }
 
 func peakText(peak string, show bool) string {

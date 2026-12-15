@@ -265,6 +265,7 @@ export interface Run {
   route_name: string;
   route: RouteData;
   halt_names: string[];
+  halt_tracks?: string[]; // je Halt „Gl. 3 statt 2“, wenn der Zug dort vom festen Gleis ausweicht
   profile: Profile;
   departed_at: string;
   arrives_at: string;
@@ -838,6 +839,7 @@ export interface SatisfactionInfo {
   no_data?: boolean;
   parts: SatPart[];
   bonus?: { label: string; points: number; detail: string }; // Ansehen (historische Züge), schon in score enthalten
+  malus?: { label: string; points: number; detail: string }; // Ansehen: Gleiswechsel (points negativ), schon in score enthalten
 }
 
 export interface StationSat {

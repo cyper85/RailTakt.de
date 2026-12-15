@@ -310,10 +310,10 @@ slots:
 		for _, pl := range plans {
 			i, it, tr, b, dep := pl.idx, chain[pl.idx], pl.train, pl.booking, pl.dep
 			key := resKey{s.ID, slot, i}
-			fee := scaledFee(game.TrackFee(g, it.route, tr), factors.Total)
+			fee := scaledFee(game.TrackFee(g, pl.route, tr), factors.Total)
 			prof, _ := json.Marshal(b.Profile)
 			res := &store.Reservation{ScheduleID: s.ID, PlayerID: p.ID, Slot: slot, RouteIdx: i, RouteID: it.rec.ID,
-				RouteName: it.rec.Name, Dep: dep + b.Delay, Route: it.route, Profile: prof, Length: it.length,
+				RouteName: it.rec.Name, Dep: dep + b.Delay, Route: pl.route, Profile: prof, Length: it.length,
 				Tram: tr.Mode() == game.ModeTram, NetworkVersion: g.Version,
 				Fee: int64(math.Round(float64(fee.Total) * reservationShare))}
 			text := fmt.Sprintf("Takttrasse „%s“ %s", it.rec.Name, gameClock(res.Dep))
@@ -395,6 +395,7 @@ type slotPlan struct {
 	dep     float64 // gewünschte Abfahrt (die Buchung kann sie um booking.Delay verschieben)
 	booking game.Booking
 	train   game.Train
+	route   network.Route // gefahrener Weg (bei Konflikten ggf. über ein anderes Gleis als im Umlaufplan)
 }
 
 // planSlot bucht die noch offenen Zugläufe einer Taktfahrt (Taktabfahrt t) im Vorlauf – in
@@ -424,16 +425,26 @@ func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game
 		}
 		tr := it.train
 		tr.PushStart = it.push
-		revs, err := tr.Check(g, it.route)
+		// Bei Konflikten auf ein anderes Gleis ausweichen – nur unterwegs: Start und Ziel bleiben, wie der
+		// Umlaufplan sie gewählt hat (daran hängen Wende, Umsetzen und der nächste Zuglauf).
+		var last int
+		if len(it.route.Halts) > 0 {
+			last = it.route.Halts[len(it.route.Halts)-1]
+		}
+		route, b, err := pickTracks(g, it.route, switchOpts{skip: func(sp network.SwitchPos) bool { return sp.Halt && sp.Pos == last }},
+			func(r network.Route) (game.Booking, float64, float64, error) {
+				revs, err := tr.Check(g, r)
+				if err != nil {
+					return game.Booking{}, 0, 0, err
+				}
+				b, err := game.Book(g, r, tr, revs, dep, booked)
+				return b, b.Delay + b.Profile.Duration, b.TotalWait(), err
+			})
 		if err != nil {
 			return plans, i, err
 		}
-		b, err := game.Book(g, it.route, tr, revs, dep, booked)
-		if err != nil {
-			return plans, i, err
-		}
-		plans = append(plans, slotPlan{idx: i, dep: dep, booking: b, train: tr})
-		booked = append(booked, game.Occupy(g, it.route, b.Profile, it.length, dep+b.Delay, tr.Mode() == game.ModeTram, 0)...)
+		plans = append(plans, slotPlan{idx: i, dep: dep, booking: b, train: tr, route: route})
+		booked = append(booked, game.Occupy(g, route, b.Profile, it.length, dep+b.Delay, tr.Mode() == game.ModeTram, 0)...)
 		ends[i] = dep + b.Delay + b.Profile.Duration
 	}
 	return plans, 0, nil
