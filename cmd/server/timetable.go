@@ -133,10 +133,11 @@ type ttTrain struct {
 // Zugteil seine Zeilen. Gekuppelte Zeilen zeichnet nur der erste beteiligte Teil (sonst lägen zwei
 // Linien übereinander); die anderen haben dort eine Lücke.
 type previewLine struct {
-	rows   []int
-	part   string
-	suffix string
-	draws  func(row int) bool
+	rows    []int
+	partIdx int // Zugteil (0 = A; gewöhnlicher Umlauf: 0)
+	part    string
+	suffix  string
+	draws   func(row int) bool
 }
 
 func previewLines(sc *store.Schedule, chain []chainItem) []previewLine {
@@ -168,7 +169,7 @@ func previewLines(sc *store.Schedule, chain []chainItem) []previewLine {
 		if len(coupled) > 0 {
 			suffix += ", gekuppelt " + strings.Join(coupled, ", ")
 		}
-		out = append(out, previewLine{rows: rows, part: string(rune('A' + j)), suffix: suffix, draws: draws})
+		out = append(out, previewLine{rows: rows, partIdx: j, part: string(rune('A' + j)), suffix: suffix, draws: draws})
 	}
 	return out
 }
@@ -191,6 +192,11 @@ type chainItem struct {
 	parts []int
 	wait  map[int]float64
 	preds []int
+	// Vereinigen über Taktfahrten (joinLags): lag je Teil – um so viele Taktfahrten später fuhr sein Zug
+	// die vorige Zeile; predLag dasselbe je Vorgängerzeile; shift je Teil aufsummiert seit der Taktabfahrt.
+	lag     map[int]int
+	predLag map[int]int
+	shift   map[int]int
 }
 
 // planChain rechnet einen Umlauf für einen Zug durch: Zugläufe (recs in Umlauf-Reihenfolge, Gleise
@@ -566,8 +572,10 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 					prevIncluded := false
 					for _, row := range line.rows {
 						it := chain[row]
-						dep := t + it.off
-						skip := dep < now || dep > to || reserved[resKey{sc.ID, slot, it.idx}] || // reserviert: eigene Linie
+						// Flügelzug: Hat der Teil mit einer früheren Taktfahrt vereinigt, gehört die Zeile zu ihr
+						rowSl := slot - int64(it.shift[line.partIdx])
+						dep := float64(rowSl)*interval + float64(sc.OffsetMin)*60 + it.off
+						skip := dep < now || dep > to || reserved[resKey{sc.ID, rowSl, it.idx}] || // reserviert: eigene Linie
 							!line.draws(row) // gekuppelte Zeile: gezeichnet beim ersten Teil
 
 						for _, rt := range running[runKey{sc.ID, it.rec.ID}] {

@@ -199,7 +199,12 @@ func (e *economy) maintFits(ctx context.Context, g *network.Graph, seat umlaufSe
 	if idx != 0 {
 		// mitten im Umlauf: bis zur Takttrasse bzw. bis Wenden und planmäßige Wartezeit vorbei sind
 		dep := math.Inf(-1)
-		if r := reservationFor(res, sv.Slot, idx); r != nil {
+		slot := sv.Slot
+		if slot != nil && s.Fluegel() {
+			rs := rowSlot(items, idx, sv.Part, *slot) // Vereinigen mit einer früheren Taktfahrt
+			slot = &rs
+		}
+		if r := reservationFor(res, slot, idx); r != nil {
 			dep = r.Dep
 		} else if at, ok, err := store.LastArrival(ctx, e.pool, v.ID); err == nil && ok {
 			sec := items[idx-1].turn

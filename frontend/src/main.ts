@@ -175,11 +175,11 @@ async function updateCycleHint() {
     return;
   }
   const vparts = draftVehicleParts();
-  const key = `${draftRoutes.join(',')}|${vehicles.join(',')}|${fluegel() ? JSON.stringify([draft.rowParts, vparts]) : ''}`;
+  const key = `${draftRoutes.join(',')}|${vehicles.join(',')}|${fluegel() ? JSON.stringify([draft.rowParts, vparts, draft.interval]) : ''}`;
   if (cycleCache?.key !== key) {
     try {
       const res = fluegel()
-        ? await api.checkSchedule(draftRoutes, vehicles, draft.id ?? undefined, draft.rowParts, vparts)
+        ? await api.checkSchedule(draftRoutes, vehicles, draft.id ?? undefined, draft.rowParts, vparts, draft.interval)
         : await api.checkSchedule(draftRoutes, vehicles, draft.id ?? undefined);
       cycleCache = { key, cycle: res.cycle_min, parts: res.parts_cycle_min, error: res.error };
     } catch {
@@ -1708,6 +1708,7 @@ function scheduleFormHTML(s?: api.Schedule): string {
       ${fluegel() ? `<p class="muted">Häkchen: Dieser Zugteil fährt den Zuglauf. Alle fahren die erste Zeile gemeinsam (Taktabfahrt).
         Trennen sich die Teile, wird geflügelt (${SPLIT_MIN} min), kommen sie aus verschiedenen Zeilen zusammen, vereinigt (${JOIN_MIN} min);
         ein Teil ohne Häkchen wartet, wo er steht. Jeder Teil braucht eigene Züge (unten zuordnen) und muss zum Start zurückkehren.
+        Kommt ein Teil zum Vereinigen viel früher an, nimmt er den anderen Teil einer früheren Taktfahrt mit und braucht so weniger Züge.
         Ist ein Teil beim Vereinigen mehr als 10 min zu spät, fährt der andere allein.</p>` : ''}
       <div class="row">
         <label>Takt alle <input name="interval_h" type="number" min="0" max="24" value="${Math.floor(draft.interval / 60)}" style="width:3.5em"> h

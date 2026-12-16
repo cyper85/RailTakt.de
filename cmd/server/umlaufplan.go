@@ -35,7 +35,7 @@ func planKey(g *network.Graph, s *store.Schedule) string {
 	for i, v := range s.Vehicles {
 		ids[i] = [2]int{v.VehicleID, v.Part}
 	}
-	return fmt.Sprint(g.Version, s.Routes, s.Holds, ids, s.Parts)
+	return fmt.Sprint(g.Version, s.Routes, s.Holds, ids, s.Parts, s.IntervalMin) // Takt: Vereinigen über Taktfahrten
 }
 
 // invalidatePlans verwirft gespeicherte Umlaufpläne (id 0 = alle).

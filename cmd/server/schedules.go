@@ -292,6 +292,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			ID           int     `json:"id"` // beim Bearbeiten: Wartezeiten des Umlaufs mitrechnen
 			Parts        [][]int `json:"parts"`
 			VehicleParts []int   `json:"vehicle_parts"`
+			IntervalMin  int     `json:"interval_min"` // Flügelzug: Takt – ein Teil kann mit einer früheren Taktfahrt vereinigen
 		}
 		if !decode(w, r, &req) {
 			return
@@ -315,7 +316,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		out := map[string]any{}
 		if len(req.Parts) > 0 {
 			// Flügelzug: Umlaufzeit je Zugteil
-			s := &store.Schedule{Routes: req.Routes, Parts: req.Parts}
+			s := &store.Schedule{Routes: req.Routes, Parts: req.Parts, IntervalMin: max(req.IntervalMin, 0)}
 			if old != nil {
 				s.Holds = old.Holds
 			}

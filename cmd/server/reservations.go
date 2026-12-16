@@ -409,6 +409,9 @@ func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game
 	for i, it := range chain {
 		dep := t + it.off
 		for _, p := range chainPreds(chain, i) { // musste der vorige Zuglauf warten – der Übergang bleibt gleich lang
+			if it.predLag[p] > 0 {
+				continue // Teil aus einer späteren Taktfahrt (Vereinigen): wartet ohnehin bis zu einem Takt
+			}
 			if end, ok := ends[p]; ok {
 				prev := chain[p]
 				dep = math.Max(dep, end+it.off-(prev.off+prev.prof.Duration))

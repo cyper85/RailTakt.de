@@ -128,6 +128,64 @@ func TestPlanFluegel(t *testing.T) {
 	}
 }
 
+// Vereinigen über Taktfahrten: Teil B wartet in Mitte, Teil A fährt nach Ostdorf und zurück. Bei kurzem
+// Takt vereinigt B mit dem A einer früheren Taktfahrt – B ist früher zurück und braucht weniger Züge.
+func TestFluegelJoinEarlierSlot(t *testing.T) {
+	g := lineNet(true)
+	s, recs := fluegelSchedule()
+	tr := rs1(t)
+	base, err := planFluegel(g, recs, s, [][]game.Train{{tr}, {tr}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readyA := base[2].off + base[2].prof.Duration + base[3].wait[0]
+	readyB := base[0].off + base[0].prof.Duration + base[3].wait[1]
+	if readyA <= readyB {
+		t.Fatalf("Testnetz: Teil A (%.0f s) muss später bereit sein als Teil B (%.0f s)", readyA, readyB)
+	}
+	s.IntervalMin = 1
+	items, err := planFluegel(g, recs, s, [][]game.Train{{tr}, {tr}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := int(math.Floor((readyA - readyB) / 60))
+	if m < 1 {
+		t.Fatalf("Testnetz zu kurz: Abstand %.0f s", readyA-readyB)
+	}
+	if items[3].lag[0] != 0 || items[3].lag[1] != m || items[3].predLag[0] != m || items[3].predLag[2] != 0 {
+		t.Errorf("Versatz A %d, B %d (erwartet 0, %d), je Vorgänger %v", items[3].lag[0], items[3].lag[1], m, items[3].predLag)
+	}
+	if math.Abs(items[3].off-base[3].off) > 0.5 {
+		t.Errorf("vereinigte Abfahrt %.0f s, ohne Takt %.0f s – der spätere Teil gibt sie vor", items[3].off, base[3].off)
+	}
+	cyc, cyc0 := partCycles(s, items), partCycles(s, base)
+	if math.Abs(cyc[0]-cyc0[0]) > 0.5 || math.Abs(cyc[1]-(cyc0[1]-float64(m)*60)) > 0.5 {
+		t.Errorf("Umlaufzeiten %v, ohne Takt %v – B sollte %d min kürzer sein", cyc, cyc0, m)
+	}
+	// Zug von Teil B aus Taktfahrt 10 fährt die vereinigte Zeile der Taktfahrt 10-m
+	if got := rowSlot(items, 3, 1, 10); got != int64(10-m) {
+		t.Errorf("Taktfahrt der vereinigten Zeile für B: %d, erwartet %d", got, 10-m)
+	}
+	if got := rowSlot(items, 3, 0, 10); got != 10 {
+		t.Errorf("Taktfahrt der vereinigten Zeile für A: %d", got)
+	}
+	// Standzeit von B in Mitte: weniger als ein Takt
+	if gap := rowGap(s, items, 1, 0, 3); gap < 0 || gap >= 60+base[3].wait[1] {
+		t.Errorf("Standzeit Teil B in Mitte %.0f s", gap)
+	}
+	// Reservierung: B kommt aus einer anderen Taktfahrt – seine Verspätung verschiebt die Zeile nicht
+	ex := map[int]existingRes{0: {end: 1000 + items[0].off + items[0].prof.Duration + 5000}, 2: {end: 1000 + items[2].off + items[2].prof.Duration}}
+	plans, _, err := planSlot(g, items, 1000, 0, nil, ex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range plans {
+		if p.idx == 3 && math.Abs(p.dep-(1000+items[3].off)) > 0.5 {
+			t.Errorf("vereinigte Fahrt ab %.0f, erwartet %.0f", p.dep, 1000+items[3].off)
+		}
+	}
+}
+
 // Ein Teil, dessen Zeilen nicht aneinander anschließen, fällt auf.
 func TestCheckPartsGap(t *testing.T) {
 	g := lineNet(true)

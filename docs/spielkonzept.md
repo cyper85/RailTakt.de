@@ -515,6 +515,19 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
     angekommen sind und gewendet, geflügelt bzw. vereinigt haben; das ist ein Abhängigkeitsgraph statt
     einer Kette. Takttrassen verschieben sich mit dem späteren Vorgänger.
 
+    **Vereinigen über Taktfahrten** (Dez. 2026, `joinLags`): Vorher vereinigten nur Teile derselben
+    Taktfahrt – ein Teil, der stehen bleibt, während der andere weit weiterfährt (IC 61: A bleibt in
+    Nürnberg, B fährt nach Leipzig und zurück), wartete Stunden auf „seinen“ Partner und brauchte so viele
+    Züge wie der lange Teil. Jetzt gibt der zuletzt bereite Teil die Taktfahrt vor; ein früher bereiter
+    Teil vereinigt mit einer um `lag` Takte früheren Taktfahrt, so dass er weniger als einen Takt wartet
+    (automatisch, nicht einstellbar). Die Abfahrt der vereinigten Zeile bleibt gleich, die Umlaufzeit des
+    frühen Teils sinkt um `lag` Takte (`shift` aufsummiert je Teil, `partCycles`). Im Betrieb ordnet
+    `rowSlot` den Zug der Taktfahrt `Slot − lag` zu; Takttrassen, Fahrgast-Weiterfahrten (`rowGap`),
+    Wartung und Bildfahrplan rechnen mit derselben Zuordnung. Die Verspätung eines Teils aus einer anderen
+    Taktfahrt verschiebt die Takttrasse nicht (er hat ohnehin bis zu einem Takt Luft). Rand der
+    Betriebszeit: Das erste frühe Teil findet keinen Partner, das letzte späte keinen – beide fahren nach
+    10 min allein. Rechenaufwand: je Vereinigung eine Division beim Planen, im Takt eine Subtraktion je Zug.
+
     Im Betrieb werden die Teile je Zeile und Taktfahrt gesammelt. Fehlt einer, wartet der pünktliche bis
     höchstens **10 min** nach der geplanten Abfahrt und fährt dann allein; der verspätete folgt allein.
     Fehlt bei der Taktabfahrt ein Teil, fahren die anderen ohne ihn. Die Ausrichtung („geschoben“) bleibt

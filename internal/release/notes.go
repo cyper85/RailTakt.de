@@ -5,8 +5,9 @@ var Notes = []Note{
 	{
 		Version: "2026.12.10",
 		Date:    "2026-12-16",
-		Title:   "Anzeige-Korrekturen",
+		Title:   "Sparsamere Flügelzüge, übersichtlichere Zugliste",
 		Items: []Item{
+			{Changed, "Flügelzug: Ein Zugteil, der zum Vereinigen viel früher da ist als der andere – etwa weil er stehen bleibt, während der andere weiterfährt und zurückkommt –, wartet nicht mehr stundenlang auf seinen Partner aus derselben Abfahrt. Er vereinigt mit dem Teil einer früheren Taktfahrt und wartet höchstens einen Takt. Dadurch ist er früher zurück und braucht weniger Züge; das Umlauf-Formular zeigt den neuen Bedarf je Zugteil. Am Anfang der Betriebszeit fährt der erste solche Teil allein zurück, am Ende der letzte andere."},
 			{Fixed, "Doppeltraktion aus zwei Wendezügen (z. B. ein vereinter Flügelzug): Der Steuerwagen in der Zugmitte zeigt jetzt mit dem Führerstand zur Lok des anderen Zugteils statt zu den eigenen Wagen – auf der Karte und in der Fahrzeugleiste."},
 			{Fixed, "Zug umbauen: Die einzelnen Fahrzeuge in der Auswahlliste stehen jetzt wie in der Zugleiste darüber mit der Front nach links. Ein Kopfteil sah dort bisher verkehrt herum aus."},
 			{Changed, "Die Reiter im Seitenfeld (Züge, Basen, Zugläufe, Takt, Statistik, Finanzen) bleiben beim Scrollen oben stehen – auch in langen Listen wechselst du ohne Zurückscrollen. Logo und Kopfzeile scrollen weiter mit weg, damit auf dem Handy Platz bleibt."},

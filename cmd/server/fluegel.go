@@ -157,11 +157,35 @@ func rowTrain(s *store.Schedule, i int, rep []game.Train) (game.Train, error) {
 	return t, err
 }
 
+// joinLags: Vereinigen über Taktfahrten. ready: je Vorgängerzeile, wann ihre Teile bereit sind (relativ zur
+// eigenen Taktabfahrt). Der zuletzt bereite Teil gibt die Taktfahrt vor; ein früherer vereinigt mit einer
+// früheren Taktfahrt, so viele Takte, dass er weniger als einen Takt wartet (lag, ohne Takt: 0). Ergebnis:
+// je Vorgängerzeile der Versatz und die Abfahrt (relativ zur Taktabfahrt der vorgebenden Taktfahrt).
+func joinLags(ready map[int]float64, interval float64) (map[int]int, float64) {
+	latest := math.Inf(-1)
+	for _, r := range ready {
+		latest = math.Max(latest, r)
+	}
+	lags := map[int]int{}
+	off := 0.0
+	for p, r := range ready {
+		m := 0
+		if interval > 0 {
+			m = int(math.Floor((latest-r)/interval + 1e-6))
+		}
+		lags[p] = m
+		off = math.Max(off, r+float64(m)*interval)
+	}
+	return lags, off
+}
+
 // planFluegelFor rechnet den Umlaufplan eines Flügelzugs mit je einem Zug je Teil (rep[j]).
-// Zeile i fährt ab, wenn alle ihre Teile angekommen sind und gewendet, geflügelt bzw. vereinigt haben.
+// Zeile i fährt ab, wenn alle ihre Teile angekommen sind und gewendet, geflügelt bzw. vereinigt haben –
+// beim Vereinigen ein früher bereiter Teil ggf. mit dem späteren einer früheren Taktfahrt (joinLags).
 // Die Zeilen sind dabei schon in der richtigen Reihenfolge: Die Vorgänger einer Zeile stehen weiter oben.
 func planFluegelFor(g *network.Graph, recs []*store.RouteRecord, s *store.Schedule, rep []game.Train) ([]chainItem, error) {
 	items := make([]chainItem, len(recs))
+	interval := float64(s.IntervalMin) * 60
 	for i, rec := range recs {
 		t, err := rowTrain(s, i, rep)
 		if err != nil {
@@ -170,9 +194,12 @@ func planFluegelFor(g *network.Graph, recs []*store.RouteRecord, s *store.Schedu
 		ps := s.RowParts(i)
 		start, holds := s.HoldsFor(i)
 		wait := map[int]float64{}
+		lag, shift := map[int]int{}, map[int]int{}
+		var predLag map[int]int
 		off := 0.0
 		if i > 0 {
 			extra := couplingTime(s, i)
+			ready := map[int]float64{}
 			for _, j := range ps {
 				p := prevRow(s, j, i)
 				turn, _, err := transitionTime(g, recs[p], rec, t, false)
@@ -180,7 +207,16 @@ func planFluegelFor(g *network.Graph, recs []*store.RouteRecord, s *store.Schedu
 					return nil, userErr("%s: %v", partName(j), err)
 				}
 				wait[j] = turn + extra
-				off = math.Max(off, items[p].off+items[p].prof.Duration+wait[j])
+				r := items[p].off + items[p].prof.Duration + wait[j]
+				if old, ok := ready[p]; !ok || r > old {
+					ready[p] = r
+				}
+			}
+			predLag, off = joinLags(ready, interval)
+			for _, j := range ps {
+				p := prevRow(s, j, i)
+				lag[j] = predLag[p]
+				shift[j] = items[p].shift[j] + lag[j]
 			}
 			off += start
 		}
@@ -192,7 +228,8 @@ func planFluegelFor(g *network.Graph, recs []*store.RouteRecord, s *store.Schedu
 		}
 		prof := game.Compute(g, r, t, revs)
 		items[i] = chainItem{idx: i, rec: rec, route: r, visits: routeVisits(g, r, &prof), off: off, prof: prof,
-			length: t.Length(), tram: t.Mode() == game.ModeTram, train: t, parts: ps, wait: wait, preds: predRows(s, i)}
+			length: t.Length(), tram: t.Mode() == game.ModeTram, train: t, parts: ps, wait: wait, preds: predRows(s, i),
+			lag: lag, shift: shift, predLag: predLag}
 	}
 	// Zurück zur Taktabfahrt: jeder Teil von seiner letzten Zeile (passt der Übergang nicht direkt: über
 	// die Abstellung); kommen die Teile aus verschiedenen Zeilen, vereinigen sie dort.
@@ -209,17 +246,28 @@ func planFluegelFor(g *network.Graph, recs []*store.RouteRecord, s *store.Schedu
 }
 
 // partCycles: Wie lange ist jeder Teil eine Runde unterwegs (Spielsekunden, bis er wieder zur
-// Taktabfahrt bereitsteht)? Daraus folgt, wie viele Züge er für den Takt braucht.
+// Taktabfahrt bereitsteht)? Daraus folgt, wie viele Züge er für den Takt braucht. Hat der Teil mit
+// einer früheren Taktfahrt vereinigt (shift), ist er entsprechend früher zurück.
 func partCycles(s *store.Schedule, items []chainItem) []float64 {
 	out := make([]float64, s.NumParts())
+	interval := float64(s.IntervalMin) * 60
 	for j := range out {
 		p := prevRow(s, j, 0)
 		if p < 0 {
 			continue
 		}
-		out[j] = items[p].off + items[p].prof.Duration + items[0].wait[j]
+		out[j] = items[p].off + items[p].prof.Duration + items[0].wait[j] - float64(items[p].shift[j])*interval
 	}
 	return out
+}
+
+// rowSlot: Taktfahrt, zu der Zeile i für Teil part gehört, wenn sein Zug zuletzt in Taktfahrt slot fuhr
+// (beim Vereinigen mit einer früheren Taktfahrt: entsprechend früher; gewöhnlicher Umlauf: slot).
+func rowSlot(items []chainItem, i, part int, slot int64) int64 {
+	if i <= 0 || i >= len(items) {
+		return slot
+	}
+	return slot - int64(items[i].lag[part])
 }
 
 // chainEnd: Ende der letzten Fahrt einer Taktfahrt (relativ zur Taktabfahrt).
@@ -405,7 +453,8 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		if next == 0 || sv.Slot == nil || !turned(v, sv.Part, next) {
 			continue
 		}
-		key := groupKey{next, *sv.Slot}
+		// Taktfahrt der Zeile: beim Vereinigen über Taktfahrten die frühere, mit der der Teil weiterfährt
+		key := groupKey{next, rowSlot(items, next, sv.Part, *sv.Slot)}
 		groups[key] = append(groups[key], s.Vehicles[k])
 	}
 	keys := make([]groupKey, 0, len(groups))
@@ -454,7 +503,7 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		if len(missing) > 0 {
 			label = fmt.Sprintf("Weiterfahrt ohne %s (nicht vereinigt – länger als %.0f min Wartezeit)", strings.Join(missing, ", "), fluegelWait/60)
 		}
-		send(svs, i, label, res, nil)
+		send(svs, i, label, res, &slot) // alle Teile gehören jetzt zu dieser Taktfahrt
 	}
 
 	// 2. Taktabfahrt: alle Teile gekuppelt auf der ersten Zeile – fehlt einer, fahren die anderen allein.

@@ -593,6 +593,7 @@ export const checkSchedule = (
   id?: number,
   parts?: number[][],
   vehicleParts?: number[],
+  intervalMin?: number, // Flügelzug: Takt (ein Teil kann mit einer früheren Taktfahrt vereinigen)
 ) =>
   post<{ cycle_min?: number; parts_cycle_min?: number[]; error?: string }>('/api/schedules/check', {
     routes,
@@ -600,6 +601,7 @@ export const checkSchedule = (
     id,
     parts,
     vehicle_parts: vehicleParts,
+    interval_min: intervalMin,
   });
 
 // ── Nutzerkonto ──────────────────────────────────────────────────────────────

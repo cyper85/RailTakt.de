@@ -37,7 +37,8 @@ func rowNext(s *store.Schedule, part, i int) int {
 func rowGap(s *store.Schedule, items []chainItem, part, i, n int) float64 {
 	end := items[i].off + items[i].prof.Duration
 	if n > i {
-		return items[n].off - end
+		// Vereinigen mit einer früheren Taktfahrt: deren Abfahrt liegt lag Takte früher
+		return items[n].off - end - float64(items[n].lag[part])*float64(s.IntervalMin)*60
 	}
 	turn := items[i].turn
 	if s.Fluegel() {
