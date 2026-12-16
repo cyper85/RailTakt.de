@@ -3,6 +3,18 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.10",
+		Date:    "2026-12-16",
+		Title:   "Anzeige-Korrekturen",
+		Items: []Item{
+			{Fixed, "Doppeltraktion aus zwei Wendezügen (z. B. ein vereinter Flügelzug): Der Steuerwagen in der Zugmitte zeigt jetzt mit dem Führerstand zur Lok des anderen Zugteils statt zu den eigenen Wagen – auf der Karte und in der Fahrzeugleiste."},
+			{Fixed, "Zug umbauen: Die einzelnen Fahrzeuge in der Auswahlliste stehen jetzt wie in der Zugleiste darüber mit der Front nach links. Ein Kopfteil sah dort bisher verkehrt herum aus."},
+			{Changed, "Die Reiter im Seitenfeld (Züge, Basen, Zugläufe, Takt, Statistik, Finanzen) bleiben beim Scrollen oben stehen – auch in langen Listen wechselst du ohne Zurückscrollen. Logo und Kopfzeile scrollen weiter mit weg, damit auf dem Handy Platz bleibt."},
+			{Changed, "Der Reiter Basen listet deine Basen alphabetisch nach Station."},
+			{Changed, "Übersichtlichere Zugliste: Oben stehen die Züge ohne Umlauf, getrennt nach Eisenbahn, Straßenbahn, U-Bahn und Schmalspur. Darunter folgt je Umlauf eine Gruppe, alphabetisch und zugeklappt – mit der Zahl der Züge und einem ⚠, wenn einer gestört oder defekt ist. Der Umlaufname steht nur noch einmal im Gruppenkopf, so bleibt in jeder Zeile Platz für Zugname und Ziel."},
+		},
+	},
+	{
 		Version: "2026.12.9",
 		Date:    "2026-12-15",
 		Title:   "Ausweichen auf ein freies Gleis",

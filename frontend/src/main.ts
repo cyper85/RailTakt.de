@@ -26,7 +26,7 @@ import { JOIN_MIN, MAX_PARTS, SPLIT_MIN, coupling, normalizeRows, partLetter, pa
 import { articulated, type Family, partsFee, partsRebuild, withVehicle } from './parts';
 import { freightPopupHTML, FreightFilterControl, setFreightList } from './freight-ui';
 import {
-  applyCatalogFilter, baseModeLabel, catalog, catalogHTML, catFilter, fitReason, goods, powerInfo, presetFits, presetPrice,
+  applyCatalogFilter, baseModeLabel, catalog, MODE_LABEL, catalogHTML, catFilter, fitReason, goods, powerInfo, presetFits, presetPrice,
   presets, presetUnlocked, setCatalog, setPriceFactor, specHTML, stripHTML, systemLabel, trainDir, units, unitURL,
 } from './catalog-ui';
 
@@ -1908,8 +1908,7 @@ function fleetHTML(): string {
     return `<p>Du hast noch keine Züge.</p>
       <p class="muted">${m.bases.length ? 'Kaufe im Reiter <b>Basen</b> einen Zug.' : 'Gründe im Reiter <b>Basen</b> deine erste Basis.'}</p>`;
   }
-  const rows = m.vehicles
-    .map((v) => {
+  const row = (v: Vehicle) => {
       const run = runOf(v.id);
       const inRepair = !!v.repair_until && Date.parse(v.repair_until) > Date.now();
       let status: string;
@@ -1926,14 +1925,65 @@ function fleetHTML(): string {
         if (v.broken) badge = '<span class="badge bad">defekt</span>';
         else if (inRepair) badge = '<span class="badge warn">Werkstatt</span>';
       }
-      const sched = v.schedule ? `<span class="badge">⟳ ${esc(v.schedule)}</span>` : '';
       return `<li class="vehicle-row ${detailVehicle === v.id ? 'active' : ''}" data-open="${v.id}">
           <div class="vr-main"><b>${esc(v.name)}</b><span class="vr-status muted">${status}</span></div>
-          <div class="vr-badges">${sched}${badge}</div>
+          <div class="vr-badges">${badge}</div>
         </li>`;
+  };
+  const groups = fleetGroups(m);
+  const html = groups
+    .map((g) => {
+      const open = fleetGroupOpen.get(g.key) ?? (!g.schedule || g.vehicles.some((v) => v.id === detailVehicle));
+      const alerts = g.vehicles.filter((v) => v.broken || !!runOf(v.id)?.broken_since).length;
+      const title = g.schedule ? `⟳ ${esc(g.label)}` : esc(g.label);
+      return `<details class="fleet-group" data-fleet-group="${esc(g.key)}" ${open ? 'open' : ''}>
+          <summary><span class="fg-name" title="${esc(g.label)}">${title}</span>
+            <span class="fg-count muted">${g.vehicles.length} ${g.vehicles.length === 1 ? 'Zug' : 'Züge'}</span>${alerts ? `<span class="badge bad">⚠ ${alerts}</span>` : ''}</summary>
+          <ul class="vehicle-list">${g.vehicles.map(row).join('')}</ul>
+        </details>`;
     })
     .join('');
-  return `${chartersHTML()}<p class="muted">Zug anklicken für Details und Aktionen.</p><ul class="vehicle-list">${rows}</ul>`;
+  return `${chartersHTML()}<p class="muted">Zug anklicken für Details und Aktionen.</p>${html}`;
+}
+
+/** Aufgeklappte Gruppen der Zugliste (Schlüssel aus fleetGroups); fehlt = Grundzustand. */
+const fleetGroupOpen = new Map<string, boolean>();
+
+interface FleetGroup {
+  key: string;
+  label: string;
+  schedule: boolean;
+  vehicles: Vehicle[];
+}
+
+/** Zugliste in Gruppen: zuerst Züge ohne Umlauf je Verkehrsart (der Heimatbasis), dann je Umlauf
+ *  alphabetisch. Innerhalb einer Gruppe bleibt die Reihenfolge des Servers. */
+function fleetGroups(m: api.Me): FleetGroup[] {
+  const modeOrder = Object.keys(MODE_LABEL);
+  const free = new Map<string, FleetGroup & { order: number }>();
+  const scheds = new Map<string, FleetGroup>();
+  for (const v of m.vehicles) {
+    if (v.schedule_id || v.schedule) {
+      const key = `sched:${v.schedule_id ?? v.schedule}`;
+      let g = scheds.get(key);
+      if (!g) scheds.set(key, (g = { key, label: v.schedule ?? 'Umlauf', schedule: true, vehicles: [] }));
+      g.vehicles.push(v);
+      continue;
+    }
+    const base = m.bases.find((b) => b.id === v.home_base);
+    const mode = base ? baseModeLabel(base) : 'Sonstige';
+    const key = `mode:${mode}`;
+    let g = free.get(key);
+    if (!g) {
+      const i = base ? modeOrder.indexOf(base.mode) : -1;
+      free.set(key, (g = { key, label: `${mode} ohne Umlauf`, schedule: false, vehicles: [], order: i < 0 ? modeOrder.length : i }));
+    }
+    g.vehicles.push(v);
+  }
+  return [
+    ...[...free.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, 'de')),
+    ...[...scheds.values()].sort((a, b) => a.label.localeCompare(b.label, 'de')),
+  ];
 }
 
 // ── Sonderzug-Aufträge (historische Züge, Stufe D) ───────────────────────────
@@ -2349,7 +2399,9 @@ function dispatchHTML(v: Vehicle): string {
 
 function basesHTML(): string {
   const m = me!;
-  const rows = m.bases
+  // alphabetisch nach Station, damit man sie in langen Listen findet
+  const rows = [...m.bases]
+    .sort((a, b) => a.station_name.localeCompare(b.station_name, 'de'))
     .map((b) => {
       const chosen = buyChoice.get(b.id);
       // fertige Züge (wenige je Verkehrsart) und die eigene Schnellauswahl
@@ -3297,6 +3349,9 @@ function bindPanel() {
   if (qa('#schedule').length) void updateCycleHint();
   qa<HTMLDetailsElement>('[data-base-details]').forEach((el) =>
     el.addEventListener('toggle', () => baseOpen.set(Number(el.dataset.baseDetails), el.open)),
+  );
+  qa<HTMLDetailsElement>('[data-fleet-group]').forEach((el) =>
+    el.addEventListener('toggle', () => fleetGroupOpen.set(el.dataset.fleetGroup!, el.open)),
   );
   // Option in der Liste auf der Karte hervorheben, solange die Maus darüber ist.
   const hover = (sel: string, source: string, attr: string) =>

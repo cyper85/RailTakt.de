@@ -327,6 +327,23 @@ function orderAt(units: UnitType[], prof: Profile, k: number, d: number): { orde
 /** Fahrzeuge, deren Grafik eine Richtung hat (Führerstand nur vorne, Tender hinten). */
 export const directional = (u: UnitType) => u.kind === 'control' || u.traction === 'steam';
 
+/** Zeigt das gerichtete Fahrzeug list[i] nach hinten (Zugende)? Steuerwagen richten sich nach ihren
+ *  Nachbarn: der Führerstand zeigt weg von den eigenen Wagen – an einem Zugende nach außen, in einer
+ *  Doppeltraktion (Lok + Wagen + Steuerwagen + Lok + …) zur Lok des anderen Zugteils. Sonst
+ *  (Dampflok mit Tender, unklare Nachbarn) zählt die Zughälfte. */
+export function facesRear(list: (UnitType | undefined)[], i: number): boolean {
+  const u = list[i];
+  if (!u || !directional(u)) return false;
+  if (u.kind === 'control' && list.length > 1) {
+    if (i === 0) return false;
+    if (i === list.length - 1) return true;
+    const prevCar = list[i - 1]?.kind === 'car';
+    const nextCar = list[i + 1]?.kind === 'car';
+    if (prevCar !== nextCar) return prevCar;
+  }
+  return i > 0 && i >= list.length / 2;
+}
+
 export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, ownPlayer: number | undefined): UnitPlacement[] {
   const out: UnitPlacement[] = [];
   for (const p of live.preparedRuns()) {
@@ -352,8 +369,8 @@ export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, own
       const a = pointAt(leg.line, leg.cum, center - u.length_m / 2);
       const b = pointAt(leg.line, leg.cum, center + u.length_m / 2);
       // Gelenkteile drehen mit dem Zug (Kopf- und Endteile haben eine Richtung); sonst nur
-      // gerichtete Fahrzeuge in der hinteren Zughälfte (Steuerwagen, Tender).
-      const flip = u.part ? turned : directional(u) && i > 0 && i >= order.length / 2;
+      // gerichtete Fahrzeuge (Steuerwagen, Tender), die nach hinten zeigen.
+      const flip = u.part ? turned : facesRear(order, i);
       out.push({
         runId: p.run.id,
         own: p.run.player_id === ownPlayer,

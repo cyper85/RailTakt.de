@@ -5,7 +5,7 @@ import * as api from './api';
 import type { Preset, UnitType } from './api';
 import { app } from './app';
 import { esc, eur } from './format';
-import { directional } from './live';
+import { facesRear } from './live';
 
 export let units: UnitType[] = [];
 export let presets: Preset[] = [];
@@ -42,15 +42,15 @@ export function stripHTML(ids: string[], editable = false, scale = 3): string {
   const units = ids.map((id) => catalog.get(id));
   const parts: string[] = [];
   // Vorne ist links: Fahrzeuge in Zugreihenfolge. Die Zeichnungen schauen mit der Front nach rechts, daher
-  // gespiegelt – außer Fahrzeugen mit Fahrtrichtung (Steuerwagen, Dampflok mit Tender) in der hinteren
-  // Zughälfte: deren Führerstand zeigt nach hinten (außen). Gelenkwagen-Teile werden alle gespiegelt.
+  // gespiegelt – außer Fahrzeugen mit Fahrtrichtung (Steuerwagen, Dampflok mit Tender), deren
+  // Führerstand nach hinten zeigt (facesRear). Gelenkwagen-Teile werden alle gespiegelt.
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!u) continue;
     // Teile eines Gelenkwagens ohne Abstand zum nachfolgenden Teil (rechts daneben)
     const next = units[i + 1];
     const joined = next && (next.part === 'mitte' || next.part === 'ende') ? 'margin-right:-2px;' : '';
-    const rearFacing = !u.part && directional(u) && i > 0 && i >= units.length / 2;
+    const rearFacing = !u.part && facesRear(units, i);
     const flip = rearFacing ? '' : 'transform:scaleX(-1);';
     const img = `<img src="${unitURL(u.image)}" alt="" title="${esc(u.name)}" style="${editable ? '' : joined}${flip}width:${(u.length_m * scale).toFixed(0)}px">`;
     if (!editable) {
@@ -302,9 +302,10 @@ export function catalogHTML(mode: string | undefined, gauge?: string, fit?: api.
       const unfit = fit?.units[u.id] ?? '';
       const open = app.unlocked(u.unlock) && !unfit;
       const w = Math.min(110, u.length_m * 3);
+      // gespiegelt wie in der Bildleiste: vorne ist links (die Zeichnungen schauen nach rechts)
       return `<li class="cat-row ${open ? '' : 'locked'}" data-cat data-search="${esc(u.name.toLowerCase())}" data-dir="${d.key}"
           data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}" data-power="${powerKey([u])}" data-freight="${freightKey([u], true)}">
-        <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="width:${w.toFixed(0)}px"></span>
+        <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="transform:scaleX(-1);width:${w.toFixed(0)}px"></span>
         <span class="cat-main"><b>${app.unlocked(u.unlock) ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}${historicBadge([u])}
           <br><span class="muted">${unitFacts(u)}</span>${unfit ? `<br><span class="warn">⛔ fährt hier nicht: ${esc(unfit)}</span>` : ''}</span>
         <span class="cat-add">${open

@@ -15,9 +15,11 @@ export default defineConfig({
     port: 5173,
     // Unter Docker Desktop (Windows) kommen Dateiänderungen nicht als Events an – daher Polling.
     watch: { usePolling: true, interval: 300 },
+    // Host unverändert weitergeben: Der Server lässt schreibende Aufrufe nur zu, wenn Origin und Host
+    // übereinstimmen (sameOrigin in cmd/server/auth.go).
     proxy: {
-      '/api': process.env.API_URL ?? 'http://localhost:8080',
-      '/auth': process.env.API_URL ?? 'http://localhost:8080', // Anmeldung über OAuth-Anbieter
+      '/api': { target: process.env.API_URL ?? 'http://localhost:8080', changeOrigin: false },
+      '/auth': { target: process.env.API_URL ?? 'http://localhost:8080', changeOrigin: false }, // Anmeldung über OAuth-Anbieter
     },
   },
 });

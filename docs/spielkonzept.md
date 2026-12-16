@@ -471,7 +471,16 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   rechts (Dez. 2026; vom 29. 11. bis dahin lag die Spitze rechts wie auf der Karte – dabei passten Text und
   Anhängeknöpfe nicht mehr). Die Zeichnungen schauen mit der Front nach rechts und werden gespiegelt, außer
   Steuerwagen und Dampflok mit Tender in der hinteren Zughälfte – so zeigen Führerstände immer nach außen.
+  Steuerwagen richten sich dabei nach ihren Nachbarn (Dez. 2026): Der Führerstand zeigt weg von den eigenen
+  Wagen, in einer Doppeltraktion aus zwei Wendezügen also der mittlere zur Lok des anderen Zugteils (Karte
+  und Bildleiste, `facesRear` in `live.ts`). Einzelne Fahrzeuge in der Auswahlliste des Editors stehen
+  ebenfalls mit der Front nach links.
   Im Editor: ◀ = nach vorne, ▶ = nach hinten, „◀ +“ vorne anhängen, „+ ▶“ hinten anhängen.
+- ✅ **Zugliste gruppiert** (Dez. 2026): Bei vielen Zügen und langen Umlaufnamen wurde die flache Liste
+  unlesbar. Jetzt zuerst die Züge ohne Umlauf je Verkehrsart der Heimatbasis (aufgeklappt – mit ihnen hat
+  man meist gerade etwas vor), dann je Umlauf eine Gruppe, alphabetisch und zugeklappt; der Kopf zeigt Zahl
+  der Züge und ⚠ für gestörte/defekte. Der Umlaufname steht nur im Gruppenkopf. Auf-/Zuklappen merkt sich
+  die Sitzung. Bewusst (noch) keine zusätzliche Ebene nach Verkehrsart über den Umläufen.
 - ✅ **Ausrichtung zwischen zwei Fahrten** (Nov. 2026): Lok-Züge merken sich „geschoben“ (Lok hinten,
   `push_start`). Züge mit Führerstand an beiden Enden (Wendezug, Triebzug) merken sich „umgedreht“
   (`flip_start` im Fahrtverlauf): wie die vorige Fahrt begann, je Richtungswechsel unterwegs umgedreht, und
