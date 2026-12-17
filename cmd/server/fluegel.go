@@ -29,6 +29,7 @@ const (
 	splitSeconds = 3 * 60.0  // Flügeln (Trennen) – Spielsekunden
 	joinSeconds  = 7 * 60.0  // Vereinigen (Kuppeln, Bremsprobe)
 	fluegelWait  = 10 * 60.0 // so lange wartet ein pünktlicher Teil beim Vereinigen höchstens
+	joinLate     = 5 * 60.0  // so viel später darf ein Teil eintreffen und trotzdem zur geplanten Zeit vereinigt abfahren
 )
 
 // partName: Anzeige eines Zugteils („Teil A“).
@@ -349,6 +350,18 @@ func planFluegel(g *network.Graph, recs []*store.RouteRecord, s *store.Schedule,
 	return best, nil
 }
 
+// joinWaits: Wartet eine Zeile (Spielzeit now, geplante Abfahrt planned) noch? latest: ab wann die
+// anwesenden Teile ohne Abkürzung bereit sind – ein Teil, der bis joinLate zu spät kam, kuppelt schneller,
+// aber nur, um die geplante Abfahrt zu halten. Fehlt ein Teil (missing), warten die anderen fluegelWait ab
+// der geplanten Abfahrt bzw., ist die ganze Taktfahrt verspätet, ab ihrer eigenen Bereitschaft – außer
+// der fehlende ist schon ohne sie weg (gone).
+func joinWaits(now, planned, latest float64, missing, gone bool) bool {
+	if !missing {
+		return now < latest && now < planned
+	}
+	return !gone && now < math.Max(planned, latest)+fluegelWait
+}
+
 // runFluegel: Taktabfahrt und Weiterfahrt eines Flügelzug-Umlaufs (im Takt des Servers, unter bookMu).
 func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Player, s *store.Schedule, items []chainItem,
 	resOf []*store.Reservation, vByID map[int]*store.Vehicle, nowGame float64) error {
@@ -356,22 +369,24 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		return v != nil && v.Location != nil && !v.Broken && (v.RepairUntil == nil || v.RepairUntil.Before(time.Now()))
 	}
 	startPlace := func(i int) string { return g.PlaceOf(g.NodeAt(items[i].route, 0)) }
-	// turned: Hat der Teil nach seiner Ankunft gewendet, geflügelt bzw. vereinigt?
-	turned := func(v *store.Vehicle, part, i int) bool {
+	// readyAt: Spielzeit, ab der der Teil nach seiner Ankunft für Zeile i gewendet, geflügelt bzw. vereinigt
+	// hat (unbekannte Ankunft: sofort).
+	readyAt := func(v *store.Vehicle, part, i int) float64 {
 		start, _ := s.HoldsFor(i)
 		sec := items[i].wait[part] + start
 		if i == 0 {
 			sec = items[0].wait[part]
 		}
 		if sec <= 0 {
-			return true
+			return math.Inf(-1)
 		}
 		at, ok, err := store.LastArrival(ctx, e.pool, v.ID)
 		if err != nil || !ok {
-			return true
+			return math.Inf(-1)
 		}
-		return time.Since(at) >= time.Duration(sec/game.GameSpeed*float64(time.Second))
+		return nowGame - time.Since(at).Seconds()*game.GameSpeed + sec
 	}
+	turned := func(v *store.Vehicle, part, i int) bool { return readyAt(v, part, i) <= nowGame }
 	// send: die Teile (svs) fahren Zeile i gekuppelt; slot: bei der Taktabfahrt die neue Taktfahrt.
 	send := func(svs []store.ScheduleVehicle, i int, label string, res *store.Reservation, slot *int64) bool {
 		lead := vByID[svs[0].VehicleID]
@@ -419,6 +434,7 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		slot int64
 	}
 	groups := map[groupKey][]store.ScheduleVehicle{}
+	readyOf := map[int]float64{} // je Zug: ab wann er mit vollem Wenden/Vereinigen bereit ist
 	for k, sv := range s.Vehicles {
 		v := vByID[sv.VehicleID]
 		if !ready(v) {
@@ -450,9 +466,19 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 				next = found
 			}
 		}
-		if next == 0 || sv.Slot == nil || !turned(v, sv.Part, next) {
+		if next == 0 || sv.Slot == nil {
 			continue
 		}
+		// Vereinigen: Ein verspäteter Teil kuppelt bis zu joinLate schneller (mindestens joinSeconds-joinLate)
+		at := readyAt(v, sv.Part, next)
+		slack := 0.0
+		if couplingTime(s, next) == joinSeconds {
+			slack = joinLate
+		}
+		if at-slack > nowGame {
+			continue
+		}
+		readyOf[sv.VehicleID] = at
 		// Taktfahrt der Zeile: beim Vereinigen über Taktfahrten die frühere, mit der der Teil weiterfährt
 		key := groupKey{next, rowSlot(items, next, sv.Part, *sv.Slot)}
 		groups[key] = append(groups[key], s.Vehicles[k])
@@ -491,8 +517,26 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 			}
 			planned = res.Dep
 		}
-		if len(missing) > 0 && nowGame < planned+fluegelWait {
-			continue // wartet auf die anderen Teile (vereinigen)
+		// Bereit ab: alle da, ohne Abkürzung beim Kuppeln
+		latest := math.Inf(-1)
+		for _, sv := range svs {
+			latest = math.Max(latest, readyOf[sv.VehicleID])
+		}
+		gone := true // fehlende Teile dieser Taktfahrt schon abgefahren
+		if len(missing) > 0 {
+			for _, j := range s.RowParts(i) {
+				if slices.ContainsFunc(svs, func(sv store.ScheduleVehicle) bool { return sv.Part == j }) {
+					continue
+				}
+				if !slices.ContainsFunc(s.Vehicles, func(sv store.ScheduleVehicle) bool {
+					return sv.Part == j && sv.Slot != nil && *sv.Slot == slot && sv.NextIndex != i
+				}) {
+					gone = false
+				}
+			}
+		}
+		if joinWaits(nowGame, planned, latest, len(missing) > 0, gone) {
+			continue
 		}
 		if res != nil && nowGame > res.Dep+reserveTolerance {
 			_ = store.SetReservationStatus(ctx, e.pool, res.ID, "expired", nil)
@@ -500,7 +544,9 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 			res = nil
 		}
 		label := "Weiterfahrt"
-		if len(missing) > 0 {
+		if len(missing) > 0 && gone {
+			label = fmt.Sprintf("Weiterfahrt ohne %s (nicht vereinigt – schon allein abgefahren)", strings.Join(missing, ", "))
+		} else if len(missing) > 0 {
 			label = fmt.Sprintf("Weiterfahrt ohne %s (nicht vereinigt – länger als %.0f min Wartezeit)", strings.Join(missing, ", "), fluegelWait/60)
 		}
 		send(svs, i, label, res, &slot) // alle Teile gehören jetzt zu dieser Taktfahrt

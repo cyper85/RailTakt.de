@@ -186,6 +186,30 @@ func TestFluegelJoinEarlierSlot(t *testing.T) {
 	}
 }
 
+// Vereinigen im Betrieb: bis 5 min Verspätung zur geplanten Zeit, Wartezeit ab der eigenen Bereitschaft.
+func TestJoinWaits(t *testing.T) {
+	const planned = 1000.0
+	for _, c := range []struct {
+		name                   string
+		now, latest            float64
+		missing, gone, waiting bool
+	}{
+		{"alle fertig gekuppelt: fährt (ohne Takttrasse wie bisher gleich)", 900, 800, false, false, false},
+		{"alle bereit, zur Abfahrt", planned, 800, false, false, false},
+		{"Teil 4 min zu spät: kuppelt schneller, fährt pünktlich", planned, planned + 240, false, false, false},
+		{"Teil 4 min zu spät: nicht vor der Abfahrt", planned - 60, planned + 240, false, false, true},
+		{"fehlt: wartet 10 min ab Plan", planned + 500, 800, true, false, true},
+		{"fehlt: nach 10 min allein", planned + fluegelWait, 800, true, false, false},
+		{"ganze Taktfahrt 20 min zu spät: wartet ab eigener Bereitschaft", planned + 1500, planned + 1200, true, false, true},
+		{"… und nach 10 min allein", planned + 1200 + fluegelWait, planned + 1200, true, false, false},
+		{"fehlender Teil schon weg: nicht warten", planned + 1500, planned + 1200, true, true, false},
+	} {
+		if got := joinWaits(c.now, planned, c.latest, c.missing, c.gone); got != c.waiting {
+			t.Errorf("%s: wartet %v, erwartet %v", c.name, got, c.waiting)
+		}
+	}
+}
+
 // Ein Teil, dessen Zeilen nicht aneinander anschließen, fällt auf.
 func TestCheckPartsGap(t *testing.T) {
 	g := lineNet(true)

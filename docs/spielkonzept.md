@@ -530,6 +530,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
 
     Im Betrieb werden die Teile je Zeile und Taktfahrt gesammelt. Fehlt einer, wartet der pünktliche bis
     höchstens **10 min** nach der geplanten Abfahrt und fährt dann allein; der verspätete folgt allein.
+    Nachgeschärft (Dez. 2026, `joinWaits`): Die 7 min Vereinigen sind die Planzeit; ein Teil, der bis
+    **5 min** zu spät kommt (`joinLate`), kuppelt schneller (mindestens 2 min), und der Zug fährt zur
+    geplanten Zeit – schneller nur, um die Planzeit zu halten. Die 10 min Wartezeit zählen ab der geplanten
+    Abfahrt **oder, wenn die ganze Taktfahrt verspätet ist, ab der Bereitschaft der wartenden Teile**:
+    Vorher fuhr bei einer insgesamt verspäteten Taktfahrt der erste Teil sofort allein (Plan + 10 min schon
+    vorbei) und der zweite kurz danach – zwei Züge hintereinander auf der gemeinsamen Strecke, im Protokoll
+    der Umläufe Halle–Werdau/Gößnitz fast stündlich. Ist der fehlende Teil schon allein weg, wartet der
+    späte nicht.
     Fehlt bei der Taktabfahrt ein Teil, fahren die anderen ohne ihn. Die Ausrichtung („geschoben“) bleibt
     beim Flügelzug außen vor: Zugteile sind in der Regel Triebwagen.
 
