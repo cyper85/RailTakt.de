@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -17,8 +18,8 @@ import (
 )
 
 type flowTarget struct {
-	Key     string  `json:"key"` // „s:12“ = Umlauf 12, „r:7“ = Zuglauf 7 ohne Umlauf
-	Name    string  `json:"name"`
+	Key     string  `json:"key"`  // „s:12“ = Umlauf 12, „r:7“ = Zuglauf 7 ohne Umlauf
+	Name    any     `json:"name"` // Text oder Meldung (pf.deletedSchedule, pf.route)
 	Boarded float64 `json:"boarded"`
 }
 
@@ -89,11 +90,11 @@ func registerPassengerFlowAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 				if s := schedByID[h.ScheduleID]; h.ScheduleID != 0 && s != nil {
 					t.Name = "⟳ " + s.Name
 				} else if h.ScheduleID != 0 {
-					t.Name = "⟳ gelöschter Umlauf"
+					t.Name = msg.New("pf.deletedSchedule")
 				} else {
 					t.Name = routeName[h.RouteID]
-					if t.Name == "" {
-						t.Name = "Zuglauf " + strconv.Itoa(h.RouteID)
+					if routeName[h.RouteID] == "" {
+						t.Name = msg.New("pf.route", "id", h.RouteID)
 					}
 				}
 				byKey[k] = t

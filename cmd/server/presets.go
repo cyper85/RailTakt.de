@@ -28,11 +28,13 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			writeJSON(w, http.StatusOK, map[string]any{"error": msg.Of(err)})
 			return
 		}
-		if req.BaseID != 0 {
-			if p, err := currentPlayer(r, pool); err == nil {
+		lang := ""
+		if p, err := currentPlayer(r, pool); err == nil {
+			lang = p.Lang
+			if req.BaseID != 0 {
 				if base, err := findBase(r.Context(), pool, p.ID, req.BaseID); err == nil {
 					if g, err := cache.get(r.Context()); err == nil && t.Mode() == base.Mode {
-						if err := checkBaseFit(g, base, t); err != nil {
+						if err := checkBaseFit(g, base, t, p.Lang); err != nil {
 							writeJSON(w, http.StatusOK, map[string]any{"error": msg.Of(err)})
 							return
 						}
@@ -40,7 +42,7 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"mode": t.Mode(), "name": game.TrainName(t.IDs())})
+		writeJSON(w, http.StatusOK, map[string]any{"mode": t.Mode(), "name": game.TrainName(t.IDs(), lang)})
 	})
 
 	mux.HandleFunc("GET /api/presets/mine", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {

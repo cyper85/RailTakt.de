@@ -66,6 +66,7 @@ func articulatedVehicles(ids []string) map[string][][]string {
 type FamilyInfo struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
+	NameEn   string `json:"name_en,omitempty"`
 	Sections []int  `json:"sections"`           // reale Teilzahlen
 	Head     string `json:"head"`               // Teile-IDs
 	Mid      string `json:"mid,omitempty"`      // fehlt, wenn es nur zweiteilige gibt
@@ -78,6 +79,9 @@ func Families() []FamilyInfo {
 	var out []FamilyInfo
 	for _, f := range artFamilies {
 		fi := FamilyInfo{ID: f.ID, Name: f.Name, Sections: f.Sections, Head: f.partID(PartHead, false)}
+		if en := f.nameEn(); en != f.Name {
+			fi.NameEn = en
+		}
 		if slices.ContainsFunc(f.Sections, func(n int) bool { return n > 2 }) {
 			fi.Mid = f.partID(PartMid, false)
 		}

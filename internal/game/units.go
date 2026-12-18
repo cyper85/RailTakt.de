@@ -24,6 +24,7 @@ const (
 type UnitType struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
+	NameEn   string   `json:"name_en,omitempty"` // englischer Name (names_en.go; leer = wie Name)
 	Kind     UnitKind `json:"kind"`
 	Mode     string   `json:"mode"`
 	Traction string   `json:"traction,omitempty"` // electric, diesel, dual (Zweikraft), battery (Akku), steam (leer = ohne Antrieb)
@@ -356,10 +357,11 @@ func UnitByID(id string) (UnitType, bool) {
 
 // Preset ist eine fertige Zusammenstellung zum schnellen Start.
 type Preset struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name"`
-	Mode  string   `json:"mode"`
-	Units []string `json:"units"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	NameEn string   `json:"name_en,omitempty"` // englischer Name (names_en.go; leer = wie Name)
+	Mode   string   `json:"mode"`
+	Units  []string `json:"units"`
 	// Shop: direkt in der Kaufauswahl der Basen (wenige je Verkehrsart). Alles andere stellt der
 	// Spieler im Editor zusammen; die übrigen Vorlagen liefern weiter die Zugnamen.
 	Shop bool `json:"shop,omitempty"`
@@ -479,12 +481,13 @@ func legacyComposition(typeID string) []string {
 }
 
 // TrainName: Typname einer Zusammenstellung – der Name der passenden Vorlage (ohne Zusatz in
-// Klammern), sonst die Fahrzeuge kurz aufgezählt, z. B. „Gotha T57 + 2× Gotha B57“.
-func TrainName(ids []string) string {
+// Klammern), sonst die Fahrzeuge kurz aufgezählt, z. B. „Gotha T57 + 2× Gotha B57“; in der
+// Spielersprache lang.
+func TrainName(ids []string, lang string) string {
 	ids = ExpandLegacy(ids)
 	for _, p := range Presets {
 		if slices.Equal(p.Units, ids) {
-			return stripParens(p.Name)
+			return stripParens(p.NameIn(lang))
 		}
 	}
 	var units []UnitType
@@ -494,19 +497,22 @@ func TrainName(ids []string) string {
 		}
 	}
 	if len(units) == 0 {
+		if lang == "en" {
+			return "Train"
+		}
 		return "Zug"
 	}
-	return vehicleList(units, true)
+	return vehicleList(units, true, lang)
 }
 
 // Renamed: neuer Name nach einem Umbau – Typname plus die bisherige Nummer am Ende
 // („Gotha G4-65 7“ → „Gotha T57 + 2 B57 + T57 7“).
-func Renamed(oldName string, ids []string) string {
+func Renamed(oldName string, ids []string, lang string) string {
 	num := ""
 	if i := strings.LastIndexByte(oldName, ' '); i > 0 {
 		if _, err := strconv.Atoi(oldName[i+1:]); err == nil {
 			num = oldName[i:]
 		}
 	}
-	return TrainName(ids) + num
+	return TrainName(ids, lang) + num
 }

@@ -1,6 +1,6 @@
 import type { Family } from './parts';
 import type { Step } from './graph';
-import { hasKey, t } from './i18n';
+import { hasKey, lang, t } from './i18n';
 import { msgReviver } from './format';
 
 // ── Anmeldung ────────────────────────────────────────────────────────────────
@@ -97,6 +97,7 @@ export interface Player {
 export interface UnitType {
   id: string;
   name: string;
+  name_en?: string; // englischer Name (fehlt = wie name)
   kind: 'loco' | 'mu' | 'car' | 'control';
   mode: string;
   traction?: string;
@@ -126,6 +127,7 @@ export interface UnitType {
 export interface Preset {
   id: string;
   name: string;
+  name_en?: string;
   mode: string;
   units: string[];
   shop?: boolean; // direkt in der Kaufauswahl der Basen
@@ -221,7 +223,8 @@ export interface ReleaseNote {
   version: string;
   date: string; // JJJJ-MM-TT
   title: string;
-  items: { kind: 'neu' | 'geändert' | 'behoben'; text: string }[];
+  title_en: string;
+  items: { kind: 'neu' | 'geändert' | 'behoben'; text: string; text_en: string }[];
 }
 export interface SuspendedSchedule {
   id: number;
@@ -288,6 +291,7 @@ export interface Run {
 }
 
 export const loadMe = () => request<Me>('/api/me');
+/** Fahrzeugkatalog; Namen in der Spielersprache (name_en vom Server, sonst der deutsche Name). */
 export const loadUnits = () =>
   request<{
     units: UnitType[];
@@ -297,7 +301,10 @@ export const loadUnits = () =>
     goods: Good[];
     families?: Family[];
     parts_fee_share?: number;
-  }>('/api/units');
+  }>('/api/units').then((r) => {
+    if (lang() === 'en') for (const x of [...r.units, ...r.presets, ...(r.families ?? [])]) x.name = x.name_en || x.name;
+    return r;
+  });
 export const createBase = (stopNode: number) => post<Base>('/api/bases', { stop_node: stopNode });
 export const buyTrain = (baseId: number, what: { preset: string } | { units: string[] }) =>
   post<Vehicle>(`/api/bases/${baseId}/vehicles`, what);

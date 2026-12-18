@@ -1974,7 +1974,7 @@ zwei Klassen unter der DB-Preisklasse.
   unter „Elektrozüge“. Paris MP 14 (Gummireifen) und London 2024 Stock (kleines Profil, 630 V Vierschiene)
   passen in kein deutsches Netz und fehlen deshalb.
 
-## 11f. Mehrsprachigkeit 🟡 (18. 12. 2026)
+## 11f. Mehrsprachigkeit ✅ (18. 12. 2026)
 
 **Sprachen.** Zunächst Deutsch (Deutschland, `de`) und Englisch (Vereinigtes Königreich, `en-GB`).
 Deutsch ist die Quellsprache: Texte entstehen auf Deutsch, die Übersetzung zieht nach. Weitere Sprachen
@@ -1989,8 +1989,13 @@ wie im Deutschen vertraut (Englisch kennt den Unterschied ohnehin nicht).
 
 - *Eigennamen:* Bahnhofs- und Ortsnamen kommen immer aus dem OSM-Attribut `name` (nie `name:de`,
   `name:en`), so steht überall der vor Ort gültige Name. Ebenso nicht übersetzt: Namen, die Spieler
-  vergeben (Firma, Zugläufe, Umläufe), Fahrzeug-Typbezeichnungen (Desiro HC, TRAXX, BR 481), Marken (ICE,
-  S-Bahn als Name eines Netzes) und „Hbf“ als Teil eines Bahnhofsnamens.
+  vergeben (Firma, Zugläufe, Umläufe, Züge), Fahrzeug-Typbezeichnungen (Desiro HC, TRAXX, BR 481), Marken
+  (ICE, S-Bahn als Name eines Netzes), Bahnen und Spitznamen als Eigennamen (Bäderbahn Molli,
+  Zugspitzbahn, Ferkeltaxi, Donnerbüchse) und „Hbf“ als Teil eines Bahnhofsnamens. Beschreibende Zusätze
+  in Fahrzeugnamen werden übersetzt („Doppelstock-Steuerwagen“ → „Double-deck driving trailer“).
+- *Bestehende Zugnamen:* Ein Zug bekommt beim Kauf und beim Umbau den Typnamen in der Spielsprache und
+  behält ihn danach (er gehört zum Zug wie ein vom Spieler vergebener Name); vor der Einführung gekaufte
+  Züge heißen weiter deutsch.
 - *Rechtliche Seiten:* Impressum und Datenschutzerklärung bleiben auf Deutsch rechtsverbindlich. Die
   wesentlichen Aussagen der Datenschutzerklärung (Verantwortlicher, welche Daten, wozu, Rechtsgrundlage,
   Speicherdauer, Empfänger, Rechte der Betroffenen, Beschwerderecht) gibt es zusätzlich als übersetzte
@@ -2021,6 +2026,15 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Sonderzug, Pauschale | special train, flat fee |
 | Kundenzufriedenheit | customer satisfaction |
 | Entstören | clear the fault |
+| Übergabebahnhof / Übergabepunkt (Güter) | exchange station / exchange point |
+| Umschlagplatz, Umladestelle | transhipment point, transfer point |
+| Gleisanschluss | siding |
+| Steuerwagen, Mittelwagen, Triebkopf | driving trailer, intermediate car, power car |
+| Kopfteil, Mittelteil, Endteil (Gelenkfahrzeug) | front section, middle section, end section |
+| n-teilig, Ein-/Zweirichtung | n-section, unidirectional/bidirectional |
+| Doppeltraktion, Wendezug | in multiple, push-pull |
+| E-Lok, Diesellok, Zweikraftlok, Mehrsystem | electric loco, diesel loco, bi-mode loco, multi-system |
+| Meterspur, Schmalspur | metre gauge, narrow gauge |
 
 Neue Fachbegriffe kommen in diese Tabelle, bevor sie übersetzt werden.
 
@@ -2028,16 +2042,16 @@ Neue Fachbegriffe kommen in diese Tabelle, bevor sie übersetzt werden.
 Englisch. Umschalter im Nutzerkonto und auf der Anmeldeseite (später auch auf der Startseite).
 Angemeldete Spieler: gespeichert in `game.player.lang` (gilt auf allen Geräten), sonst im Browser.
 Bestehende Spieler bekamen bei der Einführung Deutsch – sie haben auf Deutsch angefangen. Eine Sprache
-wird erst angeboten und aus der Browsersprache gewählt, wenn sie fertig übersetzt ist; bis dahin nur im
-Entwicklungsmodus wählbar (Englisch, bis auch Server-Texte und statische Seiten übersetzt sind,
-also bis Stufe 4).
+wird erst angeboten und aus der Browsersprache gewählt, wenn sie fertig übersetzt ist (`ready` in
+`frontend/src/i18n/index.ts`); bis dahin nur im Entwicklungsmodus wählbar. Englisch ist seit Stufe 4
+fertig.
 
 **Adressen.** Jede Sprache hat eigene Adressen für die statischen Seiten: Deutsch bleibt unter den
 bisherigen (`/`, `/hilfe.html`, `/neuigkeiten.html`), Englisch unter `/en/` (`/en/`, `/en/help.html`,
 `/en/news.html`, `/en/privacy.html`), verknüpft über `hreflang`. Das Spiel selbst (`/play/`) richtet
 sich nach der gespeicherten Sprache.
 
-**Umsetzung (geplant).**
+**Umsetzung.**
 
 - *Frontend:* kleine eigene Funktion `t(schlüssel, parameter)`; Deutsch ist das Hauptwörterbuch, die
   übrigen müssen dieselben Schlüssel haben (Typprüfung schlägt sonst fehl). Texte mit Eigennamen sind
@@ -2045,11 +2059,23 @@ sich nach der gespeicherten Sprache.
   über `Intl` mit der gewählten Sprache (Spielwährung bleibt €, Uhrzeit 24 Stunden).
 - *Server:* sendet keine fertigen Sätze mehr, sondern Codes mit Parametern (Fehler, Nachrichten,
   Kassenbuch, Fahrtprotokoll). Neue Einträge in `game.news`, `game.ledger`, `game.schedule_log` speichern
-  Schlüssel und Parameter; alte behalten ihren deutschen Text als Rückfall. Fahrzeuge, Freischaltungen und
-  Module übersetzt das Frontend über ihre ID.
-- *Hilfe:* je Sprache eine Datei, Abschnitte mit Kennung; jeder übersetzte Abschnitt vermerkt den Stand
-  der deutschen Quelle, ein Prüfskript meldet veraltete Übersetzungen.
-- *Release-Notes:* Einträge zweisprachig in `internal/release/notes.go`.
+  Schlüssel und Parameter; alte behalten ihren deutschen Text als Rückfall. Freischaltungen (`ul.<id>`),
+  Güter (`good.<id>`) und Arten der Ladestellen (`fcat.<id>`) übersetzt das Frontend über ihre ID.
+- *Fahrzeugkatalog:* englische Namen im Go-Katalog (`internal/game/names_en.go`: Tabellen je Fahrzeug,
+  Vorlage und Gelenkfahrzeug-Familie, Teil-Zusätze und „n-section“ erzeugt), als `name_en` an das Frontend;
+  der Server braucht sie selbst für die Zugnamen beim Kauf und Umbau (`game.TrainName(ids, lang)`). Ein
+  Test verlangt, dass kein englischer Katalogname deutsche Wörter enthält.
+- *Erzeugte Namen:* „Übergabe ‹Bahnhof›“ (Güter-Übergabepunkt) und „Betriebshalt ‹Bereich›“ setzt der
+  Server aus Eigennamen zusammen und verwendet sie an vielen Stellen; das Frontend ersetzt beim Einlesen
+  nur den Zusatz (`serverName` in `frontend/src/format.ts`, Vorlagen `name.handover`, `name.opHalt*`).
+- *Hilfe:* je Sprache eine Datei (`web/hilfe.html`, `web/en/help.html`) mit denselben Ankern. Hinter
+  jeder Überschrift mit Kennung vermerkt die Übersetzung den Stand der deutschen Quelle
+  (`<!-- de:‹id›:‹Prüfsumme› -->`); `TestHelpTranslationsInSync` (`cmd/server/helpsync_test.go`) meldet
+  geänderte deutsche Abschnitte und fehlende Anker. Nach dem Nachziehen der Übersetzung setzt
+  `HELP_SYNC=1 go test ./cmd/server -run HelpTranslations` die Vermerke neu.
+- *Release-Notes:* Einträge zweisprachig in `internal/release/notes.go` (`TitleEn`, englischer Text als
+  drittes Feld jedes Punkts; ein Test verlangt beide). Spiel und Neuigkeiten-Seiten (`web/news.js`, für
+  `/neuigkeiten.html` und `/en/news.html`) zeigen die Sprache der Seite bzw. des Spielers.
 - Der Netz-Inspektor (Entwicklerwerkzeug) bleibt deutsch.
 
 **Stufen:** (1) ✅ `t()`, Sprachwahl, `player.lang`, Formatierung über `Intl`, Test auf vollständige
@@ -2058,10 +2084,9 @@ fester Texte der Spielseite im Wörterbuch; vom Server gelieferte Namen und Meld
 deutsch); (3) ✅ Server auf Codes (Paket `internal/msg`): Fehler, Kontoauszug, Fahrtprotokoll,
 Nachrichten und Ereignisse, Prüfergebnisse und Hinweise zu Zugläufen, Nachbau nach dem Neuimport,
 Statistik-Hinweise, Kundenzufriedenheit, Anmeldefehler, Sonderzug-Besteller, Freischaltungen über ihre
-ID; alte Einträge behalten ihren deutschen Text. Noch deutsch: Gattungsnamen im Fahrzeugkatalog
-(„Schüttgutwagen“, „E-Lok (Güterverkehr)“, Teilnamen wie „– Mittelwagen“), Namen der
-Güter-Übergabepunkte („Übergabe …“) und Betriebshalte, Release-Notes – kommen mit Stufe 4; (4)
-Startseite, Hilfe, Neuigkeiten, Release-Notes, Datenschutz-Zusammenfassung auf Englisch.
+ID; alte Einträge behalten ihren deutschen Text; (4) ✅ Startseite, Hilfe, Neuigkeiten, Release-Notes,
+Datenschutz-Zusammenfassung auf Englisch, Fahrzeugkatalog, Güter, Ladestellen und erzeugte Namen
+übersetzt, Englisch freigeschaltet (Version 2026.12.11).
 
 ## 12. Fahrplan der Entwicklung
 
@@ -2076,4 +2101,4 @@ Startseite, Hilfe, Neuigkeiten, Release-Notes, Datenschutz-Zusammenfassung auf E
 | 7 | Trassen und Konflikte, Störungen und Verschleiß | ✅ |
 | 8 | Freischaltungen und Takt (✅), Güterverkehr: Kunden, Wagen, Gütermodell (✅), Übergabepunkte und Umschlagplätze (✅) | ✅ |
 | – | Anmeldung über OAuth | ✅ 3. 12. 2026 (OSM, Google, GitHub, Discord) |
-| – | Mehrsprachigkeit: Deutsch und Englisch (UK), siehe 11f | 🟡 |
+| – | Mehrsprachigkeit: Deutsch und Englisch (UK), siehe 11f | ✅ 18. 12. 2026 |

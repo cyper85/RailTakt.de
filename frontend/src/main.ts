@@ -345,8 +345,10 @@ function welcomeHTML(m: api.Me): string {
 function releaseNoteHTML(n: api.ReleaseNote): string {
   const date = new Date(n.date).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' });
   const badge: Record<string, string> = { neu: 'badge', 'geändert': 'badge warn', behoben: 'badge' };
-  return `<div class="release-note"><b>${esc(n.title)}</b> <span class="muted">${date} · ${esc(n.version)}</span>
-    <ul>${n.items.map((it) => `<li><span class="${badge[it.kind] ?? 'badge'}">${esc(t(`rel.${it.kind}`))}</span> ${esc(it.text)}</li>`).join('')}</ul></div>`;
+  const en = lang() === 'en'; // Release-Notes gibt es auf Deutsch und Englisch (internal/release)
+  const title = en && n.title_en ? n.title_en : n.title;
+  return `<div class="release-note"><b>${esc(title)}</b> <span class="muted">${date} · ${esc(n.version)}</span>
+    <ul>${n.items.map((it) => `<li><span class="${badge[it.kind] ?? 'badge'}">${esc(t(`rel.${it.kind}`))}</span> ${esc(en && it.text_en ? it.text_en : it.text)}</li>`).join('')}</ul></div>`;
 }
 
 function closeWelcome() {

@@ -5,6 +5,7 @@ import type { UnitType } from './api';
 export interface Family {
   id: string;
   name: string;
+  name_en?: string;
   sections: number[];
   head: string;
   mid?: string;

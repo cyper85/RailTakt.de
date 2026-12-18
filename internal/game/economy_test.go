@@ -205,7 +205,7 @@ func TestTrainNames(t *testing.T) {
 		{"Mein Zug", []string{"kt4d"}, "Tatra KT4D"},
 	}
 	for _, c := range cases {
-		if got := Renamed(c.old, c.ids); got != c.want {
+		if got := Renamed(c.old, c.ids, "de"); got != c.want {
 			t.Errorf("Renamed(%q, %v) = %q, want %q", c.old, c.ids, got, c.want)
 		}
 	}

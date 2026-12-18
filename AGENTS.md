@@ -10,7 +10,7 @@ aktualisieren:
 
 | Was sich ändert | Wo es nachgezogen wird |
 |---|---|
-| Spielregeln, Zahlen, Bedienung – alles, was Spieler merken | `web/hilfe.html` (Hilfe im Spiel) |
+| Spielregeln, Zahlen, Bedienung – alles, was Spieler merken | `web/hilfe.html` (Hilfe im Spiel) und `web/en/help.html` |
 | Spieler-sichtbare Änderung | `internal/release/notes.go`: Eintrag in Spielersprache, Version JJJJ.MM.N (N-te Auslieferung im Monat; noch nicht ausgelieferte Version ergänzen statt neu anlegen) |
 | Konzept, Entscheidungen, Parameter und ihre Begründung, umgesetzte Stufen | `docs/spielkonzept.md` |
 | Aufbau: neue oder verschobene Pakete, Dateien mit neuer Aufgabe, Datenfluss, Takt-Schleife, API-Gruppen, Datenbanktabellen, Importschritte | `docs/architektur.md` |
@@ -32,7 +32,10 @@ Das Spiel gibt es auf Deutsch (Quellsprache) und Englisch (UK); Konzept und Glos
   übersetzt ihn im selben Arbeitsschritt – Oberfläche, Server-Meldungen, Hilfe, Release-Notes,
   Startseite, Datenschutz-Zusammenfassung. Keine Sprache bleibt zurück, auch nicht „vorläufig“.
 - **Deutsch zuerst:** Text auf Deutsch formulieren, dann übersetzen. Bei der Hilfe den Stand der
-  deutschen Quelle im übersetzten Abschnitt nachführen.
+  deutschen Quelle im übersetzten Abschnitt nachführen: `TestHelpTranslationsInSync` schlägt fehl, bis
+  die Übersetzung nachgezogen und der Vermerk mit `HELP_SYNC=1 go test ./cmd/server -run
+  HelpTranslations` erneuert ist. Neue Fahrzeuge und Vorlagen brauchen einen englischen Namen in
+  `internal/game/names_en.go`, neue Güter und Ladestellen `good.<id>` bzw. `fcat.<id>` im Wörterbuch.
 - **Glossar einhalten:** Fachbegriffe nach der Tabelle in 11f; neue Begriffe dort ergänzen, bevor sie
   übersetzt werden.
 - **Nicht übersetzen:** Eigennamen (Bahnhofsnamen immer aus OSM `name`, Spielernamen, Fahrzeugtypen,

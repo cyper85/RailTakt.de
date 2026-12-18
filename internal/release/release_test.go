@@ -39,7 +39,13 @@ func TestNotes(t *testing.T) {
 		if n.Title == "" || len(n.Items) == 0 {
 			t.Errorf("%s: Titel oder Punkte fehlen", n.Version)
 		}
+		if n.TitleEn == "" {
+			t.Errorf("%s: englischer Titel fehlt", n.Version)
+		}
 		for _, it := range n.Items {
+			if it.En == "" {
+				t.Errorf("%s: englischer Text fehlt bei %.40q", n.Version, it.Text)
+			}
 			if it.Kind != New && it.Kind != Changed && it.Kind != Fixed {
 				t.Errorf("%s: unbekannte Art %q", n.Version, it.Kind)
 			}

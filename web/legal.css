@@ -47,3 +47,6 @@ details { border-bottom: 1px solid var(--border); padding: 6px 0; }
 details summary { cursor: pointer; font-weight: 600; }
 details p { margin: 6px 0 4px; }
 h1[id], h2[id] { scroll-margin-top: 12px; }
+
+/* Übersetzte Seiten: Hinweis auf KI-Übersetzung bzw. verbindliche deutsche Fassung */
+.ai-notice { font-size: 13px; color: var(--muted); border-left: 3px solid var(--border); padding: 4px 10px; margin: 12px 0; }

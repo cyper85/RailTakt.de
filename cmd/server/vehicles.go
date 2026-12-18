@@ -47,8 +47,8 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			}
 			// Nur neue Unverträglichkeiten verhindern: Ein Zug, der hier schon vorher nicht fahren
 			// konnte (gekauft vor dieser Regel), darf weiter umgebaut werden.
-			if g, err := cache.get(r.Context()); err == nil && checkBaseFit(g, base, old) == nil {
-				if err := checkBaseFit(g, base, train); err != nil {
+			if g, err := cache.get(r.Context()); err == nil && checkBaseFit(g, base, old, p.Lang) == nil {
+				if err := checkBaseFit(g, base, train, p.Lang); err != nil {
 					return err
 				}
 			}
@@ -68,7 +68,7 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 					return msg.New("err.inWorkshop", "name", v.Name)
 				}
 			}
-			newName := game.Renamed(v.Name, train.IDs()) // Name passt sich der neuen Zusammenstellung an
+			newName := game.Renamed(v.Name, train.IDs(), p.Lang) // Name passt sich der neuen Zusammenstellung an
 			if err := store.UpdateComposition(r.Context(), tx, v.ID, train.IDs(), train.Gauge, newName); err != nil {
 				return err
 			}
@@ -305,9 +305,9 @@ func baseTracks(g *network.Graph, base *store.Base) []*network.Path {
 }
 
 // checkBaseFit: Kann der Zug von der Basis losfahren (Gleisart, Profil, Stromsystem)?
-func checkBaseFit(g *network.Graph, base *store.Base, t game.Train) error {
+func checkBaseFit(g *network.Graph, base *store.Base, t game.Train, lang string) error {
 	if why := game.FitAny(baseTracks(g, base), t.TrackFit); why != nil {
-		return msg.New("err.cannotRunAt", "train", game.TrainName(t.IDs()), "place", base.StationName, "reason", why)
+		return msg.New("err.cannotRunAt", "train", game.TrainName(t.IDs(), lang), "place", base.StationName, "reason", why)
 	}
 	return nil
 }
@@ -365,9 +365,9 @@ type trainSpec struct {
 	Mode          string   `json:"mode"`
 }
 
-func specOf(t game.Train) trainSpec {
+func specOf(t game.Train, lang string) trainSpec {
 	return trainSpec{
-		Summary: t.Summary(), LengthM: t.Length(), MassT: t.MassT(), PowerKW: t.PowerKW(), VmaxKmh: t.VmaxKmh(),
+		Summary: t.Summary(lang), LengthM: t.Length(), MassT: t.MassT(), PowerKW: t.PowerKW(), VmaxKmh: t.VmaxKmh(),
 		Seats: t.Seats(), Capacity: t.Capacity(), Price: game.UnitsPrice(t.IDs()), CabBothEnds: t.CabBothEnds(), NeedsCatenary: t.NeedsCatenary(), OffWireKm: offWireJSON(t.OffWireKm()), PowerSystems: nonNilSlice(t.PowerSystems()), Mode: t.Mode(),
 	}
 }

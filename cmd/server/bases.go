@@ -174,7 +174,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 				clientError(w, msg.New("err.unknownPreset"))
 				return
 			}
-			req.Units, name = preset.Units, preset.Name
+			req.Units, name = preset.Units, preset.NameIn(p.Lang)
 			if i := strings.Index(name, " ("); i > 0 {
 				name = name[:i]
 			}
@@ -189,7 +189,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 			if err != nil {
 				return err
 			}
-			vehicle, err = buyTrain(r.Context(), tx, g, p.ID, base, req.Units, name)
+			vehicle, err = buyTrain(r.Context(), tx, g, p, base, req.Units, name)
 			return err
 		})
 		if err != nil {
@@ -242,7 +242,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 			if err != nil {
 				return err
 			}
-			vehicle, err = buyTrain(r.Context(), tx, g, p.ID, base, src.Composition, baseName(src.Name))
+			vehicle, err = buyTrain(r.Context(), tx, g, p, base, src.Composition, baseName(src.Name))
 			return err
 		})
 		if err != nil {
@@ -254,7 +254,8 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 }
 
 // buyTrain: neuen Zug an einer Basis kaufen (belegt einen Stellplatz); name ohne laufende Nummer.
-func buyTrain(ctx context.Context, tx pgx.Tx, g *network.Graph, playerID int, base *store.Base, units []string, name string) (*store.Vehicle, error) {
+func buyTrain(ctx context.Context, tx pgx.Tx, g *network.Graph, p *store.Player, base *store.Base, units []string, name string) (*store.Vehicle, error) {
+	playerID := p.ID
 	if base.Used >= base.Slots {
 		return nil, msg.New("err.baseFull", "n", base.Slots, "name", base.StationName)
 	}
@@ -262,14 +263,14 @@ func buyTrain(ctx context.Context, tx pgx.Tx, g *network.Graph, playerID int, ba
 	if err != nil {
 		return nil, err
 	}
-	if err := checkBaseFit(g, base, train); err != nil {
+	if err := checkBaseFit(g, base, train, p.Lang); err != nil {
 		return nil, err
 	}
 	if err := requireUnlocked(ctx, tx, playerID, train.IDs()); err != nil {
 		return nil, err
 	}
 	if name == "" {
-		name = game.TrainName(train.IDs())
+		name = game.TrainName(train.IDs(), p.Lang)
 	}
 	vehicles, err := store.ListVehicles(ctx, tx, playerID)
 	if err != nil {

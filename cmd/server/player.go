@@ -93,7 +93,7 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			train, err := trainOf(v)
 			if err == nil {
 				pv.Composition = train.IDs()
-				pv.Spec = specOf(train)
+				pv.Spec = specOf(train, p.Lang)
 				pv.Value = game.ResaleValue(train.IDs())
 				pv.RepairPrice = game.RepairPrice(train, v.Condition, v.Broken)
 				pv.RepairMinutes = game.RepairDuration(train, v.Condition, v.Broken).Minutes()

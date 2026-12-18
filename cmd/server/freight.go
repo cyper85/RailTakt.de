@@ -37,6 +37,7 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 		type customer struct {
 			Key      string   `json:"key"`
 			Name     string   `json:"name"`
+			Category string   `json:"category"` // Art der Ladestelle (Bezeichnung in der Spielersprache: fcat.<id>)
 			Label    string   `json:"label"`
 			Produces []string `json:"produces"`
 			Consumes []string `json:"consumes"`
@@ -60,7 +61,7 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 				if cat == nil {
 					cat = freight.CategoryByID(freight.Generic)
 				}
-				c = &customer{Key: st.Key, Name: st.Name, Label: cat.Label, Produces: nonNilSlice(cat.Produces),
+				c = &customer{Key: st.Key, Name: st.Name, Category: cat.ID, Label: cat.Label, Produces: nonNilSlice(cat.Produces),
 					Consumes: nonNilSlice(cat.Consumes), Waiting: math.Floor(waiting[st.Key]), Lon: s.Lon, Lat: s.Lat}
 				byStation[st.ID] = c
 			}
@@ -69,7 +70,7 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 		// Übergabepunkte, Umschlagplätze und Umladestellen (an Personenbahnhöfen)
 		for id, t := range freightTransfers(g) {
 			info, _ := econ.cargo.InfoAt(t.Key, gameNow())
-			c := &customer{Key: t.Key, Name: t.Name, Label: info.Label, Produces: []string{}, Consumes: []string{},
+			c := &customer{Key: t.Key, Name: t.Name, Category: info.Category, Label: info.Label, Produces: []string{}, Consumes: []string{},
 				Waiting: math.Floor(waiting[t.Key]), Lon: t.Lon, Lat: t.Lat, Kind: freight.KindTransfer}
 			for _, s := range g.Stops {
 				if s.Station == id {
@@ -81,7 +82,7 @@ func registerFreightAPI(mux *http.ServeMux, cache *graphCache, econ *economy) {
 		for _, n := range freightNodes(g) {
 			cu := nodeCustomer(g, n)
 			info, _ := econ.cargo.InfoAt(cu.Key, gameNow())
-			c := &customer{Key: cu.Key, Name: cu.Name, Label: info.Label, Produces: nonNilSlice(info.Produces),
+			c := &customer{Key: cu.Key, Name: cu.Name, Category: info.Category, Label: info.Label, Produces: nonNilSlice(info.Produces),
 				Consumes: nonNilSlice(info.Consumes), Waiting: math.Floor(waiting[cu.Key]), Lon: n.station.Lon, Lat: n.station.Lat, Kind: cu.Kind}
 			for _, s := range g.Stops {
 				if s.Station == n.station.ID {

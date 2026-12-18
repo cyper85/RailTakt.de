@@ -1,7 +1,7 @@
 // Gemeinsame Formatierung der Oberfläche (Texte, Geld, Zahlen, Strecken, Zeiten). Geld immer in ganzen Euro,
 // Schreibweise nach der Spielersprache (i18n).
 
-import { hasKey, locale, t } from './i18n';
+import { hasKey, lang, locale, t } from './i18n';
 
 /** HTML-Sonderzeichen maskieren (für Text in Template-Strings). */
 export const esc = (s: string) =>
@@ -92,11 +92,41 @@ function paramText(v: MsgParam): string {
 /** msgReviver für JSON.parse: Jede Server-Meldung ({code, params}) wird beim Einlesen zum Text in der
  * Spielersprache – Felder wie error, problem, notes oder News-Titel kommen so als fertige Texte an. */
 export function msgReviver(_key: string, v: unknown): unknown {
-  if (v && typeof v === 'object' && !Array.isArray(v) && typeof (v as Msg).code === 'string') {
-    const keys = Object.keys(v);
-    if (keys.every((k) => k === 'code' || k === 'params')) return msgText(v as Msg);
+  if (typeof v === 'string') return lang() === 'de' ? v : serverName(v);
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    if (typeof (v as Msg).code === 'string') {
+      const keys = Object.keys(v);
+      if (keys.every((k) => k === 'code' || k === 'params')) return msgText(v as Msg);
+    }
+    // Güter und Arten der Ladestellen kommen mit ID: Bezeichnung in der Spielersprache
+    const o = v as Record<string, unknown>;
+    if (typeof o.good === 'string' && typeof o.good_name === 'string') o.good_name = goodName(o.good, o.good_name);
+    if (typeof o.category === 'string' && typeof o.label === 'string') {
+      const k = `fcat.${o.category}`;
+      if (hasKey(k)) o.label = t(k);
+    }
   }
   return v;
+}
+
+/** Name einer Ware in der Spielersprache (good.<id>), sonst der Name vom Server. */
+export function goodName(id: string, name: string): string {
+  const k = `good.${id}`;
+  return hasKey(k) ? t(k) : name;
+}
+
+// Vom Server zusammengesetzte Namen: „Übergabe <Bahnhof>“ (Übergabepunkt im Güterverkehr),
+// „Betriebshalt <Bahnhofsbereich>“. Eigennamen bleiben, der Zusatz kommt aus dem Wörterbuch.
+const HANDOVER = /^Übergabe (.+)$/;
+const OP_HALT = /^Betriebshalt(?: (.+))?$/;
+
+/** Erzeugter Name vom Server in der Spielersprache; jeder andere Text bleibt, wie er ist. */
+export function serverName(s: string): string {
+  let m = HANDOVER.exec(s);
+  if (m) return t('name.handover', { name: m[1] });
+  m = OP_HALT.exec(s);
+  if (m) return m[1] ? t('name.opHaltZone', { zone: m[1] }) : t('name.opHalt');
+  return s;
 }
 
 /** Text einer Meldung in der Spielersprache: Geld, Dauer und Zahlen formatiert, verschachtelte Meldungen

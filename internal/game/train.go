@@ -282,7 +282,8 @@ func (t Train) Price() int {
 }
 
 // Summary beschreibt die Zusammenstellung kurz, z. B. "E-Lok (Fernverkehr) + 8× Reisezugwagen".
-func (t Train) Summary() string { return vehicleList(t.Units, false) }
+// Summary: Fahrzeuge des Zuges aufgezählt, in der Spielersprache lang.
+func (t Train) Summary(lang string) string { return vehicleList(t.Units, false, lang) }
 
 // powerError erklärt, warum der Zug ein Gleis nicht befahren kann (Fahrdraht fehlt oder liefert ein
 // anderes Stromsystem).

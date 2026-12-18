@@ -2,7 +2,8 @@
 //
 // Versionen zählen nach Datum: JJJJ.MM.N – N-te Auslieferung im Monat (2026.12.1, 2026.12.2 …).
 // Jede Auslieferung mit Änderungen, die Spieler bemerken, bekommt einen Eintrag in notes.go –
-// in Spielersprache, nicht als Commit-Text. Rein technische Änderungen brauchen keinen.
+// in Spielersprache, nicht als Commit-Text, auf Deutsch und Englisch (TitleEn, drittes Feld je Punkt).
+// Rein technische Änderungen brauchen keinen.
 //
 // Am Spieler steht, welche Version er zuletzt gesehen hat (game.player.seen_release); beim nächsten
 // Besuch zeigt das Spiel ihm die Einträge seitdem.
@@ -20,12 +21,14 @@ const (
 type Item struct {
 	Kind string `json:"kind"` // New, Changed, Fixed
 	Text string `json:"text"`
+	En   string `json:"text_en"` // englische Fassung (KI-übersetzt)
 }
 
 type Note struct {
 	Version string `json:"version"`
 	Date    string `json:"date"` // JJJJ-MM-TT
 	Title   string `json:"title"`
+	TitleEn string `json:"title_en"`
 	Items   []Item `json:"items"`
 }
 

@@ -141,7 +141,7 @@ func main() {
 			}
 		}
 	}
-	fmt.Printf("Zug: %s (%d Plätze), Takt %.0f min, %d Halte, Fahrzeit %.0f min\n", train.Summary(), train.Capacity(),
+	fmt.Printf("Zug: %s (%d Plätze), Takt %.0f min, %d Halte, Fahrzeit %.0f min\n", train.Summary("de"), train.Capacity(),
 		*every, len(ls[0].keys), ls[0].prof.Duration/60)
 	fmt.Printf("je Fahrt (letzter Tag, %.0f Fahrten): %.1f Fahrgäste, %.2f € Fahrgeld, %.2f € Gebühr → %.2f € Gewinn; höchste Besetzung %.0f\n",
 		trips, pax/trips, revenue/trips, fees/trips, (revenue-fees)/trips, peak)

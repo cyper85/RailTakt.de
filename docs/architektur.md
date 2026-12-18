@@ -49,7 +49,7 @@ Grundsätze:
 | `cmd/econsim`, `cmd/buildingstats`, `cmd/busstats`, `cmd/unitsvg` | Hilfsprogramme (Abschnitt 8) |
 | `internal/…` | Bibliotheken (Abschnitt 5) |
 | `frontend/` | Spieloberfläche und Netz-Inspektor (TypeScript, Vite, Vitest) |
-| `web/` | statische Seiten (Startseite, Hilfe, Neuigkeiten, Impressum …), Icons; `web/play/` ist das gebaute Frontend |
+| `web/` | statische Seiten (Startseite, Hilfe, Neuigkeiten, Datenschutz, Impressum …), Icons; `web/en/` die englischen Fassungen (Startseite, Hilfe, Neuigkeiten, Datenschutz-Zusammenfassung), `web/news.js` zeigt die Release-Notes auf beiden Neuigkeiten-Seiten; `web/play/` ist das gebaute Frontend |
 | `scripts/` | Datenaufbereitung und Icons (Abschnitt 8) |
 | `data/` | Rohdaten und aufbereitete Dateien (nicht im Repo); `data/raw/` für Downloads |
 | `docker/` | Dockerfiles für osmium und den Produktionsserver |
@@ -154,9 +154,16 @@ Frontend nach Sprache formatiert: `msg.Eur` (Cent), `msg.Min` (Dauer), `msg.Cloc
 Prüfergebnisse von Zugläufen (`problem`, `notes`), Statistik-Hinweise und die Teilwerte der
 Kundenzufriedenheit. Schlüsselgruppen: `err.*` Fehler, `auth.*` Anmeldung (als `?auth_error=<code>` in der
 Adresse), `lg.*` Kontoauszug, `slog.*` Fahrtprotokoll, `news.*` Nachrichten, `net.*` Nachbau von
-Zugläufen, `sat.*`/`stats.*` Statistik, `ul.<id>` Freischaltungen. `TestMessageKeysInDictionary` prüft,
+Zugläufen, `sat.*`/`stats.*` Statistik, `ul.<id>` Freischaltungen, `pf.*` Namen im Fahrgaststrom. `TestMessageKeysInDictionary` prüft,
 dass jeder Code aus `msg.New("…")` im deutschen Wörterbuch steht; `Error()` liefert für Logs und Tests
 `code{k=v}`.
+
+**Übrige Texte in zwei Sprachen:** Fahrzeug- und Vorlagennamen hat der Katalog auf Deutsch und Englisch
+(`internal/game/names_en.go`, `name_en` in `/api/units`); Zugnamen beim Kauf und Umbau entstehen in der
+Spielersprache (`player.lang`). Release-Notes tragen beide Sprachen (`TitleEn`, `text_en`). Die englische
+Hilfe `web/en/help.html` hat dieselben Anker wie `web/hilfe.html`; `TestHelpTranslationsInSync`
+(`cmd/server/helpsync_test.go`) vergleicht Prüfsummen der deutschen Abschnitte mit den Vermerken in der
+Übersetzung (`HELP_SYNC=1` setzt sie neu).
 
 ## 5. Bibliotheken (`internal/`)
 
@@ -235,7 +242,10 @@ Nachladen). `format.ts` formatiert Geld, Zahlen, Dezimalzahlen (`dec`) und Woche
 Meldungen des Servers (Abschnitt 4.3) übersetzt `api.ts` schon beim Einlesen: `JSON.parse` mit
 `msgReviver` ersetzt jedes Objekt `{code, params}` durch den Text in der Spielersprache (`msgText`), die
 Oberfläche bekommt also Zeichenketten. Unbekannte Codes bleiben als Code stehen, alter Klartext wie er
-ist. Freischaltungen benennt `loadUnlocks` über ihre ID (`ul.<id>`, `ul.<id>.desc`).
+ist. Derselbe Reviver benennt Güter (`good.<id>`, Objekte mit `good` und `good_name`) und Arten der
+Ladestellen (`fcat.<id>`, Objekte mit `category` und `label`) und übersetzt den Zusatz erzeugter Namen
+(„Übergabe …“, „Betriebshalt …“, `serverName`). Freischaltungen benennt `loadUnlocks` über ihre ID
+(`ul.<id>`, `ul.<id>.desc`), Fahrzeuge `loadUnits` über `name_en`.
 Ohne Browser (Vitest) gilt Deutsch. Feste Texte der Spielseite (`index.html`: Kopf, Ladehinweis, Fußzeile)
 tragen `data-i18n` mit dem Schlüssel und werden beim Start ersetzt (`localizeStatic` in `main.ts`); Links
 mit `data-page` zeigen über `pageURL` auf die Seiten der Sprache, bei KI-Übersetzung steht der Hinweis in
@@ -298,7 +308,7 @@ docker compose exec -T db psql -U train -d train                             # D
 Konventionen:
 
 - Spieler-sichtbare Änderungen bekommen einen Eintrag in `internal/release/notes.go` (Spielersprache,
-  Version JJJJ.MM.N), dazu bei Bedarf `web/hilfe.html`.
+  Deutsch und Englisch, Version JJJJ.MM.N), dazu bei Bedarf `web/hilfe.html` und `web/en/help.html`.
 - Konzept und Entscheidungen stehen in `docs/spielkonzept.md`; diese Datei beschreibt nur den Aufbau.
 - Parameter der Modelle stehen gesammelt oben in ihren Dateien (`traffic/model.go`, `freight/engine.go`,
   `game/economy.go`), damit man sie beim Abstimmen findet.

@@ -91,11 +91,11 @@ func TestLegacyExpansion(t *testing.T) {
 	if err != nil || len(tr.Units) != 5 || tr.CabBothEnds() {
 		t.Errorf("tina: %v %d", err, len(tr.Units))
 	}
-	if n := TrainName([]string{"tina"}); n != "Stadler Tina" {
+	if n := TrainName([]string{"tina"}, "de"); n != "Stadler Tina" {
 		t.Errorf("TrainName = %q", n)
 	}
 	vario, _ := familyByID("variobahn")
-	if s := (Train{Units: mustUnits(vario.Composition(7, false))}).Summary(); s != "Stadler Variobahn (7-teilig, Einrichtung)" {
+	if s := (Train{Units: mustUnits(vario.Composition(7, false))}).Summary("de"); s != "Stadler Variobahn (7-teilig, Einrichtung)" {
 		t.Errorf("Summary = %q", s)
 	}
 }
@@ -175,7 +175,7 @@ func TestBatteryTrain(t *testing.T) {
 	if err1 != nil || err2 != nil || tb.NeedsCatenary() || !te.NeedsCatenary() {
 		t.Errorf("Mireo Plus B %v/%v, Talent 2 %v/%v", err1, tb.NeedsCatenary(), err2, te.NeedsCatenary())
 	}
-	if n := TrainName(e.Units); n != "Bombardier Talent 2" {
+	if n := TrainName(e.Units, "de"); n != "Bombardier Talent 2" {
 		t.Errorf("TrainName = %q", n)
 	}
 }

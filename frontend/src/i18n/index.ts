@@ -21,7 +21,7 @@ interface LangInfo {
 export const LANGS: Record<Lang, LangInfo> = {
   de: { locale: 'de-DE', label: 'Deutsch', ai: false, ready: true },
   // Englisch: bis die Oberfläche übersetzt ist (Stufe 2) nur im Entwicklungsmodus wählbar.
-  en: { locale: 'en-GB', label: 'English (UK)', ai: true, ready: false },
+  en: { locale: 'en-GB', label: 'English (UK)', ai: true, ready: true },
 };
 
 const DICTS: Record<Lang, Record<Key, Msg>> = { de, en };

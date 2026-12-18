@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Help and guide – RailTakt</title>
+  <meta name="description" content="Guide to RailTakt: quick start, planning routes, intervals and diagrams, passengers, finances, breakdowns, freight, heritage trains and frequently asked questions.">
+  <link rel="canonical" href="https://railtakt.de/en/help.html">
+  <link rel="alternate" hreflang="de" href="https://railtakt.de/hilfe.html">
+  <link rel="alternate" hreflang="en" href="https://railtakt.de/en/help.html">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#1e3a8a">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/legal.css">
+  <script src="/legal.js" defer></script>
+</head>
+<body>
+<main>
+  <p class="nav"><a href="/play/">← to the game</a> · <b>Help</b> · <a href="/en/news.html">News</a> · <a href="/impressum.html">Legal notice</a> · <a href="/en/privacy.html">Privacy</a> · <a href="/hilfe.html" hreflang="de" lang="de">Deutsch</a></p>
+  <p class="ai-notice">This page was translated by AI and has not been checked by native speakers. The German original is <a href="/hilfe.html" hreflang="de">here</a>.</p>
+
+  <h1>Help and guide</h1>
+  <p>RailTakt is a railway game on the real track network from OpenStreetMap. You found depots, buy
+    trains, plan routes switch by switch and build a clock-face timetable from them. All players run on
+    the same tracks and share the same passengers.</p>
+
+  <nav class="toc">
+    <b>Contents</b>
+    <ol>
+      <li><a href="#schnellstart">Quick start: the first 15 minutes</a></li>
+      <li><a href="#anleitungen">Detailed guides</a>
+        <ol>
+          <li><a href="#oberflaeche">Interface and game time</a></li>
+          <li><a href="#basen">Depots and trains</a></li>
+          <li><a href="#zuglaeufe">Planning routes</a></li>
+          <li><a href="#fahren">Sending trains and operations</a></li>
+          <li><a href="#ubahn">Metro and third-rail S-Bahn</a></li>
+          <li><a href="#takt">Intervals and diagrams</a></li>
+          <li><a href="#fahrgaeste">Passengers and satisfaction</a></li>
+          <li><a href="#geld">Income, charges and finances</a></li>
+          <li><a href="#stoerungen">Wear, breakdowns and the workshop</a></li>
+          <li><a href="#freischaltungen">Unlocks</a></li>
+          <li><a href="#historisch">Heritage and nostalgia trains</a></li>
+          <li><a href="#gueter">Freight</a></li>
+          <li><a href="#konto">Account and sign-in</a></li>
+        </ol>
+      </li>
+      <li><a href="#faq">Frequently asked questions</a></li>
+    </ol>
+  </nav>
+
+  <!-- ───────────────────────────── Quick start ───────────────────────────── -->
+  <h1 id="schnellstart">Quick start: the first 15 minutes</h1>
+  <!-- de:schnellstart:05e2d38089 -->
+  <p>In the game, the <b>“First steps”</b> tutorial at the top of the game panel takes you through exactly
+    these steps and shows you where to click each time. Finish it and you get a one-off starting bonus of
+    <b>€2,000</b>.</p>
+  <ol class="steps">
+    <li><b>Sign in.</b> At <a href="/play/">railtakt.de/play</a>, sign in with OpenStreetMap, Google,
+      GitHub or Discord and choose a player name. You start with <b>€20,000</b>.</li>
+    <li><b>Found your first depot.</b> <b>Depots</b> tab → click a white dot (stopping position) on the map
+      at a small station or a small tram stop → <b>Found a depot</b>. Your first depot at a station of
+      class 6–7 is free, and a <b>starter train</b> is already waiting (a Ferkeltaxi railbus, a Gotha T57
+      tram or, on the narrow gauge, the “Fischstäbchen”).</li>
+    <li><b>Plan the outward journey.</b> <b>Routes</b> tab → click your depot's stopping position. The map
+      shows coloured continuations; click your way section by section to the destination. In stations you
+      only choose “Stop at …” or “run through” and the exit. At the destination, <b>Save</b> and give it a
+      name.</li>
+    <li><b>Plan the return journey.</b> The return journey is a route of its own: start at the destination
+      and click your way back to the depot.</li>
+    <li><b>Send the train.</b> <b>Trains</b> tab → open your train → click the outward journey under
+      “Choose a route”. The track access charge is paid in advance and the train departs immediately.</li>
+    <li><b>Repeat.</b> At the destination, send the return journey, then the outward journey again. At
+      first only a few passengers travel – the more regularly you run, the more there will be.</li>
+    <li><b>Set up an interval.</b> From <b>1,000 passengers carried</b> the <b>Intervals</b> tab becomes
+      available. There you link the outward and return journeys into a <b>diagram</b> and set an interval
+      (e.g. 1 h). From then on, operations run by themselves.</li>
+  </ol>
+  <p class="tip"><b>Tip:</b> A short line (5–15 km) with two or three larger places pays best at the
+    start. Long lines cost a lot in track access charges and attract hardly any passengers with only a
+    few journeys.</p>
+
+  <!-- ───────────────────────────── Guides ───────────────────────────── -->
+  <h1 id="anleitungen">Detailed guides</h1>
+  <!-- de:anleitungen:758cbc38df -->
+
+  <h2 id="oberflaeche">Interface and game time</h2>
+  <!-- de:oberflaeche:d4601a328e -->
+  <p>On the left (or at the bottom on a phone) is the game panel with its tabs, next to it the map.
+    The tabs stay at the top of the game panel when you scroll.</p>
+  <table>
+    <tr><th>Tab</th><th>What for</th></tr>
+    <tr><td><b>Trains</b></td><td>Your vehicles: where they are, their condition, choosing a route and sending them, fixing faults, the workshop.
+      At the top are the trains without a diagram, by type of service; below them, one collapsed group per diagram with the
+      number of trains and ⚠ for trains with a fault or broken down.</td></tr>
+    <tr><td><b>Depots</b></td><td>Found depots; buy, make up, rebuild and sell trains.</td></tr>
+    <tr><td><b>Routes</b></td><td>Plan new routes, edit saved ones, create variants.</td></tr>
+    <tr><td><b>Intervals</b></td><td>Diagrams with fixed departures; time-distance graph (once unlocked).</td></tr>
+    <tr><td><b>Statistics</b></td><td>Passengers, income, satisfaction and trends over hours and days.</td></tr>
+    <tr><td><b>Finances</b></td><td>Balance, bookings and unlocks.</td></tr>
+  </table>
+  <p>The <b>status bar</b> at the top right shows the game time, your balance (click: Finances) and your
+    name (click: Account). There, <b>⚠</b> shows the number of broken-down trains (click: go there and fix
+    the fault) and <b>☺</b> your customer satisfaction (click: Statistics).</p>
+  <p><b>Game time:</b> The clock in the game runs <b>four times as fast</b> as real time. A game day
+    therefore lasts 6 real hours, a game hour 15 real minutes. The game carries on even when you're not
+    signed in – your diagrams keep running without you.</p>
+
+  <h2 id="basen">Depots and trains</h2>
+  <!-- de:basen:1e494744a0 -->
+  <p>A <b>depot</b> is your base at a station. Only there can you buy trains, rebuild them (attach and
+    detach vehicles, reorder them) and sell them. Larger stations cost more; each depot has 2 stabling
+    slots, further slots cost 30% of the depot price each.</p>
+  <ul>
+    <li><b>Buying a train:</b> at the top are ready-made trains per type of service; with <b>Make up a
+      train …</b> you build one yourself from locos, multiple units, coaches and driving trailers. The
+      picture strip reads from left to right: the left is the front.</li>
+    <li><b>Rules:</b> Every train needs at least one powered vehicle. Electric trains only run under
+      suitable overhead wires or on a suitable conductor rail, trams only on tram tracks, narrow-gauge
+      trains only on narrow gauge, metro trains only on metro tracks (see <a href="#ubahn">Metro</a>).
+      A depot only sells trains that can leave from there – the others are greyed out in the catalogue
+      with the reason (e.g. “too wide for the Hamburg loading gauge” or “no overhead wire at the depot”).</li>
+    <li><b>Overhead power systems:</b> All electric railway vehicles can use railway AC (15 kV in Germany,
+      Austria and Switzerland; 25 kV e.g. in Denmark). 3 kV DC (Czech Republic, Poland, Belgium) and
+      1.5 kV DC (Netherlands, Zugspitze and Wendelstein railways) need multi-system locos such as the
+      Taurus 3 (ÖBB/ČD 1216, AC and 3 kV, 230 km/h, as the “ČD Railjet”) or the Vectron MS (all systems,
+      200 km/h). Trams run on their own DC supply (600–750 V). For Wendelstein and Zugspitze (metre gauge,
+      1.5 kV) there are dedicated rack railway trains: the first ones from 1912 and 1929 as heritage
+      trains and today's ones from Stadler.</li>
+    <li><b>Selling</b> returns 60% of the price new.</li>
+    <li><b>Rebuilding articulated vehicles</b> (e.g. Variobahn, Tango, FLIRT): under <i>Rebuild → Change
+      sections</i> you choose another real length or the end section with or without a cab (bidirectional
+      or unidirectional vehicle). New sections cost the price new, removed ones return 60%, plus a workshop
+      fee of 5% of the vehicle price. Afterwards the train spends a while in the workshop. Trains in a
+      diagram must be taken out of it first.</li>
+    <li>A formation you need often can be saved as a <b>quick pick</b>.</li>
+    <li><b>Coupling trains (portion working):</b> When <b>sending</b> a train you can couple up to three
+      of your own trains standing ready at the same place. They run as one train: one path, one charge,
+      the seats of all portions. At the destination they stand separately again and continue apart or
+      coupled.</li>
+  </ul>
+
+  <h2 id="zuglaeufe">Planning routes</h2>
+  <!-- de:zuglaeufe:1792f19e7f -->
+  <p>A <b>route</b> is a saved journey from A to B with fixed stops. On the open line, RailTakt does
+    <b>not look for a way for you</b> – you decide at every junction yourself, just like with a real
+    timetable.</p>
+  <ol>
+    <li><b>Routes</b> tab: click a stopping position on the map (white dot, visible from zoom level 10).
+      The route starts there.</li>
+    <li>At every junction the map shows the possible continuations in colour, and the panel lists them
+      with the stops along the way. Click one – on the map or in the panel.</li>
+    <li><b>Station areas</b> (grey background): here you only choose whether and where the train stops
+      (“Stop at …” – a particular platform or <i>any platform</i>) and by which exit it leaves the
+      station. Operations choose the way through the switches depending on occupancy. If you want to
+      fix it yourself, use <b>choose the way myself</b>.</li>
+    <li><b>Any platform or fixed platform:</b> A stop you click on the map gets <i>any platform</i> as
+      soon as the station has several platforms – the start too. You choose a particular platform in the
+      list (“Stop at … platform 2”) or with <i>fixed platform</i> in the list of stops. If the platform is
+      occupied, operations switch to another platform of the same station – always with the same entry
+      and the same exit and never with an extra reversal:
+      <ul>
+        <li><i>Any platform</i>: even for a small time saving, at no disadvantage.</li>
+        <li><i>Fixed platform</i>: only if the train arrives at least <b>2 minutes</b> earlier as a result.
+          Passengers then have to go to a different platform – that costs reputation (see satisfaction).
+          The train then shows e.g. “Pl. 3 instead of 2”.</li>
+        <li>Passing through without stopping on a fixed way also switches from 2 minutes on, with no
+          penalty.</li>
+        <li>In a diagram, the interval path chooses the platform only en route; the start and end of each
+          route stay as the diagram plans them (the reversal and the next route depend on them).</li>
+      </ul></li>
+    <li><b>Only tracks with overhead wire or conductor rail:</b> At the top of the panel you can switch on
+      both filters. Other tracks are then dimmed on the map and exits over them are hidden – handy for
+      electric trains. Tracks without information on their power supply stay visible.</li>
+    <li><b>Reversing:</b> <i>reverse here</i> is available on station tracks and sidings (shunting
+      reversal). A loco-hauled train without a driving trailer runs the loco round (8 min); a multiple
+      unit just changes cabs (2 min).</li>
+    <li><b>Operational stop</b> (red octagon): a stop without passengers boarding or alighting, e.g. to
+      cross another train on a single-track line.</li>
+    <li>At the destination, <b>Save</b>. <b>Undo</b> takes back the last step; with ✂ you replan from a
+      certain point.</li>
+  </ol>
+  <p><b>Editing:</b> In the list, ✎ opens the name and stops (select or deselect stops), ⤳ replans the
+    path and ⧉ creates a <b>variant</b> – the original is kept. When you overwrite a route, its statistics
+    and interval are kept.</p>
+  <p class="tip"><b>Tip:</b> Always plan return journeys at the same time. A train standing at the
+    destination without a suitable route earns nothing.</p>
+
+  <h2 id="fahren">Sending trains and operations</h2>
+  <!-- de:fahren:c08a70995a -->
+  <p>In the <b>Trains</b> tab, open a train and click a route under <i>Choose a route</i> that starts where
+    the train is. The <b>track access charge</b> is paid in advance and the train departs immediately.</p>
+  <ul>
+    <li><b>Blocks:</b> The railway runs in fixed block sections. Whoever books a section first runs
+      first – other trains wait at signals or crossing stations. The metro also runs on the block
+      system; trams run on sight.</li>
+    <li><b>Running times</b> follow from the line speed (per section and direction, slower on the
+      diverging route of switches) and the power and weight of the train.</li>
+    <li>Clicking a train on the map shows its next stop, destination, arrival and passengers.</li>
+    <li><b>Engineering works</b> (dashed tracks, “🚧 Engineering works” in the planner): tracks that are
+      being built or renewed in OpenStreetMap. You can use them, but only slowly (tram 20, railway
+      40 km/h). Once the works are finished, the normal speed applies again after the next network
+      import.</li>
+  </ul>
+
+  <h2 id="ubahn">Metro and third-rail S-Bahn</h2>
+  <!-- de:ubahn:cedb808cbd -->
+  <p>In Berlin, Hamburg, Munich and Nuremberg the <b>metro</b> (U-Bahn) runs as a type of service of its
+    own. Depots at metro stations come with the <b>Metro</b> unlock; your first depot can't be a metro
+    depot. Track access and station charges are as low as for trams, but trains run on the block system
+    like on the railway.</p>
+  <ul>
+    <li><b>Conductor rail:</b> Metro trains and the S-Bahn in Berlin and Hamburg take their power from a
+      conductor rail beside the track – contacted from above, from the side or from below, at 750 V
+      (Hamburg S-Bahn: 1200 V). A train only runs where the position and voltage suit its current
+      collector. If OpenStreetMap doesn't give the position, only the voltage counts.</li>
+    <li><b>Loading gauge:</b> The networks are built to different widths: Berlin small profile 2.30 m,
+      large profile 2.65 m, Hamburg 2.60 m, Munich and Nuremberg 2.90 m. A train fits if it is at most
+      that wide. Every train runs wherever the gauge, conductor rail and loading gauge fit – so a Berlin J
+      also runs in Munich.</li>
+    <li><b>Trains:</b> C2 (Munich), G1 (Nuremberg), J and JK (Berlin), DT5 (Hamburg) and MF 19 (Paris,
+      in the game with a side-contact collector – it fits Hamburg). S-Bahn: BR 481 and 483 (Berlin),
+      BR 474 and 490 (Hamburg, the 490 also under 15 kV overhead wire) with the Electric trains unlock.</li>
+    <li>Underground lines with overhead wire (Stadtbahn tunnels in Frankfurt, Hanover, Cologne,
+      Stuttgart) belong to the light rail network and are served with tram vehicles.</li>
+  </ul>
+
+  <h2 id="takt">Intervals and diagrams</h2>
+  <!-- de:takt:caa00eb79b -->
+  <p>A <b>diagram</b> chains routes until the train is back at its start (e.g. outward and return
+    journey) and repeats this at a fixed <b>interval</b>. Operations then send the trains off by
+    themselves.</p>
+  <ul>
+    <li>Unlocked from <b>1,000 passengers carried</b>; every further 10,000 passengers add another
+      diagram.</li>
+    <li><b>+ New diagram</b> → add routes in running order with <b>Add route</b> → set the interval in
+      hours and minutes and the first departure → assign trains. The railway runs every 1–24 hours, trams
+      every 10 minutes to 8 hours, the metro every 5 minutes to 8 hours (game time).</li>
+    <li>The panel shows <b>how many trains are needed at least</b>: the cycle time including reversals
+      (2 min), running round (8 min) and preparation (15 min) divided by the interval. Several trains run
+      in turn.</li>
+    <li><b>Interval paths</b> are reserved 2 hours in advance (20% surcharge on the charge). That way your
+      interval trains get their blocks even when many players are on the move. If a train is more than
+      5 minutes late, its reservation lapses.</li>
+    <li>The <b>time-distance graph</b> (unlock €20,000) shows all trains on a line as a time-distance
+      diagram – ideal for planning crossings on single-track lines.</li>
+    <li>Changes to a diagram take effect from the next interval departure.</li>
+    <li><b>Interval planner plus</b> (unlock €15,000): the diagram form gets “Save &amp; time-distance
+      graph” and “duplicate” behind every train – an identical train is bought at its depot and ticked,
+      with a stabling slot if the depot is full. In the time-distance graph, “Trains in the diagram” shows
+      how many are running; “+ train” buys another one and assigns it straight away, “Edit diagram” takes
+      you back to the form.</li>
+    <li><b>Symmetry minute</b> (unlock €25,000): As in a real clock-face timetable, outward and return
+      journeys mirror each other around one minute (usually :00) – then connections work in both
+      directions. The time-distance graph shows the symmetry axes as dashed lines (dragging moves the
+      minute) and, above each station, how far off the diagram is. <b>Align symmetrically</b> moves the
+      start minute to match. The minute applies to all diagrams; one can have its own.</li>
+    <li><b>Portion working</b> (unlock €30,000): With <b>As portion working (portions)</b> the diagram gets
+      columns for portions (A, B, …). A tick means: this portion runs the route. All portions leave the
+      first row together, then they <b>divide</b> (3 min), a portion can <b>stay behind</b>, and portions
+      from different rows <b>join</b> (7 min). Example RB 23/46: Erfurt – Arnstadt together, then A to
+      Saalfeld and B to Ilmenau, back to Arnstadt and joined to Erfurt. Each portion gets its own trains
+      and must return to the start. If a portion arrives up to 5 min late for joining, the portions couple
+      faster and still leave at the planned time. If it is even later, the other one waits up to 10 min –
+      counted from the planned departure or, if the whole train is late, from its own arrival – and then
+      carries on alone.
+      If a portion is at the joining point much earlier than the other (e.g. it stays behind while the
+      other runs on and comes back), it doesn't wait for “its” partner from the same departure but joins
+      the portion of an earlier interval departure – the game picks it so that it waits less than one
+      interval. That way it is back sooner and needs fewer trains. At the start of operating hours the
+      first such portion has no partner, at the end the last other one is left without: they run alone
+      after 10 min.</li>
+    <li><b>Tip: spare train in the diagram.</b> Assign one more train to the diagram than it needs and put
+      its depot at the start. The extra train waits there and steps in when another fails or has to go to
+      the workshop – with automatic servicing, every train can then be serviced straight after it returns
+      without an interval departure being cancelled. There are plenty of stabling slots, and a standing
+      train costs next to nothing. With portion working this applies per portion.</li>
+  </ul>
+  <p id="ruhend"><b>Suspended diagrams.</b> Sometimes the game suspends a diagram – at no cost to you:
+    if you haven't been in the game for more than 14 days (so your interval paths don't block the lines
+    for others), or if a route can no longer be run after a map update (you'll then get a message). A
+    suspended diagram doesn't start any trains, its reserved interval paths are released and refunded,
+    and its routes don't attract any passengers. With “Reactivate” in the Intervals tab it runs again;
+    the game first checks that all routes fit. If someone else has taken the path in the meantime, move
+    the interval or replan.</p>
+
+  <h2 id="fahrgaeste">Passengers and satisfaction</h2>
+  <!-- de:fahrgaeste:ad74e7aa25 -->
+  <p>Passengers come from residents, jobs and leisure destinations – but <b>only between stations that
+    some route connects</b>. Waiting passengers belong to nobody: they board the next suitable train,
+    whichever player runs it. Anyone who waits too long (on average about 3 hours) gives up. Long-distance
+    travellers are more patient: on long journeys between long-distance stations they wait up to
+    6 hours – so a long-distance train every two hours loses hardly any passengers.</p>
+  <table>
+    <tr><th>What</th><th>Effect on demand</th></tr>
+    <tr><td>Interval</td><td>The more frequent and regular, the more: from 10% (rare) to 150% (frequent interval).</td></tr>
+    <tr><td>Connections</td><td>Changing is possible between stops up to 300 m apart; well-connected stations up to +50%.</td></tr>
+    <tr><td>Long distance</td><td>Between large stations (long-distance stops) passengers also travel long distances, up to about 900 km – including those changing from trams and the metro: if a long-distance train leaves a station, a fifth of the passengers changing there take it. The very largest hubs (DB price class 1–2) attract even more long-distance travellers.</td></tr>
+    <tr><td>Feeder buses</td><td>Stations with many buses to the surrounding area, up to +40% (fixed per station).</td></tr>
+    <tr><td>Capacity</td><td>Constantly full trains put people off: down to −60%.</td></tr>
+    <tr><td>Events</td><td>Trade fairs, concerts and matches at the stadium bring many passengers at times.</td></tr>
+  </table>
+  <p><b>Customer satisfaction</b> (0–100) multiplies demand by ×0.3 to ×1.5. It is made up of waiting
+    (30 points), punctuality (20), breakdowns (15), vehicles (15) and comfort (20). Starter vehicles pull
+    down the vehicle score from game day 7 – then more modern stock pays off.</p>
+  <p><b>Platform changes</b> cost reputation: if a train has to switch to a different platform at a stop
+    with a fixed platform, you lose up to <b>−5 points</b> of satisfaction – in full from 10% of stops
+    (excluding the start and operational stops) in the last 72 game hours, proportionally below that.
+    Stops with <i>any platform</i> don't count.</p>
+
+  <h2 id="geld">Income, charges and finances</h2>
+  <!-- de:geld:c0e445f6f0 -->
+  <ul>
+    <li><b>Fare:</b> a base fare of €2.50 plus €0.80 per kilometre as the crow flies between boarding and
+      alighting. Detours therefore bring no money.</li>
+    <li><b>Track access charge:</b> per kilometre by type of line (main line, branch line, tram …) times
+      a train factor (heavy and fast trains pay more), plus a station charge per stop by station size. It
+      is paid when the train is sent.</li>
+    <li><b>High-speed lines</b> (tracks from 200 km/h, e.g. Erfurt – Nuremberg or Erfurt – Leipzig/Halle)
+      can only be used by trains capable of at least <b>120 km/h</b> – not steam locos, railbuses or
+      freight trains with 100 km/h wagons (tank, bulk, silo). The slowest vehicle in the train counts.
+      Trains slower than 200 km/h occupy the line for longer and pay a <b>surcharge</b> there:
+      200 / maximum speed, i.e. ×1.25 at 160 km/h and ×1.67 at 120 km/h.</li>
+    <li><b>Train protection:</b> As in Germany, the basic train protection system (PZB) is enough up to
+      160 km/h. A train only runs faster if both the line and the train have <b>LZB</b> or <b>ETCS</b> –
+      otherwise the game slows it to 160 km/h there. The catalogue shows which train protection a vehicle
+      has on board; in a push-pull train, the weakest vehicle with a cab counts (loco and driving trailer).
+      Some new lines have <b>ETCS only</b> (Nuremberg – Erfurt, Erfurt – Leipzig/Halle, Wendlingen – Ulm):
+      only trains with ETCS on board and the <b>ETCS</b> unlock run there. With it, freight trains with a
+      Vectron loco and container wagons may also use the high-speed line – as can fast semi-fast services
+      such as Erfurt – Coburg – Nuremberg: the double-deck units KISS, Desiro HC, Coradia Max and DDEMU2 or
+      a Vectron with 200 km/h double-deck coaches and an ETCS driving trailer.
+      Without the unlock, ETCS vehicles run as if they had LZB – so at full speed on all other high-speed
+      lines.</li>
+    <li>The charges feed an <b>infrastructure fund</b> that sets the charges for everyone. Large
+      companies pay a size surcharge.</li>
+    <li>In the <b>Finances</b> tab you see every booking and can buy unlocks.</li>
+  </ul>
+
+  <h2 id="stoerungen">Wear, breakdowns and the workshop</h2>
+  <!-- de:stoerungen:ea5bce2559 -->
+  <p>Every train loses a little <b>condition</b> with every kilometre (starter vehicles much more than new
+    ones). The worse the condition, the more often it breaks down with a <b>fault</b> and blocks the
+    track – for others too.</p>
+  <p><b>Fast trains</b> are built for high mileage: above a maximum speed of 160 km/h (the slowest unit
+    in the train counts), wear and breakdowns per kilometre fall with the <b>mileage factor</b>
+    (v/160)³ – to about half at 200 km/h, to a third at 230 km/h. Servicing costs more by the same factor
+    instead; per kilometre run it is therefore just as expensive.</p>
+  <ul>
+    <li><b>Fix the fault</b> (⚠ in the status bar or in the Trains tab): costs 5% of the price new, and
+      the train carries on straight away.</li>
+    <li>If you do nothing, the train is <b>towed away after 10 real minutes</b>: the journey ends, the
+      passengers are gone, and the train stands broken down at its home depot. It must go into the
+      workshop there.</li>
+    <li><b>Workshop</b> (only at a depot, <i>Service</i> or <i>Repair</i> button): restores the condition.
+      Servicing costs in proportion to the wear (times the mileage factor), a repair after a breakdown 20%
+      of the price new – for fast trains at least the servicing at the same condition plus 10%. Breaking
+      down is therefore always dearer than servicing. Small trains are done in minutes, long trains take
+      up to half an hour.</li>
+    <li>The condition shows when it's time: <b>service due</b> from 80%, <b>service urgent</b> from 60%.</li>
+    <li>With the <b>Automatic servicing</b> unlock, trains standing at one of your depots go into the
+      workshop by themselves if there's enough money – in order of urgency:
+      <ul>
+        <li><b>broken down or urgent</b> (60% and below): immediately.</li>
+        <li><b>due</b> (up to 80%): only if it doesn't disrupt the interval – the train isn't running in an
+          active diagram, a <b>spare train of the same diagram</b> is ready at the start, or the time until
+          the next departure is enough for the servicing (e.g. outside operating hours or with a long
+          turnaround). Otherwise it waits for the next suitable opportunity; the diagram's log notes once
+          that it has been postponed.</li>
+      </ul>
+      Servicing by hand (<i>Service</i> button) is possible at any time.</li>
+  </ul>
+
+  <h2 id="freischaltungen">Unlocks</h2>
+  <!-- de:freischaltungen:9474b16269 -->
+  <table>
+    <tr><th>Unlock</th><th>Price</th><th>What it brings</th></tr>
+    <tr><td>Intervals</td><td>1,000&nbsp;passengers</td><td>Diagrams with fixed departures: railway every 1–24 h, tram every 10 min–8 h, metro every 5 min–8 h</td></tr>
+    <tr><td>Operating days</td><td>€10,000</td><td>Diagrams only on certain days of the week, e.g. weekdays only</td></tr>
+    <tr><td>Operating hours</td><td>€15,000</td><td>Diagrams only at certain times, e.g. extra services at rush hour</td></tr>
+    <tr><td>Time-distance graph</td><td>€20,000</td><td>Time-distance diagram per diagram, start minute by dragging (requires Intervals)</td></tr>
+    <tr><td>Interval planner plus</td><td>€15,000</td><td>Jump between diagram and time-distance graph, duplicate trains directly (requires Intervals and Time-distance graph)</td></tr>
+    <tr><td>Symmetry minute</td><td>€25,000</td><td>Symmetry axes in the time-distance graph, align diagrams symmetrically (requires Intervals and Time-distance graph)</td></tr>
+    <tr><td>ETCS</td><td>€40,000</td><td>Run on ETCS-only lines (Nuremberg – Erfurt, Erfurt – Leipzig/Halle, Wendlingen – Ulm) with ICE 4, TGV M, Frecciarossa, e320, Smile, Talgo 230, Railjet and Vectron – also with fast regional trains (KISS, Desiro HC, Coradia Max, DDEMU2, push-pull train with ETCS driving trailer) and freight trains</td></tr>
+    <tr><td>Automatic servicing</td><td>€25,000</td><td>Trains at the depot go into the workshop by themselves – urgent ones immediately, due ones when the interval allows</td></tr>
+    <tr><td>Electric trains</td><td>€30,000</td><td>Electric locos, electric and battery multiple units, fast double-deck units up to 200 km/h with ETCS (KISS, Desiro HC, Coradia Max, DDEMU2), third-rail S-Bahn trains (Berlin, Hamburg), modern low-floor trams</td></tr>
+    <tr><td>Portion working</td><td>€30,000</td><td>Diagrams with portions: divide, leave standing, join (requires Intervals and Time-distance graph)</td></tr>
+    <tr><td>Heritage trains</td><td>€40,000</td><td>Steam locos and museum railcars for special trains, narrow gauge too; SVT Görlitz; the first rack railway trains</td></tr>
+    <tr><td>Tram-train</td><td>€50,000</td><td>Trams that also run on railway and narrow-gauge lines (requires Electric trains)</td></tr>
+    <tr><td>Metro</td><td>€60,000</td><td>Depots at metro stations and metro trains (requires Electric trains)</td></tr>
+    <tr><td>Freight</td><td>€60,000</td><td>Freight wagons, customers on private sidings</td></tr>
+    <tr><td>Express trains</td><td>€80,000</td><td>ICE, Railjet &amp; co., long-distance locos and coaches above 160 km/h, fast double-deck coaches with ETCS driving trailers (requires Electric trains)</td></tr>
+  </table>
+
+  <h2 id="historisch">Heritage and nostalgia trains</h2>
+  <!-- de:historisch:54f27546df -->
+  <p>Heritage trains are <b>purely a bonus – you miss nothing without them</b>; there is no penalty if
+    you don't run any.</p>
+  <ul>
+    <li><b>Nostalgia trains</b> are the old starter vehicles (Ferkeltaxi railbus, Gotha trams) and the
+      Tatra trams. They cost nothing extra.</li>
+    <li><b>Museum trains</b> (Heritage trains unlock) are e.g. steam trains: +100% fare, but double the
+      wear. Only they can accept special trains (charters). They also include the SVT Görlitz express
+      railcar (DR VT 18.16, 160 km/h) and the first trains of the rack railways.</li>
+    <li>A train only counts as heritage if <b>all</b> its vehicles are heritage vehicles.</li>
+    <li><b>Reputation:</b> up to +5 points of customer satisfaction, in full from 10% of your journeys
+      with heritage trains. Day trippers prefer them (×1.5), and journeys to leisure destinations bring
+      double the fare.</li>
+  </ul>
+
+  <h2 id="gueter">Freight</h2>
+  <!-- de:gueter:8f7be064be -->
+  <p>Once unlocked, you'll find <b>customers on private sidings</b> (sawmills, agricultural merchants,
+    industry …) with 14 different goods. Each good needs the right type of wagon.</p>
+  <ul>
+    <li>Plan a route to the siding and back; trains are often propelled into sidings (loco at the
+      rear).</li>
+    <li>The more reliably you serve a customer, the more freight they give you. Combining several
+      customers on one journey pays off.</li>
+    <li>At <b>exchange points</b> the freight passes into the rest of the network; at <b>intermodal</b> and
+      <b>transhipment points</b> it changes mode of transport or train. The freight filter decides what a
+      train loads. There are transhipment points at the large marshalling yards all over Germany (e.g.
+      Maschen, Seelze, Hamm, Mannheim, Halle), at most one within 20 km.</li>
+    <li><b>Freight lines in a diagram:</b> If a freight train runs in a diagram, it also loads for
+      destinations that only a later route of the diagram serves – even at the terminus of a route. The
+      freight stays in the train when it reverses and continues on the next route. That way you can build
+      a freight line from several routes, e.g. out via the works and back via the terminal. If the diagram
+      changes so that a destination is no longer served, that freight lapses without income (shown in the
+      log). Portion workings don't take part.</li>
+    <li><b>Through passengers:</b> If the same train in a diagram carries straight on after the end of a
+      route (at most 15 minutes' stand), passengers stay on board – the routes then count as one through
+      connection, with demand of their own and the base fare only once. In a portion working they stay in
+      the right portion. Destinations the train has already served since they boarded don't count – so
+      after a reversal nobody first rides in the opposite direction. In the passenger flow they appear
+      under “through”.</li>
+  </ul>
+
+  <h2 id="konto">Account and sign-in</h2>
+  <!-- de:konto:72189bda88 -->
+  <p>RailTakt has no passwords of its own: you sign in via OpenStreetMap, Google, GitHub or Discord. In
+    your <b>account</b> (click your name at the top of the status bar) you can link further providers to
+    your account (then you can get in with any of them), change the language, sign out or delete your
+    account permanently. What data is stored is set out in the <a href="/en/privacy.html">privacy
+    summary</a>.</p>
+
+  <!-- ───────────────────────────── FAQ ───────────────────────────── -->
+  <h1 id="faq">Frequently asked questions</h1>
+  <!-- de:faq:9ef32e4619 -->
+
+  <details><summary>Does RailTakt cost anything?</summary>
+    <p>No. The game is free, and there are no purchases with real money.</p></details>
+
+  <details><summary>Why doesn't the game simply find the way from A to B?</summary>
+    <p>Because the planning is the game: you decide which line, which stops, where to reverse and where
+      to cross – like a real timetable planner. Only within stations do operations take care of the
+      switches for you.</p></details>
+
+  <details><summary>I can't see any white dots to click.</summary>
+    <p>Stopping positions only appear from zoom level 10. Zoom in further; from zoom level 15 you also
+      see the trains to scale.</p></details>
+
+  <details><summary>My train can't run the route (“doesn't fit” / greyed out).</summary>
+    <p>Possible reasons: the train isn't at the start of the route; an electric train is heading onto a
+      line without (suitable) overhead wire, or onto a conductor rail whose voltage or position doesn't
+      fit; a tram is meant to run on railway tracks (only tram-trains can do that); the gauge doesn't fit;
+      a metro train is too wide for the line's loading gauge; there isn't enough money for the track
+      access charge. The note on the greyed-out entry gives the reason.</p></details>
+
+  <details><summary>I skipped the tutorial. Can I do it again?</summary>
+    <p>Yes: Account (click your name at the top) → <b>Restart tutorial</b>. The starting bonus is only
+      paid once per account. The yellow tips that appear the first time (intervals, station area,
+      fault …) can be brought back there with <b>Show tips again</b>.</p></details>
+
+  <details><summary>Why does my train have hardly any passengers?</summary>
+    <p>Demand grows with regularity. Single journeys bring little; an interval (every 1–2 hours to start
+      with) brings considerably more. Also check: does the train stop at the big places? Is satisfaction
+      (☺) low? Are other players running on the same line just ahead of you?</p></details>
+
+  <details><summary>My train is waiting a long time at a signal.</summary>
+    <p>The block ahead of it is booked by another train – often on single-track lines. Remedy: plan a
+      crossing at a station with two platforms (stop with <i>any platform</i>), move the departure time or
+      reserve interval paths in advance.</p></details>
+
+  <details><summary>Do I have to be online all the time?</summary>
+    <p>No. Diagrams on an interval keep running without you. Single journeys you send by hand end at the
+      destination. Broken-down trains are towed away after 10 minutes – with Automatic servicing they go
+      into the workshop at the depot by themselves.</p></details>
+
+  <details><summary>What happens if I run out of money?</summary>
+    <p>Journeys whose charge you can't pay don't start. Then sell a train you don't need (60% of the
+      price new) or thin out an interval until money comes in again.</p></details>
+
+  <details><summary>Do I need heritage trains?</summary>
+    <p>No. They bring a small bonus in reputation and day trippers, but you miss nothing without them.
+      Your Ferkeltaxi or your Tatra already counts as a nostalgia train, by the way.</p></details>
+
+  <details><summary>Why do my starter trains break down so often?</summary>
+    <p>Old vehicles wear out faster (about four times as fast as new ones). Send them to the workshop
+      regularly or gradually replace them with newer trains.</p></details>
+
+  <details><summary>How do I get more diagrams?</summary>
+    <p>The first diagram comes with 1,000 passengers carried, then another one for every 10,000
+      passengers.</p></details>
+
+  <details><summary>Another player is running on “my” line.</summary>
+    <p>That's intended: tracks and passengers belong to everyone. Whoever books first runs first; good
+      intervals, punctual trains and enough seats are your advantage.</p></details>
+
+  <details><summary>A track, a switch or a platform is missing in the game.</summary>
+    <p>The network comes from OpenStreetMap. Anyone can correct mistakes there
+      (<a href="https://www.openstreetmap.org/">openstreetmap.org</a>); they appear in the game after the
+      next import. The <a href="/play/inspector/">network inspector</a> (in German) shows the current
+      state.</p></details>
+
+  <details><summary>What area does the game cover?</summary>
+    <p>All of Germany – with main lines, branch lines, S-Bahn and metro, trams and narrow gauge. Lines
+      across the border continue for about another 15 km and end at exchange stations; you can't found a
+      depot there. In a diagram a special rule applies there: the train carries on abroad and comes back
+      after 60 game minutes – the next route may start on a different track, without reversing, and
+      always starts forwards (loco at the front).</p>
+    <p>Exchange stations stand for the country beyond: how many passengers board there depends on the
+      places across the border – Basel, Strasbourg or Salzburg are large stations, a border village in the
+      Ore Mountains a small one. At the large crossings, long-distance travellers from further afield join
+      them (e.g. via Padborg from Scandinavia, via Kufstein from Italy, via Dolní Žleb from Prague), heading
+      for the long-distance stations in Germany. Exchange stations on main lines are also freight exchange
+      points; on the large corridors (Rotterdam, Gotthard, Brenner …) with a lot of freight. The corridors'
+      long-distance travellers come round the clock, about twice as many by day as by night – even a night
+      train finds passengers.</p></details>
+
+  <details><summary>Can I sign in with a different provider?</summary>
+    <p>In your <b>account</b> (click your name at the top of the status bar) you can link further
+      providers and unlink old ones (at least one must remain).</p></details>
+
+  <details><summary>How do I delete my account?</summary>
+    <p>Account (click your name at the top) → <b>Delete account permanently</b>. All game data is removed
+      immediately.</p></details>
+
+  <details><summary>I've found a bug or have an idea.</summary>
+    <p>Send an e-mail (in German or English) to <span data-mail="retsambew|ed.uanemli-nalptdats">webmaster
+      [at] stadtplan-ilmenau [dot] de</span>.</p></details>
+
+  <p class="muted" style="margin-top:24px"><a href="/impressum.html">Legal notice (German)</a> · <a href="/en/privacy.html">Privacy</a> · <a href="/impressum.html#lizenzen">Licences</a></p>
+</main>
+</body>
+</html>

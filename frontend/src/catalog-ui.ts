@@ -4,7 +4,7 @@
 import * as api from './api';
 import type { Preset, UnitType } from './api';
 import { app } from './app';
-import { dec, esc, eur } from './format';
+import { dec, esc, eur, goodName } from './format';
 import { t } from './i18n';
 import { facesRear } from './live';
 
@@ -18,7 +18,7 @@ export function setCatalog(cat: { units: UnitType[]; presets: Preset[]; goods?: 
   units = cat.units;
   presets = cat.presets;
   for (const u of units) catalog.set(u.id, u);
-  for (const g of cat.goods ?? []) goods.set(g.id, g);
+  for (const g of cat.goods ?? []) goods.set(g.id, { ...g, name: goodName(g.id, g.name) });
 }
 
 export const MODE_LABEL: Record<string, string> = { rail: t('mode.rail'), tram: t('mode.tram'), narrow_gauge: t('mode.narrow_gauge'), subway: t('mode.subway') };

@@ -452,6 +452,9 @@ func (f artFamily) module(part string, cab bool) UnitType {
 		u.Name = map[string]string{PartHead: "Gotha G4-65 (vordere Hälfte)", PartTail: "Gotha G4-65 (hintere Hälfte)"}[part]
 		u.Image = u.ID
 	}
+	if en := f.partNameEn(u.Name); en != u.Name {
+		u.NameEn = en
+	}
 	return u
 }
 
@@ -486,6 +489,7 @@ func familyPresets() []Preset {
 				id := fmt.Sprintf("%s_%d%s", f.ID, n, map[bool]string{true: "z", false: "e"}[cab])
 				// Zusätze stehen in Klammern – der Zugname (TrainName) lässt sie weg.
 				name := withDetail(f.Name, f.detail(n, cab))
+				nameEn := withDetail(f.nameEn(), f.detailEn(n, cab))
 				def := n == f.Ref && cab == f.DefaultCab
 				if def {
 					id = f.Legacy
@@ -494,14 +498,17 @@ func familyPresets() []Preset {
 					}
 					switch {
 					case f.ID == "g4_65":
-						name = f.LegacyName
+						name, nameEn = f.LegacyName, f.LegacyName
+						if s, ok := legacyNamesEn[f.LegacyName]; ok {
+							nameEn = s
+						}
 					}
 				}
 				units := f.Composition(n, cab)
 				if f.Loco != "" {
 					units = append([]string{f.Loco}, units...)
 				}
-				out = append(out, Preset{ID: id, Name: name, Mode: f.Mode, Units: units, Shop: def && shopFamilies[f.ID]})
+				out = append(out, Preset{ID: id, Name: name, NameEn: nameEn, Mode: f.Mode, Units: units, Shop: def && shopFamilies[f.ID]})
 			}
 		}
 	}
@@ -629,16 +636,20 @@ func sectionsText(f artFamily) string {
 }
 
 // vehicleName: kurzer Name eines Fahrzeugs im Zug – Gelenkfahrzeuge mit Teilzahl und Richtung.
-func vehicleName(part []UnitType) string {
+func vehicleName(part []UnitType, lang string) string {
 	u := part[0]
 	if u.Part == "" {
-		return u.Name
+		return u.NameIn(lang)
 	}
 	f, ok := familyByID(u.Coupling)
 	if !ok {
-		return u.Name
+		return u.NameIn(lang)
 	}
-	return withDetail(f.Name, f.detail(len(part), part[len(part)-1].CabEnds == ""))
+	cab := part[len(part)-1].CabEnds == ""
+	if lang == "en" {
+		return withDetail(f.nameEn(), f.detailEn(len(part), cab))
+	}
+	return withDetail(f.Name, f.detail(len(part), cab))
 }
 
 // extraPresets: Mehrfachtraktionen aus Gelenkfahrzeugen.
@@ -653,10 +664,10 @@ func extraPresets() []Preset {
 // vehicleList zählt die Fahrzeuge eines Zuges auf, gleiche hintereinander zusammengefasst
 // („E-Lok (Fernverkehr) + 8× Reisezugwagen“, „2× Tatra KT4D 2-teilig“). short: Namen ohne
 // Klammerzusatz.
-func vehicleList(units []UnitType, short bool) string {
+func vehicleList(units []UnitType, short bool, lang string) string {
 	var names []string
 	for _, s := range vehicleSpans(units) {
-		name := vehicleName(units[s[0]:s[1]])
+		name := vehicleName(units[s[0]:s[1]], lang)
 		if short {
 			name = stripParens(name)
 		}

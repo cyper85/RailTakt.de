@@ -79,6 +79,21 @@ describe('Server-Meldungen', () => {
     expect(r.notes[0]).toContain('ETCS only (SFS, unnamed)');
     expect(r.plain).toEqual({ code: 'x', other: 1 }); // kein Meldungsobjekt
   });
+  it('übersetzen Güter, Ladestellen und erzeugte Namen, Eigennamen bleiben', async () => {
+    const { msgReviver } = await import('../format');
+    useLangForTest('en');
+    const r = JSON.parse(
+      JSON.stringify({
+        offer: { good: 'kohle', good_name: 'Kohle', to_name: 'Übergabe Salzburg Hbf' },
+        customer: { name: 'Leuna', category: 'chemie', label: 'Chemiewerk' },
+        halts: ['Erfurt Hbf', 'Betriebshalt Neudietendorf', 'Betriebshalt'],
+      }),
+      msgReviver,
+    );
+    expect(r.offer).toEqual({ good: 'kohle', good_name: 'Coal', to_name: 'Exchange Salzburg Hbf' });
+    expect(r.customer.label).toBe('Chemical plant');
+    expect(r.halts).toEqual(['Erfurt Hbf', 'Operational stop Neudietendorf', 'Operational stop']);
+  });
   it('Klartext und unbekannte Codes bleiben stehen', async () => {
     const { msgText } = await import('../format');
     expect(msgText({ code: 'err.text', params: { text: 'alt' } })).toBe('alt');
