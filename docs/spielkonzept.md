@@ -71,6 +71,24 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Gleise projiziert → Bahnhofspunkt auf nahe Streckengleise (gleiche Gleisart).
   Sonderfälle: Bus-`stop_area`s, falsch getaggte Bussteige, Duplikate gleichen Namens, benachbarte
   Stationen werden erkannt.
+- ✅ **Stationsnamen** (Dez. 2026, `groupName` in `internal/topology/stations.go`): maßgeblich ist
+  der `name` des Bahnhofsobjekts (`railway=station`/`halt`, `public_transport=station`), ohne
+  Bahnhofsobjekt der häufigste Name der Haltepositionen, erst zuletzt der Name der `stop_area`. Die
+  `stop_area`-Namen stammen oft von Verkehrsverbünden in eigener Schreibweise – „Hp. Freital-Deuben“,
+  „Cloppenburg, Bahnhof“, „Berlin, S Wedding“ oder nur „Hauptbahnhof“ für Chemnitz Hbf –, bis dahin
+  hatten sie Vorrang (gut 1 000 Bahnhöfe falsch benannt). Kommt der Name aus der `stop_area`, fallen
+  Zusätze wie „Hp.“, „Bf.“, „Bhf.“, „Haltepunkt“, „Bahnhof“ vorn und „, Bahnhof“, „ Bf“ hinten weg.
+  Steht so ein Zusatz am Bahnhofsobjekt selbst („Hp Gitterseer Straße“), bleibt der Name – das ist in
+  OSM zu korrigieren; der Netz-Inspektor meldet es als Auffälligkeit `station_name_marker`. Örtliche
+  Namen, die in OSM wirklich so heißen (U-Bahnhof „Hauptbahnhof“ in Frankfurt, „Wedding“), bleiben.
+  Basen ziehen nach einem Import den aktuellen Stationsnamen nach.
+- ✅ **Verkehrsart einer Station:** `station=train` bzw. `train=yes` (ohne `tram`, `light_rail`,
+  `subway`) am Bahnhofsobjekt macht sie zum Eisenbahn-Bahnhof, auch wenn die `stop_area` zuerst einen
+  Straßenbahnhalt nennt; bis Dez. 2026 entschied dann die erste Halteposition, und Chemnitz Hbf,
+  Jena-Göschwitz, Jena Paradies, Augsburg Haunstetterstraße und Reinhardsbrunn-Friedrichroda waren
+  Straßenbahn-Stationen. Haltepositionen an Straßenbahngleisen eines Bahnhofs bilden eine eigene,
+  gleichnamige bzw. nach ihren Haltepositionen benannte Straßenbahn-Station (im Netz 60 Fälle).
+  Straßenbahnhalte an Eisenbahngleisen (Kölner Rheinuferbahn) bleiben Straßenbahn.
 - ✅ **Gleisnummern** der Haltepositionen aus `railway:track_ref` oder `local_ref`; steht sie nur in
   `ref` (sieht aus wie ein Gleis: „2“, „12a“), wird sie übernommen – das betrifft gut 800 Bahn-
   Haltepositionen (z. B. Jena West Gleis 2). Der Netz-Inspektor meldet das als Auffälligkeit

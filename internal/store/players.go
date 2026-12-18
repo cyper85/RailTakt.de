@@ -94,6 +94,45 @@ func ListBases(ctx context.Context, db Querier, playerID int) ([]*Base, error) {
 	return out, rows.Err()
 }
 
+// BaseStop: Halt einer Basis und der gespeicherte Stationsname (Namen nach einem Import nachziehen).
+type BaseStop struct {
+	ID          int
+	StationName string
+	Stop        network.HaltRef
+}
+
+// AllBaseStops: Halte aller Basen aller Spieler.
+func AllBaseStops(ctx context.Context, db Querier) ([]BaseStop, error) {
+	rows, err := db.Query(ctx, `SELECT id, station_name, stop FROM game.base ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BaseStop
+	for rows.Next() {
+		var b BaseStop
+		var stop []byte
+		if err := rows.Scan(&b.ID, &b.StationName, &stop); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(stop, &b.Stop); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// RenameBaseStation: neuer Stationsname einer Basis; Züge, die dort mit dem alten Namen stehen,
+// bekommen ihn auch.
+func RenameBaseStation(ctx context.Context, db Querier, id int, oldName, name string) error {
+	if _, err := db.Exec(ctx, `UPDATE game.base SET station_name = $2 WHERE id = $1`, id, name); err != nil {
+		return err
+	}
+	_, err := db.Exec(ctx, `UPDATE game.vehicle SET location_name = $3 WHERE home_base = $1 AND location_name = $2`, id, oldName, name)
+	return err
+}
+
 // ── Fahrzeuge ────────────────────────────────────────────────────────────────
 
 type Vehicle struct {

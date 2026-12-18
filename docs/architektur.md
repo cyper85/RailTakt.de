@@ -87,7 +87,9 @@ Wichtige Schalter: `-region thueringen|germany` (setzt alle Dateinamen und das R
 `-margin` (Spielwelt mit Kerngebiet und Rand), `-dry-run`, `-bus-only`, `-places`.
 
 Der laufende Server merkt den neuen Import an `net.import_meta` und lädt Graph und Modelle neu – ohne
-Neustart.
+Neustart. Dabei bekommen Basen (`game.base.station_name`) und dort stehende Züge den aktuellen
+Stationsnamen (`syncBaseNames` in `economy.go`); Halte selbst werden über Lage und OSM-Objekt gefunden,
+nicht über den Namen.
 
 ## 4. Server (`cmd/server`)
 

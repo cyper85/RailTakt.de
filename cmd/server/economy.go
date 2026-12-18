@@ -203,6 +203,9 @@ func (e *economy) refresh(ctx context.Context, force bool) error {
 		e.engine.SetStations(trafficStations(g))
 		e.cargo.SetCustomers(gameNow(), freightCustomers(g))
 		e.version = g.Version
+		if err := syncBaseNames(ctx, e.pool, g); err != nil {
+			log.Printf("Basen: Stationsnamen nachziehen: %v", err)
+		}
 	}
 	return e.loadRoutes(ctx, g, through)
 }
@@ -477,6 +480,27 @@ func haltStats(ctx context.Context, tx pgx.Tx, r *store.PendingRun, ev haltEvent
 	}
 	if i < len(r.HaltKeys) {
 		return store.AddStationStat(ctx, tx, r.PlayerID, r.HaltKeys[i], hour, res.Boarded-res.ThroughIn, res.Alighted, res.Left)
+	}
+	return nil
+}
+
+// syncBaseNames: Nach einem Import kann eine Station anders heißen (Namensregel im Importer,
+// Änderung in OSM). Basen speichern den Namen beim Gründen – hier bekommen sie den aktuellen.
+func syncBaseNames(ctx context.Context, pool *pgxpool.Pool, g *network.Graph) error {
+	bases, err := store.AllBaseStops(ctx, pool)
+	if err != nil {
+		return err
+	}
+	for _, b := range bases {
+		node, ok := g.FindStop(b.Stop)
+		if !ok {
+			continue
+		}
+		if st := g.StationAt(node); st != nil && st.Name != "" && st.Name != b.StationName {
+			if err := store.RenameBaseStation(ctx, pool, b.ID, b.StationName, st.Name); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

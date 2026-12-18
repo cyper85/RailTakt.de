@@ -51,6 +51,7 @@ type stationGroup struct {
 	mode      string
 	center    geo.Point
 	relID     int64
+	relName   string // Name der stop_area – nur Rückfall (groupName)
 }
 
 // pendingInsert ist ein neuer Knoten, der in einen Way eingefügt werden muss.
@@ -102,6 +103,9 @@ func modeFromTags(t map[string]string) string {
 	}
 	if t["station"] == "subway" || (t["subway"] == "yes" && t["train"] != "yes") {
 		return "subway" // Stadtbahn-Tunnel mit Fahrdraht: siehe finishGroup
+	}
+	if t["station"] == "train" || (t["train"] == "yes" && t["tram"] != "yes" && t["light_rail"] != "yes" && t["subway"] != "yes") {
+		return "rail" // Bahnhof, auch wenn die stop_area zuerst einen Straßenbahnhalt nennt
 	}
 	return ""
 }
@@ -173,7 +177,7 @@ func (b *builder) resolveStations() {
 		if r.Tags["public_transport"] != "stop_area" {
 			continue
 		}
-		g := &stationGroup{name: r.Tags["name"], relID: rid}
+		g := &stationGroup{relName: r.Tags["name"], relID: rid}
 		for _, m := range r.Members {
 			key := fmt.Sprintf("%s/%d", m.Type, m.Ref)
 			switch {
@@ -199,8 +203,11 @@ func (b *builder) resolveStations() {
 		}
 	}
 
-	for _, g := range groups {
+	for _, g := range slices.Clone(groups) {
 		b.finishGroup(g)
+		if other := b.splitMixedModes(g); other != nil {
+			groups = append(groups, other)
+		}
 	}
 
 	// 2. Stationen ohne stop_area: Gibt es in der Nähe schon eine Gruppe gleichen Namens
@@ -217,6 +224,7 @@ func (b *builder) resolveStations() {
 			if same.station == nil {
 				same.station = el
 				same.center = el.center
+				same.name = b.groupName(same)
 			}
 			continue
 		}
@@ -278,9 +286,6 @@ func (b *builder) resolveStations() {
 func (b *builder) finishGroup(g *stationGroup) {
 	if g.station != nil {
 		g.center = g.station.center
-		if g.name == "" {
-			g.name = g.station.tags["name"]
-		}
 		g.mode = modeFromTags(g.station.tags)
 	} else if len(g.stops) > 0 {
 		g.center = b.point(g.stops[0])
@@ -294,6 +299,125 @@ func (b *builder) finishGroup(g *stationGroup) {
 	if g.mode == "" {
 		g.mode = "rail"
 	}
+	g.name = b.groupName(g)
+}
+
+// groupName: Name einer Station (docs/spielkonzept.md 11f, Abschnitt Namen). Maßgeblich ist der Name
+// des Bahnhofsobjekts (railway=station/halt, public_transport=station) – dort pflegen die Mapper den
+// Bahnhofsnamen. Ohne Bahnhofsobjekt gilt der häufigste Name der Haltepositionen, erst dann der Name
+// der stop_area. Den vergeben oft Verkehrsverbünde in eigener Schreibweise („Hp. Freital-Deuben“,
+// „Cloppenburg, Bahnhof“, „Hauptbahnhof“ für Chemnitz Hbf); Zusätze wie „Hp.“ und „, Bahnhof“ fallen
+// bei ihm weg (stripStationWords).
+func (b *builder) groupName(g *stationGroup) string {
+	if g.station != nil && g.station.tags["name"] != "" {
+		return g.station.tags["name"]
+	}
+	if n := b.stopsName(g.stops); n != "" {
+		return n
+	}
+	return stripStationWords(g.relName)
+}
+
+// stopsName: häufigster Name der Haltepositionen (bei Gleichstand der alphabetisch erste).
+func (b *builder) stopsName(stops []int64) string {
+	count := map[string]int{}
+	for _, id := range stops {
+		if n := b.data.Nodes[id].Tags["name"]; n != "" {
+			count[n]++
+		}
+	}
+	best := ""
+	for _, n := range sortedStringKeys(count) {
+		if count[n] > count[best] {
+			best = n
+		}
+	}
+	return best
+}
+
+var (
+	stationWordPrefix = regexp.MustCompile(`^(?:Hp\.?|Bf\.?|Bhf\.?|Haltepunkt|Bahnhof)\s+`)
+	stationWordSuffix = regexp.MustCompile(`(?:,\s*|\s+)(?:Bahnhof|S-Bahnhof|Bf\.?|Bhf\.?|Hp\.?)$`)
+	// stationNameMarker: Betriebsstellen-Zusatz im name eines Bahnhofsobjekts – gehört dort nicht hin
+	// (Inspektor: station_name_marker, in OSM zu korrigieren).
+	stationNameMarker = regexp.MustCompile(`^(?:Hp|Bf|Bhf)\.?\s|^Haltepunkt\s|\s(?:Hp|Bf|Bhf)\.?$`)
+)
+
+// checkNameMarker meldet „Hp“, „Bf“ oder „Haltepunkt“ im name des Bahnhofsobjekts bzw. der
+// Halteposition, von der der Stationsname kommt – in OSM zu korrigieren, der Import übernimmt ihn
+// unverändert (Namen aus der stop_area bereinigt stripStationWords).
+func (b *builder) checkNameMarker(g *stationGroup) {
+	if !stationNameMarker.MatchString(g.name) {
+		return
+	}
+	if g.station != nil && g.station.tags["name"] == g.name {
+		b.issue("station_name_marker", fmt.Sprintf("%q: Zusatz „Hp“/„Bf“ gehört nicht in name (Bahnhofsname ohne Betriebsstellenart)", g.name),
+			g.station.osmType, g.station.id, g.station.center)
+		return
+	}
+	for _, id := range g.stops {
+		if n := b.data.Nodes[id]; n.Tags["name"] == g.name {
+			b.issue("station_name_marker", fmt.Sprintf("%q: Zusatz „Hp“/„Bf“ gehört nicht in name (Bahnhofsname ohne Betriebsstellenart)", g.name),
+				"node", id, n.Point)
+			return
+		}
+	}
+}
+
+// stripStationWords entfernt Zusätze, die einen stop_area-Namen zum Haltestellennamen machen:
+// „Hp. Dresden-Plauen“ → „Dresden-Plauen“, „Cloppenburg, Bahnhof“ → „Cloppenburg“. Bleibt nichts
+// übrig („Bahnhof“), bleibt der Name.
+func stripStationWords(name string) string {
+	s := stationWordSuffix.ReplaceAllString(stationWordPrefix.ReplaceAllString(name, ""), "")
+	if s = strings.TrimSpace(s); s == "" {
+		return name
+	}
+	return s
+}
+
+// splitMixedModes: Eine stop_area fasst manchmal Bahnhof und Straßenbahnhalt zusammen (Chemnitz Hbf,
+// Jena-Göschwitz). Haltepositionen an Straßenbahngleisen eines Bahnhofs bilden eine eigene
+// Straßenbahn-Station; ihr Name kommt aus ihren Haltepositionen. Liegen alle Haltepositionen an
+// Straßenbahngleisen, ist die ganze Gruppe Straßenbahn. Umgekehrt bleibt alles beim Alten:
+// Straßenbahnhalte an Eisenbahngleisen (Kölner Rheinuferbahn, Stadtbahn auf Eisenbahnstrecken) sind
+// Straßenbahn-Stationen.
+func (b *builder) splitMixedModes(g *stationGroup) *stationGroup {
+	if g.mode != "rail" {
+		return nil
+	}
+	other := "tram"
+	foreign := func(id int64) bool { return b.trackType[id] == "tram" }
+	var own, moved []int64
+	for _, id := range g.stops {
+		if foreign(id) {
+			moved = append(moved, id)
+		} else {
+			own = append(own, id)
+		}
+	}
+	if len(moved) == 0 {
+		return nil
+	}
+	if len(own) == 0 {
+		g.mode = other
+		g.name = b.groupName(g)
+		return nil
+	}
+	g.stops = own
+	o := &stationGroup{stops: moved, relName: g.relName, mode: other}
+	var keep []*element
+	for _, pl := range g.platforms {
+		if modeFromTags(pl.tags) == other {
+			o.platforms = append(o.platforms, pl)
+		} else {
+			keep = append(keep, pl)
+		}
+	}
+	g.platforms = keep
+	o.center = b.point(moved[0])
+	o.name = b.groupName(o)
+	b.issueCount["station_mode_split"]++
+	return o
 }
 
 // trackModeAt: liegt der Node auf einem Straßenbahngleis?
@@ -450,6 +574,7 @@ func (b *builder) resolveGroup(g *stationGroup, index *segIndex) []pendingInsert
 	}
 	st.Halt = isHaltGroup(b, g)
 	b.net.Stations = append(b.net.Stations, st)
+	b.checkNameMarker(g)
 	r := radiiByMode[g.mode]
 
 	// Stufe 1: echte Haltepositionen aus OSM.
@@ -734,6 +859,7 @@ func (b *builder) mergeSameName(groups []*stationGroup) []*stationGroup {
 			g.platforms = append(g.platforms, o.platforms...)
 			if g.station == nil && o.station != nil {
 				g.station = o.station
+				g.name = b.groupName(g)
 			}
 			merged[j] = true
 			b.issueCount["station_same_name_merged"]++
