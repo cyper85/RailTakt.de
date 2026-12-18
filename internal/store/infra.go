@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"time"
+	"trainsimulator/internal/msg"
 )
 
 // Infra ist der Zustand der Infrastrukturkasse (eine Zeile, siehe game.sql).
@@ -170,8 +171,8 @@ type News struct {
 	PlayerID *int      `json:"-"`
 	Kind     string    `json:"kind"`
 	Key      string    `json:"-"`
-	Title    string    `json:"title"`
-	Body     string    `json:"body"`
+	Title    *msg.Msg  `json:"title"` // Meldungen, gespeichert als JSON-Text (alte Nachrichten: Klartext)
+	Body     *msg.Msg  `json:"body,omitempty"`
 	Lon      *float64  `json:"lon,omitempty"`
 	Lat      *float64  `json:"lat,omitempty"`
 }
@@ -181,7 +182,7 @@ type News struct {
 func AddNews(ctx context.Context, db Querier, n News) (bool, error) {
 	tag, err := db.Exec(ctx, `INSERT INTO game.news (game_time, player_id, kind, key, title, body, lon, lat)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
-		n.GameTime, n.PlayerID, n.Kind, n.Key, n.Title, n.Body, n.Lon, n.Lat)
+		n.GameTime, n.PlayerID, n.Kind, n.Key, msg.Store(n.Title), msg.Store(n.Body), n.Lon, n.Lat)
 	if err != nil {
 		return false, err
 	}
@@ -199,9 +200,11 @@ func ListNews(ctx context.Context, db Querier, playerID, limit int) ([]News, err
 	out := []News{}
 	for rows.Next() {
 		var n News
-		if err := rows.Scan(&n.ID, &n.At, &n.GameTime, &n.Kind, &n.Title, &n.Body, &n.Lon, &n.Lat); err != nil {
+		var title, body string
+		if err := rows.Scan(&n.ID, &n.At, &n.GameTime, &n.Kind, &title, &body, &n.Lon, &n.Lat); err != nil {
 			return nil, err
 		}
+		n.Title, n.Body = msg.Parse(title), msg.Parse(body)
 		out = append(out, n)
 	}
 	return out, rows.Err()

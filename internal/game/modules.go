@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"trainsimulator/internal/msg"
 )
 
 // Gelenkfahrzeuge aus Modulen: Kopfteil (Führerstand vorn), Mittelteile, Endteil – ohne
@@ -587,16 +588,29 @@ func checkArticulated(f artFamily, units []UnitType) error {
 			ok = part[i].Part == PartMid
 		}
 		if !ok {
-			return fmt.Errorf("%s gibt es nur %s – Kopfteil vorn, dann Mittelteile, hinten ein Endteil", f.Name, sectionsText(f))
+			return msg.New("err.sections", "name", f.Name, "sections", sectionsMsg(f))
 		}
 	}
 	if f.MaxVeh > 0 && vehicles > f.MaxVeh {
 		if f.MaxVeh == 1 {
-			return fmt.Errorf("%s fährt nur einzeln (keine Mehrfachtraktion)", f.Name)
+			return msg.New("err.singleOnly", "name", f.Name)
 		}
-		return fmt.Errorf("höchstens %d× %s in einem Zug", f.MaxVeh, f.Name)
+		return msg.New("err.maxVeh", "n", f.MaxVeh, "name", f.Name)
 	}
 	return nil
+}
+
+// sectionsMsg: die erlaubten Teilzahlen („3, 4 oder 5“) als Meldung.
+func sectionsMsg(f artFamily) *msg.Msg {
+	n := len(f.Sections)
+	if n == 1 {
+		return msg.New("fmt.plain", "text", fmt.Sprint(f.Sections[0]))
+	}
+	list := make([]string, n-1)
+	for i, s := range f.Sections[:n-1] {
+		list[i] = fmt.Sprint(s)
+	}
+	return msg.New("fmt.or", "list", strings.Join(list, ", "), "last", fmt.Sprint(f.Sections[n-1]))
 }
 
 func sectionsText(f artFamily) string {

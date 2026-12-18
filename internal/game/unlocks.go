@@ -1,6 +1,9 @@
 package game
 
-import "math"
+import (
+	"math"
+	"trainsimulator/internal/msg"
+)
 
 // Freischaltungen: Teile werden durch Spielfortschritt (beförderte Fahrgäste) freigespielt,
 // andere mit Geld gekauft. Fahrzeuge, die ein Spieler schon besitzt, bleiben nutzbar – gesperrt
@@ -120,23 +123,22 @@ func (p Progress) Has(id string) bool {
 }
 
 // CanBuy: Lässt sich die Freischaltung jetzt kaufen? Liefert sonst den Grund.
-func (p Progress) CanBuy(id string) (bool, string) {
+func (p Progress) CanBuy(id string) (bool, *msg.Msg) {
 	u, ok := UnlockByID(id)
 	switch {
 	case !ok:
-		return false, "unbekannte Freischaltung"
+		return false, msg.New("unlock.unknown")
 	case p.Has(id):
-		return false, "schon freigeschaltet"
+		return false, msg.New("unlock.already")
 	case u.Price == 0:
-		return false, "wird durch beförderte Fahrgäste freigespielt"
+		return false, msg.New("unlock.byPassengers")
 	}
 	for _, r := range u.Requires {
 		if !p.Has(r) {
-			req, _ := UnlockByID(r)
-			return false, "erst " + req.Name + " freischalten"
+			return false, msg.New("unlock.needFirst", "unlock", msg.New("ul."+r))
 		}
 	}
-	return true, ""
+	return true, nil
 }
 
 // MissingUnlock: erste Freischaltung, die für diese Fahrzeuge fehlt ("" = alles frei).

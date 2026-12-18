@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
@@ -80,7 +81,7 @@ type Schedule struct {
 	// Suspended: vom Spiel deaktiviert (ruhender Umlauf, siehe SuspendSchedule) – SuspendInactive oder
 	// SuspendNetwork, leer = nicht; SuspendedNote: Grund für den Spieler.
 	Suspended     string             `json:"suspended,omitempty"`
-	SuspendedNote string             `json:"suspended_note,omitempty"`
+	SuspendedNote *msg.Msg           `json:"suspended_note,omitempty"`
 	Vehicles      []ScheduleVehicle  `json:"vehicles"`
 	Log           []ScheduleLogEntry `json:"log"`
 }
@@ -92,9 +93,11 @@ type ScheduleVehicle struct {
 	Slot      *int64 `json:"slot,omitempty"` // Taktfahrt, die der Zug gerade fährt
 }
 
+// ScheduleLogEntry: Eintrag im Fahrtprotokoll; Msg ist die Meldung, Text nur bei alten Einträgen.
 type ScheduleLogEntry struct {
 	At   time.Time `json:"at"`
-	Text string    `json:"text"`
+	Text string    `json:"text,omitempty"`
+	Msg  *msg.Msg  `json:"msg,omitempty"`
 	OK   bool      `json:"ok"`
 }
 
@@ -130,10 +133,12 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	for rows.Next() {
 		s := &Schedule{Vehicles: []ScheduleVehicle{}, Log: []ScheduleLogEntry{}}
 		var routes, holds, parts []byte
-		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts, &s.SymMinute, &s.Suspended, &s.SuspendedNote); err != nil {
+		var note string
+		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts, &s.SymMinute, &s.Suspended, &note); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		s.SuspendedNote = msg.Parse(note)
 		if parts != nil {
 			_ = json.Unmarshal(parts, &s.Parts)
 		}
@@ -172,9 +177,9 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 		return out, rows.Err()
 	}
 	rows, err = db.Query(ctx, `
-		SELECT l.schedule_id, l.at, l.text, l.ok
+		SELECT l.schedule_id, l.at, l.text, l.msg, l.ok
 		FROM game.schedule s, LATERAL ( -- je Umlauf die letzten 8 über den Index schedule_log_recent
-		  SELECT schedule_id, at, text, ok, id FROM game.schedule_log WHERE schedule_id = s.id ORDER BY id DESC LIMIT 8) l
+		  SELECT schedule_id, at, text, msg, ok, id FROM game.schedule_log WHERE schedule_id = s.id ORDER BY id DESC LIMIT 8) l
 		WHERE s.player_id = $1 ORDER BY l.id DESC`, playerID)
 	if err != nil {
 		return nil, err
@@ -183,7 +188,7 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 	for rows.Next() {
 		var sid int
 		var e ScheduleLogEntry
-		if err := rows.Scan(&sid, &e.At, &e.Text, &e.OK); err != nil {
+		if err := rows.Scan(&sid, &e.At, &e.Text, &e.Msg, &e.OK); err != nil {
 			return nil, err
 		}
 		if s := byID[sid]; s != nil {
@@ -225,19 +230,18 @@ type SuspendCandidate struct {
 	PlayerID   int
 	Name       string
 	Reason     string
-	Note       string
+	Note       *msg.Msg
 }
 
 // SuspendCandidates: aktive Umläufe von Spielern, die länger als InactiveDays nicht da waren, und
 // aktive Umläufe mit einem Zuglauf, der im aktuellen Netz nicht passt (route.status <> 'ok').
 func SuspendCandidates(ctx context.Context, db Querier) ([]SuspendCandidate, error) {
 	rows, err := db.Query(ctx, `
-		SELECT s.id, s.player_id, s.name, 'inactive', ''
+		SELECT s.id, s.player_id, s.name, 'inactive', '', ''
 		FROM game.schedule s JOIN game.player p ON p.id = s.player_id
 		WHERE s.active AND p.last_seen_at < now() - make_interval(days => $1)
 		UNION ALL
-		SELECT DISTINCT ON (s.id) s.id, s.player_id, s.name, 'network',
-		       'Zuglauf „' || r.name || '“: ' || coalesce(r.problem, 'passt nicht mehr zum Netz')
+		SELECT DISTINCT ON (s.id) s.id, s.player_id, s.name, 'network', r.name, coalesce(r.problem, '')
 		FROM game.schedule s JOIN game.route r ON s.routes @> to_jsonb(r.id)
 		JOIN game.player p ON p.id = s.player_id
 		WHERE s.active AND r.status <> 'ok' AND p.last_seen_at >= now() - make_interval(days => $1)
@@ -249,8 +253,16 @@ func SuspendCandidates(ctx context.Context, db Querier) ([]SuspendCandidate, err
 	var out []SuspendCandidate
 	for rows.Next() {
 		var c SuspendCandidate
-		if err := rows.Scan(&c.ScheduleID, &c.PlayerID, &c.Name, &c.Reason, &c.Note); err != nil {
+		var route, problem string
+		if err := rows.Scan(&c.ScheduleID, &c.PlayerID, &c.Name, &c.Reason, &route, &problem); err != nil {
 			return nil, err
+		}
+		if c.Reason == SuspendNetwork {
+			why := msg.Parse(problem)
+			if why == nil {
+				why = msg.New("sched.offNetwork")
+			}
+			c.Note = msg.New("sched.routeProblem", "route", route, "problem", why)
 		}
 		out = append(out, c)
 	}
@@ -258,10 +270,10 @@ func SuspendCandidates(ctx context.Context, db Querier) ([]SuspendCandidate, err
 }
 
 // SuspendSchedule: Umlauf ruht (nur, wenn er noch aktiv ist). Liefert true, wenn er jetzt ruht.
-func SuspendSchedule(ctx context.Context, db Querier, id int, reason, note string) (bool, error) {
+func SuspendSchedule(ctx context.Context, db Querier, id int, reason string, note *msg.Msg) (bool, error) {
 	tag, err := db.Exec(ctx, `
 		UPDATE game.schedule SET active = false, suspended = $2, suspended_at = now(), suspended_note = nullif($3, '')
-		WHERE id = $1 AND active`, id, reason, note)
+		WHERE id = $1 AND active`, id, reason, msg.Store(note))
 	return tag.RowsAffected() > 0, err
 }
 
@@ -310,8 +322,9 @@ func ScheduleOf(ctx context.Context, db Querier, vehicleID int) (int, string, er
 	return id, name, nil
 }
 
-func LogSchedule(ctx context.Context, db Querier, scheduleID int, text string, ok bool) error {
-	_, err := db.Exec(ctx, `INSERT INTO game.schedule_log (schedule_id, text, ok) VALUES ($1,$2,$3)`, scheduleID, text, ok)
+// LogSchedule schreibt einen Eintrag ins Fahrtprotokoll des Umlaufs (Meldung, ok = ohne Fehler).
+func LogSchedule(ctx context.Context, db Querier, scheduleID int, m *msg.Msg, ok bool) error {
+	_, err := db.Exec(ctx, `INSERT INTO game.schedule_log (schedule_id, text, msg, ok) VALUES ($1,'',$2,$3)`, scheduleID, msg.JSON(m), ok)
 	return err
 }
 

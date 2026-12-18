@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,14 +39,14 @@ func registerTutorialAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 				return store.SetTutorial(ctx, tx, p.ID, "")
 			case "hint":
 				if !hintKey.MatchString(req.Hint) {
-					return userErr("Ungültiger Hinweis")
+					return msg.New("err.badHint")
 				}
 				return store.AddHint(ctx, tx, p.ID, req.Hint)
 			case "hints_reset":
 				return store.ResetHints(ctx, tx, p.ID)
 			case "done":
 			default:
-				return userErr("Unbekannte Aktion")
+				return msg.New("err.badAction")
 			}
 			t, err := store.LoadTutorial(ctx, tx, p.ID)
 			if err != nil {
@@ -58,10 +59,10 @@ func registerTutorialAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			// Gleiche Bedingungen wie die Schritte im Browser: Basis, Hin- und Rückfahrt gestartet,
 			// mindestens eine Fahrt angekommen.
 			if len(bases) == 0 || t.RunsStarted < 2 || t.RunsArrived < 1 {
-				return userErr("Das Tutorial ist noch nicht fertig")
+				return msg.New("err.tutorialNotDone")
 			}
 			if !t.Rewarded {
-				if err := store.RewardTutorial(ctx, tx, p.ID, TutorialReward, "Belohnung: Erste Schritte geschafft"); err != nil {
+				if err := store.RewardTutorial(ctx, tx, p.ID, TutorialReward, msg.New("lg.tutorial")); err != nil {
 					return err
 				}
 				rewarded = true

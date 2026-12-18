@@ -1,8 +1,7 @@
 package network
 
 import (
-	"errors"
-	"fmt"
+	"trainsimulator/internal/msg"
 )
 
 // Pläne im alten Format (Version 0, vor den Bahnhofsbereichen) enthalten jede
@@ -22,20 +21,20 @@ func (p Plan) IsLegacy() bool { return p.Version == 0 && len(p.LegacyHalts) > 0 
 
 func (g *Graph) ResolveLegacy(plan Plan) (Route, error) {
 	if len(plan.LegacyHalts) < 2 || plan.Start == nil {
-		return Route{}, errors.New("alter Plan ohne Start und Ziel")
+		return Route{}, msg.New("net.legacyNoEnds")
 	}
 	haltNodes := make([]int64, len(plan.LegacyHalts))
 	for i, h := range plan.LegacyHalts {
 		node, ok := g.findStop(h.HaltRef)
 		if !ok {
-			return Route{}, fmt.Errorf("Halt %q nicht mehr gefunden", h.Name)
+			return Route{}, msg.New("net.haltGone", "name", h.Name)
 		}
 		haltNodes[i] = node
 	}
 
 	first, ok := g.matchStep(g.Departures(haltNodes[0]), *plan.Start)
 	if !ok {
-		return Route{}, errors.New("Abfahrtsrichtung am Start nicht mehr gefunden")
+		return Route{}, msg.New("net.departureGone")
 	}
 	route := Route{Steps: []Step{first}, Halts: []int{0}}
 	dec := plan.LegacyDecisions
@@ -59,15 +58,15 @@ func (g *Graph) ResolveLegacy(plan Plan) (Route, error) {
 			di++
 		case atDecision:
 			if next, ok = g.matchStep(options, *dec[di].Next); !ok {
-				return Route{}, fmt.Errorf("gewähltes Gleis an Weiche %d nicht mehr vorhanden", node)
+				return Route{}, msg.New("net.trackGone", "node", node)
 			}
 			di++
 		case len(options) == 1:
 			next = options[0]
 		default:
-			return Route{}, fmt.Errorf("an Knoten %d fehlt eine Entscheidung", node)
+			return Route{}, msg.New("net.noDecision", "node", node)
 		}
 		route.Steps = append(route.Steps, next)
 	}
-	return Route{}, errors.New("alter Zuglauf lässt sich nicht nachbauen")
+	return Route{}, msg.New("net.legacyFailed")
 }

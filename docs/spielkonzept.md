@@ -2015,6 +2015,12 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Flügelzug, Flügeln/Vereinigen | portion working, dividing/joining |
 | Freischaltung | unlock |
 | Fahrzeug, Zug | vehicle, train |
+| Stellplatz | stabling slot |
+| Betriebshalt | operational stop |
+| Gleis am Bahnsteig („Gl. 3“) | platform („Pl. 3“) |
+| Sonderzug, Pauschale | special train, flat fee |
+| Kundenzufriedenheit | customer satisfaction |
+| Entstören | clear the fault |
 
 Neue Fachbegriffe kommen in diese Tabelle, bevor sie übersetzt werden.
 
@@ -2049,8 +2055,13 @@ sich nach der gespeicherten Sprache.
 **Stufen:** (1) ✅ `t()`, Sprachwahl, `player.lang`, Formatierung über `Intl`, Test auf vollständige
 Schlüssel und gleiche Platzhalter; (2) ✅ Spieloberfläche Deutsch/Englisch (alle Texte des Frontends samt
 fester Texte der Spielseite im Wörterbuch; vom Server gelieferte Namen und Meldungen bleiben bis Stufe 3
-deutsch); (3) Server auf Codes; (4) Startseite, Hilfe,
-Neuigkeiten, Datenschutz-Zusammenfassung auf Englisch.
+deutsch); (3) ✅ Server auf Codes (Paket `internal/msg`): Fehler, Kontoauszug, Fahrtprotokoll,
+Nachrichten und Ereignisse, Prüfergebnisse und Hinweise zu Zugläufen, Nachbau nach dem Neuimport,
+Statistik-Hinweise, Kundenzufriedenheit, Anmeldefehler, Sonderzug-Besteller, Freischaltungen über ihre
+ID; alte Einträge behalten ihren deutschen Text. Noch deutsch: Gattungsnamen im Fahrzeugkatalog
+(„Schüttgutwagen“, „E-Lok (Güterverkehr)“, Teilnamen wie „– Mittelwagen“), Namen der
+Güter-Übergabepunkte („Übergabe …“) und Betriebshalte, Release-Notes – kommen mit Stufe 4; (4)
+Startseite, Hilfe, Neuigkeiten, Release-Notes, Datenschutz-Zusammenfassung auf Englisch.
 
 ## 12. Fahrplan der Entwicklung
 

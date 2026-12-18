@@ -2,12 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log"
 	"math"
 	"sync"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 
@@ -103,10 +102,9 @@ func (e *economy) autoRepair(ctx context.Context) error {
 				if err := store.Repair(ctx, tx, v.ID, time.Now().Add(game.RepairDuration(train, v.Condition, v.Broken))); err != nil {
 					return err
 				}
-				return charge(ctx, tx, pid, game.RepairPrice(train, v.Condition, v.Broken), "repair", "Automatische Wartung "+v.Name, nil)
+				return charge(ctx, tx, pid, game.RepairPrice(train, v.Condition, v.Broken), "repair", msg.New("lg.autoService", "name", v.Name), nil)
 			})
-			var ue userError
-			if err != nil && !errors.As(err, &ue) { // Geldmangel: beim nächsten Mal wieder versuchen
+			if err != nil && msg.From(err) == nil { // Geldmangel: beim nächsten Mal wieder versuchen
 				log.Printf("Automatische Wartung %s: %v", v.Name, err)
 			}
 			if err == nil {
@@ -174,8 +172,8 @@ func (e *economy) autoRepair(ctx context.Context) error {
 				continue
 			}
 			if noteMaint(c.v.ID, true) {
-				_ = store.LogSchedule(ctx, e.pool, seat.s.ID, fmt.Sprintf("%s: Wartung fällig (Zustand %.0f %%) – verschoben, %s",
-					c.v.Name, c.v.Condition*100, why), false)
+				_ = store.LogSchedule(ctx, e.pool, seat.s.ID, msg.New("slog.maintDeferred",
+					"name", c.v.Name, "pct", int(math.Round(c.v.Condition*100)), "why", why), false)
 			}
 		}
 	}
@@ -185,11 +183,11 @@ func (e *economy) autoRepair(ctx context.Context) error {
 // maintFits: Passt eine fällige Wartung (need Spielsekunden) jetzt, ohne den Umlauf zu stören?
 // why: warum nicht (für das Protokoll).
 func (e *economy) maintFits(ctx context.Context, g *network.Graph, seat umlaufSeat, v *store.Vehicle, vByID map[int]*store.Vehicle,
-	ready func(*store.Vehicle) bool, res []*store.Reservation, nowGame, need float64) (bool, string) {
+	ready func(*store.Vehicle) bool, res []*store.Reservation, nowGame, need float64) (bool, *msg.Msg) {
 	s, sv := seat.s, seat.sv
 	plan, err := umlaufPlanFor(ctx, e.pool, e.cache, s)
 	if err != nil || len(plan.items) == 0 {
-		return true, "" // Umlauf fährt so ohnehin nicht
+		return true, nil // Umlauf fährt so ohnehin nicht
 	}
 	items := plan.items
 	idx := sv.NextIndex
@@ -216,9 +214,9 @@ func (e *economy) maintFits(ctx context.Context, g *network.Graph, seat umlaufSe
 			dep = arrGame + sec + start
 		}
 		if dep-nowGame >= need {
-			return true, ""
+			return true, nil
 		}
-		return false, fmt.Sprintf("die Zeit bis zur Weiterfahrt reicht nicht (Wartung %.0f min)", need/60)
+		return false, msg.New("maint.noTime", "min", msg.Min(math.Round(need/60)))
 	}
 	// am Start des ersten Zuglaufs: Reservezug desselben Umlaufs (desselben Zugteils) da?
 	startPlace := g.PlaceOf(g.NodeAt(items[0].route, 0))
@@ -227,13 +225,13 @@ func (e *economy) maintFits(ctx context.Context, g *network.Graph, seat umlaufSe
 		if o.VehicleID == v.ID || o.Part != sv.Part || o.NextIndex != 0 || !ready(w) || !atPlace(g, *w.Location, startPlace) {
 			continue
 		}
-		return true, "" // Reservezug steht bereit (ist er selbst fällig, kommt er danach dran)
+		return true, nil // Reservezug steht bereit (ist er selbst fällig, kommt er danach dran)
 	}
 	// sonst: bis zur nächsten Taktabfahrt (Betriebsruhe eingerechnet)
 	if nextTaktDeparture(s, nowGame)-nowGame >= need {
-		return true, ""
+		return true, nil
 	}
-	return false, fmt.Sprintf("kein Reservezug des Umlaufs am Start und die Zeit bis zur nächsten Abfahrt reicht nicht (Wartung %.0f min)", need/60)
+	return false, msg.New("maint.noReserve", "min", msg.Min(math.Round(need/60)))
 }
 
 // nextTaktDeparture: Spielzeit der nächsten Taktabfahrt, die noch nicht gefahren ist und in der Betriebszeit

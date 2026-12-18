@@ -1,8 +1,8 @@
 package game
 
 import (
-	"fmt"
 	"math"
+	"trainsimulator/internal/msg"
 )
 
 // Kundenzufriedenheit (0–100) je Spieler, gleitend über die letzten SatisfactionHours Spielstunden.
@@ -36,18 +36,18 @@ type ServiceInput struct {
 	Halts, TrackChanges           int // Halte (ohne Start, Betriebshalte) und davon auf anderem Gleis (Ansehen, Abzug)
 	Boarded, LeftBehind           float64
 	DelayS, PKM                   float64
-	CrowdPKM                      float64 // Stehende, gewichtet nach Zugart – zählt für den Komfort
-	StandPKM                      float64 // Stehende tatsächlich (nur für den Text; 0 = wie CrowdPKM)
-	LeftPeak, CrowdPeak           string  // wann es meist voll ist, z. B. „7–10 Uhr“ (nur für den Text)
-	AgeDays                       float64 // Spieltage seit Spielbeginn des Spielers
+	CrowdPKM                      float64  // Stehende, gewichtet nach Zugart – zählt für den Komfort
+	StandPKM                      float64  // Stehende tatsächlich (nur für den Text; 0 = wie CrowdPKM)
+	LeftPeak, CrowdPeak           *msg.Msg // wann es meist voll ist, z. B. „7–10 Uhr“ (nur für den Text)
+	AgeDays                       float64  // Spieltage seit Spielbeginn des Spielers
 }
 
 type SatPart struct {
-	Key    string  `json:"key"`
-	Label  string  `json:"label"`
-	Weight float64 `json:"weight"`
-	Score  float64 `json:"score"`  // 0–100
-	Detail string  `json:"detail"` // Messwert im Klartext
+	Key    string   `json:"key"`
+	Label  *msg.Msg `json:"label"`
+	Weight float64  `json:"weight"`
+	Score  float64  `json:"score"`  // 0–100
+	Detail *msg.Msg `json:"detail"` // Messwert als Meldung (Text im Frontend)
 }
 
 type Satisfaction struct {
@@ -63,9 +63,9 @@ type Satisfaction struct {
 
 // SatBonus: Plus- bzw. Minuspunkte außerhalb der gewichteten Teile.
 type SatBonus struct {
-	Label  string  `json:"label"`
-	Points float64 `json:"points"`
-	Detail string  `json:"detail"`
+	Label  *msg.Msg `json:"label"`
+	Points float64  `json:"points"`
+	Detail *msg.Msg `json:"detail"`
 }
 
 // SatisfactionFactor: Wirkung einer Zufriedenheit auf die Nachfrage.
@@ -91,28 +91,28 @@ func Rate(in ServiceInput) Satisfaction {
 	if wanted > 0 {
 		left = in.LeftBehind / wanted
 	}
-	parts = append(parts, SatPart{Key: "wait", Label: "Warten", Weight: 30, Score: linear(left, 0.3),
-		Detail: fmt.Sprintf("%.0f %% der Wartenden kamen nicht mit (Zug voll)", left*100) + peakText(in.LeftPeak, left >= 0.005)})
+	parts = append(parts, SatPart{Key: "wait", Label: msg.New("sat.label.wait"), Weight: 30, Score: linear(left, 0.3),
+		Detail: withPeak(msg.New("sat.wait", "pct", pct(left)), in.LeftPeak, left >= 0.005)})
 	delay := 0.0
 	if in.Runs > 0 {
 		delay = in.DelayS / float64(in.Runs)
 	}
-	parts = append(parts, SatPart{Key: "punct", Label: "Pünktlichkeit", Weight: 20, Score: linear(delay, 900),
-		Detail: fmt.Sprintf("Ø %.0f min Wartezeit je Fahrt", delay/60)})
+	parts = append(parts, SatPart{Key: "punct", Label: msg.New("sat.label.punct"), Weight: 20, Score: linear(delay, 900),
+		Detail: msg.New("sat.punct", "min", int(math.Round(delay/60)))})
 	per100 := 0.0
 	if in.Runs > 0 {
 		per100 = 100 * float64(in.Breakdowns) / float64(in.Runs)
 	}
-	parts = append(parts, SatPart{Key: "breakdowns", Label: "Störungen", Weight: 15, Score: linear(per100, 10),
-		Detail: fmt.Sprintf("%d Störungen bei %d Fahrten", in.Breakdowns, in.Runs)})
-	veh := SatPart{Key: "vehicles", Label: "Fahrzeuge", Weight: 15, Score: 100}
+	parts = append(parts, SatPart{Key: "breakdowns", Label: msg.New("sat.label.breakdowns"), Weight: 15, Score: linear(per100, 10),
+		Detail: msg.New("sat.breakdowns", "n", in.Breakdowns, "runs", in.Runs)})
+	veh := SatPart{Key: "vehicles", Label: msg.New("sat.label.vehicles"), Weight: 15, Score: 100, Detail: msg.New("sat.starter", "pct", 0)}
 	if in.Runs > 0 {
 		share := float64(in.StarterRuns) / float64(in.Runs)
 		if in.AgeDays < starterGraceDays {
-			veh.Detail = fmt.Sprintf("%.0f %% der Fahrten mit Einsteiger-Fahrzeugen – zählt ab Spieltag %.0f", share*100, starterGraceDays)
+			veh.Detail = msg.New("sat.starterGrace", "pct", pct(share), "day", int(starterGraceDays))
 		} else {
 			veh.Score = linear(share, 1)
-			veh.Detail = fmt.Sprintf("%.0f %% der Fahrten mit Einsteiger-Fahrzeugen", share*100)
+			veh.Detail = msg.New("sat.starter", "pct", pct(share))
 		}
 	}
 	parts = append(parts, veh)
@@ -120,16 +120,16 @@ func Rate(in ServiceInput) Satisfaction {
 	if in.PKM > 0 {
 		crowd = in.CrowdPKM / in.PKM
 	}
-	comfort := SatPart{Key: "comfort", Label: "Komfort", Weight: 20, Score: linear(crowd, 0.5),
-		Detail: fmt.Sprintf("%.0f %% der Fahrt im Stehen", crowd*100)}
+	comfort := SatPart{Key: "comfort", Label: msg.New("sat.label.comfort"), Weight: 20, Score: linear(crowd, 0.5),
+		Detail: msg.New("sat.stand", "pct", pct(crowd))}
 	if in.StandPKM > 0 && in.PKM > 0 {
 		stand := in.StandPKM / in.PKM
-		comfort.Detail = fmt.Sprintf("%.0f %% der Fahrt im Stehen", stand*100)
-		if math.Round(stand*100) != math.Round(crowd*100) {
-			comfort.Detail += fmt.Sprintf(", gewertet %.0f %%", crowd*100)
+		comfort.Detail = msg.New("sat.stand", "pct", pct(stand))
+		if pct(stand) != pct(crowd) {
+			comfort.Detail = msg.New("sat.standRated", "pct", pct(stand), "rated", pct(crowd))
 		}
 	}
-	comfort.Detail += peakText(in.CrowdPeak, crowd >= 0.005)
+	comfort.Detail = withPeak(comfort.Detail, in.CrowdPeak, crowd >= 0.005)
 	parts = append(parts, comfort)
 	sum, w := 0.0, 0.0
 	for _, p := range parts {
@@ -139,14 +139,14 @@ func Rate(in ServiceInput) Satisfaction {
 	score := sum / w
 	var bonus *SatBonus
 	if pts := TraditionBonus(in.HistoricRuns, in.Runs); pts > 0 {
-		bonus = &SatBonus{Label: "Traditionspflege", Points: pts,
-			Detail: fmt.Sprintf("%d von %d Fahrten mit historischen Zügen", in.HistoricRuns, in.Runs)}
+		bonus = &SatBonus{Label: msg.New("sat.label.tradition"), Points: pts,
+			Detail: msg.New("sat.tradition", "n", in.HistoricRuns, "runs", in.Runs)}
 		score = math.Min(100, score+pts)
 	}
 	var malus *SatBonus
 	if pts := TrackChangeMalus(in.TrackChanges, in.Halts); pts > 0 {
-		malus = &SatBonus{Label: "Gleiswechsel", Points: -pts,
-			Detail: fmt.Sprintf("%d von %d Halten auf anderem Gleis als geplant", in.TrackChanges, in.Halts)}
+		malus = &SatBonus{Label: msg.New("sat.label.trackChange"), Points: -pts,
+			Detail: msg.New("sat.trackChanges", "n", in.TrackChanges, "halts", in.Halts)}
 		score = math.Max(0, score-pts)
 	}
 	score = math.Round(score*10) / 10
@@ -168,12 +168,16 @@ func TrackChangeMalus(changes, halts int) float64 {
 	return math.Round(TrackChangeMalusMax*math.Min(1, share/TrackChangeFullShare)*10) / 10
 }
 
-func peakText(peak string, show bool) string {
-	if !show || peak == "" {
-		return ""
+// withPeak: Messwert, bei Bedarf mit der Tageszeit, zu der es meist voll ist („…, meist 7–10 Uhr“).
+func withPeak(m, peak *msg.Msg, show bool) *msg.Msg {
+	if !show || peak == nil {
+		return m
 	}
-	return ", meist " + peak
+	return msg.New("sat.withPeak", "text", m, "peak", peak)
 }
+
+// pct: Anteil als ganze Prozent.
+func pct(share float64) int { return int(math.Round(share * 100)) }
 
 // StandingWeight: wie sehr Stehen in einem Zug stört. In Straßenbahn und U-Bahn ist es üblich (¼),
 // in Zügen in S-Bahn-Bauart (mindestens so viele Steh- wie Sitzplätze) kaum schlimmer (½), sonst voll.
@@ -192,10 +196,10 @@ func StandingWeight(t Train) float64 {
 }
 
 // PeakHours: die Stunden um die Spitze eines Tagesprofils (24 Werte), solange sie mindestens halb so
-// hoch sind wie die Spitze – „7–10 Uhr“. Leer ohne Werte.
-func PeakHours(v []float64) string {
+// hoch sind wie die Spitze – „7–10 Uhr“ (sat.hours). nil ohne Werte.
+func PeakHours(v []float64) *msg.Msg {
 	if len(v) != 24 {
-		return ""
+		return nil
 	}
 	top := 0
 	for i := range v {
@@ -204,7 +208,7 @@ func PeakHours(v []float64) string {
 		}
 	}
 	if v[top] <= 0 {
-		return ""
+		return nil
 	}
 	from, to := top, top+1
 	for from > 0 && v[from-1] >= v[top]/2 {
@@ -213,5 +217,5 @@ func PeakHours(v []float64) string {
 	for to < 24 && v[to] >= v[top]/2 {
 		to++
 	}
-	return fmt.Sprintf("%d–%d Uhr", from, to)
+	return msg.New("sat.hours", "from", from, "to", to)
 }

@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"trainsimulator/internal/msg"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -248,8 +249,13 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 
 	// Rückkehr vom Anbieter.
 	mux.HandleFunc("GET /auth/callback/{provider}", func(w http.ResponseWriter, r *http.Request) {
-		fail := func(msg string) {
-			http.Redirect(w, r, "/play/?auth_error="+url.QueryEscape(msg), http.StatusFound)
+		// Fehler beim Anmelden: zurück ins Spiel mit dem Code der Meldung (Text im Wörterbuch des Frontends)
+		fail := func(code string) {
+			label := r.PathValue("provider")
+			if pp := auth.providers[label]; pp != nil {
+				label = pp.Label
+			}
+			http.Redirect(w, r, "/play/?auth_error="+url.QueryEscape(code)+"&provider="+url.QueryEscape(label), http.StatusFound)
 		}
 		p := auth.providers[r.PathValue("provider")]
 		if p == nil {
@@ -265,11 +271,11 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		auth.clearCookie(w, oauthCookie, "/auth/")
 		q := r.URL.Query()
 		if q.Get("error") != "" {
-			fail("Anmeldung bei " + p.Label + " abgebrochen.")
+			fail("auth.cancelled")
 			return
 		}
 		if err != nil || st.Provider != p.Key || st.State == "" || q.Get("state") != st.State {
-			fail("Die Anmeldung ist abgelaufen – bitte noch einmal versuchen.")
+			fail("auth.expired")
 			return
 		}
 		var opts []oauth2.AuthCodeOption
@@ -281,20 +287,20 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		tok, err := p.cfg.Exchange(ctx, q.Get("code"), opts...)
 		if err != nil {
 			log.Printf("Anmeldung %s: %v", p.Key, err)
-			fail(p.Label + " hat die Anmeldung nicht bestätigt.")
+			fail("auth.notConfirmed")
 			return
 		}
 		sub, err := p.fetchSubject(ctx, tok)
 		if err != nil {
 			log.Printf("Anmeldung %s: %v", p.Key, err)
-			fail(p.Label + " hat keine Nutzerkennung geliefert.")
+			fail("auth.noSubject")
 			return
 		}
 
 		if st.Link {
 			me, err := currentPlayer(r, pool)
 			if err != nil {
-				fail("Zum Verknüpfen bitte zuerst anmelden.")
+				fail("auth.linkSignIn")
 				return
 			}
 			ok, err := store.LinkIdentity(r.Context(), pool, me.ID, p.Key, sub)
@@ -303,7 +309,7 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 				return
 			}
 			if !ok {
-				fail("Dieses " + p.Label + "-Konto gehört schon zu einem anderen Spieler, oder du hast bereits ein anderes verknüpft.")
+				fail("auth.linkTaken")
 				return
 			}
 			http.Redirect(w, r, "/play/?linked="+p.Key, http.StatusFound)
@@ -334,12 +340,12 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 	mux.HandleFunc("GET /api/auth/pending", func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(signupCookie)
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "keine Erstanmeldung"})
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": msg.New("err.noSignup")})
 			return
 		}
 		prov, _, err := store.Pending(r.Context(), pool, c.Value)
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Erstanmeldung abgelaufen – bitte noch einmal anmelden"})
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": msg.New("err.signupExpired")})
 			return
 		}
 		label := prov
@@ -359,23 +365,23 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		}
 		c, err := r.Cookie(signupCookie)
 		if err != nil {
-			clientError(w, "Erstanmeldung abgelaufen – bitte noch einmal anmelden")
+			clientError(w, msg.New("err.signupExpired"))
 			return
 		}
 		name := strings.TrimSpace(req.Name)
 		if name == "" || utf8.RuneCountInString(name) > 40 {
-			clientError(w, "Name fehlt oder ist zu lang (höchstens 40 Zeichen)")
+			clientError(w, msg.New("err.playerName", "max", 40))
 			return
 		}
 		var p *store.Player
 		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			prov, sub, err := store.Pending(r.Context(), tx, c.Value)
 			if err != nil {
-				return userErr("Erstanmeldung abgelaufen – bitte noch einmal anmelden")
+				return msg.New("err.signupExpired")
 			}
 			p, err = store.CreatePlayerWithIdentity(r.Context(), tx, name, prov, sub)
 			if errors.Is(err, store.ErrNameTaken) {
-				return userErr("Der Name „%s“ ist schon vergeben", name)
+				return msg.New("err.nameTaken", "name", name)
 			}
 			if err != nil {
 				return err
@@ -420,7 +426,7 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			return
 		}
 		if !ok {
-			clientError(w, "Die letzte Anmeldemöglichkeit lässt sich nicht lösen")
+			clientError(w, msg.New("err.lastIdentity"))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

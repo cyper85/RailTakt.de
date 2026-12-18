@@ -63,3 +63,26 @@ describe('detectLang', () => {
     expect(detectLang(['en-US'])).toBe(LANGS.en.ready ? 'en' : 'de');
   });
 });
+
+describe('Server-Meldungen', () => {
+  afterEach(() => useLangForTest('de'));
+  const body = JSON.stringify({
+    error: { code: 'err.noMoney', params: { what: { code: 'lg.buy', params: { name: 'Zug 1' } }, price: { eur: 123456 } } },
+    notes: [{ code: 'route.noteEtcs', params: { lines: { list: ['SFS', { code: 'route.unnamed' }] } } }],
+    plain: { code: 'x' , other: 1 },
+  });
+  it('werden beim Einlesen zum Text in der Spielersprache', async () => {
+    const { msgReviver } = await import('../format');
+    useLangForTest('en');
+    const r = JSON.parse(body, msgReviver);
+    expect(r.error).toBe(`Not enough money: Purchase Zug 1 costs ${eur(123456)}.`);
+    expect(r.notes[0]).toContain('ETCS only (SFS, unnamed)');
+    expect(r.plain).toEqual({ code: 'x', other: 1 }); // kein Meldungsobjekt
+  });
+  it('Klartext und unbekannte Codes bleiben stehen', async () => {
+    const { msgText } = await import('../format');
+    expect(msgText({ code: 'err.text', params: { text: 'alt' } })).toBe('alt');
+    expect(msgText({ code: 'gibt.es.nicht' })).toBe('gibt.es.nicht');
+    expect(msgText('alter Text')).toBe('alter Text');
+  });
+});

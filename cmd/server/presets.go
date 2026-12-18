@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -24,7 +25,7 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 		}
 		t, err := game.NewTrain(req.Units, "")
 		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]string{"error": err.Error()})
+			writeJSON(w, http.StatusOK, map[string]any{"error": msg.Of(err)})
 			return
 		}
 		if req.BaseID != 0 {
@@ -32,7 +33,7 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 				if base, err := findBase(r.Context(), pool, p.ID, req.BaseID); err == nil {
 					if g, err := cache.get(r.Context()); err == nil && t.Mode() == base.Mode {
 						if err := checkBaseFit(g, base, t); err != nil {
-							writeJSON(w, http.StatusOK, map[string]string{"error": err.Error()})
+							writeJSON(w, http.StatusOK, map[string]any{"error": msg.Of(err)})
 							return
 						}
 					}
@@ -62,15 +63,15 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 		name := strings.TrimSpace(req.Name)
 		switch {
 		case name == "":
-			clientError(w, "Name fehlt")
+			clientError(w, msg.New("err.nameMissing"))
 			return
 		case len([]rune(name)) > 60:
-			clientError(w, "Name ist zu lang (höchstens 60 Zeichen)")
+			clientError(w, msg.New("err.nameTooLong", "max", 60))
 			return
 		}
 		t, err := game.NewTrain(req.Units, "")
 		if err != nil {
-			clientError(w, err.Error())
+			clientError(w, msg.Of(err))
 			return
 		}
 		n, err := store.CountPlayerPresets(r.Context(), pool, p.ID)
@@ -79,7 +80,7 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			return
 		}
 		if n >= store.MaxPlayerPresets {
-			clientError(w, "Die Schnellauswahl ist voll – lösche erst einen Eintrag")
+			clientError(w, msg.New("err.presetsFull"))
 			return
 		}
 		preset := &store.PlayerPreset{Name: name, Mode: t.Mode(), Units: t.IDs()}
@@ -93,7 +94,7 @@ func registerPresetAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 	mux.HandleFunc("DELETE /api/presets/mine/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
-			clientError(w, "ungültige ID")
+			clientError(w, msg.New("err.badID"))
 			return
 		}
 		found, err := store.DeletePlayerPreset(r.Context(), pool, p.ID, id)

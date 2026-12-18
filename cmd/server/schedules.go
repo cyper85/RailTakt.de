@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,7 +29,7 @@ func requireUnlocked(ctx context.Context, db store.Querier, playerID int, ids []
 	}
 	if miss := prog.MissingUnlock(ids); miss != "" {
 		u, _ := game.UnlockByID(miss)
-		return userErr("Dafür brauchst du die Freischaltung „%s“", u.Name)
+		return msg.New("err.needUnlock", "unlock", unlockName(u.ID))
 	}
 	return nil
 }
@@ -58,9 +59,9 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		}
 		type out struct {
 			game.Unlock
-			Has    bool   `json:"has"`
-			CanBuy bool   `json:"can_buy"`
-			Reason string `json:"reason,omitempty"`
+			Has    bool     `json:"has"`
+			CanBuy bool     `json:"can_buy"`
+			Reason *msg.Msg `json:"reason,omitempty"`
 		}
 		list := []out{}
 		for _, u := range game.Unlocks {
@@ -78,13 +79,13 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 				return err
 			}
 			if can, why := prog.CanBuy(id); !can {
-				return userError{why}
+				return why
 			}
 			u, _ := game.UnlockByID(id)
 			if err := store.InsertUnlock(r.Context(), tx, p.ID, id); err != nil {
 				return err
 			}
-			return charge(r.Context(), tx, p.ID, u.Price, "unlock", "Freischaltung "+u.Name, nil)
+			return charge(r.Context(), tx, p.ID, u.Price, "unlock", msg.New("lg.unlock", "unlock", unlockName(u.ID)), nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -169,7 +170,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			}
 			if !prog.Has(game.UnlockSchedule) {
 				u, _ := game.UnlockByID(game.UnlockSchedule)
-				return userErr("Den Takt schaltest du mit %.0f beförderten Fahrgästen frei (bisher %.0f)", u.Passengers, prog.Passengers)
+				return msg.New("err.taktLocked", "need", math.Floor(u.Passengers), "have", math.Floor(prog.Passengers))
 			}
 			if id == 0 {
 				existing, err := store.ListSchedules(r.Context(), tx, p.ID)
@@ -177,40 +178,40 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 					return err
 				}
 				if limit := game.ScheduleLimit(prog.Passengers); len(existing) >= limit {
-					return userErr("Einen %d. Umlauf gibt es ab %.0f beförderten Fahrgästen (bisher %.0f)",
-						len(existing)+1, game.ScheduleThreshold(len(existing)+1), prog.Passengers)
+					return msg.New("err.scheduleLimit", "n", len(existing)+1,
+						"need", math.Floor(game.ScheduleThreshold(len(existing)+1)), "have", math.Floor(prog.Passengers))
 				}
 			}
 			if s.HourFrom < 0 || s.HourFrom > 23 || s.HourTo < 1 || s.HourTo > 24 {
-				return userErr("Betriebszeit: Stunden 0–24")
+				return msg.New("err.badHours")
 			}
 			if !(s.HourFrom == 0 && s.HourTo == 24) && s.HourFrom != s.HourTo && !prog.Has(game.UnlockScheduleHours) {
-				return userErr("Eingeschränkte Betriebszeiten brauchen die Freischaltung „Betriebszeiten“")
+				return msg.New("err.needUnlock", "unlock", unlockName(game.UnlockScheduleHours))
 			}
 			if s.HourFrom == s.HourTo {
 				s.HourFrom, s.HourTo = 0, 24
 			}
 			if s.Days == 0 {
-				return userErr("Mindestens ein Wochentag")
+				return msg.New("err.noDays")
 			}
 			if s.Days != game.AllDays && !prog.Has(game.UnlockScheduleDays) {
-				return userErr("Einzelne Wochentage brauchen die Freischaltung „Betriebstage“")
+				return msg.New("err.needUnlock", "unlock", unlockName(game.UnlockScheduleDays))
 			}
 			if s.Name == "" {
-				return userErr("Name fehlt")
+				return msg.New("err.nameMissing")
 			}
 			if s.Fluegel() && !prog.Has(game.UnlockFluegel) {
-				return userErr("Flügelzüge brauchen die Freischaltung „Flügelzug“")
+				return msg.New("err.needUnlock", "unlock", unlockName(game.UnlockFluegel))
 			}
 			if err := checkParts(g, routes, s); err != nil {
 				return err
 			}
 			if s.Fluegel() && len(req.VehicleParts) != len(req.Vehicles) {
-				return userErr("Zugteil je Zug fehlt")
+				return msg.New("err.partPerTrain")
 			}
 			old := scheduleByID(r.Context(), tx, p.ID, id, req.Routes)
 			if len(req.Vehicles) == 0 {
-				return userErr("Mindestens ein Zug muss im Umlauf fahren")
+				return msg.New("err.noTrains")
 			}
 			mode := ""
 			var trains []game.Train
@@ -220,21 +221,21 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 					return err
 				}
 				if sid, name, _ := store.ScheduleOf(r.Context(), tx, vid); sid != 0 && sid != id {
-					return userErr("%s fährt schon im Umlauf „%s“", v.Name, name)
+					return msg.New("err.alreadyInSchedule", "name", v.Name, "schedule", name)
 				}
 				train, err := trainOf(v)
 				if err != nil {
 					return err
 				}
 				if mode != "" && train.Mode() != mode {
-					return userErr("Alle Züge eines Umlaufs müssen dieselbe Verkehrsart haben")
+					return msg.New("err.sameMode")
 				}
 				mode = train.Mode()
 				sv := store.ScheduleVehicle{VehicleID: vid}
 				if s.Fluegel() {
 					sv.Part = req.VehicleParts[len(s.Vehicles)]
 					if sv.Part < 0 || sv.Part >= s.NumParts() {
-						return userErr("%s: ungültiger Zugteil", v.Name)
+						return msg.New("err.badPart", "name", v.Name)
 					}
 				}
 				s.Vehicles = append(s.Vehicles, sv)
@@ -242,7 +243,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			}
 			b := intervalBounds[mode]
 			if s.IntervalMin < b[0] || s.IntervalMin > b[1] {
-				return userErr("Takt %s – erlaubt sind %s bis %s", hoursMinutes(s.IntervalMin), hoursMinutes(b[0]), hoursMinutes(b[1]))
+				return msg.New("err.interval", "interval", msg.Min(s.IntervalMin), "min", msg.Min(b[0]), "max", msg.Min(b[1]))
 			}
 			// Genug Züge für den Takt? Ein Zug ist erst nach einem ganzen Umlauf wieder am Start.
 			if s.Fluegel() {
@@ -252,8 +253,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			} else if cycle, err := cycleMinutes(g, routes, req.Routes, trains, old); err != nil {
 				return err
 			} else if need := neededVehicles(cycle, s.IntervalMin); len(trains) < need {
-				return userErr("Ein Umlauf dauert etwa %.0f min – für einen %d-min-Takt braucht es mindestens %d Züge (ausgewählt: %d)",
-					cycle, s.IntervalMin, need, len(trains))
+				return msg.New("err.tooFewTrains", "cycle", math.Round(cycle), "interval", s.IntervalMin, "need", need, "n", len(trains))
 			}
 			s.OffsetMin = ((s.OffsetMin % s.IntervalMin) + s.IntervalMin) % s.IntervalMin
 			// Abfahrten neu zählen: Die nächste kommt mit dem nächsten Takt, nichts wird nachgeholt.
@@ -264,7 +264,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			}
 			found, err := store.UpdateSchedule(r.Context(), tx, s)
 			if err == nil && !found {
-				return userErr("Umlauf nicht gefunden")
+				return msg.New("err.scheduleNotFound")
 			}
 			return err
 		})
@@ -332,7 +332,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			}
 			cycles, err := fluegelCycles(g, routes, s, byPart)
 			if err != nil {
-				out["error"] = err.Error()
+				out["error"] = msg.Of(err)
 			} else {
 				mins := make([]float64, len(cycles))
 				for j, c := range cycles {
@@ -346,7 +346,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 		if len(trains) > 0 && len(req.Routes) > 0 {
 			cycle, err := cycleMinutes(g, routes, req.Routes, trains, old)
 			if err != nil {
-				out["error"] = err.Error()
+				out["error"] = msg.Of(err)
 			} else {
 				out["cycle_min"] = math.Round(cycle)
 			}
@@ -376,7 +376,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			serverError(w, err)
 			return
 		}
-		unfit := map[int]string{}
+		unfit := map[int]*msg.Msg{}
 		for _, v := range vehicles {
 			t, err := trainOf(v)
 			if err != nil {
@@ -390,7 +390,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 				}
 				seen[id] = true
 				if _, err := t.Check(g, rec.Route); err != nil {
-					unfit[v.ID] = fmt.Sprintf("„%s“: %v", rec.Name, err)
+					unfit[v.ID] = msg.New("err.namedQuoted", "name", rec.Name, "reason", err)
 					break
 				}
 			}
@@ -401,7 +401,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 	mux.HandleFunc("PUT /api/schedules/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil || id <= 0 {
-			clientError(w, "ungültige ID")
+			clientError(w, msg.New("err.badID"))
 			return
 		}
 		saveSchedule(w, r, id)
@@ -445,7 +445,7 @@ func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCac
 			return
 		}
 		if resumed {
-			_ = store.LogSchedule(r.Context(), pool, id, "Wieder aktiviert", true)
+			_ = store.LogSchedule(r.Context(), pool, id, msg.New("slog.resumed"), true)
 			go econ.routesChanged(context.Background()) // Zugläufe zählen wieder für die Nachfrage
 		}
 		if !req.Active {
@@ -519,8 +519,7 @@ func checkFluegelVehicles(g *network.Graph, routes []*store.RouteRecord, s, old 
 	for j, cyc := range cycles {
 		min := cyc / 60
 		if need := neededVehicles(min, s.IntervalMin); len(byPart[j]) < need {
-			return userErr("%s ist etwa %.0f min unterwegs – für einen %d-min-Takt braucht er mindestens %d Züge (ausgewählt: %d)",
-				partName(j), min, s.IntervalMin, need, len(byPart[j]))
+			return msg.New("err.partTooFewTrains", "part", partName(j), "cycle", math.Round(min), "interval", s.IntervalMin, "need", need, "n", len(byPart[j]))
 		}
 	}
 	return nil
@@ -529,7 +528,7 @@ func checkFluegelVehicles(g *network.Graph, routes []*store.RouteRecord, s, old 
 // checkCycle: Die Zugläufe müssen aneinander anschließen und zum Start zurückführen.
 func checkCycle(g *network.Graph, routes []*store.RouteRecord, ids []int) error {
 	if len(ids) == 0 {
-		return userErr("Mindestens ein Zuglauf")
+		return msg.New("err.noRoutes")
 	}
 	byID := map[int]*store.RouteRecord{}
 	for _, r := range routes {
@@ -538,17 +537,17 @@ func checkCycle(g *network.Graph, routes []*store.RouteRecord, ids []int) error 
 	for i, id := range ids {
 		r := byID[id]
 		if r == nil || r.Status != "ok" {
-			return userErr("Zuglauf %d nicht gefunden oder muss geprüft werden", id)
+			return msg.New("err.routeMissingOrReview")
 		}
 		next := byID[ids[(i+1)%len(ids)]]
 		if next == nil {
-			return userErr("Zuglauf %d nicht gefunden", ids[(i+1)%len(ids)])
+			return msg.New("err.routeNotFound")
 		}
 		if start := g.PlaceOf(g.NodeAt(next.Route, 0)); endPlace(g, r) != start && !slices.Contains(g.NearPlaces(arrivalStep(r), linkMaxLen), start) {
 			if len(ids) == 1 {
-				return userErr("„%s“ endet nicht dort, wo er beginnt – nimm die Rückfahrt als weiteren Zuglauf dazu", r.Name)
+				return msg.New("err.notCircular", "name", r.Name)
 			}
-			return userErr("„%s“ endet nicht dort, wo „%s“ beginnt", r.Name, next.Name)
+			return msg.New("err.notChained", "name", r.Name, "next", next.Name)
 		}
 	}
 	return nil
@@ -574,6 +573,12 @@ func currentSlot(s *store.Schedule, nowGame float64) int64 {
 }
 
 // gameClock formatiert Spielsekunden als „Mo 07:30“.
+// clockHM: Uhrzeit einer Spielzeit (ohne Wochentag), für Beschriftungen im Bildfahrplan.
+func clockHM(t float64) string {
+	sec := math.Mod(math.Mod(t, 86400)+86400, 86400)
+	return fmt.Sprintf("%02d:%02d", int(sec)/3600, int(sec)%3600/60)
+}
+
 func gameClock(t float64) string {
 	day := math.Floor(t / 86400)
 	sec := t - day*86400
@@ -588,14 +593,15 @@ var (
 	scheduleErrors = map[[2]int]string{}
 )
 
-func logOnce(ctx context.Context, pool *pgxpool.Pool, sid, vid int, msg string) {
+func logOnce(ctx context.Context, pool *pgxpool.Pool, sid, vid int, m *msg.Msg) {
+	key := msg.JSON(m)
 	scheduleErrMu.Lock()
 	defer scheduleErrMu.Unlock()
-	if scheduleErrors[[2]int{sid, vid}] == msg {
+	if scheduleErrors[[2]int{sid, vid}] == key {
 		return
 	}
-	scheduleErrors[[2]int{sid, vid}] = msg
-	_ = store.LogSchedule(ctx, pool, sid, msg, false)
+	scheduleErrors[[2]int{sid, vid}] = key
+	_ = store.LogSchedule(ctx, pool, sid, m, false)
 }
 
 func clearErr(sid, vid int) {
@@ -666,7 +672,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		logOnce(ctx, e.pool, s.ID, 0, "Umlauf passt so nicht: "+err.Error())
+		logOnce(ctx, e.pool, s.ID, 0, msg.New("err.scheduleInvalid", "reason", err))
 		return nil
 	}
 	items := plan.items
@@ -690,7 +696,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 	}
 	// send schickt den Zug auf Zuglauf idx (mit Takttrasse res, falls reserviert); slot: beim ersten
 	// Zuglauf die Taktfahrt, die er damit beginnt.
-	send := func(sv store.ScheduleVehicle, idx int, label string, res *store.Reservation, slot *int64) bool {
+	send := func(sv store.ScheduleVehicle, idx int, label *msg.Msg, res *store.Reservation, slot *int64) bool {
 		v := vByID[sv.VehicleID]
 		route, fixed := items[idx].rec, items[idx].route
 		var own *slotRef
@@ -704,7 +710,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 			paxAhead(g, s, items, idx, nil))
 		forgetVehiclesTick(ctx, p.ID) // der Zug ist unterwegs (bzw. sicherheitshalber neu laden)
 		if err != nil {
-			logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s: %s – %v", label, v.Name, err))
+			logOnce(ctx, e.pool, s.ID, sv.VehicleID, msg.New("slog.failed", "label", label, "trains", v.Name, "reason", err))
 			return false
 		}
 		clearErr(s.ID, sv.VehicleID)
@@ -712,7 +718,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 		if slot != nil {
 			_ = store.SetVehicleSlot(ctx, e.pool, s.ID, v.ID, slot)
 		}
-		_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: %s fährt „%s“ (Gebühr %s)", label, v.Name, route.Name, money(run.Fee)), true)
+		_ = store.LogSchedule(ctx, e.pool, s.ID, msg.New("slog.departs", "label", label, "trains", v.Name, "route", route.Name, "fee", msg.Eur(run.Fee)), true)
 		return true
 	}
 
@@ -761,7 +767,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 				}
 			}
 			if found < 0 {
-				logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s steht in %s – dort beginnt kein Zuglauf dieses Umlaufs", v.Name, v.LocationName))
+				logOnce(ctx, e.pool, s.ID, sv.VehicleID, msg.New("slog.noStart", "name", v.Name, "place", v.LocationName))
 				continue
 			}
 			if found != next {
@@ -783,10 +789,10 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 		}
 		if res != nil && nowGame > res.Dep+reserveTolerance {
 			_ = store.SetReservationStatus(ctx, e.pool, res.ID, "expired", nil)
-			_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: Takttrasse „%s“ verfallen – Zug zu spät", v.Name, res.RouteName), false)
+			_ = store.LogSchedule(ctx, e.pool, s.ID, msg.New("slog.pathExpiredTrain", "name", v.Name, "route", res.RouteName), false)
 			res = nil
 		}
-		send(sv, next, "Weiterfahrt", res, nil)
+		send(sv, next, msg.New("slog.onward"), res, nil)
 	}
 
 	// 2. Taktabfahrt des ersten Zuglaufs
@@ -801,7 +807,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 	if err := store.SetScheduleSlot(ctx, e.pool, s.ID, slot); err != nil {
 		return err
 	}
-	label := gameClock(float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin)) * 60)
+	label := msg.New("fmt.plain", "text", msg.Clock(float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin))*60))
 	if !game.Operates(s.HourFrom, s.HourTo, s.Days, float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin))*60) {
 		return nil // Betriebsruhe: diese Taktabfahrt entfällt planmäßig
 	}
@@ -819,7 +825,7 @@ func (e *economy) runSchedule(ctx context.Context, s *store.Schedule, resOf map[
 	}
 	if !sent {
 		_ = store.ExpireSlot(ctx, e.pool, s.ID, slot) // Takttrassen der ausgefallenen Fahrt werden frei
-		_ = store.LogSchedule(ctx, e.pool, s.ID, label+": ausgefallen – kein Zug bereit in "+first.Halts[0].Name, false)
+		_ = store.LogSchedule(ctx, e.pool, s.ID, msg.New("slog.cancelled", "label", label, "place", first.Halts[0].Name), false)
 	}
 	return nil
 }
@@ -839,12 +845,12 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 		for i, id := range ids {
 			rec, next := byID[id], byID[ids[(i+1)%len(ids)]]
 			if rec == nil || next == nil {
-				return 0, false, userErr("Zuglauf nicht gefunden")
+				return 0, false, msg.New("err.routeNotFound")
 			}
 			t.PushStart = push
 			revs, err := t.Check(g, rec.Route)
 			if err != nil {
-				return 0, false, userErr("„%s“: %v", rec.Name, err)
+				return 0, false, msg.New("err.named", "name", rec.Name, "reason", err)
 			}
 			r := rec.Route
 			if holds != nil {
@@ -877,7 +883,7 @@ func cycleMinutes(g *network.Graph, routes []*store.RouteRecord, ids []int, trai
 			total, push, err = round(t, true)
 			if err == nil && !push {
 				// Lok wechselt jede Runde das Ende – die nächste Runde passte nicht.
-				return 0, userErr("Nach einem Umlauf steht die Lok am anderen Zugende (geschoben) – plane eine Wende in einem Bahnhof ein, dort setzt sie um")
+				return 0, msg.New("err.locoWrongEnd")
 			}
 		}
 		if err != nil {
@@ -922,7 +928,7 @@ const linkMaxLen = 1000.0
 // Sonst passen die Zugläufe nicht zusammen – ein Sprung aufs Gegengleis wäre ein Wenden ohne Wendestelle.
 func transitionTime(g *network.Graph, a, b *store.RouteRecord, t game.Train, endPush bool) (float64, bool, error) {
 	if len(a.Route.Steps) == 0 || len(b.Route.Steps) == 0 || len(a.Route.Halts) == 0 {
-		return 0, false, userErr("„%s“ oder „%s“ ist leer", a.Name, b.Name)
+		return 0, false, msg.New("err.routesEmpty", "a", a.Name, "b", b.Name)
 	}
 	if handoverAt(g, a.Route, b.Route) {
 		return handoverSeconds, false, nil
@@ -991,16 +997,15 @@ func transitionTime(g *network.Graph, a, b *store.RouteRecord, t game.Train, end
 		(slices.Contains(a.Route.AnyTrack, a.Route.Halts[len(a.Route.Halts)-1]) || slices.Contains(b.Route.AnyTrack, 0)) {
 		rev, err := t.Turn(g, node, endPush, nil)
 		if err != nil {
-			return 0, false, userErr("Von „%s“ zu „%s“: %v", a.Name, b.Name, err)
+			return 0, false, msg.New("err.transition", "a", a.Name, "b", b.Name, "reason", err)
 		}
 		return rev.TurnTime(), rev.PushAfter, nil
 	}
 	where := a.Halts[len(a.Halts)-1].Name
 	if why != nil {
-		return 0, false, userErr("Von „%s“ zu „%s“: %v", a.Name, b.Name, why)
+		return 0, false, msg.New("err.transition", "a", a.Name, "b", b.Name, "reason", why)
 	}
-	return 0, false, userErr("„%s“ endet in %s auf einem anderen Gleis oder in anderer Richtung, als „%s“ beginnt – "+
-		"dazwischen gibt es keine Verbindung (bis %.0f m, höchstens einmal wenden)", a.Name, where, b.Name, linkMaxLen)
+	return 0, false, msg.New("err.noLink", "a", a.Name, "place", where, "b", b.Name, "max", math.Round(linkMaxLen))
 }
 
 // neededVehicles: so viele Züge braucht ein Takt mindestens.

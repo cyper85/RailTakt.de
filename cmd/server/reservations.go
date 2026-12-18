@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -239,7 +240,7 @@ func (e *economy) reserveSchedule(ctx context.Context, rs *reserveState, s *stor
 	plan, err := umlaufPlanFor(ctx, e.pool, e.cache, s) // beim Speichern gerechnet, hier nur gelesen
 	if err != nil {
 		if ctx.Err() == nil {
-			resLog(ctx, e.pool, s.ID, "Umlauf passt so nicht: "+err.Error())
+			resLog(ctx, e.pool, s.ID, msg.New("slog.planInvalid", "reason", err))
 		}
 		return nil
 	}
@@ -305,7 +306,7 @@ slots:
 		}
 		plans, failed, err := planSlot(g, chain, t, now, rs.booked, ex)
 		if err != nil {
-			resLog(ctx, e.pool, s.ID, fmt.Sprintf("Takttrasse %s „%s“: %v", gameClock(t+chain[failed].off), chain[failed].rec.Name, err))
+			resLog(ctx, e.pool, s.ID, msg.New("slog.pathFailed", "time", msg.Clock(t+chain[failed].off), "route", chain[failed].rec.Name, "reason", err))
 		}
 		for _, pl := range plans {
 			i, it, tr, b, dep := pl.idx, chain[pl.idx], pl.train, pl.booking, pl.dep
@@ -316,14 +317,14 @@ slots:
 				RouteName: it.rec.Name, Dep: dep + b.Delay, Route: pl.route, Profile: prof, Length: it.length,
 				Tram: tr.Mode() == game.ModeTram, NetworkVersion: g.Version,
 				Fee: int64(math.Round(float64(fee.Total) * reservationShare))}
-			text := fmt.Sprintf("Takttrasse „%s“ %s", it.rec.Name, gameClock(res.Dep))
+			text := msg.New("lg.reservation", "route", it.rec.Name, "time", msg.Clock(res.Dep))
 			if tx == nil {
 				if tx, err = e.pool.Begin(ctx); err != nil {
 					return err
 				}
 			}
 			if err := reserveOne(ctx, tx, res, p.ID, hour, text); err != nil {
-				resLog(ctx, e.pool, s.ID, fmt.Sprintf("%s nicht reserviert: %v", text, err))
+				resLog(ctx, e.pool, s.ID, msg.New("slog.notReserved", "what", text, "reason", err))
 				break slots
 			}
 			schedFee += res.Fee
@@ -352,7 +353,7 @@ slots:
 	}()
 	if err != nil {
 		if ctx.Err() == nil {
-			resLog(ctx, e.pool, s.ID, fmt.Sprintf("Takttrassen nicht reserviert: %v", err))
+			resLog(ctx, e.pool, s.ID, msg.New("slog.pathsNotReserved", "reason", err))
 		}
 		// Was dieser Umlauf vorgemerkt hat, gilt nicht – der nächste Takt versucht es neu.
 		for _, k := range added {
@@ -365,7 +366,7 @@ slots:
 
 // reserveOne legt eine Takttrasse in einem Savepoint an und bucht die Gebühr (Konto und
 // Infrastrukturkasse). Schlägt etwas fehl, ist nur diese Trasse zurückgerollt.
-func reserveOne(ctx context.Context, tx pgx.Tx, res *store.Reservation, playerID int, hour int64, text string) error {
+func reserveOne(ctx context.Context, tx pgx.Tx, res *store.Reservation, playerID int, hour int64, text *msg.Msg) error {
 	sp, err := tx.Begin(ctx) // Savepoint
 	if err != nil {
 		return err
@@ -377,7 +378,7 @@ func reserveOne(ctx context.Context, tx pgx.Tx, res *store.Reservation, playerID
 	if err := charge(ctx, sp, playerID, res.Fee, "reservation", text, nil); err != nil {
 		return err
 	}
-	if err := store.InfraBook(ctx, sp, hour, res.Fee, "fees", &playerID, text); err != nil {
+	if err := store.InfraBook(ctx, sp, hour, res.Fee, "fees", &playerID, msg.JSON(text)); err != nil {
 		return err
 	}
 	return sp.Commit(ctx)
@@ -485,11 +486,11 @@ func cancelReservationsTx(ctx context.Context, tx pgx.Tx, scheduleID int) error 
 		if sum == 0 {
 			return nil
 		}
-		text := fmt.Sprintf("Erstattung: %d Takttrassen storniert (Umlauf geändert bzw. neuer Netzstand)", len(list))
+		text := msg.New("lg.refund", "n", len(list))
 		if err := charge(ctx, tx, playerID, -sum, "reservation", text, nil); err != nil {
 			return err
 		}
-		return store.InfraBook(ctx, tx, statHour(time.Now()), -sum, "fees", &playerID, text)
+		return store.InfraBook(ctx, tx, statHour(time.Now()), -sum, "fees", &playerID, msg.JSON(text))
 	}
 }
 
@@ -513,13 +514,13 @@ var (
 	resLogged = map[string]bool{}
 )
 
-func resLog(ctx context.Context, pool *pgxpool.Pool, sid int, msg string) {
-	key := fmt.Sprintf("%d|%s", sid, msg)
+func resLog(ctx context.Context, pool *pgxpool.Pool, sid int, m *msg.Msg) {
+	key := fmt.Sprintf("%d|%s", sid, msg.JSON(m))
 	resLogMu.Lock()
 	seen := resLogged[key]
 	resLogged[key] = true
 	resLogMu.Unlock()
 	if !seen {
-		_ = store.LogSchedule(ctx, pool, sid, msg, false)
+		_ = store.LogSchedule(ctx, pool, sid, m, false)
 	}
 }

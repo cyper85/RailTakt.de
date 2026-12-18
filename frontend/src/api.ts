@@ -1,6 +1,7 @@
 import type { Family } from './parts';
 import type { Step } from './graph';
-import { t } from './i18n';
+import { hasKey, t } from './i18n';
+import { msgReviver } from './format';
 
 // ── Anmeldung ────────────────────────────────────────────────────────────────
 // Über OAuth-Anbieter (OpenStreetMap, Google, GitHub, Discord); die Sitzung hält ein Cookie, das der
@@ -29,13 +30,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (res.status === 502 || res.status === 503 || res.status === 504)
       msg = t('api.timeout');
     try {
-      msg = (await res.json()).error ?? msg;
+      msg = JSON.parse(await res.text(), msgReviver).error ?? msg;
     } catch {
       /* Antwort war kein JSON */
     }
     throw new Error(msg);
   }
-  return (res.status === 204 ? undefined : res.json()) as Promise<T>;
+  if (res.status === 204) return undefined as T;
+  return JSON.parse(await res.text(), msgReviver) as T; // Meldungen gleich als Text
 }
 
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
@@ -267,7 +269,7 @@ export interface Run {
   route_name: string;
   route: RouteData;
   halt_names: string[];
-  halt_tracks?: string[]; // je Halt „Gl. 3 statt 2“, wenn der Zug dort vom festen Gleis ausweicht
+  halt_tracks?: string[]; // je Halt „3|2“ (Gleis 3 statt 2) bzw. „|“, wenn der Zug dort vom festen Gleis ausweicht
   profile: Profile;
   departed_at: string;
   arrives_at: string;
@@ -336,7 +338,8 @@ export interface LedgerEntry {
   at: string;
   amount: number;
   kind: string;
-  text: string;
+  text?: string; // alte Einträge
+  msg?: string; // Meldung (beim Einlesen übersetzt)
 }
 export const loadLedger = () => request<LedgerEntry[]>('/api/ledger');
 
@@ -438,7 +441,16 @@ export interface UnlockInfo {
   can_buy: boolean;
   reason?: string;
 }
-export const loadUnlocks = () => request<{ passengers: number; unlocks: UnlockInfo[] }>('/api/unlocks');
+/** Freischaltungen; Name und Beschreibung in der Spielersprache (ul.<id>, ul.<id>.desc), sonst vom Server. */
+export const loadUnlocks = () =>
+  request<{ passengers: number; unlocks: UnlockInfo[] }>('/api/unlocks').then((r) => {
+    for (const u of r.unlocks) {
+      const name = `ul.${u.id}`, desc = `ul.${u.id}.desc`;
+      if (hasKey(name)) u.name = t(name);
+      if (hasKey(desc)) u.description = t(desc);
+    }
+    return r;
+  });
 export const buyUnlock = (id: string) => post<void>(`/api/unlocks/${id}`, {});
 
 export interface Schedule {
@@ -456,7 +468,7 @@ export interface Schedule {
   days: number;
   parts?: number[][]; // Flügelzug: je Zeile die Zugteile (fehlt = gewöhnlicher Umlauf)
   vehicles: { vehicle_id: number; next_index: number; part: number }[];
-  log: { at: string; text: string; ok: boolean }[];
+  log: { at: string; text?: string; msg?: string; ok: boolean }[];
   next: number; // nächste Taktabfahrt (Spielsekunden), -1 = keine
   /** Einnahmen und Ausgaben der letzten 24 Spielstunden (Cent; Ausgaben positiv) */
   finance?: {
@@ -897,9 +909,9 @@ export interface News {
   id: number;
   at: string;
   game_time: number;
-  kind: 'event' | 'fee' | 'state' | 'unlock' | 'size' | 'random' | 'charter';
+  kind: 'event' | 'fee' | 'state' | 'unlock' | 'size' | 'random' | 'charter' | 'suspended';
   title: string;
-  body: string;
+  body?: string;
   lon?: number;
   lat?: number;
 }

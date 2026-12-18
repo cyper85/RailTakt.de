@@ -84,7 +84,7 @@ export function infraHTML(inf: InfraInfo | null, range: 'hours' | 'days'): strin
 
 // ── Nachrichten ──────────────────────────────────────────────────────────────
 
-const NEWS_ICON: Record<News['kind'], string> = { event: '🎟', fee: '💶', state: '🏛', unlock: '🔓', size: '📈', random: '📰', charter: '🚂' };
+const NEWS_ICON: Record<News['kind'], string> = { event: '🎟', fee: '💶', state: '🏛', unlock: '🔓', size: '📈', random: '📰', charter: '🚂', suspended: '⏸' };
 
 function newsTime(n: News): string {
   const day = Math.floor(n.game_time / 86400);
@@ -102,7 +102,7 @@ export function newsHTML(list: News[], open: boolean, seen: number): string {
         .map(
           (n) => `<li class="${n.id > seen ? 'unread' : ''} ${n.lon !== undefined ? 'has-loc' : ''}" ${n.lon !== undefined ? `data-news-go="${n.lon},${n.lat}"` : ''}>
             <span class="news-icon">${NEWS_ICON[n.kind] ?? '📰'}</span>
-            <span><span class="muted">${newsTime(n)}</span> <b>${esc(n.title)}</b><br><span class="news-body">${esc(n.body)}</span></span></li>`,
+            <span><span class="muted">${newsTime(n)}</span> <b>${esc(n.title)}</b><br><span class="news-body">${esc(n.body ?? "")}</span></span></li>`,
         )
         .join('')
     : `<li class="muted">${t('news.none')}</li>`;

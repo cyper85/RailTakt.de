@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"trainsimulator/internal/msg"
 )
 
 // PlaceOf liefert einen Schlüssel für "denselben Bahnhof": Haltepositionen im selben
@@ -53,7 +54,10 @@ const (
 	GaugeField    = "feld"   // unter 700 mm
 )
 
-// GaugeClassNames: Anzeigenamen der Spurklassen.
+// GaugeMsg: Spurklasse einer Spurweite als Meldung für Spieler (Schlüssel gauge.*).
+func GaugeMsg(gauge string) *msg.Msg { return msg.New("gauge." + GaugeClass(gauge)) }
+
+// GaugeClassNames: Anzeigenamen der Spurklassen (Protokolle und Werkzeuge; Spieler sehen GaugeMsg).
 var GaugeClassNames = map[string]string{GaugeStandard: "Regelspur", GaugeMetre: "Meterspur", GaugeNarrow: "Schmalspur (750 mm)", GaugeField: "Feldbahn"}
 
 // GaugeClass ordnet eine Spurweite in mm ihrer Klasse zu ("" = unbekannt). Bei mehreren Werten

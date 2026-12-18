@@ -47,7 +47,7 @@ func TestCatenaryAndSystems(t *testing.T) {
 		t.Error("E-Triebzug ohne Fahrdraht zugelassen")
 	}
 	_, err := et.Check(powerGraph("contact_line", "750", 10000), routeAC)
-	if err == nil || !strings.Contains(err.Error(), "Stromsystem") {
+	if err == nil || !strings.HasPrefix(err.Error(), "err.otherSystem") {
 		t.Errorf("E-Triebzug unter Straßenbahn-Gleichstrom: %v", err)
 	}
 	if _, err := et.Check(powerGraph("", "", 10000), routeAC); err != nil {
@@ -67,7 +67,7 @@ func TestBatteryRange(t *testing.T) {
 		t.Errorf("60 km ohne Fahrdraht: %v", err)
 	}
 	_, err := mireo.Check(powerGraph("no", "", 90000), routeAC)
-	if err == nil || !strings.Contains(err.Error(), "Akku") {
+	if err == nil || !strings.HasPrefix(err.Error(), "err.batteryNoWire") {
 		t.Errorf("90 km ohne Fahrdraht: %v", err)
 	}
 	if km := train(t, "ferkeltaxi").OffWireKm(); km < 1e9 {

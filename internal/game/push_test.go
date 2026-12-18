@@ -106,7 +106,7 @@ func TestPushNotOnMainLine(t *testing.T) {
 	g := pushGraph(false)
 	tr := freightTrain(t)
 	r := network.Route{Steps: steps(1, 1, 4, 1, 2, 1, 2, -1, 4, -1, 1, -1), Halts: []int{0, 6}}
-	if _, err := tr.Check(g, r); err == nil || !strings.Contains(err.Error(), "Schiebefahrt") {
+	if _, err := tr.Check(g, r); err == nil || !strings.HasPrefix(err.Error(), "err.pushLine") {
 		t.Errorf("erwartet Fehler zur Schiebefahrt, bekommen %v", err)
 	}
 	// Am Prellbock wenden und auf der Strecke weiterfahren war früher dank Umsetzen an der
@@ -143,7 +143,7 @@ func TestPushLimits(t *testing.T) {
 	}
 	// Vorwärts hinein, am Ende wenden: 3,5 km schieben ist zu weit.
 	r2 := network.Route{Steps: steps(1, 1, 4, 1, 2, 1, 2, -1), Halts: []int{0, 4}}
-	if _, err := tr.Check(g, r2); err == nil || !strings.Contains(err.Error(), "länger") {
+	if _, err := tr.Check(g, r2); err == nil || !strings.HasPrefix(err.Error(), "err.pushTooFar") {
 		t.Errorf("erwartet Fehler zur Länge, bekommen %v", err)
 	}
 }

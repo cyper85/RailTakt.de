@@ -1,12 +1,11 @@
 package network
 
 import (
-	"errors"
-	"fmt"
 	"math"
 	"slices"
 
 	"trainsimulator/internal/geo"
+	"trainsimulator/internal/msg"
 )
 
 // Ein Plan ist die stabile Form eines Zuglaufs. Er enthält nur die Absichten des
@@ -219,11 +218,11 @@ func (g *Graph) PlanFor(r Route) (Plan, error) {
 // Klappt das nicht (z. B. Weiche abgebaut), kommt ein Fehler mit Begründung zurück.
 func (g *Graph) Resolve(plan Plan) (Route, error) {
 	if plan.Version != planVersion || len(plan.Items) < 2 || plan.Items[0].Kind != "halt" {
-		return Route{}, errors.New("Plan in veraltetem oder ungültigem Format")
+		return Route{}, msg.New("net.badFormat")
 	}
 	start, ok := g.findStop(*plan.Items[0].Halt)
 	if !ok {
-		return Route{}, fmt.Errorf("Start %q nicht mehr gefunden", plan.Items[0].Halt.Name)
+		return Route{}, msg.New("net.startGone", "name", plan.Items[0].Halt.Name)
 	}
 	rb := &routeBuilder{g: g, route: Route{Halts: []int{0}}}
 	if plan.Items[0].AnyTrack {
@@ -242,11 +241,11 @@ func (g *Graph) Resolve(plan Plan) (Route, error) {
 		}
 	} else {
 		if plan.Start == nil {
-			return Route{}, errors.New("Abfahrtsrichtung fehlt im Plan")
+			return Route{}, msg.New("net.noDepartureDir")
 		}
 		first, ok := g.matchStep(g.Departures(start), *plan.Start)
 		if !ok {
-			return Route{}, errors.New("Abfahrtsrichtung am Start nicht mehr gefunden")
+			return Route{}, msg.New("net.departureGone")
 		}
 		rb.route.Steps = append(rb.route.Steps, first)
 	}
@@ -263,7 +262,7 @@ func (g *Graph) Resolve(plan Plan) (Route, error) {
 		// Einfahrt in einen Bahnhofsbereich.
 		if z := g.ZoneOf(node); z != nil && !z.Internal(cur) {
 			if item == nil || item.Kind != "zone" {
-				return Route{}, fmt.Errorf("Bahnhofsbereich %s erreicht, aber keine Angaben dafür im Plan", z.Name)
+				return Route{}, msg.New("net.zoneNoInfo", "zone", z.Name)
 			}
 			done, err := rb.zone(z, g.Continuations(cur), *item)
 			if err != nil {
@@ -294,26 +293,26 @@ func (g *Graph) Resolve(plan Plan) (Route, error) {
 		switch {
 		case atItem && item.Kind == "reverse":
 			if !g.CanShunt(node) {
-				return Route{}, fmt.Errorf("Richtungswechsel an Knoten %d nicht mehr erlaubt", node)
+				return Route{}, msg.New("net.noReverseAt", "node", node)
 			}
 			next = Step{Path: cur.Path, Dir: -cur.Dir}
 			idx++
 		case atItem && item.Kind == "switch":
 			// Auch wenn nur noch eine Fortsetzung übrig ist: Sie muss die gespeicherte sein.
 			if next, ok = g.matchStep(options, *item.Next); !ok {
-				return Route{}, fmt.Errorf("gewähltes Gleis an Weiche %d nicht mehr vorhanden", node)
+				return Route{}, msg.New("net.trackGone", "node", node)
 			}
 			idx++
 		case len(options) == 1:
 			next = options[0]
 		case len(options) == 0:
-			return Route{}, fmt.Errorf("Gleis endet an Knoten %d", node)
+			return Route{}, msg.New("net.trackEnds", "node", node)
 		default:
-			return Route{}, fmt.Errorf("an Knoten %d gibt es jetzt %d Möglichkeiten, aber keine gespeicherte Entscheidung", node, len(options))
+			return Route{}, msg.New("net.newOptions", "node", node, "n", len(options))
 		}
 		rb.route.Steps = append(rb.route.Steps, next)
 	}
-	return Route{}, errors.New("Zuglauf lässt sich nicht nachbauen (Endlosschleife)")
+	return Route{}, msg.New("net.loop")
 }
 
 type routeBuilder struct {
@@ -323,7 +322,7 @@ type routeBuilder struct {
 
 func (rb *routeBuilder) finish(idx, n int) (Route, error) {
 	if idx != n {
-		return Route{}, fmt.Errorf("Zuglauf endet, aber %d Angabe(n) im Plan übrig", n-idx)
+		return Route{}, msg.New("net.leftover", "n", n-idx)
 	}
 	return rb.route, nil
 }
@@ -333,7 +332,7 @@ func (rb *routeBuilder) finish(idx, n int) (Route, error) {
 // done = true, wenn der Zuglauf in der Zone endet.
 func (rb *routeBuilder) zone(z *Zone, starts []Step, it Item) (done bool, err error) {
 	if it.Kind != "zone" {
-		return false, fmt.Errorf("Bahnhofsbereich %s erreicht, aber keine Angaben dafür im Plan", z.Name)
+		return false, msg.New("net.zoneNoInfo", "zone", z.Name)
 	}
 	if len(it.Via) > 0 {
 		if done, ok := rb.zoneByVia(z, starts, it); ok {
@@ -393,17 +392,17 @@ func (rb *routeBuilder) zoneDefault(z *Zone, starts []Step, it Item) (done bool,
 	}
 
 	if best == nil {
-		what := "Ausfahrt"
+		what := msg.New("net.wp.exit")
 		if it.Halt != nil {
-			what = fmt.Sprintf("Weg über %s Gleis %s", it.Halt.Name, it.Halt.TrackRef)
+			what = msg.New("net.wayVia", "name", it.Halt.Name, "track", it.Halt.TrackRef)
 		}
-		return false, fmt.Errorf("%s: %s nicht mehr möglich", z.Name, what)
+		return false, msg.New("net.zoneImpossible", "zone", z.Name, "what", what)
 	}
 
 	opIdx := -1
 	if it.OpHalt != nil {
 		if opIdx = rb.opHaltIndex(best.steps, *it.OpHalt); opIdx < 0 {
-			return false, fmt.Errorf("%s: Betriebshalt liegt nicht mehr auf dem Weg", z.Name)
+			return false, msg.New("net.opHaltOffPath", "zone", z.Name)
 		}
 	}
 	base := len(rb.route.Steps)
@@ -542,13 +541,13 @@ func (rb *routeBuilder) haltTargets(z *Zone, it Item) ([]int64, error) {
 			}
 		}
 		if len(out) == 0 {
-			return nil, fmt.Errorf("%s: keine Halteposition von %s mehr", z.Name, it.Halt.Name)
+			return nil, msg.New("net.zoneNoStop", "zone", z.Name, "name", it.Halt.Name)
 		}
 		return out, nil
 	}
 	node, ok := g.findStop(*it.Halt)
 	if !ok || !z.Nodes[node] {
-		return nil, fmt.Errorf("Halt %q (Gleis %s) nicht mehr gefunden", it.Halt.Name, it.Halt.TrackRef)
+		return nil, msg.New("net.haltTrackGone", "name", it.Halt.Name, "track", it.Halt.TrackRef)
 	}
 	return []int64{node}, nil
 }

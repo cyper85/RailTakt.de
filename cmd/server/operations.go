@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"trainsimulator/internal/game"
+	"trainsimulator/internal/msg"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
 )
@@ -641,8 +642,8 @@ func (e *economy) resolveBlocked(ctx context.Context, g *network.Graph, active [
 	}
 	log.Printf("Fahrt %d (%s): Blockade – abgeschleppt", victim.run.ID, victim.run.VehicleName)
 	if sid, _, _ := store.ScheduleOf(ctx, e.pool, victim.run.VehicleID); sid != 0 {
-		_ = store.LogSchedule(ctx, e.pool, sid, fmt.Sprintf("%s: „%s“ festgefahren (Blockade mit einem anderen Zug) – abgeschleppt",
-			victim.run.VehicleName, victim.run.RouteName), false)
+		_ = store.LogSchedule(ctx, e.pool, sid, msg.New("slog.deadlock",
+			"name", victim.run.VehicleName, "route", victim.run.RouteName), false)
 	}
 	// Neu planen: die festgefahrenen und alle, die Abschnitte mit dem abgeschleppten Zug teilten
 	gone := resourcesOf(victim.occupy(g))

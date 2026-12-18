@@ -1,10 +1,9 @@
 package game
 
 import (
-	"errors"
-	"fmt"
 	"math"
 	"slices"
+	"trainsimulator/internal/msg"
 
 	"trainsimulator/internal/network"
 )
@@ -40,34 +39,33 @@ const (
 // NewTrain baut einen Zug aus Einheiten-IDs und prüft die Grundregeln.
 func NewTrain(ids []string, gauge string) (Train, error) {
 	if len(ids) == 0 {
-		return Train{}, errors.New("ein Zug braucht mindestens ein Fahrzeug")
+		return Train{}, msg.New("err.trainEmpty")
 	}
 	t := Train{Gauge: gauge}
 	for _, id := range ExpandLegacy(ids) {
 		u, ok := UnitByID(id)
 		if !ok {
-			return Train{}, fmt.Errorf("unbekanntes Fahrzeug %q", id)
+			return Train{}, msg.New("err.unknownUnit", "id", id)
 		}
 		if len(t.Units) > 0 && u.Mode != t.Units[0].Mode {
-			return Train{}, errors.New("Fahrzeuge verschiedener Verkehrsarten lassen sich nicht kuppeln")
+			return Train{}, msg.New("err.mixedModes")
 		}
 		t.Units = append(t.Units, u)
 	}
 	if !slices.ContainsFunc(t.Units, UnitType.Powered) {
-		return Train{}, errors.New("der Zug braucht eine Lok oder einen Triebwagen")
+		return Train{}, msg.New("err.noTraction")
 	}
 	if err := checkCoupling(t.Units); err != nil {
 		return Train{}, err
 	}
 	if l, limit := t.Length(), maxTrainLength[t.Mode()]; l > limit {
-		return Train{}, fmt.Errorf("Zug ist mit %.0f m zu lang (höchstens %.0f m)", l, limit)
+		return Train{}, msg.New("err.trainTooLong", "len", math.Round(l), "max", math.Round(limit))
 	}
 	// Fahrzeuge mit fester Spurweite bestimmen die des Zuges und müssen zueinander passen
 	fixed := t.fixedGauge()
 	for _, u := range t.Units {
 		if u.Gauge != "" && !network.GaugesCompatible(fixed, u.Gauge) {
-			return Train{}, fmt.Errorf("%s fährt auf %s, die anderen Fahrzeuge auf %s", u.Name,
-				network.GaugeClassNames[network.GaugeClass(u.Gauge)], network.GaugeClassNames[network.GaugeClass(fixed)])
+			return Train{}, msg.New("err.unitGauge", "unit", u.Name, "gauge", network.GaugeMsg(u.Gauge), "other", network.GaugeMsg(fixed))
 		}
 	}
 	if fixed != "" {
@@ -289,20 +287,21 @@ func (t Train) Summary() string { return vehicleList(t.Units, false) }
 // powerError erklärt, warum der Zug ein Gleis nicht befahren kann (Fahrdraht fehlt oder liefert ein
 // anderes Stromsystem).
 func (t Train) powerError(p *network.Path, run float64) error {
-	where := p.Name
-	if where == "" {
-		where = "einem Abschnitt ohne Namen"
+	var where any = p.Name
+	if p.Name == "" {
+		where = msg.New("err.unnamedSection")
 	}
+	km, battery := msg.Dec{V: run / 1000, D: 1}, math.Round(t.OffWireKm())
 	if have := p.PowerSystems(); len(have) > 0 {
 		if t.OffWireKm() > 0 {
-			return fmt.Errorf("%.1f km am Stück mit fremdem Stromsystem (%s, %s) – der Akku reicht nur %.0f km", run/1000, network.PowerName(have[0]), where, t.OffWireKm())
+			return msg.New("err.batteryOtherSystem", "km", km, "system", network.PowerMsg(have[0]), "where", where, "battery", battery)
 		}
-		return fmt.Errorf("anderes Stromsystem (%s) auf %s – nur mit Zwei-/Mehrsystem-, Zweikraft- oder Dieselfahrzeugen", network.PowerName(have[0]), where)
+		return msg.New("err.otherSystem", "system", network.PowerMsg(have[0]), "where", where)
 	}
 	if t.OffWireKm() > 0 {
-		return fmt.Errorf("%.1f km am Stück ohne Fahrdraht (bis %s) – der Akku reicht nur %.0f km", run/1000, where, t.OffWireKm())
+		return msg.New("err.batteryNoWire", "km", km, "where", where, "battery", battery)
 	}
-	return fmt.Errorf("Strecke ohne Fahrdraht (%s) – der Zug braucht eine Diesel- oder Dampflok", where)
+	return msg.New("err.noWire", "where", where)
 }
 
 // Schnellfahrstrecken (Gleise ab HighSpeedKmh laut OSM): Dort dürfen nur Züge fahren, die mindestens
@@ -343,22 +342,21 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 		p := g.Paths[s.Path]
 		for _, u := range t.Units {
 			if !slices.Contains(u.Railways, p.Railway) {
-				return nil, fmt.Errorf("%s darf nicht auf Gleisart %q fahren", u.Name, p.Railway)
+				return nil, msg.New("err.railway", "unit", u.Name, "railway", msg.New("railway."+p.Railway))
 			}
 		}
 		if !network.GaugesCompatible(p.Gauge, t.Gauge) {
-			return nil, fmt.Errorf("Spurweite passt nicht (Gleis %s mm, Zug %s mm)", p.Gauge, t.Gauge)
+			return nil, msg.New("err.gauge", "track", p.Gauge, "train", t.Gauge)
 		}
 		if !p.FitsProfile(t.WidthM()) {
-			return nil, fmt.Errorf("Zug ist zu breit für das %s (%.2f m, erlaubt %.2f m)",
-				network.ProfileNames[p.Profile], t.WidthM(), network.ProfileWidth[p.Profile])
+			return nil, msg.New("err.tooWide", "profile", network.ProfileMsg(p.Profile),
+				"width", msg.Dec{V: t.WidthM(), D: 2}, "max", msg.Dec{V: network.ProfileWidth[p.Profile], D: 2})
 		}
 		if err := t.signalFit(p); err != nil {
 			return nil, err
 		}
 		if HighSpeedTrack(p) && t.VmaxKmh() < HighSpeedMinKmh {
-			return nil, fmt.Errorf("Zug zu langsam für die Schnellfahrstrecke%s: höchstens %.0f km/h, dort mindestens %.0f km/h",
-				nameSuffix(p.Name), t.VmaxKmh(), HighSpeedMinKmh)
+			return nil, msg.New("err.tooSlow", "line", nameSuffix(p.Name), "vmax", math.Round(t.VmaxKmh()), "min", math.Round(HighSpeedMinKmh))
 		}
 		if t.CanDraw(p) {
 			run = 0
@@ -418,7 +416,7 @@ func checkCoupling(units []UnitType) error {
 			continue // Wagenzug (Talgo): eine gewöhnliche Lok zieht ihn
 		}
 		if u.Coupling != family {
-			return fmt.Errorf("%s und %s lassen sich nicht kuppeln", units[0].Name, u.Name)
+			return msg.New("err.noCoupling", "a", units[0].Name, "b", u.Name)
 		}
 		switch {
 		case u.Part != "": // Teile eines Gelenkfahrzeugs zählt checkArticulated
@@ -435,10 +433,10 @@ func checkCoupling(units []UnitType) error {
 		}
 	}
 	if rule.MaxPowered > 0 && powered > rule.MaxPowered {
-		return fmt.Errorf("höchstens %d Triebwagen in einem Zug", rule.MaxPowered)
+		return msg.New("err.maxPowered", "n", rule.MaxPowered)
 	}
 	if cars > rule.MaxCars {
-		return fmt.Errorf("höchstens %d Beiwagen in einem Zug", rule.MaxCars)
+		return msg.New("err.maxCars", "n", rule.MaxCars)
 	}
 	return nil
 }
@@ -464,51 +462,51 @@ func (t Train) EndFlipped(revs []Reversal) bool {
 // Unbekannte Angaben zählen wie beim Zuglauf als passend.
 
 // TrackFit: Grund, warum der Zug auf diesem Gleis nicht fahren kann ("" = er kann).
-func (t Train) TrackFit(p *network.Path) string {
+func (t Train) TrackFit(p *network.Path) *msg.Msg {
 	for _, u := range t.Units {
 		if !slices.Contains(u.Railways, p.Railway) {
-			return fmt.Sprintf("%s fährt nicht auf diesen Gleisen", u.Name)
+			return msg.New("fit.unitTracks", "unit", u.Name)
 		}
 	}
 	if !p.FitsProfile(t.WidthM()) {
-		return fmt.Sprintf("zu breit für das %s", network.ProfileNames[p.Profile])
+		return msg.New("fit.tooWide", "profile", network.ProfileMsg(p.Profile))
 	}
 	if !t.CanDraw(p) && t.OffWireKm() == 0 {
 		return powerMismatch(p)
 	}
-	return ""
+	return nil
 }
 
 // UnitTrackFit: wie TrackFit für ein einzelnes Fahrzeug (Katalog). Wagen ohne Antrieb prüft nur
 // Gleisart und Profil; ein Triebfahrzeug mit reinem Elektroantrieb braucht passenden Strom.
-func UnitTrackFit(u UnitType, p *network.Path) string {
+func UnitTrackFit(u UnitType, p *network.Path) *msg.Msg {
 	if !slices.Contains(u.Railways, p.Railway) {
-		return "fährt nicht auf diesen Gleisen"
+		return msg.New("fit.tracks")
 	}
 	if !p.FitsProfile(u.WidthM) {
-		return fmt.Sprintf("zu breit für das %s", network.ProfileNames[p.Profile])
+		return msg.New("fit.tooWide", "profile", network.ProfileMsg(p.Profile))
 	}
 	if u.Powered() && u.Traction == "electric" && !(Train{Units: []UnitType{u}}).CanDraw(p) {
 		return powerMismatch(p)
 	}
-	return ""
+	return nil
 }
 
-func powerMismatch(p *network.Path) string {
+func powerMismatch(p *network.Path) *msg.Msg {
 	if have := p.PowerSystems(); len(have) > 0 {
-		return "anderes Stromsystem an der Basis (" + network.PowerName(have[0]) + ")"
+		return msg.New("fit.otherSystem", "system", network.PowerMsg(have[0]))
 	}
-	return "kein Fahrdraht an der Basis"
+	return msg.New("fit.noWire")
 }
 
 // FitAny: "" wenn fit für mindestens eines der Gleise passt (oder keine Gleise bekannt sind),
 // sonst der Grund für das erste.
-func FitAny(paths []*network.Path, fit func(*network.Path) string) string {
-	reason := ""
+func FitAny(paths []*network.Path, fit func(*network.Path) *msg.Msg) *msg.Msg {
+	var reason *msg.Msg
 	for i, p := range paths {
 		r := fit(p)
-		if r == "" {
-			return ""
+		if r == nil {
+			return nil
 		}
 		if i == 0 {
 			reason = r

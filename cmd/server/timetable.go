@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"trainsimulator/internal/game"
+	"trainsimulator/internal/msg"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
 )
@@ -165,9 +166,9 @@ func previewLines(sc *store.Schedule, chain []chainItem) []previewLine {
 				}
 			}
 		}
-		suffix := " · " + partName(j)
+		suffix := " · " + string(rune('A'+j))
 		if len(coupled) > 0 {
-			suffix += ", gekuppelt " + strings.Join(coupled, ", ")
+			suffix += " (" + strings.Join(coupled, ", ") + ")"
 		}
 		out = append(out, previewLine{rows: rows, partIdx: j, part: string(rune('A' + j)), suffix: suffix, draws: draws})
 	}
@@ -324,7 +325,7 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 			}
 		}
 		if axisRec == nil || axisRec.Status != "ok" {
-			clientError(w, "Zuglauf fehlt oder muss geprüft werden")
+			clientError(w, msg.New("err.routeMissingOrReview"))
 			return
 		}
 
@@ -607,7 +608,7 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 					if len(segs) == 0 {
 						continue
 					}
-					name := sc.Name + " " + gameClock(t) + line.suffix
+					name := sc.Name + " " + clockHM(t) + line.suffix
 					label := name
 					if sc.PlayerID != p.ID {
 						label += " (" + players[sc.PlayerID] + ")"
@@ -643,7 +644,7 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 				continue
 			}
 			mine := r.PlayerID == p.ID
-			label := r.RouteName + " " + gameClock(r.Dep)
+			label := r.RouteName + " " + clockHM(r.Dep)
 			if !mine {
 				if _, ok := players[r.PlayerID]; !ok {
 					if pl, err := store.GetPlayer(ctx, pool, r.PlayerID); err == nil {
@@ -822,26 +823,26 @@ func setHold(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, playerI
 		}
 	}
 	if s == nil {
-		return userErr("Umlauf nicht gefunden")
+		return msg.New("err.scheduleNotFound")
 	}
 	if h.R < 0 || h.R >= len(s.Routes) {
-		return userErr("Zuglauf nicht im Umlauf")
+		return msg.New("err.routeNotInSchedule")
 	}
 	byID := byRouteID(routes)
 	rec := byID[s.Routes[h.R]]
 	if rec == nil {
-		return userErr("Zuglauf nicht gefunden")
+		return msg.New("err.routeNotFound")
 	}
 	n := len(rec.Route.Halts)
 	if h.K < 0 || h.K >= n-1 || (h.K == 0 && h.R == 0) {
-		return userErr("Hier geht keine Wartezeit – am Start des ersten Zuglaufs gilt die Startminute des Takts")
+		return msg.New("err.holdAtStart")
 	}
 	if h.K > 0 && !canPass(g, g.ZoneOf(g.NodeAt(rec.Route, rec.Route.Halts[h.K]))) {
-		return userErr("Hier kann kein Zug kreuzen oder überholen – planmäßige Wartezeiten gehen nur an Halten mit mindestens zwei Bahnsteiggleisen")
+		return msg.New("err.holdNoPassing")
 	}
 	h.S = int(math.Round(float64(h.S)/60)) * 60
 	if h.S < 0 || h.S > maxHold {
-		return userErr("Wartezeit 0 bis %d min", maxHold/60)
+		return msg.New("err.holdRange", "max", maxHold/60)
 	}
 	holds := slices.DeleteFunc(slices.Clone(s.Holds), func(x store.ScheduleHold) bool {
 		return x.R >= len(s.Routes) || x.Route != s.Routes[x.R] || (x.R == h.R && x.K == h.K)
@@ -865,13 +866,13 @@ func setHold(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, playerI
 			return err
 		}
 		if need := neededVehicles(cycle, s.IntervalMin); len(trains) < need {
-			return userErr("Mit dieser Wartezeit dauert ein Umlauf etwa %.0f min – für den %d-min-Takt bräuchte es %d Züge (im Umlauf: %d)",
-				cycle, s.IntervalMin, need, len(trains))
+			return msg.New("err.holdTooFewTrains", "cycle", msg.Min(math.Round(cycle)), "interval", msg.Min(s.IntervalMin),
+				"need", need, "n", len(trains))
 		}
 	}
 	found, err := store.SetScheduleHolds(ctx, pool, id, playerID, holds)
 	if err == nil && !found {
-		return userErr("Umlauf nicht gefunden")
+		return msg.New("err.scheduleNotFound")
 	}
 	if err != nil {
 		return err
@@ -995,7 +996,7 @@ func requireTimetable(ctx context.Context, db store.Querier, playerID int) error
 	}
 	if !prog.Has(game.UnlockTimetable) {
 		u, _ := game.UnlockByID(game.UnlockTimetable)
-		return userErr("Der Bildfahrplan ist eine Freischaltung (%s €, unter Finanzen)", euros(u.Price))
+		return msg.New("err.needUnlockPrice", "unlock", unlockName(u.ID), "price", msg.Eur(u.Price))
 	}
 	return nil
 }

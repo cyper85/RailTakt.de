@@ -8,6 +8,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -396,10 +397,10 @@ func (e *economy) process(ctx context.Context) error {
 					return err
 				}
 			}
-			if err := store.BookFreight(ctx, tx, r.PlayerID, r.ID, freightRevenue, "Fracht: "+r.RouteName); err != nil {
+			if err := store.BookFreight(ctx, tx, r.PlayerID, r.ID, freightRevenue, msg.New("lg.freight", "name", r.RouteName)); err != nil {
 				return err
 			}
-			if err := store.BookFares(ctx, tx, r.PlayerID, r.ID, revenue, "Fahrgeld: "+r.RouteName); err != nil {
+			if err := store.BookFares(ctx, tx, r.PlayerID, r.ID, revenue, msg.New("lg.fares", "name", r.RouteName)); err != nil {
 				return err
 			}
 			if err := store.AddScheduleStat(ctx, tx, store.ScheduleStat{ScheduleID: r.ScheduleID, PlayerID: r.PlayerID,

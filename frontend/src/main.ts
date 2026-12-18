@@ -13,8 +13,8 @@ import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats
 import { flowHTML, setFlowHours, setFlowRedraw, setFlowTarget } from './passenger-flow';
 import { openTimetable, refreshTimetable, setPlannerHooks } from './timetable';
 import { infraHTML, newsHTML } from './infra';
-import { dialogHead, duration, esc, eur, hoursMinutes, km, num, pct as fmtPct, WEEKDAYS } from './format';
-import { LANGS, lang, locale, offeredLangs, pageURL, rememberLang, t, type Key, type Lang } from './i18n';
+import { clockAt, dialogHead, duration, esc, eur, hoursMinutes, km, num, pct as fmtPct, WEEKDAYS } from './format';
+import { LANGS, lang, locale, hasKey, offeredLangs, pageURL, rememberLang, t, type Key, type Lang } from './i18n';
 import { OWN } from './colors';
 import { delegate, on, onEvent, stopAt } from './actions';
 import { app } from './app';
@@ -591,10 +591,16 @@ const providerLogo = (key: string, cls = 'provider-logo') =>
 let authList: api.AuthProvider[] | null = null;
 let signupPending: api.AuthProvider | null = null;
 
+/** Fehler der Anmeldung: Der Server schickt einen Code (auth.*) und den Namen des Anbieters. */
+function authErrorText(q: URLSearchParams): string {
+  const code = q.get('auth_error') ?? '';
+  return code && hasKey(code) ? t(code, { provider: q.get('provider') ?? '' }) : code;
+}
+
 /** Rückkehr vom Anbieter auswerten (?signup=1, ?auth_error=…, ?linked=…) und die Adresse aufräumen. */
 async function loadAuthState() {
   const q = new URLSearchParams(location.search);
-  const err = q.get('auth_error');
+  const err = authErrorText(q);
   if (err) message = { text: err, error: true };
   authList = await api.authProviders().catch(() => []);
   signupPending = q.has('signup') ? await api.authPending().catch((e: Error) => {
@@ -610,7 +616,7 @@ function cleanAuthParams() {
   if (linked && me) {
     message = { text: t('auth.linked') };
     accountOpen = true;
-  } else if (q.get('auth_error') && me) message = { text: q.get('auth_error')!, error: true };
+  } else if (q.get('auth_error') && me) message = { text: authErrorText(q), error: true };
   history.replaceState(null, '', location.pathname + location.hash);
 }
 
@@ -1512,7 +1518,7 @@ function accountHTML(): string {
   const rows = ledger
     .map(
       (e) => `<tr><td class="muted">${new Date(e.at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
-        <td>${esc(e.text)}<br><span class="muted">${esc(LEDGER_KIND[e.kind] ?? e.kind)}</span></td>
+        <td>${esc(e.msg ?? e.text ?? "")}<br><span class="muted">${esc(LEDGER_KIND[e.kind] ?? e.kind)}</span></td>
         <td class="amount ${e.amount < 0 ? 'neg' : 'pos'}">${eur(e.amount)}</td></tr>`,
     )
     .join('');
@@ -1552,13 +1558,6 @@ function unlocksHTML(): string {
   return `<h2>${t('unlock.heading')}</h2>
     <p>${t('unlock.carried', { n: num(unlocks.passengers) })}</p>
     <ul class="vehicles">${rows}</ul>`;
-}
-
-/** Spieluhrzeit „Mo 07:30“ aus Spielsekunden. */
-function clockAt(t: number): string {
-  const day = Math.floor(t / 86400);
-  const sec = t - day * 86400;
-  return `${WEEKDAYS[((day % 7) + 7) % 7]} ${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
 }
 
 function taktHTML(): string {
@@ -1672,7 +1671,7 @@ function scheduleDialogHTML(): string {
     <h2>${t('sched.flow')}</h2>
     ${flowHTML('sched', `s:${s.id}`)}
     <h2>${t('sched.log')}</h2>
-    ${s.log.length ? `<div class="schedule-log">${s.log.map((l) => `<div class="${l.ok ? '' : 'warn'}">${esc(l.text)}</div>`).join('')}</div>` : `<p class="muted">${t('sched.noDeps')}</p>`}`;
+    ${s.log.length ? `<div class="schedule-log">${s.log.map((l) => `<div class="${l.ok ? '' : 'warn'}">${esc(l.msg ?? l.text ?? "")}</div>`).join('')}</div>` : `<p class="muted">${t('sched.noDeps')}</p>`}`;
 }
 
 /** Formular für einen neuen bzw. zu ändernden Umlauf (Entwurf in draft/draftRoutes). */
@@ -2061,7 +2060,7 @@ function chartersHTML(): string {
         detail = c.paid > 0 ? t('charter.paid', { amount: eur(c.paid) }) : c.paid < 0 ? t('charter.penalty', { amount: eur(-c.paid) }) : '';
       }
       const cls = c.status === 'failed' ? 'bad' : c.status === 'offered' || c.status === 'accepted' ? 'warn' : '';
-      return `<li class="charter"><div><b>🚂 ${esc(c.title)}</b> <span class="muted">${route}</span>
+      return `<li class="charter"><div><b>🚂 ${esc(hasKey(c.title) ? t(c.title) : c.title)}</b> <span class="muted">${route}</span>
           <span class="badge ${cls}">${charterStatus(c.status)}</span></div>
           <div class="muted">${detail}</div>${actions ? `<div class="row">${actions}</div>` : ''}</li>`;
     })
@@ -2076,10 +2075,19 @@ function motionText(run: api.Run): string {
   const speed = `<b>${Math.round(m.kmh)} km/h</b>`;
   const name = m.halt >= 0 ? run.halt_names[m.halt] : undefined;
   if (!name) return speed;
-  const changed = run.halt_tracks?.[m.halt];
+  const changed = trackChange(run.halt_tracks?.[m.halt]);
   const track = changed ? ` <span class="warn" title="${t('motion.trackTip')}">(${esc(changed)})</span>` : '';
   if (m.stopped) return `${speed} · ${t('motion.stopped', { name: esc(name), track, time: duration(m.inReal) })}`;
   return `${speed} · ${t('motion.next', { name: esc(name), track, time: duration(m.inReal) })}`;
+}
+
+/** Gleiswechsel an einem Halt: „3|2“ = Gleis 3 statt 2, „|“ = anderes Gleis (alte Fahrten: fertiger Text). */
+function trackChange(s: string | undefined): string {
+  if (!s) return '';
+  const i = s.indexOf('|');
+  if (i < 0) return s;
+  const got = s.slice(0, i), want = s.slice(i + 1);
+  return got && want ? t('motion.trackInstead', { got, want }) : t('motion.otherTrack');
 }
 
 /** Detailansicht eines Zuges (im eigenen Fenster). */

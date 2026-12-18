@@ -12,6 +12,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -106,7 +107,7 @@ func requireSymmetry(ctx context.Context, db store.Querier, playerID int) error 
 	}
 	if !prog.Has(game.UnlockSymmetry) {
 		u, _ := game.UnlockByID(game.UnlockSymmetry)
-		return userErr("Die Symmetrieminute ist eine Freischaltung (%s €, unter Finanzen)", euros(u.Price))
+		return msg.New("err.needUnlockPrice", "unlock", unlockName(u.ID), "price", msg.Eur(u.Price))
 	}
 	return nil
 }
@@ -141,7 +142,7 @@ func registerSymmetryAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		case "reset":
 			err = store.SetScheduleSymMinute(r.Context(), pool, id, p.ID, nil)
 		default:
-			clientError(w, "scope: network, schedule oder reset")
+			clientError(w, msg.New("err.badScope"))
 			return
 		}
 		if err != nil {

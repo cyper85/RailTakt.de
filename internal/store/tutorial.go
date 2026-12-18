@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -51,7 +52,7 @@ func SetTutorial(ctx context.Context, db Querier, playerID int, state string) er
 var ErrRewarded = errors.New("tutorial already rewarded")
 
 // RewardTutorial bucht die Belohnung (einmal je Spieler, eindeutiger Index).
-func RewardTutorial(ctx context.Context, db Querier, playerID int, amount int64, text string) error {
+func RewardTutorial(ctx context.Context, db Querier, playerID int, amount int64, text *msg.Msg) error {
 	err := Book(ctx, db, playerID, amount, "tutorial", text, nil)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {

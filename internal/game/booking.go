@@ -1,9 +1,9 @@
 package game
 
 import (
-	"errors"
 	"math"
 	"sort"
+	"trainsimulator/internal/msg"
 
 	"trainsimulator/internal/network"
 )
@@ -240,7 +240,8 @@ func (b Booking) TotalWait() float64 {
 	return w
 }
 
-var ErrTrackBlocked = errors.New("die Strecke ist auf absehbare Zeit belegt – versuche es später")
+// ErrTrackBlocked: keine freie Trasse in absehbarer Zeit.
+var ErrTrackBlocked = msg.New("err.trackBlocked")
 
 // Book plant eine Fahrt gegen die schon gebuchten Belegungen. now ist die gewünschte
 // Abfahrt in absoluter Spielzeit.

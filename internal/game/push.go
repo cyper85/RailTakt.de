@@ -1,7 +1,8 @@
 package game
 
 import (
-	"fmt"
+	"math"
+	"trainsimulator/internal/msg"
 
 	"trainsimulator/internal/network"
 )
@@ -74,12 +75,11 @@ func (t Train) shuntRoom(g *network.Graph, steps []network.Step, i int) error {
 		return nil // Zuglauf endet auf dem Rückweg
 	}
 	if length := t.Length(); room < length {
-		where := "im Bahnhof"
+		where := msg.New("err.inStation")
 		if z := g.ZoneOf(node); z != nil {
-			where = "in " + z.Name
+			where = msg.New("err.inPlace", "name", z.Name)
 		}
-		return fmt.Errorf("Rangierwende %s: Der Zug (%.0f m) passt nicht hinter die Weiche – dort sind nur %.0f m Platz; "+
-			"wende weiter hinten oder kürze den Zug", where, length, room)
+		return msg.New("err.shuntTooShort", "where", where, "len", math.Round(length), "room", math.Round(room))
 	}
 	return nil
 }
@@ -90,13 +90,12 @@ func (t Train) Turn(g *network.Graph, node int64, pushing bool, ahead func() boo
 	if t.CabBothEnds() {
 		return Reversal{}, nil
 	}
-	name := "freier Strecke"
+	var name any = msg.New("err.openLine")
 	if s := g.StopAt(node); s != nil {
 		name = s.Name
 	}
 	if t.Mode() == ModeTram {
-		return Reversal{}, fmt.Errorf("Wenden in %s nicht möglich: Die Straßenbahn hat hinten keinen Führerstand (Beiwagen oder "+
-			"Einrichtungswagen) – sie wendet nur in einer Wendeschleife; oder hänge hinten einen Zweirichtungs-Triebwagen an", name)
+		return Reversal{}, msg.New("err.tramTurn", "where", name)
 	}
 	if pushing {
 		return Reversal{}, nil // die Lok zieht wieder
@@ -139,11 +138,11 @@ func (t Train) turns(g *network.Graph, r network.Route) ([]Reversal, error) {
 				if st := g.StopAt(g.Entry(s)); st != nil {
 					where = st.Name
 				}
+				var at any = where
 				if where == "" {
-					where = "der Strecke"
+					at = msg.New("err.theLine")
 				}
-				return nil, fmt.Errorf("Schiebefahrt bei %s: Geschoben darf der Zug nur auf Nebengleisen und in Bahnhöfen fahren – "+
-					"unterwegs gibt es keine Stelle zum Umsetzen (Bahnhof oder Gleisharfe); plane dort eine Wende ein oder nimm einen Steuerwagen", where)
+				return nil, msg.New("err.pushLine", "where", at)
 			}
 			revs = append(revs, Reversal{Pos: i, RunAround: true, InPlace: true})
 			pushing, pushed, harp = false, 0, false
@@ -155,7 +154,7 @@ func (t Train) turns(g *network.Graph, r network.Route) ([]Reversal, error) {
 				pushing, pushed, harp = false, 0, false
 				continue
 			}
-			return nil, fmt.Errorf("Schiebefahrt länger als %.0f km – so weit schiebt keine Lok; setze unterwegs in einem Bahnhof um", pushMaxM/1000)
+			return nil, msg.New("err.pushTooFar", "km", math.Round(pushMaxM/1000))
 		}
 	}
 	return revs, nil

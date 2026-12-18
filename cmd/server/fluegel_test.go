@@ -234,7 +234,7 @@ func TestPreviewLines(t *testing.T) {
 	if !a.draws(0) || b.draws(0) || !a.draws(5) || b.draws(5) || !b.draws(2) {
 		t.Error("gekuppelte Zeilen falsch verteilt")
 	}
-	if a.suffix != " · Teil A, gekuppelt A+B" || b.suffix != " · Teil B" {
+	if a.suffix != " · A (A+B)" || b.suffix != " · B" {
 		t.Errorf("Beschriftung %q / %q", a.suffix, b.suffix)
 	}
 	if one := previewLines(&store.Schedule{Routes: []int{1, 2}}, make([]chainItem, 2)); len(one) != 1 || len(one[0].rows) != 2 || one[0].suffix != "" {

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -61,10 +62,10 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			rebuilt := game.PartsRebuild(old.IDs(), train.IDs())
 			if len(rebuilt) > 0 {
 				if sid, sname, _ := store.ScheduleOf(r.Context(), tx, v.ID); sid != 0 {
-					return userErr("%s fährt im Umlauf „%s“ – Teile umbauen geht erst, wenn der Zug dort herausgenommen ist", v.Name, sname)
+					return msg.New("err.partsInSchedule", "name", v.Name, "schedule", sname)
 				}
 				if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
-					return userErr("%s ist gerade in der Werkstatt", v.Name)
+					return msg.New("err.inWorkshop", "name", v.Name)
 				}
 			}
 			newName := game.Renamed(v.Name, train.IDs()) // Name passt sich der neuen Zusammenstellung an
@@ -72,7 +73,7 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 				return err
 			}
 			if len(rebuilt) > 0 {
-				if err := charge(r.Context(), tx, p.ID, game.PartsFee(rebuilt), "rebuild", "Werkstatt: Umbau "+newName, nil); err != nil {
+				if err := charge(r.Context(), tx, p.ID, game.PartsFee(rebuilt), "rebuild", msg.New("lg.partsRebuild", "name", newName), nil); err != nil {
 					return err
 				}
 				until := time.Now().Add(game.RepairDuration(train, 0, true))
@@ -82,10 +83,10 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			}
 			cost := game.RebuildCost(old.IDs(), train.IDs())
 			if cost < 0 {
-				return store.Book(r.Context(), tx, p.ID, -cost, "rebuild", "Umbau "+v.Name+" → "+newName+" (Fahrzeuge verkauft)", nil)
+				return store.Book(r.Context(), tx, p.ID, -cost, "rebuild", msg.New("lg.rebuildSold", "from", v.Name, "to", newName), nil)
 			}
 			cost = game.Cents(math.Round(float64(cost) * priceFactor(r.Context(), tx)))
-			return charge(r.Context(), tx, p.ID, cost, "rebuild", "Umbau "+v.Name+" → "+newName, nil)
+			return charge(r.Context(), tx, p.ID, cost, "rebuild", msg.New("lg.rebuild", "from", v.Name, "to", newName), nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -110,7 +111,7 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			if err := store.DeleteVehicle(r.Context(), tx, v.ID); err != nil {
 				return err
 			}
-			return store.Book(r.Context(), tx, p.ID, game.ResaleValue(train.IDs()), "sale", "Verkauf "+v.Name, nil)
+			return store.Book(r.Context(), tx, p.ID, game.ResaleValue(train.IDs()), "sale", msg.New("lg.sale", "name", v.Name), nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -139,7 +140,7 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			Duration float64  `json:"duration"` // Spielsekunden (mit Wartezeiten)
 			Delay    float64  `json:"delay"`    // spätere Abfahrt (Spielsekunden)
 			Wait     float64  `json:"wait"`     // Wartezeit unterwegs (Spielsekunden)
-			Error    string   `json:"error,omitempty"`
+			Error    *msg.Msg `json:"error,omitempty"`
 		}
 		out := []quoteOut{}
 		if v.Location == nil {
@@ -152,7 +153,7 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			if s = strings.TrimSpace(s); s != "" {
 				n, err := strconv.Atoi(s)
 				if err != nil {
-					clientError(w, "attach: Fahrzeugnummern mit Komma getrennt")
+					clientError(w, msg.New("err.badAttach"))
 					return
 				}
 				attach = append(attach, n)
@@ -184,7 +185,7 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			}
 			q := quoteOut{RouteID: rec.ID}
 			if t, err := planTracks(r.Context(), pool, g, v, train, rec.Route, booked, factors.Total, 0); err != nil {
-				q.Error = err.Error()
+				q.Error = msg.Of(err)
 			} else {
 				b := t.booking
 				q.Fee, q.Duration, q.Delay, q.Wait = t.fee, b.Profile.Duration, b.Delay, b.TotalWait()-b.Delay
@@ -204,10 +205,10 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 				return err
 			}
 			if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
-				return userErr("%s ist schon in der Werkstatt", v.Name)
+				return msg.New("err.alreadyInWorkshop", "name", v.Name)
 			}
 			if !v.Broken && v.Condition >= 0.999 {
-				return userErr("%s ist in einwandfreiem Zustand", v.Name)
+				return msg.New("err.perfectCondition", "name", v.Name)
 			}
 			train, err := trainOf(v)
 			if err != nil {
@@ -217,11 +218,11 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 			if err := store.Repair(r.Context(), tx, v.ID, until); err != nil {
 				return err
 			}
-			kind := "Wartung "
+			text := msg.New("lg.service", "name", v.Name)
 			if v.Broken {
-				kind = "Reparatur "
+				text = msg.New("lg.repair", "name", v.Name)
 			}
-			return charge(r.Context(), tx, p.ID, game.RepairPrice(train, v.Condition, v.Broken), "repair", kind+v.Name, nil)
+			return charge(r.Context(), tx, p.ID, game.RepairPrice(train, v.Condition, v.Broken), "repair", text, nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -236,10 +237,10 @@ func registerVehicleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 func vehicleAtBase(ctx context.Context, tx pgx.Tx, cache *graphCache, playerID, vehicleID int) (*store.Vehicle, *store.Base, error) {
 	v, err := store.GetVehicle(ctx, tx, vehicleID)
 	if err != nil || v.PlayerID != playerID {
-		return nil, nil, userErr("Fahrzeug nicht gefunden")
+		return nil, nil, msg.New("err.vehicleNotFound")
 	}
 	if v.Location == nil {
-		return nil, nil, userErr("%s ist gerade unterwegs", v.Name)
+		return nil, nil, msg.New("err.onTheMove", "name", v.Name)
 	}
 	g, err := cache.get(ctx)
 	if err != nil {
@@ -259,7 +260,7 @@ func vehicleAtBase(ctx context.Context, tx pgx.Tx, cache *graphCache, playerID, 
 			return v, b, nil
 		}
 	}
-	return nil, nil, userErr("Das geht nur an einer Basis – %s steht in %s", v.Name, v.LocationName)
+	return nil, nil, msg.New("err.onlyAtBase", "name", v.Name, "place", v.LocationName)
 }
 
 // trainOf liefert den Zug eines Fahrzeugs. Ältere Fahrzeuge ohne Zusammenstellung
@@ -283,14 +284,13 @@ func buildTrain(ids []string, base *store.Base) (game.Train, error) {
 	}
 	train, err := game.NewTrain(ids, gauge)
 	if err != nil {
-		return game.Train{}, userError{err.Error()}
+		return game.Train{}, msg.Of(err)
 	}
 	if train.Mode() != base.Mode {
-		return game.Train{}, userErr("Diese Fahrzeuge passen nicht zu einer %s-Basis", modeLabel[base.Mode])
+		return game.Train{}, msg.New("err.wrongModeBase", "mode", msg.New("mode."+base.Mode))
 	}
 	if !network.GaugesCompatible(train.Gauge, base.Gauge) {
-		return game.Train{}, userErr("Der Zug fährt auf %s, die Basis liegt an %s",
-			network.GaugeClassNames[network.GaugeClass(train.Gauge)], network.GaugeClassNames[network.GaugeClass(base.Gauge)])
+		return game.Train{}, msg.New("err.baseGauge", "train", network.GaugeMsg(train.Gauge), "base", network.GaugeMsg(base.Gauge))
 	}
 	return train, nil
 }
@@ -306,8 +306,8 @@ func baseTracks(g *network.Graph, base *store.Base) []*network.Path {
 
 // checkBaseFit: Kann der Zug von der Basis losfahren (Gleisart, Profil, Stromsystem)?
 func checkBaseFit(g *network.Graph, base *store.Base, t game.Train) error {
-	if why := game.FitAny(baseTracks(g, base), t.TrackFit); why != "" {
-		return userErr("%s kann in %s nicht fahren: %s", game.TrainName(t.IDs()), base.StationName, why)
+	if why := game.FitAny(baseTracks(g, base), t.TrackFit); why != nil {
+		return msg.New("err.cannotRunAt", "train", game.TrainName(t.IDs()), "place", base.StationName, "reason", why)
 	}
 	return nil
 }
@@ -315,12 +315,12 @@ func checkBaseFit(g *network.Graph, base *store.Base, t game.Train) error {
 // baseFitJSON: Fahrzeuge und Vorlagen der Verkehrsart, die von der Basis nicht losfahren können
 // (ID → Grund). Fehlt eine ID, passt sie.
 type baseFitJSON struct {
-	Units   map[string]string `json:"units"`
-	Presets map[string]string `json:"presets"`
+	Units   map[string]*msg.Msg `json:"units"`
+	Presets map[string]*msg.Msg `json:"presets"`
 }
 
 func baseFit(g *network.Graph, base *store.Base) baseFitJSON {
-	out := baseFitJSON{Units: map[string]string{}, Presets: map[string]string{}}
+	out := baseFitJSON{Units: map[string]*msg.Msg{}, Presets: map[string]*msg.Msg{}}
 	tracks := baseTracks(g, base)
 	if len(tracks) == 0 {
 		return out
@@ -329,7 +329,7 @@ func baseFit(g *network.Graph, base *store.Base) baseFitJSON {
 		if u.Mode != base.Mode {
 			continue
 		}
-		if why := game.FitAny(tracks, func(p *network.Path) string { return game.UnitTrackFit(u, p) }); why != "" {
+		if why := game.FitAny(tracks, func(p *network.Path) *msg.Msg { return game.UnitTrackFit(u, p) }); why != nil {
 			out.Units[u.ID] = why
 		}
 	}
@@ -341,14 +341,12 @@ func baseFit(g *network.Graph, base *store.Base) baseFitJSON {
 		if err != nil {
 			continue // passt ohnehin nicht (Spurweite) – zeigt der Katalog gar nicht erst
 		}
-		if why := game.FitAny(tracks, t.TrackFit); why != "" {
+		if why := game.FitAny(tracks, t.TrackFit); why != nil {
 			out.Presets[p.ID] = why
 		}
 	}
 	return out
 }
-
-var modeLabel = map[string]string{game.ModeRail: "Eisenbahn", game.ModeTram: "Straßenbahn", game.ModeNarrowGauge: "Schmalspur", game.ModeSubway: "U-Bahn"}
 
 // trainSpec sind die abgeleiteten Werte eines Zuges für die Anzeige.
 type trainSpec struct {

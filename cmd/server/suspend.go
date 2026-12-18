@@ -17,6 +17,7 @@ import (
 	"log"
 	"slices"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -46,15 +47,14 @@ func (e *economy) suspendSchedules(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		text := "Ruht: länger als 14 Tage nicht im Spiel – Takttrassen freigegeben, ohne Kosten"
+		text := msg.New("slog.suspendedIdle")
 		if c.Reason == store.SuspendNetwork {
-			text = "Ruht: " + c.Note + " – Takttrassen freigegeben, ohne Kosten"
+			text = msg.New("slog.suspendedNetwork", "note", c.Note)
 			pid := c.PlayerID
 			if _, err := store.AddNews(ctx, e.pool, store.News{GameTime: gameNow(), PlayerID: &pid, Kind: "suspended",
 				Key:   fmt.Sprintf("suspended:%d:%d", c.ScheduleID, time.Now().Unix()),
-				Title: "Umlauf „" + c.Name + "“ ruht",
-				Body: c.Note + ". Der Umlauf fährt nicht mehr, seine Takttrassen sind freigegeben (Gebühr erstattet). " +
-					"Korrigiere den Zuglauf und aktiviere den Umlauf im Reiter Takt wieder."}); err != nil {
+				Title: msg.New("news.suspended", "name", c.Name),
+				Body:  msg.New("news.suspendedBody", "note", c.Note)}); err != nil {
 				return err
 			}
 		}
@@ -77,12 +77,12 @@ func checkResume(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, s *
 	}
 	for _, r := range routes {
 		if slices.Contains(s.Routes, r.ID) && r.Status != "ok" {
-			return userErr("Zuglauf „%s“ passt noch nicht zum Netz: %s – bitte erst korrigieren.", r.Name, r.Problem)
+			return msg.New("err.routeNeedsFix", "name", r.Name, "problem", r.Problem)
 		}
 	}
 	invalidatePlans(s.ID)
 	if _, err := umlaufPlanFor(ctx, pool, cache, s); err != nil {
-		return userErr("Umlauf passt so nicht: %v", err)
+		return msg.New("err.scheduleInvalid", "reason", err)
 	}
 	return nil
 }

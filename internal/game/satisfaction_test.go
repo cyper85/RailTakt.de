@@ -3,6 +3,8 @@ package game
 import (
 	"math"
 	"testing"
+
+	"trainsimulator/internal/msg"
 )
 
 func TestSatisfactionFactor(t *testing.T) {
@@ -36,22 +38,22 @@ func TestRate(t *testing.T) {
 
 func TestPeakHours(t *testing.T) {
 	v := make([]float64, 24)
-	if got := PeakHours(v); got != "" {
-		t.Errorf("ohne Werte: %q", got)
+	if got := PeakHours(v); got != nil {
+		t.Errorf("ohne Werte: %v", got)
 	}
 	v[7], v[8], v[9], v[10], v[16] = 60, 100, 70, 40, 55
-	if got := PeakHours(v); got != "7–10 Uhr" {
+	if got := PeakHours(v); got.Error() != "sat.hours{from=7, to=10}" {
 		t.Errorf("Spitze am Morgen: %q, erwartet 7–10 Uhr", got)
 	}
 }
 
 func TestComfortWeightedText(t *testing.T) {
-	s := Rate(ServiceInput{Runs: 10, Boarded: 1000, PKM: 10000, CrowdPKM: 1000, StandPKM: 4000, CrowdPeak: "7–9 Uhr", AgeDays: 10})
+	s := Rate(ServiceInput{Runs: 10, Boarded: 1000, PKM: 10000, CrowdPKM: 1000, StandPKM: 4000, CrowdPeak: msg.New("sat.hours", "from", 7, "to", 9), AgeDays: 10})
 	c := s.Parts[len(s.Parts)-1]
 	if c.Key != "comfort" || c.Score != 80 {
 		t.Fatalf("Komfort: %+v", c)
 	}
-	if c.Detail != "40 % der Fahrt im Stehen, gewertet 10 %, meist 7–9 Uhr" {
+	if c.Detail.Error() != "sat.withPeak{peak=sat.hours{from=7, to=9}, text=sat.standRated{pct=40, rated=10}}" {
 		t.Errorf("Text: %q", c.Detail)
 	}
 }

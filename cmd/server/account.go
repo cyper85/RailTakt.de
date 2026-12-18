@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -45,7 +46,7 @@ func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 			return
 		}
 		if !playerLangs[req.Lang] {
-			clientError(w, "Diese Sprache gibt es nicht")
+			clientError(w, msg.New("err.noSuchLang"))
 			return
 		}
 		if err := store.SetPlayerLang(r.Context(), pool, p.ID, req.Lang); err != nil {
@@ -64,7 +65,7 @@ func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 			return
 		}
 		if strings.TrimSpace(req.Confirm) != p.Name {
-			clientError(w, "Zur Bestätigung bitte genau deinen Spielernamen eingeben")
+			clientError(w, msg.New("err.confirmName"))
 			return
 		}
 		// Buchungen und Betrieb anhalten, solange die Fahrten des Spielers verschwinden.

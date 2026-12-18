@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"trainsimulator/internal/msg"
 	"trainsimulator/internal/store"
 )
 
@@ -26,8 +26,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-func clientError(w http.ResponseWriter, msg string) {
-	writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+// clientError: Meldung an den Spieler (HTTP 400), als Code mit Parametern (internal/msg).
+func clientError(w http.ResponseWriter, m *msg.Msg) {
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": m})
 }
 
 func serverError(w http.ResponseWriter, err error) {
@@ -35,7 +36,7 @@ func serverError(w http.ResponseWriter, err error) {
 	if errors.Is(err, context.Canceled) {
 		return
 	}
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "interner Fehler"})
+	writeJSON(w, http.StatusInternalServerError, map[string]any{"error": msg.New("err.internal")})
 }
 
 // Angemeldet wird über OAuth-Anbieter und ein Sitzungs-Cookie (auth.go, currentPlayer).
@@ -43,7 +44,7 @@ func serverError(w http.ResponseWriter, err error) {
 func requirePlayer(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) (*store.Player, bool) {
 	p, err := currentPlayer(r, pool)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "nicht angemeldet"})
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": msg.New("err.notSignedIn")})
 		return nil, false
 	}
 	return p, true
@@ -51,7 +52,7 @@ func requirePlayer(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) (
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		clientError(w, "ungültiges JSON: "+err.Error())
+		clientError(w, msg.New("err.badJSON", "text", err.Error()))
 		return false
 	}
 	return true
@@ -71,17 +72,11 @@ func inTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) err
 	return tx.Commit(ctx)
 }
 
-// userError ist ein Fehler, der dem Spieler angezeigt wird (HTTP 400).
-type userError struct{ msg string }
-
-func (e userError) Error() string { return e.msg }
-
-func userErr(format string, args ...any) error { return userError{fmt.Sprintf(format, args...)} }
-
+// Fehler, die der Spieler sehen soll, sind Meldungen (*msg.Msg, auch eingewickelt): HTTP 400 mit Code
+// und Parametern. Alle anderen Fehler sind intern (HTTP 500, nur im Protokoll).
 func writeErr(w http.ResponseWriter, err error) {
-	var ue userError
-	if errors.As(err, &ue) {
-		clientError(w, ue.msg)
+	if m := msg.From(err); m != nil {
+		clientError(w, m)
 		return
 	}
 	serverError(w, err)
@@ -110,7 +105,10 @@ var devMode = os.Getenv("DEV_MODE") == "1"
 func ownVehicle(ctx context.Context, db store.Querier, playerID, id int) (*store.Vehicle, error) {
 	v, err := store.GetVehicle(ctx, db, id)
 	if err != nil || v.PlayerID != playerID {
-		return nil, userErr("Fahrzeug nicht gefunden")
+		return nil, msg.New("err.vehicleNotFound")
 	}
 	return v, nil
 }
+
+// unlockName: Name einer Freischaltung als Meldung (Schlüssel ul.<id>, Text im Frontend).
+func unlockName(id string) *msg.Msg { return msg.New("ul." + id) }

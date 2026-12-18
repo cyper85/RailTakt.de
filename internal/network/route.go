@@ -1,9 +1,8 @@
 package network
 
 import (
-	"errors"
-	"fmt"
 	"slices"
+	"trainsimulator/internal/msg"
 )
 
 // Step ist ein Pfad, den der Zug in einer Richtung befährt:
@@ -210,14 +209,14 @@ func (g *Graph) Length(r Route) float64 {
 // Validate prüft, ob der Zuglauf auf diesem Netz fahrbar ist.
 func (g *Graph) Validate(r Route) error {
 	if len(r.Steps) == 0 {
-		return errors.New("Zuglauf ist leer")
+		return msg.New("net.empty")
 	}
 	for i, s := range r.Steps {
 		if _, ok := g.Paths[s.Path]; !ok {
-			return fmt.Errorf("Schritt %d: Pfad %d existiert nicht", i, s.Path)
+			return msg.New("net.stepNoPath", "step", i, "path", s.Path)
 		}
 		if s.Dir != 1 && s.Dir != -1 {
-			return fmt.Errorf("Schritt %d: ungültige Richtung %d", i, s.Dir)
+			return msg.New("net.stepBadDir", "step", i, "dir", s.Dir)
 		}
 	}
 	for i := 1; i < len(r.Steps); i++ {
@@ -225,48 +224,48 @@ func (g *Graph) Validate(r Route) error {
 		node := g.Exit(cur)
 		if isReversal(cur, next) {
 			if !g.CanShunt(node) {
-				return fmt.Errorf("Schritt %d: Richtungswechsel an Knoten %d nicht erlaubt", i, node)
+				return msg.New("net.stepNoReverse", "step", i, "node", node)
 			}
 			continue
 		}
 		if !slices.Contains(g.Continuations(cur), next) {
-			return fmt.Errorf("Schritt %d: kein erlaubter Übergang von Pfad %d nach Pfad %d", i, cur.Path, next.Path)
+			return msg.New("net.stepNoTurn", "step", i, "from", cur.Path, "to", next.Path)
 		}
 	}
 
 	if len(r.Halts) < 2 {
-		return errors.New("ein Zuglauf braucht mindestens Start- und Zielhalt")
+		return msg.New("net.needTwoHalts")
 	}
 	for i := 1; i < len(r.Halts); i++ {
 		if r.Halts[i] <= r.Halts[i-1] {
-			return errors.New("Halte müssen streng aufsteigend sein")
+			return msg.New("net.haltsOrder")
 		}
 	}
 	if r.Halts[0] != 0 || r.Halts[len(r.Halts)-1] != len(r.Steps) {
-		return errors.New("der Zuglauf muss an einem Halt beginnen und enden")
+		return msg.New("net.startEndHalt")
 	}
 	for _, pos := range r.Halts {
 		if pos < 0 || pos > len(r.Steps) {
-			return fmt.Errorf("Halt an ungültiger Position %d", pos)
+			return msg.New("net.haltBadPos", "pos", pos)
 		}
 		if g.StopAt(g.NodeAt(r, pos)) == nil && !slices.Contains(r.OpHalts, pos) {
-			return fmt.Errorf("Halt an Position %d liegt nicht an einer Halteposition", pos)
+			return msg.New("net.haltNotStop", "pos", pos)
 		}
 	}
 	for _, pos := range r.AnyTrack {
 		if !slices.Contains(r.Halts, pos) || g.ZoneOf(g.NodeAt(r, pos)) == nil {
-			return fmt.Errorf("„beliebiges Gleis“ an Position %d ist kein Halt in einem Bahnhofsbereich", pos)
+			return msg.New("net.anyTrackNotZone", "pos", pos)
 		}
 	}
 	for _, pos := range r.OpHalts {
 		if !slices.Contains(r.Halts, pos) || pos == 0 || pos == len(r.Steps) {
-			return fmt.Errorf("Betriebshalt an Position %d ist kein Halt unterwegs", pos)
+			return msg.New("net.opHaltNotEnRoute", "pos", pos)
 		}
 		if g.ZoneOf(g.NodeAt(r, pos)) == nil {
-			return fmt.Errorf("Betriebshalt an Position %d liegt nicht in einem Bahnhofsbereich", pos)
+			return msg.New("net.opHaltNotZone", "pos", pos)
 		}
 		if slices.Contains(r.AnyTrack, pos) {
-			return fmt.Errorf("Betriebshalt an Position %d kann nicht „Gleis egal“ sein", pos)
+			return msg.New("net.opHaltAnyTrack", "pos", pos)
 		}
 	}
 	for _, pos := range r.AnyPass {
@@ -277,7 +276,7 @@ func (g *Graph) Validate(r Route) error {
 			}
 		}
 		if !ok {
-			return fmt.Errorf("„Gleis egal“ beim Durchfahren an Position %d ist keine Einfahrt in einen Bahnhofsbereich", pos)
+			return msg.New("net.anyTrackNoEntry", "pos", pos)
 		}
 	}
 
@@ -294,13 +293,13 @@ func (g *Graph) Validate(r Route) error {
 			limit = 0 // der Start ist schon der Halt in dieser Zone
 		}
 		if len(inner) > limit {
-			return fmt.Errorf("%s: höchstens ein Halt je Durchfahrt eines Bahnhofsbereichs", zp.zone.Name)
+			return msg.New("net.zoneOneHalt", "zone", zp.zone.Name)
 		}
 		for i := zp.from + 1; i < zp.to; i++ {
 			// An einer Halteposition wendet der Zug nur mit Halt; Rangierwenden an Weichen und anderen
 			// Knoten (CanShunt) sind Betrieb, kein Halt.
 			if isReversal(r.Steps[i-1], r.Steps[i]) && g.CanReverse(g.Exit(r.Steps[i-1])) && !slices.Contains(r.Halts, i) {
-				return fmt.Errorf("%s: Wenden nur am Halt", zp.zone.Name)
+				return msg.New("net.zoneReverseAtHalt", "zone", zp.zone.Name)
 			}
 		}
 	}

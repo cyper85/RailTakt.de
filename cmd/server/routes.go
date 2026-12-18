@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"trainsimulator/internal/game"
+	"trainsimulator/internal/msg"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
 )
@@ -104,7 +105,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			return
 		}
 		if len(req.IDs) > 10000 {
-			clientError(w, "höchstens 10.000 Gleisstücke je Abruf")
+			clientError(w, msg.New("err.tooManyPaths", "n", 10000))
 			return
 		}
 		var body []byte
@@ -143,7 +144,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 	mux.HandleFunc("PUT /api/routes/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, player *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
-			clientError(w, "ungültige ID")
+			clientError(w, msg.New("err.badID"))
 			return
 		}
 		var req struct {
@@ -151,7 +152,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			Route network.Route `json:"route"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			clientError(w, "ungültiges JSON: "+err.Error())
+			clientError(w, msg.New("err.badJSON", "text", err.Error()))
 			return
 		}
 		g, routes, err := loadRoutes(r.Context(), pool, cache, player.ID)
@@ -177,24 +178,24 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		// werden – mit gleich vielen Halten, damit Fahrplan und Haltezeiten des Umlaufs weiter passen.
 		inSchedule := len(rec.Schedules) > 0
 		if inSchedule && rec.Status == "ok" {
-			clientError(w, "„"+rec.Name+"“ fährt im Umlauf „"+rec.Schedules[0].Name+"“ – erst dort herausnehmen oder als Variante speichern")
+			clientError(w, msg.New("err.routeInSchedule", "name", rec.Name, "schedule", rec.Schedules[0].Name))
 			return
 		}
 		plan, err := g.PlanFor(req.Route)
 		if err != nil {
-			clientError(w, err.Error())
+			clientError(w, msg.Of(err))
 			return
 		}
 		if inSchedule && len(plan.Halts()) != len(rec.Halts) {
-			clientError(w, fmt.Sprintf("„%s“ fährt im Umlauf „%s“ – der neue Fahrweg braucht dieselbe Zahl an Halten (%d statt %d)",
-				rec.Name, rec.Schedules[0].Name, len(rec.Halts), len(plan.Halts())))
+			clientError(w, msg.New("err.routeHaltCount", "name", rec.Name, "schedule", rec.Schedules[0].Name,
+				"need", len(rec.Halts), "have", len(plan.Halts())))
 			return
 		}
 		if name := strings.TrimSpace(req.Name); name != "" {
 			rec.Name = name
 		}
 		rec.Plan, rec.Halts, rec.Route, rec.Length = plan, plan.Halts(), req.Route, plan.Length
-		rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", ""
+		rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", nil
 		if err := store.UpdateResolved(r.Context(), pool, rec); err != nil {
 			serverError(w, err)
 			return
@@ -213,12 +214,12 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			Route network.Route `json:"route"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			clientError(w, "ungültiges JSON: "+err.Error())
+			clientError(w, msg.New("err.badJSON", "text", err.Error()))
 			return
 		}
 		req.Name = strings.TrimSpace(req.Name)
 		if req.Name == "" {
-			clientError(w, "Name fehlt")
+			clientError(w, msg.New("err.nameMissing"))
 			return
 		}
 		g, err := cache.get(r.Context())
@@ -228,7 +229,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		}
 		plan, err := g.PlanFor(req.Route) // prüft den Zuglauf und erzeugt die stabile Form
 		if err != nil {
-			clientError(w, err.Error())
+			clientError(w, msg.Of(err))
 			return
 		}
 		rec := &store.RouteRecord{
@@ -248,7 +249,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 	mux.HandleFunc("PATCH /api/routes/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, player *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
-			clientError(w, "ungültige ID")
+			clientError(w, msg.New("err.badID"))
 			return
 		}
 		var req struct {
@@ -258,7 +259,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			Accept  bool    `json:"accept"`   // automatisch neu verlegten Fahrweg übernehmen
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			clientError(w, "ungültiges JSON: "+err.Error())
+			clientError(w, msg.New("err.badJSON", "text", err.Error()))
 			return
 		}
 		g, routes, err := loadRoutes(r.Context(), pool, cache, player.ID)
@@ -279,27 +280,27 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 		if req.Name != nil {
 			name := strings.TrimSpace(*req.Name)
 			if name == "" {
-				clientError(w, "Name fehlt")
+				clientError(w, msg.New("err.nameMissing"))
 				return
 			}
 			rec.Name = name
 		}
 		if req.Accept {
 			if rec.Status == "ok" || len(rec.Route.Steps) == 0 {
-				clientError(w, "Kein neu verlegter Fahrweg zum Übernehmen")
+				clientError(w, msg.New("err.noRelaid"))
 				return
 			}
 			plan, err := g.PlanFor(rec.Route)
 			if err != nil {
-				clientError(w, err.Error())
+				clientError(w, msg.Of(err))
 				return
 			}
 			rec.Plan, rec.Halts, rec.Length = plan, plan.Halts(), plan.Length
-			rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", ""
+			rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", nil
 		}
 		if req.Halts != nil || req.OpHalts != nil {
 			if rec.Status != "ok" || len(rec.Route.Steps) == 0 {
-				clientError(w, "Der Zuglauf passt nicht mehr zum Gleisnetz – Halte lassen sich erst nach einer Neuplanung ändern")
+				clientError(w, msg.New("err.haltsNeedReplan"))
 				return
 			}
 			// Betriebshalte ändern den Fahrweg nicht – auch bei Zugläufen in einem Umlauf erlaubt.
@@ -316,11 +317,11 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 			}
 			plan, route, err := g.WithHalts(rec.Route, halts, ops)
 			if err != nil {
-				clientError(w, err.Error())
+				clientError(w, msg.Of(err))
 				return
 			}
 			rec.Plan, rec.Halts, rec.Route, rec.Length = plan, plan.Halts(), route, plan.Length
-			rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", ""
+			rec.NetworkVersion, rec.Status, rec.Problem = g.Version, "ok", nil
 		}
 		if err := store.UpdateResolved(r.Context(), pool, rec); err != nil {
 			serverError(w, err)
@@ -337,7 +338,7 @@ func registerRouteAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache,
 	mux.HandleFunc("DELETE /api/routes/{id}", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, player *store.Player) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
-			clientError(w, "ungültige ID")
+			clientError(w, msg.New("err.badID"))
 			return
 		}
 		found, err := store.DeleteRoute(r.Context(), pool, id, player.ID)
@@ -365,7 +366,7 @@ func setPlaces(g *network.Graph, rec *store.RouteRecord) {
 
 // routeNotes: Hinweise, welche Züge den Fahrweg befahren dürfen – der Zuglauf kennt seinen Zug nicht,
 // geprüft wird erst im Umlauf bzw. beim Losschicken (game.Train.Check).
-func routeNotes(g *network.Graph, r network.Route) []string {
+func routeNotes(g *network.Graph, r network.Route) []*msg.Msg {
 	var etcs []string
 	highSpeed := false
 	for _, s := range r.Steps {
@@ -374,25 +375,28 @@ func routeNotes(g *network.Graph, r network.Route) []string {
 			continue
 		}
 		if p.ETCSOnly() {
-			name := p.Name
-			if name == "" {
-				name = "ohne Namen"
-			}
-			if !slices.Contains(etcs, name) {
-				etcs = append(etcs, name)
+			if !slices.Contains(etcs, p.Name) {
+				etcs = append(etcs, p.Name)
 			}
 		}
 		if game.HighSpeedTrack(p) {
 			highSpeed = true
 		}
 	}
-	var out []string
+	var out []*msg.Msg
 	if len(etcs) > 0 {
-		out = append(out, "Nur mit ETCS befahrbar ("+strings.Join(etcs, ", ")+"): nur Züge mit ETCS an Bord und der Freischaltung ETCS.")
+		var lines msg.List
+		for _, n := range etcs {
+			if n == "" {
+				lines = append(lines, msg.New("route.unnamed"))
+			} else {
+				lines = append(lines, n)
+			}
+		}
+		out = append(out, msg.New("route.noteEtcs", "lines", lines))
 	}
 	if highSpeed {
-		out = append(out, fmt.Sprintf("Über eine Schnellfahrstrecke: nur Züge ab %.0f km/h, unter %.0f km/h mit Zuschlag auf die Trassengebühr.",
-			game.HighSpeedMinKmh, game.HighSpeedKmh))
+		out = append(out, msg.New("route.noteHighSpeed", "min", int(game.HighSpeedMinKmh), "max", int(game.HighSpeedKmh)))
 	}
 	return out
 }
@@ -410,7 +414,7 @@ func resolve(g *network.Graph, rec *store.RouteRecord) {
 			if plan, err = g.PlanFor(route); err == nil {
 				rec.Plan, rec.Halts = plan, plan.Halts()
 			} else {
-				err = fmt.Errorf("Umstellung auf Bahnhofsbereiche: %w", err)
+				err = msg.New("route.legacyFailed", "reason", err)
 			}
 		}
 	} else {
@@ -423,15 +427,15 @@ func resolve(g *network.Graph, rec *store.RouteRecord) {
 	if err != nil {
 		// Der Plan bleibt erhalten – nur die aufgelöste Form passt nicht mehr.
 		rec.Route = network.Route{}
-		rec.Status, rec.Problem = "review", err.Error()
+		rec.Status, rec.Problem = "review", msg.Of(err)
 		return
 	}
 	rec.Route, rec.Length = route, g.Length(route)
-	rec.Status, rec.Problem = "ok", ""
+	rec.Status, rec.Problem = "ok", nil
 	// Deutlich andere Länge: vermutlich eine andere Strecke erwischt – prüfen lassen.
 	if !similarLength(rec.Length, rec.Plan.Length) {
 		rec.Status = "review"
-		rec.Problem = "Länge hat sich nach dem Neuimport um mehr als 5 % geändert"
+		rec.Problem = msg.New("route.lengthChanged")
 	}
 }
 
@@ -445,7 +449,7 @@ func resolveLoose(g *network.Graph, rec *store.RouteRecord, exact error) {
 	route, err := g.ResolveLoose(rec.Plan)
 	if err != nil {
 		rec.Route = network.Route{}
-		rec.Status, rec.Problem = "review", exact.Error()
+		rec.Status, rec.Problem = "review", msg.Of(exact)
 		return
 	}
 	length := g.Length(route)
@@ -453,15 +457,15 @@ func resolveLoose(g *network.Graph, rec *store.RouteRecord, exact error) {
 		if plan, err := g.PlanFor(route); err == nil {
 			rec.Plan, rec.Halts = plan, plan.Halts()
 			rec.Route, rec.Length = route, length
-			rec.Status, rec.Problem = "ok", ""
+			rec.Status, rec.Problem = "ok", nil
 			log.Printf("Zuglauf %d (%s) nach dem Neuimport über seine Wegpunkte nachgebaut (%s)", rec.ID, rec.Name, exact)
 			return
 		}
 	}
 	rec.Route, rec.Length = route, length
 	rec.Status = "review"
-	rec.Problem = fmt.Sprintf("Nach dem Neuimport automatisch neu verlegt (%s): jetzt %.1f km statt %.1f km – bitte prüfen und übernehmen oder neu planen",
-		exact, length/1000, rec.Plan.Length/1000)
+	rec.Problem = msg.New("route.relaid", "reason", exact, "km", msg.Dec{V: length / 1000, D: 1},
+		"was", msg.Dec{V: rec.Plan.Length / 1000, D: 1})
 }
 
 // looseTried: Zugläufe, die schon vor dem Ersatz-Nachbau als „prüfen“ ohne Fahrweg gespeichert wurden,

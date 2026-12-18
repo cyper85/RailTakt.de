@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -75,7 +76,7 @@ func umlaufPlanFor(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, s
 
 func computeUmlaufPlan(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, g *network.Graph, s *store.Schedule) ([]chainItem, error) {
 	if len(s.Routes) == 0 || len(s.Vehicles) == 0 {
-		return nil, userErr("Umlauf ohne Zugläufe oder Züge")
+		return nil, msg.New("err.scheduleEmpty")
 	}
 	_, routes, err := loadRoutes(ctx, pool, cache, s.PlayerID)
 	if err != nil {
@@ -85,7 +86,7 @@ func computeUmlaufPlan(ctx context.Context, pool *pgxpool.Pool, cache *graphCach
 	recs := make([]*store.RouteRecord, len(s.Routes))
 	for i, id := range s.Routes {
 		if recs[i] = byID[id]; recs[i] == nil || recs[i].Status != "ok" {
-			return nil, userErr("Zuglauf fehlt oder muss geprüft werden")
+			return nil, msg.New("err.routeMissingOrReview")
 		}
 	}
 	var trains []game.Train
@@ -140,7 +141,7 @@ func planForTrains(g *network.Graph, recs []*store.RouteRecord, s *store.Schedul
 		if firstErr != nil {
 			return nil, firstErr
 		}
-		return nil, userErr("kein Zug im Umlauf")
+		return nil, msg.New("err.scheduleNoTrain")
 	}
 	for i := range best {
 		best[i].length = maxLen

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"trainsimulator/internal/game"
+	"trainsimulator/internal/msg"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
 )
@@ -232,7 +233,7 @@ func (e *economy) dailyInfra(ctx context.Context, inf *store.Infra, now time.Tim
 				return err
 			}
 			fresh.Balance -= grab
-			title, body := stateGrabText(grab, int(hour/24))
+			title, body := stateGrabMsg(grab, int(hour/24))
 			if _, err := store.AddNews(ctx, e.pool, store.News{GameTime: gt, Kind: "state",
 				Key: fmt.Sprintf("state:%d", hour/24), Title: title, Body: body}); err != nil {
 				return err
@@ -241,11 +242,11 @@ func (e *economy) dailyInfra(ctx context.Context, inf *store.Infra, now time.Tim
 		reserve := float64(fresh.Balance) / float64(upkeep)
 		next := game.NextFeeLevel(inf.FeeLevel, reserve)
 		if next != inf.FeeLevel {
-			title := fmt.Sprintf("Trassenpreise steigen um %.0f %%", (next/inf.FeeLevel-1)*100)
-			body := fmt.Sprintf("Die Infrastrukturkasse reicht nur noch für %.0f Tage Instandhaltung. Der Netzbetreiber hebt die Trassen- und Stationsentgelte an (Faktor %.2f).", math.Max(0, reserve), next)
+			title := msg.New("news.feeUp", "pct", int(math.Round((next/inf.FeeLevel-1)*100)))
+			body := msg.New("news.feeUpBody", "days", int(math.Round(math.Max(0, reserve))), "factor", msg.Dec{V: next, D: 2})
 			if next < inf.FeeLevel {
-				title = fmt.Sprintf("Trassenpreise sinken um %.0f %%", (1-next/inf.FeeLevel)*100)
-				body = fmt.Sprintf("Die Infrastrukturkasse ist gut gefüllt (%.0f Tage Instandhaltung). Der Netzbetreiber senkt die Entgelte (Faktor %.2f).", reserve, next)
+				title = msg.New("news.feeDown", "pct", int(math.Round((1-next/inf.FeeLevel)*100)))
+				body = msg.New("news.feeDownBody", "days", int(math.Round(reserve)), "factor", msg.Dec{V: next, D: 2})
 			}
 			if _, err := store.AddNews(ctx, e.pool, store.News{GameTime: gt, Kind: "fee",
 				Key: fmt.Sprintf("fee:%d", hour/24), Title: title, Body: body}); err != nil {
@@ -264,18 +265,12 @@ func (e *economy) dailyInfra(ctx context.Context, inf *store.Infra, now time.Tim
 }
 
 // stateGrabText: positiv formulierte Meldung zur Entnahme – wechselnde Projekte.
-func stateGrabText(grab game.Cents, day int) (string, string) {
-	projects := []string{
-		"neue Radwege zwischen Dörfern und Bahnhöfen",
-		"die Sanierung von Schulen und Kitas",
-		"Freibäder und Sporthallen in den Landkreisen",
-		"schnelles Internet im ländlichen Raum",
-		"Lärmschutz und Grünanlagen in den Städten",
-		"Theater, Museen und die Thüringer Schlösser",
-	}
-	p := projects[((day%len(projects))+len(projects))%len(projects)]
-	return fmt.Sprintf("Erfolgreiches Jahr auf der Schiene: Freistaat investiert %s", euroText(grab)),
-		fmt.Sprintf("Die gut gefüllte Infrastrukturkasse macht es möglich: Das Land nimmt %s aus den Überschüssen und investiert sie in %s. Die Kasse behält genug für die Instandhaltung – steigt der Bedarf, werden die Trassenpreise angepasst.", euroText(grab), p)
+// stateGrabMsg: Nachricht zur Entnahme des Landes; das Projekt wechselt je Spieltag (news.project.0–5).
+func stateGrabMsg(grab game.Cents, day int) (*msg.Msg, *msg.Msg) {
+	const projects = 6
+	p := ((day % projects) + projects) % projects
+	return msg.New("news.stateGrab", "amount", msg.Eur(grab)),
+		msg.New("news.stateGrabBody", "amount", msg.Eur(grab), "project", msg.New(fmt.Sprintf("news.project.%d", p)))
 }
 
 // updateDemandEvents: laufende Nachfrage-Ereignisse (Stadtfest u. Ä.) ans Fahrgastmodell.

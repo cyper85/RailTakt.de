@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -65,7 +66,7 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 			return
 		}
 		if sid, name, _ := store.ScheduleOf(r.Context(), pool, req.VehicleID); sid != 0 {
-			clientError(w, "Der Zug fährt im Umlauf „"+name+"“ – erst dort herausnehmen")
+			clientError(w, msg.New("err.trainInSchedule", "schedule", name))
 			return
 		}
 		bookMu.Lock()
@@ -144,7 +145,7 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 		t0 := time.Now()
 		if !lockBookWithin(fixLockWait) {
 			log.Printf("Entstören Fahrt %d: Betriebstakt hält die Buchung länger als %v", id, fixLockWait)
-			clientError(w, "Der Server rechnet gerade den Betrieb durch – bitte in ein paar Sekunden noch einmal entstören.")
+			clientError(w, msg.New("err.busyFix"))
 			return
 		}
 		defer bookMu.Unlock()
@@ -163,7 +164,7 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 			}
 		}
 		if run == nil || run.BrokenSince == nil {
-			clientError(w, "Hier gibt es nichts zu entstören")
+			clientError(w, msg.New("err.nothingToFix"))
 			return
 		}
 		comp := run.Composition
@@ -179,7 +180,7 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 		// der nächste Betriebstakt nach (siehe fixRun) – das dauert und soll den Klick nicht aufhalten.
 		err = inTx(r.Context(), pool, func(tx pgx.Tx) error {
 			price := game.FixPrice(comp)
-			if err := charge(r.Context(), tx, p.ID, price, "repair", "Entstören "+run.VehicleName, &run.ID); err != nil {
+			if err := charge(r.Context(), tx, p.ID, price, "repair", msg.New("lg.fix", "name", run.VehicleName), &run.ID); err != nil {
 				return err
 			}
 			sched, err := store.ScheduleOfRun(r.Context(), tx, run.ID)
@@ -463,13 +464,13 @@ const maxAttached = 3
 // vehicleReady: Kann das Fahrzeug jetzt losfahren (steht, nicht defekt, nicht in der Werkstatt)?
 func vehicleReady(v *store.Vehicle) error {
 	if v.Location == nil {
-		return userErr("%s ist gerade unterwegs", v.Name)
+		return msg.New("err.onTheMove", "name", v.Name)
 	}
 	if v.Broken {
-		return userErr("%s ist defekt und muss erst an einer Basis repariert werden", v.Name)
+		return msg.New("err.brokenRepair", "name", v.Name)
 	}
 	if v.RepairUntil != nil && v.RepairUntil.After(time.Now()) {
-		return userErr("%s ist noch %.0f min in der Werkstatt", v.Name, math.Ceil(time.Until(*v.RepairUntil).Minutes()))
+		return msg.New("err.workshopLeft", "name", v.Name, "min", msg.Min(math.Ceil(time.Until(*v.RepairUntil).Minutes())))
 	}
 	return nil
 }
@@ -490,15 +491,15 @@ func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *st
 	if len(attach) == 0 {
 		t, err := trainOf(lead)
 		if err != nil {
-			return t, nil, userErr("%s: %v", lead.Name, err)
+			return t, nil, msg.New("err.named", "name", lead.Name, "reason", err)
 		}
 		return t, nil, nil
 	}
 	if len(attach) > maxAttached {
-		return game.Train{}, nil, userErr("Höchstens %d Züge lassen sich ankuppeln", maxAttached)
+		return game.Train{}, nil, msg.New("err.maxAttached", "n", maxAttached)
 	}
 	if lead.Location == nil {
-		return game.Train{}, nil, userErr("%s ist gerade unterwegs", lead.Name)
+		return game.Train{}, nil, msg.New("err.onTheMove", "name", lead.Name)
 	}
 	here := placeOf(g, *lead.Location)
 	ids := slices.Clone(compositionOf(lead))
@@ -506,7 +507,7 @@ func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *st
 	var parts []*store.Vehicle
 	for _, id := range attach {
 		if seen[id] {
-			return game.Train{}, nil, userErr("Ein Zug lässt sich nicht doppelt ankuppeln")
+			return game.Train{}, nil, msg.New("err.attachTwice")
 		}
 		seen[id] = true
 		v, err := ownVehicle(ctx, db, p.ID, id)
@@ -517,21 +518,20 @@ func coupledTrain(ctx context.Context, db store.Querier, g *network.Graph, p *st
 			return game.Train{}, nil, err
 		}
 		if placeOf(g, *v.Location) != here {
-			return game.Train{}, nil, userErr("%s steht in %s, nicht in %s – nur Züge am selben Ort lassen sich kuppeln",
-				v.Name, v.LocationName, lead.LocationName)
+			return game.Train{}, nil, msg.New("err.attachElsewhere", "name", v.Name, "place", v.LocationName, "lead", lead.LocationName)
 		}
 		if sid, name, _ := store.ScheduleOf(ctx, db, v.ID); sid != 0 && !inSchedule {
-			return game.Train{}, nil, userErr("%s fährt im Umlauf „%s“ – erst dort herausnehmen", v.Name, name)
+			return game.Train{}, nil, msg.New("err.vehicleInSchedule", "name", v.Name, "schedule", name)
 		}
 		if v.Gauge != lead.Gauge {
-			return game.Train{}, nil, userErr("%s hat eine andere Spurweite als %s", v.Name, lead.Name)
+			return game.Train{}, nil, msg.New("err.attachGauge", "name", v.Name, "lead", lead.Name)
 		}
 		ids = append(ids, compositionOf(v)...)
 		parts = append(parts, v)
 	}
 	t, err := game.NewTrain(ids, lead.Gauge)
 	if err != nil {
-		return t, nil, userErr("Die Züge lassen sich nicht kuppeln: %v", err)
+		return t, nil, msg.New("err.couple", "reason", err)
 	}
 	t.ETCS = etcsAllowed(lead.PlayerID)
 	return t, parts, nil
@@ -568,10 +568,10 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 	lost, lostName := 0, "" // Güter, die der neue Zuglauf nicht mehr ans Ziel bringt
 	err = inTx(ctx, pool, func(tx pgx.Tx) error {
 		if route == nil {
-			return userErr("Zuglauf nicht gefunden")
+			return msg.New("err.routeNotFound")
 		}
 		if route.Status != "ok" {
-			return userErr("Zuglauf muss erst geprüft werden: %s", route.Problem)
+			return msg.New("err.routeReview", "problem", route.Problem)
 		}
 		v, err := ownVehicle(ctx, tx, p.ID, vehicleID)
 		if err != nil {
@@ -589,7 +589,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		// Verbindungsfahrt erreicht; von Hand nur am selben Ort.
 		if here := placeOf(g, *v.Location); here != g.PlaceOf(start) &&
 			!((fixed != nil || res != nil) && atPlace(g, *v.Location, g.PlaceOf(start))) {
-			return userErr("%s steht in %s – der Zuglauf beginnt woanders", v.Name, v.LocationName)
+			return msg.New("err.wrongStart", "name", v.Name, "place", v.LocationName)
 		}
 		factors, err := playerFeeFactors(ctx, tx, p)
 		if err != nil {
@@ -624,7 +624,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			t, err = planTracks(ctx, tx, g, v, train, rt, booked, factors.Total, preferEnd)
 		}
 		if err != nil {
-			return userError{err.Error()}
+			return msg.Of(err)
 		}
 		train, booking, fee, rr := t.train, t.booking, t.fee, t.route
 		prof := booking.Profile
@@ -646,9 +646,9 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			}
 			want, got := g.StopAt(g.NodeAt(route.Route, route.Route.Halts[i])), g.StopAt(g.NodeAt(rr, rr.Halts[i]))
 			if want != nil && got != nil && want.TrackRef != "" && got.TrackRef != "" {
-				haltTracks[i] = "Gl. " + got.TrackRef + " statt " + want.TrackRef
+				haltTracks[i] = got.TrackRef + "|" + want.TrackRef // Anzeige im Frontend
 			} else {
-				haltTracks[i] = "anderes Gleis"
+				haltTracks[i] = "|"
 			}
 		}
 		// Muss der Zug auf eine freie Trasse warten, fährt er später ab.
@@ -685,7 +685,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 			partTrain := train
 			if len(parts) > 0 {
 				if partTrain, err = trainOf(part); err != nil {
-					return userErr("%s: %v", part.Name, err)
+					return msg.New("err.named", "name", part.Name, "reason", err)
 				}
 			}
 			if d, ok := game.DrawBreakdown(part.Condition, prof.Length, partTrain.MileageFactor(), rng); ok && (run.BreakdownD == nil || d < *run.BreakdownD) {
@@ -732,11 +732,11 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		if err := store.AddRouteStat(ctx, tx, st); err != nil {
 			return err
 		}
-		if err := charge(ctx, tx, p.ID, fee.Total, "fee", "Trassengebühr "+route.Name, &run.ID); err != nil {
+		if err := charge(ctx, tx, p.ID, fee.Total, "fee", msg.New("lg.fee", "name", route.Name), &run.ID); err != nil {
 			return err
 		}
 		if surcharge > 0 {
-			if err := charge(ctx, tx, p.ID, surcharge, "historic", "Betriebszuschlag historischer Zug "+route.Name, &run.ID); err != nil {
+			if err := charge(ctx, tx, p.ID, surcharge, "historic", msg.New("lg.historic", "name", route.Name), &run.ID); err != nil {
 				return err
 			}
 		}
@@ -755,7 +755,7 @@ func dispatchRun(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, p *
 		tc.runs = slices.Clip(append(tc.runs, runOccupations(g, run)...)) // die neue Fahrt belegt ab jetzt
 	}
 	if err == nil && lost > 0 && own != nil {
-		_ = store.LogSchedule(ctx, pool, own.sched, fmt.Sprintf("%s: %d Güterwagen-Ladungen verfallen – ihr Ziel liegt nicht mehr auf dem Weg des Umlaufs", lostName, lost), false)
+		_ = store.LogSchedule(ctx, pool, own.sched, msg.New("slog.cargoLost", "name", lostName, "n", lost), false)
 	}
 	return run, err
 }

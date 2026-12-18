@@ -9,15 +9,17 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"trainsimulator/internal/freight"
+	"trainsimulator/internal/msg"
 	"trainsimulator/internal/traffic"
 )
 
 // ErrNoMoney: Der Kontostand reicht nicht.
 var ErrNoMoney = errors.New("nicht genug Geld")
 
-// Book bucht einen Betrag (Cent, negativ = Ausgabe) auf das Konto des Spielers.
-// Eine Ausgabe, die das Konto ins Minus brächte, wird abgelehnt (ErrNoMoney).
-func Book(ctx context.Context, db Querier, playerID int, amount int64, kind, text string, runID *int) error {
+// Book bucht einen Betrag (Cent, negativ = Ausgabe) auf das Konto des Spielers; text ist der
+// Buchungstext als Meldung (internal/msg). Eine Ausgabe, die das Konto ins Minus brächte, wird
+// abgelehnt (ErrNoMoney).
+func Book(ctx context.Context, db Querier, playerID int, amount int64, kind string, text *msg.Msg, runID *int) error {
 	tag, err := db.Exec(ctx, `UPDATE game.player SET money = money + $2 WHERE id = $1 AND (money + $2 >= 0 OR $2 >= 0)`,
 		playerID, amount)
 	if err != nil {
@@ -26,14 +28,14 @@ func Book(ctx context.Context, db Querier, playerID int, amount int64, kind, tex
 	if tag.RowsAffected() == 0 {
 		return ErrNoMoney
 	}
-	_, err = db.Exec(ctx, `INSERT INTO game.ledger (player_id, amount, kind, text, run_id) VALUES ($1,$2,$3,$4,$5)`,
-		playerID, amount, kind, text, runID)
+	_, err = db.Exec(ctx, `INSERT INTO game.ledger (player_id, amount, kind, text, msg, run_id) VALUES ($1,$2,$3,'',$4,$5)`,
+		playerID, amount, kind, msg.JSON(text), runID)
 	return err
 }
 
 // BookFares schreibt Fahrgeldeinnahmen gut. Je Fahrt gibt es eine Buchung, die mit jedem
 // Halt wächst – sonst würde das Konto mit Kleinstbeträgen überschwemmt.
-func BookFares(ctx context.Context, db Querier, playerID, runID int, amount int64, text string) error {
+func BookFares(ctx context.Context, db Querier, playerID, runID int, amount int64, text *msg.Msg) error {
 	if amount == 0 {
 		return nil
 	}
@@ -41,9 +43,9 @@ func BookFares(ctx context.Context, db Querier, playerID, runID int, amount int6
 		return err
 	}
 	_, err := db.Exec(ctx, `
-		INSERT INTO game.ledger (player_id, amount, kind, text, run_id) VALUES ($1,$2,'fares',$3,$4)
+		INSERT INTO game.ledger (player_id, amount, kind, text, msg, run_id) VALUES ($1,$2,'fares','',$3,$4)
 		ON CONFLICT (run_id) WHERE kind = 'fares' DO UPDATE SET amount = game.ledger.amount + excluded.amount, at = now()`,
-		playerID, amount, text, runID)
+		playerID, amount, msg.JSON(text), runID)
 	return err
 }
 
@@ -51,10 +53,9 @@ func BookFares(ctx context.Context, db Querier, playerID, runID int, amount int6
 // als das Fenster von WeekRevenue (7 Spieltage = 42 echte Stunden), damit dort nichts verschoben wird.
 const LedgerCompactAge = 48 * time.Hour
 
-// compactKinds: Routinebuchungen, die bei jeder Fahrt bzw. Taktbuchung entstehen, mit ihrem Namen in
-// der Stundensumme. Alles andere (Käufe, Werkstatt, Ereignisse …) bleibt einzeln stehen.
-const compactLabel = `CASE kind WHEN 'fares' THEN 'Fahrgeld' WHEN 'freight' THEN 'Frachterlöse'
-	WHEN 'fee' THEN 'Trassengebühren' ELSE 'Taktbuchungen' END`
+// Routinebuchungen, die bei jeder Fahrt bzw. Taktbuchung entstehen (Fahrgeld, Fracht, Trassengebühren,
+// Taktbuchungen), fasst CompactLedger zusammen; alles andere (Käufe, Werkstatt, Ereignisse …) bleibt
+// einzeln stehen. Den Text der Stundensumme setzt ListLedger aus Art und Zahl der Buchungen zusammen.
 
 // CompactLedger fasst höchstens limit alte Einzelbuchungen (Fahrgeld, Fracht, Trassengebühren,
 // Taktbuchungen) zu einer Zeile je Spieler, Art und Stunde zusammen – sonst wächst das Konto um
@@ -71,29 +72,38 @@ func CompactLedger(ctx context.Context, db Querier, limit int) (int64, error) {
 		  RETURNING player_id, kind, at, amount
 		), ins AS (
 		  INSERT INTO game.ledger AS l (player_id, at, amount, kind, text, entries)
-		  SELECT player_id, date_trunc('hour', at), sum(amount), kind,
-		         `+compactLabel+` || ' (' || count(*) || ' Buchungen, Stundensumme)', count(*)
+		  SELECT player_id, date_trunc('hour', at), sum(amount), kind, '', count(*)
 		  FROM del GROUP BY player_id, kind, date_trunc('hour', at)
 		  ON CONFLICT (player_id, kind, at) WHERE entries IS NOT NULL DO UPDATE SET
 		      amount = l.amount + excluded.amount,
-		      entries = l.entries + excluded.entries,
-		      text = regexp_replace(l.text, '\(\d+ ', '(' || (l.entries + excluded.entries) || ' ')
+		      entries = l.entries + excluded.entries
 		)
 		SELECT count(*) FROM del`, limit, LedgerCompactAge.Seconds()).Scan(&n)
 	return n, err
 }
 
+// compactKind: Art einer Stundensumme (Schlüssel ledger.sum.*).
+func compactKind(kind string) string {
+	switch kind {
+	case "fares", "freight", "fee":
+		return kind
+	}
+	return "reservation"
+}
+
+// LedgerEntry: eine Buchung. Msg ist der Buchungstext als Meldung; Text nur bei alten Einträgen.
 type LedgerEntry struct {
 	At     time.Time `json:"at"`
 	Amount int64     `json:"amount"`
 	Kind   string    `json:"kind"`
-	Text   string    `json:"text"`
+	Text   string    `json:"text,omitempty"`
+	Msg    *msg.Msg  `json:"msg,omitempty"`
 	RunID  *int      `json:"run_id,omitempty"`
 }
 
 func ListLedger(ctx context.Context, db Querier, playerID, limit int) ([]LedgerEntry, error) {
 	rows, err := db.Query(ctx, `
-		SELECT at, amount, kind, text, run_id FROM game.ledger WHERE player_id = $1 ORDER BY at DESC, id DESC LIMIT $2`,
+		SELECT at, amount, kind, text, msg, entries, run_id FROM game.ledger WHERE player_id = $1 ORDER BY at DESC, id DESC LIMIT $2`,
 		playerID, limit)
 	if err != nil {
 		return nil, err
@@ -102,8 +112,12 @@ func ListLedger(ctx context.Context, db Querier, playerID, limit int) ([]LedgerE
 	out := []LedgerEntry{}
 	for rows.Next() {
 		var e LedgerEntry
-		if err := rows.Scan(&e.At, &e.Amount, &e.Kind, &e.Text, &e.RunID); err != nil {
+		var entries *int
+		if err := rows.Scan(&e.At, &e.Amount, &e.Kind, &e.Text, &e.Msg, &entries, &e.RunID); err != nil {
 			return nil, err
+		}
+		if entries != nil { // Stundensumme (CompactLedger)
+			e.Text, e.Msg = "", msg.New("lg.compact", "kind", msg.New("lg.sum."+compactKind(e.Kind)), "n", *entries)
 		}
 		out = append(out, e)
 	}
@@ -283,7 +297,7 @@ func RunCargo(ctx context.Context, db Querier, runID int) ([]freight.Lot, map[st
 }
 
 // BookFreight schreibt Fracht gut – wie BookFares eine wachsende Buchung je Fahrt.
-func BookFreight(ctx context.Context, db Querier, playerID, runID int, amount int64, text string) error {
+func BookFreight(ctx context.Context, db Querier, playerID, runID int, amount int64, text *msg.Msg) error {
 	if amount == 0 {
 		return nil
 	}
@@ -291,9 +305,9 @@ func BookFreight(ctx context.Context, db Querier, playerID, runID int, amount in
 		return err
 	}
 	_, err := db.Exec(ctx, `
-		INSERT INTO game.ledger (player_id, amount, kind, text, run_id) VALUES ($1,$2,'freight',$3,$4)
+		INSERT INTO game.ledger (player_id, amount, kind, text, msg, run_id) VALUES ($1,$2,'freight','',$3,$4)
 		ON CONFLICT (run_id) WHERE kind = 'freight' DO UPDATE SET amount = game.ledger.amount + excluded.amount, at = now()`,
-		playerID, amount, text, runID)
+		playerID, amount, msg.JSON(text), runID)
 	return err
 }
 

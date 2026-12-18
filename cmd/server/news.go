@@ -8,13 +8,13 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"trainsimulator/internal/game"
 	"trainsimulator/internal/geo"
+	"trainsimulator/internal/msg"
 	"trainsimulator/internal/network"
 	"trainsimulator/internal/store"
 	"trainsimulator/internal/traffic"
@@ -22,16 +22,15 @@ import (
 
 // Nachrichten (Fenster „Nachrichten“) und Zufallsereignisse – einmal je Spieltag erzeugt.
 
-var weekdayNames = []string{"Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"}
-
-func dayName(day, today int) string {
+// dayName: „Heute“, „Morgen“ oder der Wochentag (wd.0 = Montag).
+func dayName(day, today int) *msg.Msg {
 	switch day {
 	case today:
-		return "Heute"
+		return msg.New("news.today")
 	case today + 1:
-		return "Morgen"
+		return msg.New("news.tomorrow")
 	}
-	return weekdayNames[((day%7)+7)%7]
+	return msg.New(fmt.Sprintf("wd.%d", ((day%7)+7)%7))
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -78,7 +77,7 @@ func (e *economy) dailyNews(ctx context.Context, now time.Time) error {
 			for _, u := range game.Unlocks {
 				if u.Passengers > 0 && prog.Passengers >= u.Passengers {
 					if _, err := store.AddNews(ctx, e.pool, store.News{GameTime: gt, PlayerID: &pid, Kind: "unlock",
-						Key: "unlock:" + u.ID, Title: "Freigeschaltet: " + u.Name, Body: u.Description}); err != nil {
+						Key: "unlock:" + u.ID, Title: msg.New("news.unlocked", "unlock", unlockName(u.ID)), Body: msg.New("ul." + u.ID + ".desc")}); err != nil {
 						return err
 					}
 				}
@@ -89,9 +88,8 @@ func (e *economy) dailyNews(ctx context.Context, now time.Time) error {
 			step := math.Floor(f.Size*10) / 10
 			if _, err := store.AddNews(ctx, e.pool, store.News{GameTime: gt, PlayerID: &pid, Kind: "size",
 				Key:   fmt.Sprintf("size:%.1f", step),
-				Title: fmt.Sprintf("Dein Unternehmen wächst: Trassenpreise ×%s", strings.Replace(fmt.Sprintf("%.1f", step), ".", ",", 1)),
-				Body: fmt.Sprintf("Mit %s Vermögen und %s Umsatz in 7 Spieltagen zahlst du einen Größenzuschlag auf Trassen- und Stationsentgelte (höchstens ×2).",
-					euroText(f.Assets), euroText(f.Week))}); err != nil {
+				Title: msg.New("news.size", "factor", msg.Dec{V: step, D: 1}),
+				Body:  msg.New("news.sizeBody", "assets", msg.Eur(f.Assets), "week", msg.Eur(f.Week))}); err != nil {
 				return err
 			}
 		}
@@ -105,9 +103,9 @@ func venueNews(ctx context.Context, db store.Querier, st *network.Station, playe
 		venues = append(venues, traffic.Venue{Key: v.Key, Name: v.Name, Kind: v.Kind, Visitors: v.Visitors})
 	}
 	for _, ev := range traffic.UpcomingEvents(venues, gt, 2) {
-		title := fmt.Sprintf("%s %d–%d Uhr: %s in %s", dayName(ev.Day, today), ev.From, ev.To, ev.Label, ev.Name)
-		body := fmt.Sprintf("Bis zu %s Besucher kommen mit der Bahn – Halt %s. Anreise vorher, Abreise danach: Zusatzfahrten lohnen sich.",
-			strings.ReplaceAll(fmt.Sprintf("%.0f", ev.Visitors), ",", "."), st.Name)
+		title := msg.New("news.venue", "day", dayName(ev.Day, today), "from", ev.From, "to", ev.To,
+			"kind", msg.New("venue."+ev.Kind), "name", ev.Name)
+		body := msg.New("news.venueBody", "visitors", int(math.Round(ev.Visitors)), "station", st.Name)
 		if _, err := store.AddNews(ctx, db, store.News{GameTime: gt, PlayerID: &playerID, Kind: "event",
 			Key: fmt.Sprintf("venue:%s:%d:%s", st.Key, ev.Day, ev.Name), Title: title, Body: body,
 			Lon: ptr(st.Lon), Lat: ptr(st.Lat)}); err != nil {
@@ -139,29 +137,25 @@ func (e *economy) randomEvents(ctx context.Context, inf *store.Infra, now time.T
 		case 0:
 			inf.EventFee, inf.EventFeeUntil = 0.8, hour+48
 			if err := news(store.News{Kind: "random", Key: fmt.Sprintf("rnd:fee:%d", day),
-				Title: "Bundesmittel für die Schiene: Trassenpreise 2 Tage −20 %",
-				Body:  "Ein Förderprogramm des Bundes übernimmt einen Teil der Trassen- und Stationsentgelte – zwei Spieltage lang."}); err != nil {
+				Title: msg.New("news.rndFeeDown"), Body: msg.New("news.rndFeeDownBody")}); err != nil {
 				return err
 			}
 		case 1:
 			inf.EventFee, inf.EventFeeUntil = 1.15, hour+24
 			if err := news(store.News{Kind: "random", Key: fmt.Sprintf("rnd:fee:%d", day),
-				Title: "Bauarbeiten im Netz: Trassenpreise 1 Tag +15 %",
-				Body:  "Für dringende Gleiserneuerungen erhebt der Netzbetreiber einen Baukostenzuschlag auf alle Entgelte."}); err != nil {
+				Title: msg.New("news.rndFeeUp"), Body: msg.New("news.rndFeeUpBody")}); err != nil {
 				return err
 			}
 		case 2:
 			inf.EventPrice, inf.EventPriceUntil = 0.9, hour+72
 			if err := news(store.News{Kind: "random", Key: fmt.Sprintf("rnd:price:%d", day),
-				Title: "Herstellerrabatt: Fahrzeuge 3 Tage −10 %",
-				Body:  "Die Fahrzeughersteller räumen ihre Lager – Neufahrzeuge und Umbauten sind drei Spieltage lang günstiger."}); err != nil {
+				Title: msg.New("news.rndPriceDown"), Body: msg.New("news.rndPriceDownBody")}); err != nil {
 				return err
 			}
 		default:
 			inf.EventPrice, inf.EventPriceUntil = 1.15, hour+72
 			if err := news(store.News{Kind: "random", Key: fmt.Sprintf("rnd:price:%d", day),
-				Title: "Lieferengpässe: Fahrzeuge 3 Tage +15 %",
-				Body:  "Knappe Bauteile verteuern Neufahrzeuge und Umbauten für drei Spieltage."}); err != nil {
+				Title: msg.New("news.rndPriceUp"), Body: msg.New("news.rndPriceUpBody")}); err != nil {
 				return err
 			}
 		}
@@ -193,22 +187,22 @@ func (e *economy) randomEvents(ctx context.Context, inf *store.Infra, now time.T
 		case !sat.NoData && sat.Score >= 80 && rng.Float64() < 0.3:
 			amount := game.Cents(math.Min(float64(week)*0.02, 200000*100))
 			amount = max(amount, 5000*100)
-			if err := payEvent(ctx, e.pool, p.ID, amount, "Förderprämie für zufriedene Fahrgäste"); err != nil {
+			if err := payEvent(ctx, e.pool, p.ID, amount, msg.New("lg.bonus")); err != nil {
 				return err
 			}
 			if err := news(store.News{PlayerID: &pid, Kind: "random", Key: fmt.Sprintf("rnd:bonus:%d", day),
-				Title: fmt.Sprintf("Förderprämie: %s für guten Service", euroText(amount)),
-				Body:  fmt.Sprintf("Der Verkehrsverbund belohnt deine Kundenzufriedenheit von %.0f mit einer Prämie.", sat.Score)}); err != nil {
+				Title: msg.New("news.bonus", "amount", msg.Eur(amount)),
+				Body:  msg.New("news.bonusBody", "score", int(math.Round(sat.Score)))}); err != nil {
 				return err
 			}
 		case s.Breakdowns >= 3:
 			amount := game.Cents(math.Max(float64(week)*0.01, 5000*100))
-			if err := payEvent(ctx, e.pool, p.ID, -amount, "Bußgeld wegen häufiger Störungen"); err != nil {
+			if err := payEvent(ctx, e.pool, p.ID, -amount, msg.New("lg.fine")); err != nil {
 				return err
 			}
 			if err := news(store.News{PlayerID: &pid, Kind: "random", Key: fmt.Sprintf("rnd:fine:%d", day),
-				Title: fmt.Sprintf("Bußgeld: %s wegen häufiger Störungen", euroText(amount)),
-				Body:  fmt.Sprintf("%d Störungen an einem Spieltag – die Aufsichtsbehörde mahnt bessere Wartung an.", s.Breakdowns)}); err != nil {
+				Title: msg.New("news.fine", "amount", msg.Eur(amount)),
+				Body:  msg.New("news.fineBody", "n", s.Breakdowns)}); err != nil {
 				return err
 			}
 		}
@@ -217,11 +211,11 @@ func (e *economy) randomEvents(ctx context.Context, inf *store.Infra, now time.T
 }
 
 // payEvent bucht eine Prämie (+) bzw. ein Bußgeld (−) auf das Spielerkonto.
-func payEvent(ctx context.Context, db store.Querier, playerID int, amount game.Cents, text string) error {
+func payEvent(ctx context.Context, db store.Querier, playerID int, amount game.Cents, text *msg.Msg) error {
 	if _, err := db.Exec(ctx, `UPDATE game.player SET money = money + $2 WHERE id = $1`, playerID, amount); err != nil {
 		return err
 	}
-	_, err := db.Exec(ctx, `INSERT INTO game.ledger (player_id, amount, kind, text) VALUES ($1, $2, 'event', $3)`, playerID, amount, text)
+	_, err := db.Exec(ctx, `INSERT INTO game.ledger (player_id, amount, kind, text, msg) VALUES ($1, $2, 'event', '', $3)`, playerID, amount, msg.JSON(text))
 	return err
 }
 
@@ -257,12 +251,7 @@ func (e *economy) demandEvent(ctx context.Context, rng *rand.Rand, hour int64, n
 	if center == nil {
 		return nil
 	}
-	kinds := []struct{ title, body string }{
-		{"Stadtfest in %s", "Das Stadtfest lockt Besucher aus der ganzen Region – heute fahren rund 50 %% mehr Menschen von und nach %s."},
-		{"Weihnachtsmarkt in %s", "Der Markt in %s ist gut besucht: rund 50 %% mehr Fahrgäste für einen Tag."},
-		{"Großkonzert in %s", "Ein Open-Air-Konzert füllt %s – heute rund 50 %% mehr Fahrgäste."},
-		{"Messe- und Ausstellungstag in %s", "Fachbesucher strömen nach %s: rund 50 %% mehr Fahrgäste für einen Tag."},
-	}
+	kinds := []string{"cityFest", "xmasMarket", "concert", "fair"} // news.demand.<kind>, …Body
 	k := kinds[rng.IntN(len(kinds))]
 	var near []string
 	for _, s := range g.Stations {
@@ -280,7 +269,7 @@ func (e *economy) demandEvent(ctx context.Context, rng *rand.Rand, hour int64, n
 		}
 	}
 	return news(store.News{Kind: "random", Key: fmt.Sprintf("rnd:demand:%d", hour/24),
-		Title: fmt.Sprintf(k.title, center.Name), Body: fmt.Sprintf(k.body, center.Name), Lon: ptr(center.Lon), Lat: ptr(center.Lat)})
+		Title: msg.New("news.demand."+k, "name", center.Name), Body: msg.New("news.demand."+k+"Body", "name", center.Name), Lon: ptr(center.Lon), Lat: ptr(center.Lat)})
 }
 
 // ── API ──────────────────────────────────────────────────────────────────────

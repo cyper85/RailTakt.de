@@ -1,7 +1,7 @@
 package game
 
 import (
-	"fmt"
+	"trainsimulator/internal/msg"
 
 	"trainsimulator/internal/network"
 )
@@ -59,11 +59,10 @@ func (t Train) signalFit(p *network.Path) error {
 	if !p.ETCSOnly() || t.Signals()&network.SigETCS != 0 {
 		return nil
 	}
-	where := nameSuffix(p.Name)
 	if t.hasETCSOnBoard() {
-		return fmt.Errorf("Die Strecke%s ist nur mit ETCS befahrbar – dafür braucht es die Freischaltung ETCS", where)
+		return msg.New("err.etcsUnlock", "line", nameSuffix(p.Name))
 	}
-	return fmt.Errorf("Die Strecke%s ist nur mit ETCS befahrbar – der Zug hat kein ETCS an Bord", where)
+	return msg.New("err.etcsOnBoard", "line", nameSuffix(p.Name))
 }
 
 func (t Train) hasETCSOnBoard() bool {

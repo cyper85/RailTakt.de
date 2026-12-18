@@ -6,7 +6,10 @@ package network
 // OSM-Daten: loading_gauge am Gleis, sonst der Betreiber (operator), sonst das Profil des übrigen
 // zusammenhängenden U-Bahn-Netzes (topology). Gleise ohne Profil schränken nicht ein.
 
-import "strings"
+import (
+	"strings"
+	"trainsimulator/internal/msg"
+)
 
 // ProfileWidth: zulässige Fahrzeugbreite je Profil (Meter).
 var ProfileWidth = map[string]float64{
@@ -16,7 +19,10 @@ var ProfileWidth = map[string]float64{
 	"München":     2.90, // auch Nürnberg (dieselben Fahrzeugmaße)
 }
 
-// ProfileNames: Anzeige.
+// ProfileMsg: Profil als Meldung für Spieler (Schlüssel profile.*).
+func ProfileMsg(profile string) *msg.Msg { return msg.New("profile." + profile) }
+
+// ProfileNames: Anzeige (Protokolle und Werkzeuge; Spieler sehen ProfileMsg).
 var ProfileNames = map[string]string{
 	"Kleinprofil": "Kleinprofil (Berlin)",
 	"Großprofil":  "Großprofil (Berlin)",

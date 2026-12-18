@@ -64,7 +64,7 @@ func TestSuspendSchedules(t *testing.T) {
 
 	// Zuglauf passt nicht zum Netz
 	c := cand()
-	if c == nil || c.Reason != store.SuspendNetwork || c.Note != "Zuglauf „Testlauf“: Gleis abgebaut" {
+	if c == nil || c.Reason != store.SuspendNetwork || c.Note == nil || c.Note.Code != "sched.routeProblem" || c.Note.Params["route"] != "Testlauf" {
 		t.Fatalf("Kandidat (Netz): %+v", c)
 	}
 	if ok, err := store.SuspendSchedule(ctx, pool, s.ID, c.Reason, c.Note); err != nil || !ok {
@@ -84,7 +84,7 @@ func TestSuspendSchedules(t *testing.T) {
 		t.Error("Zuglauf des ruhenden Umlaufs zählt noch für die Nachfrage")
 	}
 	list, err := store.ListSchedules(ctx, pool, pid)
-	if err != nil || len(list) != 1 || list[0].Active || list[0].Suspended != store.SuspendNetwork || list[0].SuspendedNote == "" {
+	if err != nil || len(list) != 1 || list[0].Active || list[0].Suspended != store.SuspendNetwork || list[0].SuspendedNote == nil {
 		t.Fatalf("nach dem Ruhen: %+v %v", list, err)
 	}
 

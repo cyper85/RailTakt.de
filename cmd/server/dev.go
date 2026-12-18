@@ -4,6 +4,7 @@ package main
 
 import (
 	"net/http"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -42,7 +43,7 @@ func registerDevAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 		if !decode(w, r, &req) {
 			return
 		}
-		if err := store.Book(r.Context(), pool, p.ID, max(req.Euro, 0)*100, "dev", "Entwicklung: Gutschrift", nil); err != nil {
+		if err := store.Book(r.Context(), pool, p.ID, max(req.Euro, 0)*100, "dev", msg.New("lg.dev"), nil); err != nil {
 			serverError(w, err)
 			return
 		}

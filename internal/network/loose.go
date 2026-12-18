@@ -3,10 +3,9 @@ package network
 import (
 	"cmp"
 	"container/heap"
-	"errors"
-	"fmt"
 	"math"
 	"slices"
+	"trainsimulator/internal/msg"
 )
 
 // Ersatz-Nachbau: Lässt sich ein Plan nicht genau nachbauen (z. B. weil sich die Bahnhofsbereiche
@@ -29,7 +28,7 @@ type looseWaypoint struct {
 	nodes    []int64 // halt/op/reverse: Zielknoten
 	ref      PointRef
 	anyTrack bool
-	label    string
+	label    any // Name oder Meldung (für Fehlermeldungen)
 
 	// via: gespeicherter Weg durch einen Bahnhofsbereich; fallback = dieselben Angaben als einzelne Wegpunkte
 	via       []PointRef
@@ -42,12 +41,12 @@ type looseWaypoint struct {
 // ResolveLoose baut den Plan über seine Wegpunkte nach (siehe oben).
 func (g *Graph) ResolveLoose(plan Plan) (Route, error) {
 	if plan.Version != planVersion || len(plan.Items) < 2 || plan.Items[0].Kind != "halt" {
-		return Route{}, errors.New("Plan in veraltetem oder ungültigem Format")
+		return Route{}, msg.New("net.badFormat")
 	}
 	first := plan.Items[0]
 	starts, err := g.looseStopNodes(*first.Halt, first.AnyTrack)
 	if err != nil {
-		return Route{}, fmt.Errorf("Start: %w", err)
+		return Route{}, msg.New("net.start", "reason", err)
 	}
 	wps, err := g.looseWaypoints(plan)
 	if err != nil {
@@ -93,24 +92,24 @@ func (g *Graph) looseWaypoints(plan Plan) ([]looseWaypoint, error) {
 			out = append(out, looseWaypoint{kind: "halt", nodes: nodes, anyTrack: it.AnyTrack, label: it.Halt.Name})
 		case "switch":
 			if it.Next == nil {
-				return nil, errors.New("Weiche ohne Richtung im Plan")
+				return nil, msg.New("net.switchNoDir")
 			}
-			out = append(out, looseWaypoint{kind: "step", ref: *it.Next, label: "Weiche"})
+			out = append(out, looseWaypoint{kind: "step", ref: *it.Next, label: msg.New("net.wp.switch")})
 		case "reverse":
 			if it.Node == nil {
-				return nil, errors.New("Wendepunkt ohne Knoten im Plan")
+				return nil, msg.New("net.reverseNoNode")
 			}
-			out = append(out, looseWaypoint{kind: "reverse", nodes: g.nodesNear(*it.Node), label: "Wendepunkt"})
+			out = append(out, looseWaypoint{kind: "reverse", nodes: g.nodesNear(*it.Node), label: msg.New("net.wp.reverse")})
 		case "zone":
 			var wps []looseWaypoint
-			label := "Ausfahrt"
+			label := msg.New("net.wp.exit")
 			if it.Zone != "" {
-				label = "Ausfahrt " + it.Zone
+				label = msg.New("net.wp.exitZone", "zone", it.Zone)
 			}
 			via := looseWaypoint{kind: "via", via: it.Via, exit: it.Exit, anyTrack: it.AnyTrack, label: label}
 			if it.OpHalt != nil {
 				via.opNodes = g.nodesNear(*it.OpHalt)
-				wps = append(wps, looseWaypoint{kind: "op", nodes: via.opNodes, label: OpHaltName(it.Zone)})
+				wps = append(wps, looseWaypoint{kind: "op", nodes: via.opNodes, label: msg.New("net.wp.opHalt", "name", OpHaltName(it.Zone))})
 			}
 			if it.Halt != nil {
 				nodes, err := g.looseStopNodes(*it.Halt, it.AnyTrack)
@@ -129,14 +128,14 @@ func (g *Graph) looseWaypoints(plan Plan) ([]looseWaypoint, error) {
 			}
 			out = append(out, wps...)
 		default:
-			return nil, fmt.Errorf("unbekannte Angabe %q im Plan", it.Kind)
+			return nil, msg.New("net.unknownItem", "kind", it.Kind)
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("Plan ohne Ziel")
+		return nil, msg.New("net.noEnd")
 	}
 	if l := out[len(out)-1]; l.kind != "halt" && (l.kind != "via" || l.haltNodes == nil || l.exit != nil) {
-		return nil, errors.New("Plan endet nicht an einem Halt")
+		return nil, msg.New("net.endNotHalt")
 	}
 	return out, nil
 }
@@ -155,7 +154,7 @@ func (g *Graph) looseStopNodes(h HaltRef, anyTrack bool) ([]int64, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("Halt %q (Gleis %s) nicht mehr gefunden", h.Name, h.TrackRef)
+		return nil, msg.New("net.haltTrackGone", "name", h.Name, "track", h.TrackRef)
 	}
 	return out, nil
 }
@@ -267,7 +266,7 @@ func (g *Graph) looseNext(st *looseState, wp looseWaypoint) error {
 	default:
 		goal = func(s Step) bool { return slices.Contains(wp.nodes, g.Exit(s)) }
 		if len(wp.nodes) == 0 {
-			return fmt.Errorf("%s nicht mehr gefunden", wp.label)
+			return msg.New("net.wpGone", "wp", wp.label)
 		}
 		n := g.Nodes[wp.nodes[0]]
 		tLon, tLat = n.Lon, n.Lat
@@ -277,7 +276,7 @@ func (g *Graph) looseNext(st *looseState, wp looseWaypoint) error {
 		limit := max(looseLegMinCost, looseLegFactor*dist(st.here.Lon, st.here.Lat, tLon, tLat))
 		leg := g.looseSearch(st.opts, goal, limit)
 		if leg == nil {
-			return fmt.Errorf("kein Weg mehr zu %s", wp.label)
+			return msg.New("net.wpNoWay", "wp", wp.label)
 		}
 		st.r.Steps = append(st.r.Steps, leg...)
 		st.last = leg[len(leg)-1]
@@ -299,7 +298,7 @@ func (g *Graph) looseNext(st *looseState, wp looseWaypoint) error {
 		st.opts = g.Continuations(st.last)
 	case "reverse":
 		if !g.CanShunt(node) {
-			return fmt.Errorf("Richtungswechsel am %s nicht mehr erlaubt", wp.label)
+			return msg.New("net.wpNoReverse", "wp", wp.label)
 		}
 		st.opts = []Step{{Path: st.last.Path, Dir: -st.last.Dir}}
 	default:

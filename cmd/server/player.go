@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -124,10 +125,10 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 		}
 		inSchedule := map[int]*store.Schedule{}
 		type suspendedOut struct {
-			ID     int    `json:"id"`
-			Name   string `json:"name"`
-			Reason string `json:"reason"`
-			Note   string `json:"note,omitempty"`
+			ID     int      `json:"id"`
+			Name   string   `json:"name"`
+			Reason string   `json:"reason"`
+			Note   *msg.Msg `json:"note,omitempty"`
 		}
 		suspended := []suspendedOut{} // ruhende Umläufe (Hinweis beim Besuch)
 		for _, s := range schedules {
@@ -192,13 +193,13 @@ func money(c int64) string {
 }
 
 // charge bucht eine Ausgabe; reicht das Geld nicht, gibt es eine verständliche Meldung.
-func charge(ctx context.Context, tx pgx.Tx, playerID int, amount int64, kind, text string, runID *int) error {
+func charge(ctx context.Context, tx pgx.Tx, playerID int, amount int64, kind string, text *msg.Msg, runID *int) error {
 	if amount == 0 {
 		return nil
 	}
 	err := store.Book(ctx, tx, playerID, -amount, kind, text, runID)
 	if errors.Is(err, store.ErrNoMoney) {
-		return userErr("Nicht genug Geld: %s kostet %s", text, money(amount))
+		return msg.New("err.noMoney", "what", text, "price", msg.Eur(amount))
 	}
 	return err
 }

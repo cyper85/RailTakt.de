@@ -144,6 +144,20 @@ Go-Standardrouter (`http.ServeMux` mit Methoden und Platzhaltern), gzip, Same-Or
 
 Alles andere unter `/` liefert `web/` aus.
 
+**Meldungen an Spieler** (`internal/msg`, Konzept in `docs/spielkonzept.md` 11f): Der Server schickt keine
+fertigen Sätze, sondern `{"code": "err.baseFull", "params": {"n": 4, "name": "Erfurt Hbf"}}`. Ein
+`*msg.Msg` ist zugleich ein `error`: Gibt ein Handler ihn zurück (auch eingewickelt), ist das ein Fehler
+des Spielers (HTTP 400, `{"error": <Meldung>}`); jeder andere Fehler wird geloggt und als `err.internal`
+(HTTP 500) gemeldet. Parameter sind Text, Zahlen, verschachtelte Meldungen oder getypte Werte, die das
+Frontend nach Sprache formatiert: `msg.Eur` (Cent), `msg.Min` (Dauer), `msg.Clock` (Spielzeit), `msg.Dec`
+(Dezimalzahl), `msg.List` (Aufzählung). So kommen Fehler, Kontoauszug, Fahrtprotokoll, Nachrichten,
+Prüfergebnisse von Zugläufen (`problem`, `notes`), Statistik-Hinweise und die Teilwerte der
+Kundenzufriedenheit. Schlüsselgruppen: `err.*` Fehler, `auth.*` Anmeldung (als `?auth_error=<code>` in der
+Adresse), `lg.*` Kontoauszug, `slog.*` Fahrtprotokoll, `news.*` Nachrichten, `net.*` Nachbau von
+Zugläufen, `sat.*`/`stats.*` Statistik, `ul.<id>` Freischaltungen. `TestMessageKeysInDictionary` prüft,
+dass jeder Code aus `msg.New("…")` im deutschen Wörterbuch steht; `Error()` liefert für Logs und Tests
+`code{k=v}`.
+
 ## 5. Bibliotheken (`internal/`)
 
 | Paket | Aufgabe |
@@ -161,6 +175,7 @@ Alles andere unter `/` liefert `web/` aus.
 | `freight` | Gütermodell: Kunden, Waren, Chargen zu festen Zielen, Umschlag, Übergabepunkte |
 | `world` | gepflegte Angaben je Spielwelt (Korridore an Übergabebahnhöfen) |
 | `release` | Spielversion und Neuigkeiten (`notes.go`, Versionen JJJJ.MM.N) |
+| `msg` | Meldungen an Spieler als Code mit Parametern (Abschnitt 4.3) |
 
 Abhängigkeiten grob: `cmd/importer` → `topology`, `demand`, `busfeed`, `store`; `cmd/server` →
 `network`, `game`, `traffic`, `freight`, `world`, `store`. `traffic` und `freight` kennen weder
@@ -183,7 +198,12 @@ PostgreSQL 17 mit PostGIS, drei Schemata:
   `infra_path_use`, `infra_station_use` (Infrastrukturkasse), `news`, `demand_event`, `charter`,
   `traffic_state` (gesichertes Fahrgastmodell).
 
-`game.player.lang` hält die Spielersprache (`de`, `en`; leer = noch nicht gewählt).
+`game.player.lang` hält die Spielersprache (`de`, `en`; leer = noch nicht gewählt). Meldungen
+(Abschnitt 4.3) stehen als JSON in `game.ledger.msg` und `game.schedule_log.msg` (jsonb; `text` bleibt
+für alte Einträge) sowie als JSON-Text in den bisherigen Textspalten `game.route.problem`,
+`game.schedule.suspended_note` und `game.news.title`/`body`; beim Lesen macht `msg.Parse` aus altem
+deutschem Klartext eine Meldung `err.text`. Sonderzüge speichern als Besteller den Schlüssel
+(`client.*`).
 
 Gesichert werden müssen nur `custom` und `game`. Migrationen laufen beim Serverstart (`game.sql` ist
 idempotent: `CREATE … IF NOT EXISTS`, `ALTER … ADD COLUMN IF NOT EXISTS`).
@@ -212,6 +232,10 @@ Wahl im Browser (`localStorage` `trainsim.lang`), sonst die erste angebotene Bro
 noch keine, speichert das Spiel die aktuelle. Ein Wechsel lädt die Seite neu, weil die Oberfläche aus
 Template-Strings gebaut wird, auch in Konstanten. Beide Wörterbücher sind fest eingebunden (klein, kein
 Nachladen). `format.ts` formatiert Geld, Zahlen, Dezimalzahlen (`dec`) und Wochentage nach der Sprache.
+Meldungen des Servers (Abschnitt 4.3) übersetzt `api.ts` schon beim Einlesen: `JSON.parse` mit
+`msgReviver` ersetzt jedes Objekt `{code, params}` durch den Text in der Spielersprache (`msgText`), die
+Oberfläche bekommt also Zeichenketten. Unbekannte Codes bleiben als Code stehen, alter Klartext wie er
+ist. Freischaltungen benennt `loadUnlocks` über ihre ID (`ul.<id>`, `ul.<id>.desc`).
 Ohne Browser (Vitest) gilt Deutsch. Feste Texte der Spielseite (`index.html`: Kopf, Ladehinweis, Fußzeile)
 tragen `data-i18n` mit dem Schlüssel und werden beim Start ersetzt (`localizeStatic` in `main.ts`); Links
 mit `data-page` zeigen über `pageURL` auf die Seiten der Sprache, bei KI-Übersetzung steht der Hinweis in
@@ -347,6 +371,7 @@ flowchart TB
     freight["internal/freight<br/>Gütermodell"]
     world["internal/world<br/>Korridore"]
     release["internal/release"]
+    msgpkg["internal/msg<br/>Meldungen als Code"]
     store["internal/store<br/>alle DB-Zugriffe"]
     db[("PostgreSQL")]
 
@@ -360,6 +385,8 @@ flowchart TB
     loop --> freight
     loop --> world
     http --> release
+    http --> msgpkg
+    loop --> msgpkg
     http --> store
     loop --> store
     cache --> store

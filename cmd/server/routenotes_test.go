@@ -18,7 +18,7 @@ func TestRouteNotes(t *testing.T) {
 		t.Fatalf("Hinweise ohne Schnellfahrstrecke: %v", plain)
 	}
 	notes := routeNotes(g, network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}}})
-	if len(notes) != 2 || !strings.Contains(notes[0], "Nürnberg-Erfurt") || !strings.Contains(notes[1], "120 km/h") {
+	if len(notes) != 2 || !strings.Contains(notes[0].Error(), "Nürnberg-Erfurt") || notes[1].Code != "route.noteHighSpeed" || notes[1].Params["min"] != 120 {
 		t.Fatalf("Hinweise: %v", notes)
 	}
 }

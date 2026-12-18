@@ -87,13 +87,17 @@ export function offeredLangs(dev: boolean): Lang[] {
 
 const plurals = new Map<string, Intl.PluralRules>();
 
-/** Text zum Schlüssel; {name} wird durch params.name ersetzt. Mehrzahlformen wählt params.n. */
+/** Gibt es den Schlüssel im Wörterbuch? (Meldungen vom Server kommen als Code, siehe msgText.) */
+export const hasKey = (key: string): key is Key => key in de;
+
+/** Text zum Schlüssel; {name} wird durch params.name ersetzt. Mehrzahlformen wählt params.n (bzw.
+ *  params['#'], wenn n schon als formatierter Text übergeben wird, siehe msgText). */
 export function t(key: Key, params?: Record<string, string | number>): string {
   const msg = DICTS[current][key] ?? de[key];
   let s: string;
   if (typeof msg === 'string') s = msg;
   else {
-    const n = Number(params?.n ?? 0);
+    const n = Number(params?.['#'] ?? params?.n ?? 0);
     let pr = plurals.get(locale());
     if (!pr) plurals.set(locale(), (pr = new Intl.PluralRules(locale())));
     s = msg[pr.select(n)] ?? msg.other;

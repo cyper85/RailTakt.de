@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -254,7 +255,7 @@ func registerNetTileAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			return
 		}
 		if len(req.Paths)+len(req.Nodes) > 20000 {
-			clientError(w, "höchstens 20.000 Gleisstücke und Knoten je Abruf")
+			clientError(w, msg.New("err.tooManyPaths", "n", 20000))
 			return
 		}
 		b, err := lookupChunk(r.Context(), pool, req.Paths, req.Nodes)

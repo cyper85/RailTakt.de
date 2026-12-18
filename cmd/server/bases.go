@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -35,15 +36,15 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 		}
 		stop := g.StopAt(req.StopNode)
 		if stop == nil {
-			clientError(w, "keine Halteposition")
+			clientError(w, msg.New("err.noStop"))
 			return
 		}
 		if g.StationAt(req.StopNode).Freight() {
-			clientError(w, "An einer Ladestelle kann man keine Basis gründen – nur an Bahnhöfen und Haltestellen")
+			clientError(w, msg.New("err.baseAtFreight"))
 			return
 		}
 		if g.StationAt(req.StopNode).IsHandover() {
-			clientError(w, "Übergabebahnhöfe liegen außerhalb des Spielgebiets – dort kann man keine Basis gründen")
+			clientError(w, msg.New("err.baseAtHandover"))
 			return
 		}
 		class := 7
@@ -52,7 +53,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 		}
 		railway, gauge := g.RailwayAt(req.StopNode)
 		if network.GaugeClass(gauge) == network.GaugeField {
-			clientError(w, "Feldbahnen (unter 700 mm Spurweite) sind im Spiel nicht befahrbar")
+			clientError(w, msg.New("err.fieldRailway"))
 			return
 		}
 		ref, _ := g.HaltRefAt(req.StopNode)
@@ -66,26 +67,25 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 			place := g.PlaceOf(req.StopNode)
 			for _, b := range existing {
 				if b.Mode == base.Mode && placeOf(g, b.Stop) == place {
-					return userErr("Hier gibt es schon eine Basis für diese Verkehrsart")
+					return msg.New("err.baseExists")
 				}
 			}
 			price := game.BasePrice(class, base.Mode)
 			if base.Mode == game.ModeSubway {
 				if len(existing) == 0 {
-					return userErr("Die erste Basis muss an einem Bahnhof oder einer Straßenbahnhaltestelle liegen – U-Bahn-Basen kommen später dazu")
+					return msg.New("err.firstBaseSubway")
 				}
 				prog, err := store.LoadProgress(r.Context(), tx, p.ID)
 				if err != nil {
 					return err
 				}
 				if !prog.Has(game.UnlockSubway) {
-					return userErr("Für eine Basis an einem U-Bahnhof brauchst du die Freischaltung „U-Bahn“")
+					return msg.New("err.needUnlock", "unlock", unlockName(game.UnlockSubway))
 				}
 			}
 			if len(existing) == 0 {
 				if class < game.StartBaseClass {
-					return userErr("Die erste Basis muss an einem kleinen Bahnhof oder einer kleinen Haltestelle liegen "+
-						"(Klasse %d oder kleiner) – %s hat Klasse %d", game.StartBaseClass, stop.Name, class)
+					return msg.New("err.firstBaseSmall", "max", game.StartBaseClass, "name", stop.Name, "cls", class)
 				}
 				price = 0
 			}
@@ -111,7 +111,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 					}
 				}
 			}
-			return charge(r.Context(), tx, p.ID, price, "base", "Basis "+stop.Name, nil)
+			return charge(r.Context(), tx, p.ID, price, "base", msg.New("lg.base", "name", stop.Name), nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -132,7 +132,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 				return err
 			}
 			return charge(r.Context(), tx, p.ID, game.SlotPrice(base.SizeClass, base.Mode), "slot",
-				"Stellplatz in "+base.StationName, nil)
+				msg.New("lg.slot", "name", base.StationName), nil)
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -171,7 +171,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 		if req.Preset != "" {
 			preset, ok := game.PresetByID(req.Preset)
 			if !ok {
-				clientError(w, "unbekannte Vorlage")
+				clientError(w, msg.New("err.unknownPreset"))
 				return
 			}
 			req.Units, name = preset.Units, preset.Name
@@ -215,14 +215,14 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 				return err
 			}
 			if !prog.Has(game.UnlockPlannerPlus) {
-				return userErr("Züge duplizieren gehört zur Freischaltung „Taktplaner Plus“")
+				return msg.New("err.needUnlock", "unlock", unlockName(game.UnlockPlannerPlus))
 			}
 			src, err := ownVehicle(r.Context(), tx, p.ID, pathID(r))
 			if err != nil {
 				return err
 			}
 			if src.HomeBase == nil {
-				return userErr("%s hat keine Heimatbasis", src.Name)
+				return msg.New("err.noHomeBase", "name", src.Name)
 			}
 			base, err := findBase(r.Context(), tx, p.ID, *src.HomeBase)
 			if err != nil {
@@ -233,7 +233,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 					return err
 				}
 				if err := charge(r.Context(), tx, p.ID, game.SlotPrice(base.SizeClass, base.Mode), "slot",
-					"Stellplatz in "+base.StationName, nil); err != nil {
+					msg.New("lg.slot", "name", base.StationName), nil); err != nil {
 					return err
 				}
 				base.Slots++
@@ -256,8 +256,7 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 // buyTrain: neuen Zug an einer Basis kaufen (belegt einen Stellplatz); name ohne laufende Nummer.
 func buyTrain(ctx context.Context, tx pgx.Tx, g *network.Graph, playerID int, base *store.Base, units []string, name string) (*store.Vehicle, error) {
 	if base.Used >= base.Slots {
-		return nil, userErr("Alle %d Stellplätze in %s sind belegt – vergrößere die Basis oder verkaufe einen Zug",
-			base.Slots, base.StationName)
+		return nil, msg.New("err.baseFull", "n", base.Slots, "name", base.StationName)
 	}
 	train, err := buildTrain(units, base)
 	if err != nil {
@@ -286,7 +285,7 @@ func buyTrain(ctx context.Context, tx pgx.Tx, g *network.Graph, playerID int, ba
 		return nil, err
 	}
 	price := game.Cents(math.Round(float64(game.UnitsPrice(train.IDs())) * priceFactor(ctx, tx))) // Ereignis: Rabatt/Aufschlag
-	return vehicle, charge(ctx, tx, playerID, price, "vehicle", "Kauf "+vehicle.Name, nil)
+	return vehicle, charge(ctx, tx, playerID, price, "vehicle", msg.New("lg.buy", "name", vehicle.Name), nil)
 }
 
 // baseName: Zugname ohne laufende Nummer („Talent 7“ → „Talent“).
@@ -307,5 +306,5 @@ func findBase(ctx context.Context, db store.Querier, playerID, baseID int) (*sto
 			return b, nil
 		}
 	}
-	return nil, userErr("Basis nicht gefunden")
+	return nil, msg.New("err.baseNotFound")
 }

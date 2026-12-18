@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"trainsimulator/internal/game"
+	"trainsimulator/internal/msg"
 	"trainsimulator/internal/store"
 )
 
@@ -31,11 +32,11 @@ type statStation struct {
 }
 
 type statHint struct {
-	Level   string  `json:"level"` // bad | warn | info
-	Text    string  `json:"text"`
-	RouteID int     `json:"route_id,omitempty"`
-	Station string  `json:"station,omitempty"`
-	Weight  float64 `json:"-"`
+	Level   string   `json:"level"` // bad | warn | info
+	Text    *msg.Msg `json:"text"`
+	RouteID int      `json:"route_id,omitempty"`
+	Station string   `json:"station,omitempty"`
+	Weight  float64  `json:"-"`
 }
 
 type statPoint struct {
@@ -202,48 +203,46 @@ func mergeSeries(series []store.SeriesPoint, costs []store.CostPoint, first, las
 
 // statHints: Engpässe und Schwachstellen, nach Gewicht sortiert (höchstens 12).
 func statHints(routes []statRoute, stations []statStation, days bool) []statHint {
-	span := "in den letzten 24 Spielstunden"
+	span := msg.New("stats.span24h")
 	if days {
-		span = "in den letzten 7 Spieltagen"
+		span = msg.New("stats.span7d")
 	}
 	var out []statHint
 	for _, r := range routes {
-		name := r.RouteName
+		var name any = r.RouteName
 		if r.Schedule != "" && r.Schedule != r.RouteName {
-			name += " (Umlauf „" + r.Schedule + "“)"
+			name = msg.New("stats.routeIn", "route", r.RouteName, "schedule", r.Schedule)
 		}
 		wanted := r.Boarded + r.LeftBehind
 		switch {
 		case r.Peak >= 0.95 && wanted > 0 && r.LeftBehind/wanted > 0.05:
 			out = append(out, statHint{Level: "bad", RouteID: r.RouteID, Weight: r.LeftBehind,
-				Text: fmt.Sprintf("%s ist voll: %.0f Fahrgäste zurückgelassen, Spitze %.0f %% zwischen %s – größerer Zug oder dichterer Takt",
-					name, r.LeftBehind, r.Peak*100, r.PeakAt)})
+				Text: msg.New("stats.full", "name", name, "left", int(math.Round(r.LeftBehind)), "peak", int(math.Round(r.Peak*100)), "at", r.PeakAt)})
 		case r.Crowd > 0.3:
 			out = append(out, statHint{Level: "warn", RouteID: r.RouteID, Weight: r.Crowd * 100,
-				Text: fmt.Sprintf("%s: %.0f %% der Fahrgäste stehen (Spitze zwischen %s) – mehr Sitzplätze machen zufriedener",
-					name, r.Crowd*100, r.PeakAt)})
+				Text: msg.New("stats.crowded", "name", name, "pct", int(math.Round(r.Crowd*100)), "at", r.PeakAt)})
 		}
 		if r.Breakdowns >= 2 {
 			out = append(out, statHint{Level: "bad", RouteID: r.RouteID, Weight: float64(r.Breakdowns) * 50,
-				Text: fmt.Sprintf("%s: %d Störungen %s – Züge warten lassen (Werkstatt) oder neuere Fahrzeuge", name, r.Breakdowns, span)})
+				Text: msg.New("stats.breakdowns", "name", name, "n", r.Breakdowns, "span", span)})
 		}
 		if r.Runs >= 3 && r.DelayPerRun > 300 {
 			out = append(out, statHint{Level: "warn", RouteID: r.RouteID, Weight: r.DelayPerRun / 6,
-				Text: fmt.Sprintf("%s: im Mittel %.0f min Wartezeit je Fahrt – Strecke ausgelastet oder Takte stören sich", name, r.DelayPerRun/60)})
+				Text: msg.New("stats.delay", "name", name, "min", int(math.Round(r.DelayPerRun/60)))})
 		}
 		if r.Runs >= 4 && r.CKM > 0 && r.Load < 0.12 {
 			out = append(out, statHint{Level: "info", RouteID: r.RouteID, Weight: 10,
-				Text: fmt.Sprintf("%s ist schwach ausgelastet (%.0f %%) – kleinerer Zug oder seltener fahren", name, r.Load*100)})
+				Text: msg.New("stats.lowLoad", "name", name, "pct", int(math.Round(r.Load*100)))})
 		}
 		if r.Runs >= 2 && r.Result < 0 {
 			out = append(out, statHint{Level: "warn", RouteID: r.RouteID, Weight: float64(-r.Result) / 10000,
-				Text: fmt.Sprintf("%s fährt Verlust: %s %s", name, euroText(r.Result), span)})
+				Text: msg.New("stats.loss", "name", name, "amount", msg.Eur(r.Result), "span", span)})
 		}
 	}
 	for _, s := range stations {
 		if s.LeftBehind >= 10 && s.LeftShare > 0.1 {
 			out = append(out, statHint{Level: "bad", Station: s.Key, Weight: s.LeftBehind,
-				Text: fmt.Sprintf("%s: %.0f Fahrgäste zurückgelassen (%.0f %% der Wartenden) – hier fehlen Plätze", s.Name, s.LeftBehind, s.LeftShare*100)})
+				Text: msg.New("stats.stationLeft", "name", s.Name, "left", int(math.Round(s.LeftBehind)), "pct", int(math.Round(s.LeftShare*100)))})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Weight > out[j].Weight })

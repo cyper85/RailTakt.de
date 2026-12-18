@@ -541,3 +541,7 @@ ALTER TABLE game.run ADD COLUMN IF NOT EXISTS halt_tracks jsonb;
 -- übernimmt dann die des Browsers). Bestehende Spieler haben auf Deutsch angefangen und behalten es.
 ALTER TABLE game.player ADD COLUMN IF NOT EXISTS lang text NOT NULL DEFAULT 'de';
 ALTER TABLE game.player ALTER COLUMN lang SET DEFAULT '';
+-- Meldungen als Code mit Parametern statt deutschem Text (Dez. 2026, Mehrsprachigkeit Stufe 3,
+-- internal/msg): neue Einträge speichern die Meldung als JSON, alte behalten ihren Text (Rückfall).
+ALTER TABLE game.ledger ADD COLUMN IF NOT EXISTS msg jsonb;
+ALTER TABLE game.schedule_log ADD COLUMN IF NOT EXISTS msg jsonb;

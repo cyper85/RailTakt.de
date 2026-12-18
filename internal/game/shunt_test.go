@@ -69,7 +69,7 @@ func TestShuntTrainMustClearSwitch(t *testing.T) {
 		t.Errorf("Zug passt hinter die Weiche, trotzdem: %v", err)
 	}
 	g = yardGraph(short.Length()-20, true, "yard")
-	if _, err := short.Check(g, sawRoute); err == nil || !strings.Contains(err.Error(), "Rangierwende in Güterbahnhof") {
+	if _, err := short.Check(g, sawRoute); err == nil || !strings.HasPrefix(err.Error(), "err.shuntTooShort") || !strings.Contains(err.Error(), "Güterbahnhof") {
 		t.Errorf("zu kurzes Gleis: Fehler %v, erwartet „Rangierwende in Güterbahnhof …“", err)
 	}
 }
@@ -119,7 +119,7 @@ func TestRunAroundInTrackHarp(t *testing.T) {
 	if !around {
 		t.Errorf("mit Gleisharfe: Lok setzt nicht um (%+v)", revs)
 	}
-	if _, err := train.Check(sidingGraph(false), r); err == nil || !strings.Contains(err.Error(), "Schiebefahrt") {
+	if _, err := train.Check(sidingGraph(false), r); err == nil || !strings.HasPrefix(err.Error(), "err.pushLine") {
 		t.Errorf("ohne Gleisharfe: Fehler %v, erwartet Schiebefahrt-Hinweis", err)
 	}
 }

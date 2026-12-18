@@ -36,12 +36,12 @@ func TestSubwayProfileAndRail(t *testing.T) {
 		t.Errorf("G1 auf seitlicher Stromschiene: %v", err)
 	}
 	// JK (Kleinprofil, Stromschiene von oben) passt in der Breite, nicht beim Stromabnehmer
-	if _, err := jk.Check(munich, routeAC); err == nil || !strings.Contains(err.Error(), "Stromsystem") {
+	if _, err := jk.Check(munich, routeAC); err == nil || !strings.HasPrefix(err.Error(), "err.otherSystem") {
 		t.Errorf("JK in München: %v", err)
 	}
 	// C2 ist zu breit für Hamburg
 	hamburg := subwayGraph("rail", "750", "side", "Hamburg")
-	if _, err := c2.Check(hamburg, routeAC); err == nil || !strings.Contains(err.Error(), "zu breit") {
+	if _, err := c2.Check(hamburg, routeAC); err == nil || !strings.HasPrefix(err.Error(), "err.tooWide") {
 		t.Errorf("C2 in Hamburg: %v", err)
 	}
 	for name, tr := range map[string]Train{"DT5": dt5, "MF 19": mf19} {
@@ -87,29 +87,29 @@ func TestSBahnThirdRail(t *testing.T) {
 
 func TestTrackFitAtBase(t *testing.T) {
 	hamburg := &network.Path{Railway: "subway", Electrified: "rail", Voltage: "750", RailContact: "side", Profile: "Hamburg"}
-	if why := train(t, "dt5").TrackFit(hamburg); why != "" {
+	if why := train(t, "dt5").TrackFit(hamburg); why != nil {
 		t.Errorf("DT5 in Hamburg: %s", why)
 	}
-	if why := train(t, "c2").TrackFit(hamburg); !strings.Contains(why, "zu breit für das Profil Hamburg") {
+	if why := train(t, "c2").TrackFit(hamburg); why == nil || why.Error() != "fit.tooWide{profile=profile.Hamburg}" {
 		t.Errorf("C2 in Hamburg: %q", why)
 	}
-	if why := train(t, "bvg_jk").TrackFit(hamburg); !strings.Contains(why, "Stromsystem") {
+	if why := train(t, "bvg_jk").TrackFit(hamburg); why == nil || why.Code != "fit.otherSystem" {
 		t.Errorf("JK in Hamburg: %q", why)
 	}
 	c2, _ := UnitByID("c2_kopf")
-	if why := UnitTrackFit(c2, hamburg); why == "" {
+	if why := UnitTrackFit(c2, hamburg); why == nil {
 		t.Error("C2-Kopfteil in Hamburg passt angeblich")
 	}
 	// Eisenbahn: E-Triebzug ohne Fahrdraht nicht, Diesel überall
 	diesel := &network.Path{Railway: "rail", Electrified: "no"}
-	if why := train(t, "rb_et").TrackFit(diesel); why != "kein Fahrdraht an der Basis" {
+	if why := train(t, "rb_et").TrackFit(diesel); why == nil || why.Code != "fit.noWire" {
 		t.Errorf("FLIRT ohne Fahrdraht: %q", why)
 	}
-	if why := train(t, "ferkeltaxi").TrackFit(diesel); why != "" {
+	if why := train(t, "ferkeltaxi").TrackFit(diesel); why != nil {
 		t.Errorf("Ferkeltaxi: %s", why)
 	}
 	// unbekannte Angaben passen; eine von mehreren Gleisen reicht
-	if why := FitAny([]*network.Path{diesel, {Railway: "rail"}}, train(t, "rb_et").TrackFit); why != "" {
+	if why := FitAny([]*network.Path{diesel, {Railway: "rail"}}, train(t, "rb_et").TrackFit); why != nil {
 		t.Errorf("FitAny: %s", why)
 	}
 }

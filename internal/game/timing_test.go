@@ -129,7 +129,7 @@ func TestCheckRules(t *testing.T) {
 
 	// Fahrdraht
 	noWire := lineGraph("no", false)
-	if _, err := intercity(t).Check(noWire, r); err == nil || !strings.Contains(err.Error(), "Fahrdraht") {
+	if _, err := intercity(t).Check(noWire, r); err == nil || !strings.HasPrefix(err.Error(), "err.noWire") {
 		t.Errorf("E-Lok auf Strecke ohne Fahrdraht: %v", err)
 	}
 	if _, err := train(t, "gueter_diesel").Check(noWire, r); err != nil {

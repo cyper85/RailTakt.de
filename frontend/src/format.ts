@@ -1,7 +1,7 @@
 // Gemeinsame Formatierung der Oberfläche (Texte, Geld, Zahlen, Strecken, Zeiten). Geld immer in ganzen Euro,
 // Schreibweise nach der Spielersprache (i18n).
 
-import { locale, t } from './i18n';
+import { hasKey, locale, t } from './i18n';
 
 /** HTML-Sonderzeichen maskieren (für Text in Template-Strings). */
 export const esc = (s: string) =>
@@ -60,6 +60,55 @@ export function hoursMinutes(min: number): string {
 /** Wochentage, Montag zuerst (Spieltag 0 ist ein Montag). */
 export const WEEKDAYS = t('fmt.weekdays').split(',');
 
+/** Spielzeit (Spielsekunden) als Wochentag und Uhrzeit: „Mo 07:30“. */
+export function clockAt(t: number): string {
+  const day = Math.floor(t / 86400);
+  const sec = t - day * 86400;
+  return `${WEEKDAYS[((day % 7) + 7) % 7]} ${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+}
+
 /** Dezimalzahl mit fester Zahl Nachkommastellen in der Schreibweise der Sprache: „1,5“ (en: „1.5“). */
 export const dec = (n: number, digits: number) =>
   n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/** Meldung vom Server: Code aus dem Wörterbuch mit Parametern (internal/msg). */
+export interface Msg {
+  code: string;
+  params?: Record<string, MsgParam>;
+}
+export type MsgParam = string | number | { eur: number } | { hm: number } | { gt: number } | { dec: number; d: number } | { list: MsgParam[] } | Msg;
+
+function paramText(v: MsgParam): string {
+  if (typeof v === 'number') return v.toLocaleString(locale(), { maximumFractionDigits: 2 });
+  if (typeof v === 'string') return v;
+  if ('eur' in v) return eur(v.eur);
+  if ('hm' in v) return hoursMinutes(v.hm);
+  if ('gt' in v) return clockAt(v.gt);
+  if ('dec' in v) return dec(v.dec, v.d);
+  if ('list' in v) return v.list.map(paramText).join(', ');
+  return msgText(v);
+}
+
+/** msgReviver für JSON.parse: Jede Server-Meldung ({code, params}) wird beim Einlesen zum Text in der
+ * Spielersprache – Felder wie error, problem, notes oder News-Titel kommen so als fertige Texte an. */
+export function msgReviver(_key: string, v: unknown): unknown {
+  if (v && typeof v === 'object' && !Array.isArray(v) && typeof (v as Msg).code === 'string') {
+    const keys = Object.keys(v);
+    if (keys.every((k) => k === 'code' || k === 'params')) return msgText(v as Msg);
+  }
+  return v;
+}
+
+/** Text einer Meldung in der Spielersprache: Geld, Dauer und Zahlen formatiert, verschachtelte Meldungen
+ *  eingesetzt. Ein Text (alte Einträge, Antworten ohne Code) bleibt, wie er ist. Ergebnis ist reiner Text. */
+export function msgText(m: Msg | string | null | undefined): string {
+  if (!m) return '';
+  if (typeof m === 'string') return m;
+  const ps: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(m.params ?? {})) {
+    ps[k] = paramText(v);
+    if (k === 'n' && typeof v === 'number') ps['#'] = v; // Mehrzahl nach der Zahl, nicht nach dem Text
+  }
+  if (m.code === 'err.text') return String(ps.text ?? '');
+  return hasKey(m.code) ? t(m.code, ps) : m.code;
+}

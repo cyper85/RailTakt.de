@@ -3,6 +3,7 @@ package network
 import (
 	"strconv"
 	"strings"
+	"trainsimulator/internal/msg"
 )
 
 // Stromsysteme, vereinfacht: Fahrdraht mit Gleichstrom der Straßen- und Stadtbahn (unter 1 kV),
@@ -51,6 +52,22 @@ func PowerName(sys string) string {
 		n += ", " + s
 	}
 	return n
+}
+
+// PowerMsg: Stromsystem als Meldung für Spieler (Schlüssel sys.*, Text im Frontend).
+func PowerMsg(sys string) *msg.Msg {
+	if _, ok := PowerNames[sys]; ok {
+		return msg.New("sys." + sys)
+	}
+	contact, volt, ok := parseRailSystem(sys)
+	if !ok {
+		return msg.New("err.text", "text", sys)
+	}
+	switch contact {
+	case "top", "side", "bottom":
+		return msg.New("sys.rail_"+contact, "volt", volt)
+	}
+	return msg.New("sys.rail", "volt", volt)
 }
 
 // RailSystem: Stromsystem einer Stromschiene ("" bei unbekannter Lage).

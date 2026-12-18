@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -35,12 +36,12 @@ type RouteRecord struct {
 	Length         float64           `json:"length_m"`
 	NetworkVersion string            `json:"-"`
 	Status         string            `json:"status"`
-	Problem        string            `json:"problem,omitempty"`
+	Problem        *msg.Msg          `json:"problem,omitempty"` // Grund bei status = review (gespeichert als JSON-Text)
 	CreatedAt      time.Time         `json:"created_at"`
 	// Umläufe, in denen der Zuglauf steckt (nur Laufzeit, für die Anzeige; Fahrweg dann nicht änderbar)
 	Schedules []RouteSchedule `json:"schedules,omitempty"`
 	// Notes: Hinweise zum Fahrweg, z. B. Schnellfahrstrecke oder nur mit ETCS (nur Laufzeit)
-	Notes []string `json:"notes,omitempty"`
+	Notes []*msg.Msg `json:"notes,omitempty"`
 }
 
 type RouteSchedule struct {
@@ -59,7 +60,7 @@ func InsertRoute(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) error 
 		INSERT INTO game.route (name, plan, steps, halts, any_track, length_m, network_version, status, problem, player_id, any_pass, op_halts)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9, ''), $10, $11, $12)
 		RETURNING id, created_at`,
-		r.Name, plan, steps, halts, anyTrack, r.Length, r.NetworkVersion, r.Status, r.Problem, r.PlayerID, anyPass, opHalts,
+		r.Name, plan, steps, halts, anyTrack, r.Length, r.NetworkVersion, r.Status, msg.Store(r.Problem), r.PlayerID, anyPass, opHalts,
 	).Scan(&r.ID, &r.CreatedAt)
 }
 
@@ -76,7 +77,7 @@ func UpdateResolved(ctx context.Context, pool *pgxpool.Pool, r *RouteRecord) err
 		UPDATE game.route SET name = $10, plan = $9, steps = $2, halts = $3, any_track = $8, length_m = $4, network_version = $5,
 		       status = $6, problem = nullif($7, ''), any_pass = $11, op_halts = $12, updated_at = now()
 		WHERE id = $1`,
-		r.ID, steps, halts, r.Length, r.NetworkVersion, r.Status, r.Problem, anyTrack, plan, r.Name, anyPass, opHalts)
+		r.ID, steps, halts, r.Length, r.NetworkVersion, r.Status, msg.Store(r.Problem), anyTrack, plan, r.Name, anyPass, opHalts)
 	return err
 }
 
@@ -95,8 +96,9 @@ func ListRoutes(ctx context.Context, pool *pgxpool.Pool, playerID int) ([]*Route
 	for rows.Next() {
 		r := &RouteRecord{}
 		var plan, steps, halts, anyTrack, anyPass, opHalts []byte
+		var problem string
 		if err := rows.Scan(&r.ID, &r.PlayerID, &r.Name, &plan, &steps, &halts, &anyTrack, &r.Length, &r.NetworkVersion,
-			&r.Status, &r.Problem, &r.CreatedAt, &anyPass, &opHalts); err != nil {
+			&r.Status, &problem, &r.CreatedAt, &anyPass, &opHalts); err != nil {
 			return nil, err
 		}
 		if err := unmarshalAll(plan, &r.Plan, steps, &r.Route.Steps, halts, &r.Route.Halts, anyTrack, &r.Route.AnyTrack,
@@ -104,6 +106,7 @@ func ListRoutes(ctx context.Context, pool *pgxpool.Pool, playerID int) ([]*Route
 			return nil, fmt.Errorf("Zuglauf %d: %w", r.ID, err)
 		}
 		r.Halts = r.Plan.Halts()
+		r.Problem = msg.Parse(problem)
 		out = append(out, r)
 	}
 	return out, rows.Err()

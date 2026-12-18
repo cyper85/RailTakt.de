@@ -1,9 +1,8 @@
 package network
 
 import (
-	"errors"
-	"fmt"
 	"slices"
+	"trainsimulator/internal/msg"
 )
 
 // WithHalts liefert Plan und Zuglauf mit anderen Halten auf demselben Fahrweg (Bearbeiten eines
@@ -16,13 +15,13 @@ import (
 // opHalts: Betriebshalte (Positionen; auch an Gleisen ohne Bahnsteig, nur in Bahnhofsbereichen).
 func (g *Graph) WithHalts(r Route, halts, opHalts []int) (Plan, Route, error) {
 	if len(r.Steps) == 0 {
-		return Plan{}, Route{}, errors.New("Zuglauf ist leer")
+		return Plan{}, Route{}, msg.New("net.empty")
 	}
 	set := map[int]bool{0: true, len(r.Steps): true}
 	ops := map[int]bool{}
 	for _, h := range opHalts {
 		if h <= 0 || h >= len(r.Steps) || g.ZoneOf(g.NodeAt(r, h)) == nil {
-			return Plan{}, Route{}, fmt.Errorf("Betriebshalt an Position %d: nur unterwegs in einem Bahnhofsbereich", h)
+			return Plan{}, Route{}, msg.New("net.opHaltPos", "pos", h)
 		}
 		ops[h], set[h] = true, true
 	}
@@ -31,10 +30,10 @@ func (g *Graph) WithHalts(r Route, halts, opHalts []int) (Plan, Route, error) {
 			continue
 		}
 		if h < 0 || h > len(r.Steps) {
-			return Plan{}, Route{}, fmt.Errorf("Halt an ungültiger Position %d", h)
+			return Plan{}, Route{}, msg.New("net.haltBadPos", "pos", h)
 		}
 		if g.StopAt(g.NodeAt(r, h)) == nil {
-			return Plan{}, Route{}, fmt.Errorf("an Position %d gibt es keine Halteposition", h)
+			return Plan{}, Route{}, msg.New("net.noStopAt", "pos", h)
 		}
 		set[h] = true
 	}
@@ -60,11 +59,10 @@ func (g *Graph) WithHalts(r Route, halts, opHalts []int) (Plan, Route, error) {
 	}
 	got, err := g.Resolve(plan)
 	if err != nil {
-		return Plan{}, Route{}, fmt.Errorf("Zuglauf lässt sich so nicht nachbauen: %w", err)
+		return Plan{}, Route{}, msg.New("net.cannotRebuild", "reason", err)
 	}
 	if want, have := g.haltNames(edited), g.haltNames(got); !slices.Equal(want, have) {
-		return Plan{}, Route{}, fmt.Errorf("in einem Bahnhofsbereich ist je Durchfahrt nur ein Halt möglich "+
-			"(gewünscht: %d Halte, möglich: %d)", len(want), len(have))
+		return Plan{}, Route{}, msg.New("net.oneHaltPerPass", "want", len(want), "have", len(have))
 	}
 	plan.Length = g.Length(got)
 	return plan, got, nil

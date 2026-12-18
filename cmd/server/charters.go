@@ -7,7 +7,9 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"strings"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -45,16 +47,19 @@ const (
 	charterMinKm      = 3.0         // kürzere Fahrten bestellt niemand
 )
 
+// charterClients: Besteller der Sonderzüge als Schlüssel (Text im Frontend, client.*); gespeichert in
+// game.charter.title. Ältere Aufträge tragen dort noch den deutschen Namen.
 var charterClients = []string{
-	"Eisenbahnverein", "Hochzeitsgesellschaft", "Firmenausflug", "Seniorenclub", "Kegelverein",
-	"Schulabschlussfahrt", "Heimatverein", "Jubiläumsfahrt eines Sportvereins", "Reisegruppe", "Geburtstagsgesellschaft",
+	"client.railwayClub", "client.wedding", "client.companyOuting", "client.seniors", "client.bowlingClub",
+	"client.schoolLeavers", "client.localHistory", "client.sportsJubilee", "client.tourGroup", "client.birthday",
 }
 
-// gameClockText: Spielzeit als „heute 10:30“ bzw. „Sa 10:30“.
-func gameClockText(t, now float64) string {
-	day, today := int(math.Floor(t/86400)), int(math.Floor(now/86400))
-	sec := int(t) % 86400
-	return fmt.Sprintf("%s %02d:%02d", dayName(day, today), sec/3600, sec%3600/60)
+// charterTitle: Besteller als Meldungsparameter (Schlüssel bzw. alter Klartext).
+func charterTitle(title string) any {
+	if strings.HasPrefix(title, "client.") {
+		return msg.New(title)
+	}
+	return title
 }
 
 // charters: Angebote verfallen lassen, ausgefallene Aufträge abrechnen, neue anbieten.
@@ -77,7 +82,7 @@ func (e *economy) charters(ctx context.Context) error {
 	}
 	for _, c := range accepted {
 		if now > c.DepartAt+charterLate {
-			e.failCharter(ctx, c, "Kein historischer Zug ist rechtzeitig abgefahren")
+			e.failCharter(ctx, c, msg.New("charter.whyNoTrain"))
 		}
 	}
 	running, err := store.ChartersByStatus(ctx, e.pool, "running")
@@ -94,28 +99,28 @@ func (e *economy) charters(ctx context.Context) error {
 		}
 		switch {
 		case status == "failed": // abgeschleppt (Störung nicht behoben, Blockade)
-			e.failCharter(ctx, c, "Der Sonderzug wurde unterwegs abgeschleppt")
+			e.failCharter(ctx, c, msg.New("charter.whyTowed"))
 		case status == "arrived" && done > c.ToIndex && now > c.DepartAt+3600, now > c.DepartAt+charterGiveUp:
 			// angekommen, aber nicht abgerechnet (sollte nicht vorkommen) bzw. hängen geblieben
-			e.failCharter(ctx, c, "Der Sonderzug hat sein Ziel nicht erreicht")
+			e.failCharter(ctx, c, msg.New("charter.whyNotArrived"))
 		}
 	}
 	return e.offerCharters(ctx, now)
 }
 
-func (e *economy) failCharter(ctx context.Context, c *store.Charter, why string) {
+func (e *economy) failCharter(ctx context.Context, c *store.Charter, why *msg.Msg) {
 	err := inTx(ctx, e.pool, func(tx pgx.Tx) error {
 		ok, err := store.FinishCharter(ctx, tx, c.ID, "failed", -c.Penalty)
 		if err != nil || !ok {
 			return err
 		}
-		if err := store.Book(ctx, tx, c.PlayerID, -c.Penalty, "charter", fmt.Sprintf("Vertragsstrafe Sonderzug %s (%s → %s)",
-			c.Title, c.FromName, c.ToName), c.RunID); err != nil {
+		if err := store.Book(ctx, tx, c.PlayerID, -c.Penalty, "charter", msg.New("lg.charterPenalty",
+			"title", charterTitle(c.Title), "from", c.FromName, "to", c.ToName), c.RunID); err != nil {
 			return err
 		}
 		_, err = store.AddNews(ctx, tx, store.News{GameTime: gameNow(), PlayerID: &c.PlayerID, Kind: "charter",
-			Key: fmt.Sprintf("charter-%d-failed", c.ID), Title: "Sonderzug geplatzt: " + c.Title,
-			Body: fmt.Sprintf("%s → %s: %s. Vertragsstrafe %s.", c.FromName, c.ToName, why, money(c.Penalty))})
+			Key: fmt.Sprintf("charter-%d-failed", c.ID), Title: msg.New("news.charterFailed", "title", charterTitle(c.Title)),
+			Body: msg.New("news.charterFailedBody", "from", c.FromName, "to", c.ToName, "why", why, "penalty", msg.Eur(c.Penalty))})
 		return err
 	})
 	if err != nil {
@@ -159,9 +164,9 @@ func (e *economy) offerCharters(ctx context.Context, now float64) error {
 			}
 			lon, lat := stationLonLat(g, c.FromKey)
 			_, err := store.AddNews(ctx, tx, store.News{GameTime: now, PlayerID: &pid, Kind: "charter",
-				Key: fmt.Sprintf("charter-%d", c.ID), Title: "Sonderzug-Anfrage: " + c.Title,
-				Body: fmt.Sprintf("Historischer Zug %s → %s, Abfahrt %s. Pauschale %s (geschlossene Gesellschaft). Annehmen bis %s im Reiter Züge.",
-					c.FromName, c.ToName, gameClockText(c.DepartAt, now), money(c.Fee), gameClockText(c.AcceptBy, now)),
+				Key: fmt.Sprintf("charter-%d", c.ID), Title: msg.New("news.charterOffer", "title", charterTitle(c.Title)),
+				Body: msg.New("news.charterOfferBody", "from", c.FromName, "to", c.ToName, "time", msg.Clock(c.DepartAt),
+					"fee", msg.Eur(c.Fee), "by", msg.Clock(c.AcceptBy)),
 				Lon: lon, Lat: lat})
 			return err
 		})
@@ -299,15 +304,15 @@ func settleCharter(ctx context.Context, tx pgx.Tx, c *store.Charter, r *store.Pe
 	if err != nil {
 		return err
 	}
-	status, paid, note := "done", c.Fee, "pünktlich angekommen"
+	status, paid, note := "done", c.Fee, msg.New("charter.onTime")
 	if broke {
-		status, paid, note = "late", int64(math.Round(float64(c.Fee)*charterLateShare/100))*100, "mit Störung unterwegs – nur die halbe Pauschale"
+		status, paid, note = "late", int64(math.Round(float64(c.Fee)*charterLateShare/100))*100, msg.New("charter.withFault")
 	}
 	ok, err := store.FinishCharter(ctx, tx, c.ID, status, paid)
 	if err != nil || !ok {
 		return err
 	}
-	if err := store.Book(ctx, tx, c.PlayerID, paid, "charter", fmt.Sprintf("Sonderzug %s (%s → %s)", c.Title, c.FromName, c.ToName), &r.ID); err != nil {
+	if err := store.Book(ctx, tx, c.PlayerID, paid, "charter", msg.New("lg.charter", "title", charterTitle(c.Title), "from", c.FromName, "to", c.ToName), &r.ID); err != nil {
 		return err
 	}
 	if err := store.AddRouteStat(ctx, tx, store.RouteStat{PlayerID: c.PlayerID, RouteID: r.RouteID, Hour: statHour(at),
@@ -319,8 +324,8 @@ func settleCharter(ctx context.Context, tx pgx.Tx, c *store.Charter, r *store.Pe
 		return err
 	}
 	_, err = store.AddNews(ctx, tx, store.News{GameTime: game.GameTime(at), PlayerID: &c.PlayerID, Kind: "charter",
-		Key: fmt.Sprintf("charter-%d-done", c.ID), Title: "Sonderzug angekommen: " + c.Title,
-		Body: fmt.Sprintf("%s → %s %s: %s.", c.FromName, c.ToName, note, money(paid))})
+		Key: fmt.Sprintf("charter-%d-done", c.ID), Title: msg.New("news.charterDone", "title", charterTitle(c.Title)),
+		Body: msg.New("news.charterDoneBody", "from", c.FromName, "to", c.ToName, "note", note, "paid", msg.Eur(paid))})
 	return err
 }
 
@@ -348,15 +353,15 @@ func registerCharterAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 						continue
 					}
 					if gameNow() > c.AcceptBy {
-						return userErr("Die Anfrage ist schon abgelaufen")
+						return msg.New("err.charterExpired")
 					}
 					ok, err := store.SetCharterStatus(r.Context(), tx, id, status, "offered")
 					if err == nil && !ok {
-						return userErr("Die Anfrage ist nicht mehr offen")
+						return msg.New("err.charterClosed")
 					}
 					return err
 				}
-				return userErr("Anfrage nicht gefunden")
+				return msg.New("err.charterNotFound")
 			})
 			if err != nil {
 				writeErr(w, err)

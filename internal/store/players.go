@@ -236,7 +236,7 @@ type Run struct {
 	RouteName      string          `json:"route_name"`
 	Route          network.Route   `json:"route"`
 	HaltNames      []string        `json:"halt_names"`
-	HaltTracks     []string        `json:"halt_tracks,omitempty"` // je Halt: „Gl. 3 statt 2“ bei Gleiswechsel, sonst leer
+	HaltTracks     []string        `json:"halt_tracks,omitempty"` // je Halt bei Gleiswechsel „3|2“ (Gleis 3 statt 2), „|“ bei unbekanntem Gleis, sonst leer
 	Profile        json.RawMessage `json:"profile"`
 	NetworkVersion string          `json:"-"`
 	DepartedAt     time.Time       `json:"departed_at"`

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"trainsimulator/internal/msg"
 
 	"trainsimulator/internal/game"
 	"trainsimulator/internal/network"
@@ -32,8 +33,8 @@ const (
 	joinLate     = 5 * 60.0  // so viel später darf ein Teil eintreffen und trotzdem zur geplanten Zeit vereinigt abfahren
 )
 
-// partName: Anzeige eines Zugteils („Teil A“).
-func partName(j int) string { return "Teil " + string(rune('A'+j)) }
+// partName: ein Zugteil als Meldung („Teil A“, Schlüssel fluegel.part).
+func partName(j int) *msg.Msg { return msg.New("fluegel.part", "letter", string(rune('A'+j))) }
 
 // partRows: Zeilen, die Teil j fährt (aufsteigend).
 func partRows(s *store.Schedule, j int) []int {
@@ -96,29 +97,29 @@ func validateParts(s *store.Schedule) error {
 		return nil
 	}
 	if len(s.Parts) != len(s.Routes) {
-		return userErr("Zugteile: für jeden Zuglauf eine Zeile")
+		return msg.New("err.partsRows")
 	}
 	n := s.NumParts()
 	if n < 2 {
-		return userErr("Ein Flügelzug braucht mindestens zwei Zugteile")
+		return msg.New("err.partsMin")
 	}
 	if n > maxParts {
-		return userErr("Höchstens %d Zugteile", maxParts)
+		return msg.New("err.partsMax", "n", maxParts)
 	}
 	for i, row := range s.Parts {
 		if len(row) == 0 {
-			return userErr("Zeile %d: kein Zugteil fährt diesen Zuglauf", i+1)
+			return msg.New("err.rowNoPart", "row", i+1)
 		}
 		seen := map[int]bool{}
 		for _, j := range row {
 			if j < 0 || j >= maxParts || seen[j] {
-				return userErr("Zeile %d: ungültiger Zugteil", i+1)
+				return msg.New("err.rowBadPart", "row", i+1)
 			}
 			seen[j] = true
 		}
 	}
 	if len(s.Parts[0]) != n {
-		return userErr("Alle Zugteile fahren die erste Zeile (Taktabfahrt) gemeinsam")
+		return msg.New("err.partsFirstRow")
 	}
 	return nil
 }
@@ -137,7 +138,7 @@ func checkParts(g *network.Graph, routes []*store.RouteRecord, s *store.Schedule
 			ids = append(ids, s.Routes[i])
 		}
 		if err := checkCycle(g, routes, ids); err != nil {
-			return userErr("%s: %v", partName(j), err)
+			return msg.New("err.named", "name", partName(j), "reason", err)
 		}
 	}
 	return nil
@@ -153,7 +154,7 @@ func rowTrain(s *store.Schedule, i int, rep []game.Train) (game.Train, error) {
 	t, err := game.NewTrain(ids, rep[ps[0]].Gauge)
 	t.ETCS = rep[ps[0]].ETCS
 	if err != nil && len(ps) > 1 {
-		return t, userErr("Zeile %d: Die Zugteile lassen sich nicht kuppeln: %v", i+1, err)
+		return t, msg.New("err.rowCouple", "row", i+1, "reason", err)
 	}
 	return t, err
 }
@@ -205,7 +206,7 @@ func planFluegelFor(g *network.Graph, recs []*store.RouteRecord, s *store.Schedu
 				p := prevRow(s, j, i)
 				turn, _, err := transitionTime(g, recs[p], rec, t, false)
 				if err != nil {
-					return nil, userErr("%s: %v", partName(j), err)
+					return nil, msg.New("err.named", "name", partName(j), "reason", err)
 				}
 				wait[j] = turn + extra
 				r := items[p].off + items[p].prof.Duration + wait[j]
@@ -225,7 +226,7 @@ func planFluegelFor(g *network.Graph, recs []*store.RouteRecord, s *store.Schedu
 		r.Holds = holds
 		revs, err := t.Check(g, r)
 		if err != nil {
-			return nil, userErr("„%s“: %v", rec.Name, err)
+			return nil, msg.New("err.named", "name", rec.Name, "reason", err)
 		}
 		prof := game.Compute(g, r, t, revs)
 		items[i] = chainItem{idx: i, rec: rec, route: r, visits: routeVisits(g, r, &prof), off: off, prof: prof,
@@ -305,7 +306,7 @@ func planFluegel(g *network.Graph, recs []*store.RouteRecord, s *store.Schedule,
 	maxLen := make([]float64, n)
 	for j := range n {
 		if len(trains[j]) == 0 {
-			return nil, userErr("%s hat keinen Zug", partName(j))
+			return nil, msg.New("err.partNoTrain", "part", partName(j))
 		}
 		rep[j] = trains[j][0]
 		for _, t := range trains[j] {
@@ -332,7 +333,7 @@ func planFluegel(g *network.Graph, recs []*store.RouteRecord, s *store.Schedule,
 			try[j] = t
 			items, err := planFluegelFor(g, recs, s, try)
 			if err != nil {
-				return nil, fmt.Errorf("%s, %s: %w", partName(j), strings.Join(t.IDs(), "+"), err)
+				return nil, msg.New("err.partTrain", "part", partName(j), "train", strings.Join(t.IDs(), "+"), "reason", err)
 			}
 			if partCycles(s, items)[j] > partCycles(s, best)[j] {
 				best, rep = items, try
@@ -388,7 +389,7 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 	}
 	turned := func(v *store.Vehicle, part, i int) bool { return readyAt(v, part, i) <= nowGame }
 	// send: die Teile (svs) fahren Zeile i gekuppelt; slot: bei der Taktabfahrt die neue Taktfahrt.
-	send := func(svs []store.ScheduleVehicle, i int, label string, res *store.Reservation, slot *int64) bool {
+	send := func(svs []store.ScheduleVehicle, i int, label *msg.Msg, res *store.Reservation, slot *int64) bool {
 		lead := vByID[svs[0].VehicleID]
 		var attach []int
 		names := []string{lead.Name}
@@ -411,7 +412,7 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		run, err := dispatchRun(ctx, e.pool, e.cache, p, lead.ID, items[i].rec.ID, attach, 0, &fixed, res, own, nil,
 			paxAhead(g, s, items, i, parts))
 		if err != nil {
-			logOnce(ctx, e.pool, s.ID, lead.ID, fmt.Sprintf("%s: %s – %v", label, strings.Join(names, " + "), err))
+			logOnce(ctx, e.pool, s.ID, lead.ID, msg.New("slog.failed", "label", label, "trains", strings.Join(names, " + "), "reason", err))
 			return false
 		}
 		for _, sv := range svs {
@@ -421,8 +422,8 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 				_ = store.SetVehicleSlot(ctx, e.pool, s.ID, sv.VehicleID, slot)
 			}
 		}
-		_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("%s: %s fährt „%s“ (Gebühr %s)", label, strings.Join(names, " + "),
-			items[i].rec.Name, money(run.Fee)), true)
+		_ = store.LogSchedule(ctx, e.pool, s.ID, msg.New("slog.departs", "label", label, "trains", strings.Join(names, " + "),
+			"route", items[i].rec.Name, "fee", msg.Eur(run.Fee)), true)
 		return true
 	}
 
@@ -456,8 +457,7 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 				}
 			}
 			if found < 0 {
-				logOnce(ctx, e.pool, s.ID, sv.VehicleID, fmt.Sprintf("%s (%s) steht in %s – dort beginnt kein Zuglauf dieses Teils",
-					v.Name, partName(sv.Part), v.LocationName))
+				logOnce(ctx, e.pool, s.ID, sv.VehicleID, msg.New("slog.partNoStart", "name", v.Name, "part", partName(sv.Part), "place", v.LocationName))
 				continue
 			}
 			if found != next {
@@ -496,7 +496,7 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 	for _, key := range keys {
 		i := key.row
 		var svs []store.ScheduleVehicle
-		var missing []string
+		var missing msg.List
 		for _, j := range s.RowParts(i) {
 			k := slices.IndexFunc(groups[key], func(sv store.ScheduleVehicle) bool { return sv.Part == j })
 			if k < 0 {
@@ -540,14 +540,14 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		}
 		if res != nil && nowGame > res.Dep+reserveTolerance {
 			_ = store.SetReservationStatus(ctx, e.pool, res.ID, "expired", nil)
-			_ = store.LogSchedule(ctx, e.pool, s.ID, fmt.Sprintf("Takttrasse „%s“ verfallen – Zug zu spät", res.RouteName), false)
+			_ = store.LogSchedule(ctx, e.pool, s.ID, msg.New("slog.pathExpired", "route", res.RouteName), false)
 			res = nil
 		}
-		label := "Weiterfahrt"
+		label := msg.New("slog.onward")
 		if len(missing) > 0 && gone {
-			label = fmt.Sprintf("Weiterfahrt ohne %s (nicht vereinigt – schon allein abgefahren)", strings.Join(missing, ", "))
+			label = msg.New("slog.onwardGone", "parts", missing)
 		} else if len(missing) > 0 {
-			label = fmt.Sprintf("Weiterfahrt ohne %s (nicht vereinigt – länger als %.0f min Wartezeit)", strings.Join(missing, ", "), fluegelWait/60)
+			label = msg.New("slog.onwardWait", "parts", missing, "min", math.Round(fluegelWait/60))
 		}
 		send(svs, i, label, res, &slot) // alle Teile gehören jetzt zu dieser Taktfahrt
 	}
@@ -565,12 +565,12 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		return err
 	}
 	t := float64(slot*int64(s.IntervalMin)+int64(s.OffsetMin)) * 60
-	label := gameClock(t)
+	label := msg.New("fmt.plain", "text", msg.Clock(t))
 	if !game.Operates(s.HourFrom, s.HourTo, s.Days, t) {
 		return nil
 	}
 	var svs []store.ScheduleVehicle
-	var missing []string
+	var missing msg.List
 	for _, j := range s.RowParts(0) {
 		k := slices.IndexFunc(s.Vehicles, func(sv store.ScheduleVehicle) bool {
 			v := vByID[sv.VehicleID]
@@ -583,11 +583,11 @@ func (e *economy) runFluegel(ctx context.Context, g *network.Graph, p *store.Pla
 		svs = append(svs, s.Vehicles[k])
 	}
 	if len(missing) > 0 && len(svs) > 0 {
-		label += fmt.Sprintf(" ohne %s (kein Zug bereit)", strings.Join(missing, ", "))
+		label = msg.New("slog.without", "label", label, "parts", missing)
 	}
 	if len(svs) == 0 || !send(svs, 0, label, res, &slot) {
 		_ = store.ExpireSlot(ctx, e.pool, s.ID, slot)
-		_ = store.LogSchedule(ctx, e.pool, s.ID, label+": ausgefallen – kein Zug bereit in "+items[0].rec.Halts[0].Name, false)
+		_ = store.LogSchedule(ctx, e.pool, s.ID, msg.New("slog.cancelled", "label", label, "place", items[0].rec.Halts[0].Name), false)
 	}
 	return nil
 }
