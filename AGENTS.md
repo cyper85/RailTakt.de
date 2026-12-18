@@ -18,9 +18,28 @@ aktualisieren:
 | Betrieb auf dem Server (Installation, Datenaufbereitung, Import) | `docs/installation.md` |
 | Diagramme: Kontext, Bausteine, Abläufe, Verteilung | `docs/architektur.md` Abschnitt 10 (arc42-Sichten in Mermaid) |
 | Sicherheit: neue Dienste oder Datenflüsse, Anmeldung, Sitzungen, Geheimnisse, gespeicherte personenbezogene Daten, Container und Netz | `docs/threagile.yaml` (Bedrohungsmodell), danach Threagile laufen lassen (`docs/architektur.md` Abschnitt 11) |
+| Texte, die Spieler sehen (Oberfläche, Server-Meldungen, Hilfe, Release-Notes, Startseite, Datenschutz-Zusammenfassung) | alle Sprachen gleichzeitig, siehe unten |
 
 Reine Umbauten ohne sichtbare Wirkung brauchen keinen Release-Eintrag, wohl aber eine aktuelle
 Architektur-Doku. Wenn nichts nachzuziehen ist, das kurz begründen.
+
+## Mehrsprachigkeit
+
+Das Spiel gibt es auf Deutsch (Quellsprache) und Englisch (UK); Konzept und Glossar:
+[docs/spielkonzept.md](docs/spielkonzept.md) Abschnitt 11f.
+
+- **Jede Textänderung in allen Sprachen:** Wer einen spielersichtbaren Text neu schreibt oder ändert,
+  übersetzt ihn im selben Arbeitsschritt – Oberfläche, Server-Meldungen, Hilfe, Release-Notes,
+  Startseite, Datenschutz-Zusammenfassung. Keine Sprache bleibt zurück, auch nicht „vorläufig“.
+- **Deutsch zuerst:** Text auf Deutsch formulieren, dann übersetzen. Bei der Hilfe den Stand der
+  deutschen Quelle im übersetzten Abschnitt nachführen.
+- **Glossar einhalten:** Fachbegriffe nach der Tabelle in 11f; neue Begriffe dort ergänzen, bevor sie
+  übersetzt werden.
+- **Nicht übersetzen:** Eigennamen (Bahnhofsnamen immer aus OSM `name`, Spielernamen, Fahrzeugtypen,
+  Marken, „Hbf“) sowie Impressum und deutsche Datenschutzerklärung (rechtsverbindlich).
+- **Keine zusammengesetzten Sätze:** Texte mit Namen oder Zahlen sind Vorlagen mit Platzhaltern; der
+  Server sendet Codes mit Parametern statt fertiger Sätze, Zahlen und Datum formatiert das Frontend
+  über `Intl`.
 
 ## Arbeitsweise
 

@@ -14,6 +14,7 @@ import { flowHTML, setFlowHours, setFlowRedraw, setFlowTarget } from './passenge
 import { openTimetable, refreshTimetable, setPlannerHooks } from './timetable';
 import { infraHTML, newsHTML } from './infra';
 import { dialogHead, duration, esc, eur, hoursMinutes, km, num, WEEKDAYS } from './format';
+import { LANGS, lang, locale, offeredLangs, rememberLang, t, type Lang } from './i18n';
 import { OWN } from './colors';
 import { delegate, on, onEvent, stopAt } from './actions';
 import { app } from './app';
@@ -333,7 +334,7 @@ function welcomeHTML(m: api.Me): string {
 }
 
 function releaseNoteHTML(n: api.ReleaseNote): string {
-  const date = new Date(n.date).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+  const date = new Date(n.date).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' });
   const badge: Record<string, string> = { neu: 'badge', 'geändert': 'badge warn', behoben: 'badge' };
   return `<div class="release-note"><b>${esc(n.title)}</b> <span class="muted">${date} · ${esc(n.version)}</span>
     <ul>${n.items.map((it) => `<li><span class="${badge[it.kind] ?? 'badge'}">${esc(it.kind)}</span> ${esc(it.text)}</li>`).join('')}</ul></div>`;
@@ -366,6 +367,34 @@ async function resumeAll() {
   render();
 }
 
+// ── Sprache (i18n, docs/spielkonzept.md 11f) ────────────────────────────────
+
+/** Auswahl der Sprache; bei KI-Übersetzung mit Hinweis in der Sprache selbst. */
+function langPickerHTML(): string {
+  const langs = offeredLangs(import.meta.env.DEV || !!me?.dev_mode);
+  if (langs.length < 2) return '';
+  const opts = langs
+    .map((l) => `<option value="${l}"${l === lang() ? ' selected' : ''}>${esc(LANGS[l].label)}${LANGS[l].ready ? '' : ` ${esc(t('lang.unfinished'))}`}</option>`)
+    .join('');
+  return `<label class="check">${esc(t('lang.choose'))}: <select data-lang>${opts}</select></label>
+    ${LANGS[lang()].ai ? `<p class="muted">${esc(t('lang.aiNotice'))}</p>` : ''}`;
+}
+
+/** Sprache wechseln: im Browser und (angemeldet) am Konto merken, dann neu laden. */
+async function changeLang(l: Lang) {
+  if (me) await api.setLang(l).catch((e) => console.warn(e));
+  if (rememberLang(l)) location.reload();
+}
+
+/** Nach /api/me: Die am Konto gespeicherte Sprache gilt auf allen Geräten; ohne gespeicherte die aktuelle merken. */
+function syncLang() {
+  const saved = me?.player.lang;
+  if (!saved) {
+    void api.setLang(lang()).catch((e) => console.warn(e));
+    if (me) me.player.lang = lang();
+  } else if (saved in LANGS && rememberLang(saved as Lang)) location.reload();
+}
+
 function accountPageHTML(): string {
   const head = dialogHead('Nutzerkonto');
   if (!account) {
@@ -377,7 +406,7 @@ function accountPageHTML(): string {
   }
   const p = account.player;
   const s = account.stats;
-  const since = new Date(p.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' });
+  const since = new Date(p.created_at).toLocaleDateString(locale(), { day: '2-digit', month: 'long', year: 'numeric' });
   return `${head}
     <p><b>${esc(p.name)}</b><br><span class="muted">Spieler seit ${since}</span></p>
     <table class="stats">
@@ -400,6 +429,7 @@ function accountPageHTML(): string {
           : `<tr><td>${providerLogo(pr.key)}${esc(pr.label)}</td><td><a href="${api.loginURL(pr.key, true)}">verknüpfen</a></td></tr>`,
       )
       .join('')}</table>
+    ${langPickerHTML() ? `<h2>${esc(t('lang.heading'))}</h2>${langPickerHTML()}` : ''}
     <h2>Tutorial</h2>
     <p class="muted">${me?.tutorial?.state === 'done' ? 'Die ersten Schritte hast du geschafft.' : me?.tutorial?.state ? 'Das Tutorial „Erste Schritte“ ist ausgeblendet.' : 'Das Tutorial „Erste Schritte“ läuft.'}
       ${me?.tutorial?.rewarded ? '' : 'Wer es abschließt, bekommt einmalig einen Startbonus.'}</p>
@@ -589,6 +619,7 @@ async function refreshMe(pending?: ReturnType<typeof api.loadMe>) {
   if (n < meShown) return;
   meShown = n;
   me = fresh;
+  syncLang();
   setPriceFactor(me.price_factor);
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
   if (!welcomeShown && (me.release?.unseen.length || me.suspended?.length)) {
@@ -1358,7 +1389,8 @@ function loginHTML(): string {
             .join('')
         : '<p class="muted">Gerade ist keine Anmeldung möglich (kein Anbieter eingerichtet).</p>'
     }</div>
-    <p class="muted">Wir erfahren vom Anbieter nur eine Kennung – keinen Namen, keine E-Mail.</p>`;
+    <p class="muted">Wir erfahren vom Anbieter nur eine Kennung – keinen Namen, keine E-Mail.</p>
+    ${langPickerHTML()}`;
 }
 
 // ── Statusleiste oben rechts: Konto, Kontostand, Spielzeit, Störungen ─────────
@@ -1476,7 +1508,7 @@ function accountHTML(): string {
   }
   const rows = ledger
     .map(
-      (e) => `<tr><td class="muted">${new Date(e.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+      (e) => `<tr><td class="muted">${new Date(e.at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
         <td>${esc(e.text)}<br><span class="muted">${esc(LEDGER_KIND[e.kind] ?? e.kind)}</span></td>
         <td class="amount ${e.amount < 0 ? 'neg' : 'pos'}">${eur(e.amount)}</td></tr>`,
     )
@@ -2089,7 +2121,7 @@ function vehicleDetailHTML(v: Vehicle): string {
   const state = v.broken
     ? `<div class="error">⚠ defekt – ${v.at_base ? 'hier reparieren lassen' : 'muss an seiner Basis repariert werden'}</div>`
     : inRepair
-      ? `<div class="warn">in der Werkstatt bis ${new Date(v.repair_until!).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</div>`
+      ? `<div class="warn">in der Werkstatt bis ${new Date(v.repair_until!).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}</div>`
       : '';
   const canGo = !v.broken && !inRepair && !v.schedule;
   return `${head}${stripHTML(v.composition)}${specHTML(v.composition)}
@@ -2808,6 +2840,7 @@ function registerActions() {
     ensureStats(true);
     render();
   });
+  onEvent('change', '[data-lang]', (el) => void changeLang((el as HTMLSelectElement).value as Lang));
   onEvent('input', '[data-delete-confirm]', (el) => {
     const btn = dialog.querySelector<HTMLButtonElement>('[data-account-delete]');
     if (btn) btn.disabled = (el as HTMLInputElement).value.trim() !== me?.player.name;
@@ -3486,7 +3519,7 @@ function satChipHTML(): string {
   const s = me?.satisfaction;
   if (!s) return '';
   const lvl = satLevel(s.score);
-  const factor = s.factor.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const factor = s.factor.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const tip = s.no_data
     ? 'Kundenzufriedenheit: noch keine Fahrten (neutral)'
     : `Kundenzufriedenheit ${Math.round(s.score)} (${lvl.label}) – Nachfrage ×${factor}. Klicken: Statistik`;

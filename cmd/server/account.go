@@ -12,7 +12,10 @@ import (
 	"trainsimulator/internal/store"
 )
 
-// Nutzerkonto: Übersicht und Löschen. (Anmeldung über OAuth kommt später hierher.)
+// playerLangs: angebotene Spielersprachen (docs/spielkonzept.md 11f, Frontend frontend/src/i18n).
+var playerLangs = map[string]bool{"de": true, "en": true}
+
+// Nutzerkonto: Übersicht, Sprache und Löschen.
 func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 	mux.HandleFunc("GET /api/account", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
 		stats, err := store.LoadAccountStats(r.Context(), pool, p.ID)
@@ -31,6 +34,25 @@ func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 			providers = append(providers, map[string]string{"key": k, "label": auth.providers[k].Label})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"player": p, "stats": stats, "linked": linked, "providers": providers})
+	}))
+
+	// Spielersprache wählen (gilt auf allen Geräten).
+	mux.HandleFunc("PUT /api/account/lang", withPlayer(pool, func(w http.ResponseWriter, r *http.Request, p *store.Player) {
+		var req struct {
+			Lang string `json:"lang"`
+		}
+		if !decode(w, r, &req) {
+			return
+		}
+		if !playerLangs[req.Lang] {
+			clientError(w, "Diese Sprache gibt es nicht")
+			return
+		}
+		if err := store.SetPlayerLang(r.Context(), pool, p.ID, req.Lang); err != nil {
+			serverError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}))
 
 	// Konto löschen – zur Sicherheit muss der Spielername mitgeschickt werden.

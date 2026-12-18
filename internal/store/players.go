@@ -31,13 +31,14 @@ type Player struct {
 	Name      string    `json:"name"`
 	Money     int64     `json:"money"` // Cent
 	CreatedAt time.Time `json:"created_at"`
+	Lang      string    `json:"lang"` // Spielersprache ('de', 'en'; '' = noch nicht gewählt)
 }
 
-const playerCols = `id, name, money, created_at`
+const playerCols = `id, name, money, created_at, lang`
 
 func scanPlayer(row pgx.Row) (*Player, error) {
 	p := &Player{}
-	err := row.Scan(&p.ID, &p.Name, &p.Money, &p.CreatedAt)
+	err := row.Scan(&p.ID, &p.Name, &p.Money, &p.CreatedAt, &p.Lang)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -445,6 +446,12 @@ func SeenRelease(ctx context.Context, db Querier, playerID int) (string, error) 
 	var v string
 	err := db.QueryRow(ctx, `SELECT coalesce(seen_release, '') FROM game.player WHERE id = $1`, playerID).Scan(&v)
 	return v, err
+}
+
+// SetPlayerLang: Spielersprache speichern (Prüfung auf angebotene Sprachen beim Aufrufer).
+func SetPlayerLang(ctx context.Context, db Querier, playerID int, lang string) error {
+	_, err := db.Exec(ctx, `UPDATE game.player SET lang = $2 WHERE id = $1`, playerID, lang)
+	return err
 }
 
 func SetSeenRelease(ctx context.Context, db Querier, playerID int, version string) error {

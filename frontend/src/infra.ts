@@ -1,5 +1,6 @@
 import type { InfraInfo, News } from './api';
 import { esc, eur, eurShort } from './format';
+import { locale } from './i18n';
 
 // Infrastrukturkasse (Reiter Finanzen) und Nachrichtenfenster.
 // Farben wie in der Statistik: Blau = Einnahmen der Kasse, Rot = Ausgaben (Diverging-Paar).
@@ -8,7 +9,7 @@ const BLUE = '#257de0';
 const RED = '#ec4647';
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
-const fx = (f: number) => `×${f.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fx = (f: number) => `×${f.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Kassenbewegungen: Einnahmen nach oben, Ausgaben nach unten. */
 function infraChart(inf: InfraInfo): string {

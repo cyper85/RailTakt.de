@@ -88,6 +88,7 @@ export interface Player {
   name: string;
   money: number; // Cent
   created_at: string;
+  lang: string; // Spielersprache ('' = noch nicht gewählt)
 }
 
 export interface UnitType {
@@ -620,6 +621,8 @@ export interface AccountInfo {
   linked: string[]; // verknüpfte Anbieter
   providers: AuthProvider[]; // angebotene Anbieter
 }
+/** Spielersprache am Konto speichern (gilt auf allen Geräten). */
+export const setLang = (lang: string) => request<void>('/api/account/lang', { method: 'PUT', body: JSON.stringify({ lang }) });
 export const loadAccount = () => request<AccountInfo>('/api/account');
 export const deleteAccount = (confirm: string) =>
   request<void>('/api/account', { method: 'DELETE', body: JSON.stringify({ confirm }) });

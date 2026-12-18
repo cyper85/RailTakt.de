@@ -537,3 +537,7 @@ ALTER TABLE game.stat_route ADD COLUMN IF NOT EXISTS halts int NOT NULL DEFAULT 
 ALTER TABLE game.stat_route ADD COLUMN IF NOT EXISTS track_changes int NOT NULL DEFAULT 0;
 -- je Halt der Fahrt „Gl. 3 statt 2“, wenn der Zug dort vom festen Gleis ausgewichen ist (sonst leer; NULL = nirgends)
 ALTER TABLE game.run ADD COLUMN IF NOT EXISTS halt_tracks jsonb;
+-- Spielersprache (Dez. 2026, docs/spielkonzept.md 11f): 'de' | 'en'; '' = noch nicht gewählt (das Spiel
+-- übernimmt dann die des Browsers). Bestehende Spieler haben auf Deutsch angefangen und behalten es.
+ALTER TABLE game.player ADD COLUMN IF NOT EXISTS lang text NOT NULL DEFAULT 'de';
+ALTER TABLE game.player ALTER COLUMN lang SET DEFAULT '';

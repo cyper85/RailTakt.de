@@ -139,7 +139,7 @@ Go-Standardrouter (`http.ServeMux` mit Methoden und Platzhaltern), gzip, Same-Or
 | `stations.go`, `departures.go`, `passengerflow.go` | Bahnhofsinfo, Abfahrten, Fahrgastfluss |
 | `freight.go`, `hubs.go`, `corridors.go` | Güterkunden; Umschlagplätze (gepflegte Liste plus große Rangierbahnhöfe); Übergabebahnhöfe als Fahrgast- und Güterquelle (Korridore) |
 | `player.go`, `stats.go`, `infra.go`, `news.go`, `charters.go` | Konto und Kontoauszug, Statistik, Infrastrukturkasse, Nachrichten, Sonderzüge |
-| `auth.go`, `account.go`, `tutorial.go`, `releases.go` | OAuth-Anmeldung, Nutzerkonto, Tutorial und Hinweise, Neuigkeiten |
+| `auth.go`, `account.go`, `tutorial.go`, `releases.go` | OAuth-Anmeldung, Nutzerkonto (mit Spielersprache `PUT /api/account/lang`), Tutorial und Hinweise, Neuigkeiten |
 | `httpx.go` | Helfer: JSON, Fehler, angemeldeter Spieler, Transaktionen |
 
 Alles andere unter `/` liefert `web/` aus.
@@ -183,6 +183,8 @@ PostgreSQL 17 mit PostGIS, drei Schemata:
   `infra_path_use`, `infra_station_use` (Infrastrukturkasse), `news`, `demand_event`, `charter`,
   `traffic_state` (gesichertes Fahrgastmodell).
 
+`game.player.lang` hält die Spielersprache (`de`, `en`; leer = noch nicht gewählt).
+
 Gesichert werden müssen nur `custom` und `game`. Migrationen laufen beim Serverstart (`game.sql` ist
 idempotent: `CREATE … IF NOT EXISTS`, `ALTER … ADD COLUMN IF NOT EXISTS`).
 
@@ -201,7 +203,16 @@ TypeScript ohne Framework, Karte mit MapLibre GL, gebaut mit Vite nach `web/play
 | `timetable.ts`, `fluegel.ts`, `passenger-flow.ts` | Bildfahrplan, Flügelzüge, Fahrgastfluss |
 | `freight-ui.ts`, `infra.ts`, `stats.ts` | Güterverkehr, Infrastrukturkasse und Nachrichten, Statistik |
 | `tutorial.ts`, `hints.ts`, `actions.ts`, `format.ts`, `geo.ts` | Tutorial, Hinweise beim ersten Mal, Ereignisverteilung, Formatierung, Geometrie |
+| `i18n/` | Mehrsprachigkeit: `t()`, Sprachwahl, Gebietsschema für `Intl`; Wörterbücher `de.ts` (Quelle), `en.ts` |
 | `inspector.ts` | Netz-Inspektor (`/play/inspector/`) |
+
+**Sprache** (`i18n/index.ts`, Konzept in `docs/spielkonzept.md` 11f): steht beim Laden fest – gespeicherte
+Wahl im Browser (`localStorage` `trainsim.lang`), sonst die erste angebotene Browsersprache. Nach
+`/api/me` gilt die am Konto gespeicherte (`player.lang`, abweichend: merken und neu laden); hat das Konto
+noch keine, speichert das Spiel die aktuelle. Ein Wechsel lädt die Seite neu, weil die Oberfläche aus
+Template-Strings gebaut wird, auch in Konstanten. Beide Wörterbücher sind fest eingebunden (klein, kein
+Nachladen). `format.ts` formatiert Geld, Zahlen und Wochentage nach der Sprache. Ohne Browser (Vitest)
+gilt Deutsch.
 
 Tests mit Vitest (`*.test.ts`, kleines Testnetz in `testnet.ts`).
 

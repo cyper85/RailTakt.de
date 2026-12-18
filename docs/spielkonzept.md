@@ -1974,6 +1974,81 @@ zwei Klassen unter der DB-Preisklasse.
   unter „Elektrozüge“. Paris MP 14 (Gummireifen) und London 2024 Stock (kleines Profil, 630 V Vierschiene)
   passen in kein deutsches Netz und fehlen deshalb.
 
+## 11f. Mehrsprachigkeit 🟡 (18. 12. 2026)
+
+**Sprachen.** Zunächst Deutsch (Deutschland, `de`) und Englisch (Vereinigtes Königreich, `en-GB`).
+Deutsch ist die Quellsprache: Texte entstehen auf Deutsch, die Übersetzung zieht nach. Weitere Sprachen
+(Französisch, Italienisch, Spanisch, Polnisch, Portugiesisch) sind vorgesehen, aber zurückgestellt –
+jede Sprache verdoppelt den Pflegeaufwand bei Hilfe und Release-Notes.
+
+**Übersetzung durch KI.** Die englische Fassung übersetzt die KI, ein Muttersprachler hat sie nicht
+geprüft. Darauf weist das Spiel in jeder übersetzten Sprache hin (Fußzeile der Seiten, Sprachwahl). Anrede
+wie im Deutschen vertraut (Englisch kennt den Unterschied ohnehin nicht).
+
+**Was nicht übersetzt wird.**
+
+- *Eigennamen:* Bahnhofs- und Ortsnamen kommen immer aus dem OSM-Attribut `name` (nie `name:de`,
+  `name:en`), so steht überall der vor Ort gültige Name. Ebenso nicht übersetzt: Namen, die Spieler
+  vergeben (Firma, Zugläufe, Umläufe), Fahrzeug-Typbezeichnungen (Desiro HC, TRAXX, BR 481), Marken (ICE,
+  S-Bahn als Name eines Netzes) und „Hbf“ als Teil eines Bahnhofsnamens.
+- *Rechtliche Seiten:* Impressum und Datenschutzerklärung bleiben auf Deutsch rechtsverbindlich. Die
+  wesentlichen Aussagen der Datenschutzerklärung (Verantwortlicher, welche Daten, wozu, Rechtsgrundlage,
+  Speicherdauer, Empfänger, Rechte der Betroffenen, Beschwerderecht) gibt es zusätzlich als übersetzte
+  Zusammenfassung – mit dem Hinweis vorn, dass nur die deutsche Fassung verbindlich ist, und Verweis
+  darauf.
+
+**Fachbegriffe.** Deutsche Gattungen werden durch das britische Gegenstück ersetzt, wo es eins gibt;
+Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Englisch, UK):
+
+| Deutsch | Englisch (UK) |
+|---|---|
+| Regionalbahn (RB) | stopping service |
+| Regionalexpress (RE) | semi-fast service |
+| Takt, Taktfahrplan | interval, clock-face timetable |
+| Umlauf | diagram |
+| Zuglauf | route |
+| Trasse, Takttrasse | path, interval path |
+| Trassengebühr / Stationsentgelt | track access charge / station access charge |
+| Basis | depot |
+| Bahnhofsbereich | station area |
+| Bildfahrplan | time-distance graph |
+| Flügelzug, Flügeln/Vereinigen | portion working, dividing/joining |
+| Freischaltung | unlock |
+| Fahrzeug, Zug | vehicle, train |
+
+Neue Fachbegriffe kommen in diese Tabelle, bevor sie übersetzt werden.
+
+**Sprachwahl.** Beim ersten Besuch gilt die Browsersprache, bei einer nicht angebotenen Sprache
+Englisch. Umschalter im Nutzerkonto und auf der Anmeldeseite (später auch auf der Startseite).
+Angemeldete Spieler: gespeichert in `game.player.lang` (gilt auf allen Geräten), sonst im Browser.
+Bestehende Spieler bekamen bei der Einführung Deutsch – sie haben auf Deutsch angefangen. Eine Sprache
+wird erst angeboten und aus der Browsersprache gewählt, wenn sie fertig übersetzt ist; bis dahin nur im
+Entwicklungsmodus wählbar (Englisch bis Stufe 2).
+
+**Adressen.** Jede Sprache hat eigene Adressen für die statischen Seiten: Deutsch bleibt unter den
+bisherigen (`/`, `/hilfe.html`, `/neuigkeiten.html`), Englisch unter `/en/` (`/en/`, `/en/help.html`,
+`/en/news.html`, `/en/privacy.html`), verknüpft über `hreflang`. Das Spiel selbst (`/play/`) richtet
+sich nach der gespeicherten Sprache.
+
+**Umsetzung (geplant).**
+
+- *Frontend:* kleine eigene Funktion `t(schlüssel, parameter)`; Deutsch ist das Hauptwörterbuch, die
+  übrigen müssen dieselben Schlüssel haben (Typprüfung schlägt sonst fehl). Texte mit Eigennamen sind
+  Vorlagen mit Platzhaltern, nie zusammengesetzt. Mehrzahl über `Intl.PluralRules`, Zahlen, Datum und Geld
+  über `Intl` mit der gewählten Sprache (Spielwährung bleibt €, Uhrzeit 24 Stunden).
+- *Server:* sendet keine fertigen Sätze mehr, sondern Codes mit Parametern (Fehler, Nachrichten,
+  Kassenbuch, Fahrtprotokoll). Neue Einträge in `game.news`, `game.ledger`, `game.schedule_log` speichern
+  Schlüssel und Parameter; alte behalten ihren deutschen Text als Rückfall. Fahrzeuge, Freischaltungen und
+  Module übersetzt das Frontend über ihre ID.
+- *Hilfe:* je Sprache eine Datei, Abschnitte mit Kennung; jeder übersetzte Abschnitt vermerkt den Stand
+  der deutschen Quelle, ein Prüfskript meldet veraltete Übersetzungen.
+- *Release-Notes:* Einträge zweisprachig in `internal/release/notes.go`.
+- Der Netz-Inspektor (Entwicklerwerkzeug) bleibt deutsch.
+
+**Stufen:** (1) ✅ `t()`, Sprachwahl, `player.lang`, Formatierung über `Intl`, Test auf vollständige
+Schlüssel und gleiche Platzhalter; (2) Spieloberfläche Deutsch/Englisch; (3) Server auf Codes; (4) Startseite, Hilfe,
+Neuigkeiten, Datenschutz-Zusammenfassung auf Englisch.
+
 ## 12. Fahrplan der Entwicklung
 
 | Phase | Inhalt | Status |
@@ -1987,3 +2062,4 @@ zwei Klassen unter der DB-Preisklasse.
 | 7 | Trassen und Konflikte, Störungen und Verschleiß | ✅ |
 | 8 | Freischaltungen und Takt (✅), Güterverkehr: Kunden, Wagen, Gütermodell (✅), Übergabepunkte und Umschlagplätze (✅) | ✅ |
 | – | Anmeldung über OAuth | ✅ 3. 12. 2026 (OSM, Google, GitHub, Discord) |
+| – | Mehrsprachigkeit: Deutsch und Englisch (UK), siehe 11f | 🟡 |

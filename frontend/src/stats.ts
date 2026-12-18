@@ -1,5 +1,6 @@
 import type { SatisfactionInfo, StatHint, StatPoint, StatRoute, StationSat, StatStation, Statistics } from './api';
 import { dialogHead, esc, eur, eurShort, num, numShort, pct } from './format';
+import { locale } from './i18n';
 import { flowHTML } from './passenger-flow';
 
 // Statistikseite: Verlauf (Fahrgäste, Güterwagen, Einnahmen/Ausgaben), Zugläufe, Stationen und
@@ -195,7 +196,7 @@ export function satLevel(score: number): { cls: string; label: string } {
   return { cls: 'sat-bad', label: 'verärgert' };
 }
 
-const factorText = (f: number) => `×${f.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const factorText = (f: number) => `×${f.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Kundenzufriedenheit: Wert, Wirkung auf die Nachfrage, Teile als Balken. */
 function satisfactionHTML(s: SatisfactionInfo): string {
@@ -211,11 +212,11 @@ function satisfactionHTML(s: SatisfactionInfo): string {
     )
     .join('');
   const bonus = s.bonus
-    ? `<p class="sat-bonus">✚ <b>Ansehen – ${esc(s.bonus.label)}: +${s.bonus.points.toLocaleString('de-DE')} Punkte</b>
+    ? `<p class="sat-bonus">✚ <b>Ansehen – ${esc(s.bonus.label)}: +${s.bonus.points.toLocaleString(locale())} Punkte</b>
         <span class="muted">· ${esc(s.bonus.detail)}</span></p>`
     : '';
   const malus = s.malus
-    ? `<p class="sat-malus">− <b>Ansehen – ${esc(s.malus.label)}: ${s.malus.points.toLocaleString('de-DE')} Punkte</b>
+    ? `<p class="sat-malus">− <b>Ansehen – ${esc(s.malus.label)}: ${s.malus.points.toLocaleString(locale())} Punkte</b>
         <span class="muted">· ${esc(s.malus.detail)}</span></p>`
     : '';
   return `${head}<div class="sat-parts">${parts}</div>${bonus}${malus}`;

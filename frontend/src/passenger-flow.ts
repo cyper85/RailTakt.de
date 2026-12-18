@@ -1,6 +1,7 @@
 import * as api from './api';
 import type { HaltFlow, PassengerFlow } from './api';
 import { esc } from './format';
+import { locale } from './i18n';
 
 // Fahrgastfluss je Halt: Belastungsprofil eines Umlaufs (bzw. eines Zuglaufs ohne Umlauf) – wo der
 // Zug voll wird, wo Fahrgäste zurückbleiben. Im Statistik-Fenster mit Auswahl des Umlaufs, im
@@ -76,7 +77,7 @@ function avg(v: number, runs: number): string {
   if (!runs) return '–';
   const x = v / runs;
   if (x < 0.05) return '0';
-  return x.toLocaleString('de-DE', { maximumFractionDigits: x < 10 ? 1 : 0 });
+  return x.toLocaleString(locale(), { maximumFractionDigits: x < 10 ? 1 : 0 });
 }
 
 /** Besetzung nach dem Halt als Balken: Anteil an allen Plätzen, Strich bei den Sitzplätzen. */
