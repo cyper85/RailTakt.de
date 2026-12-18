@@ -101,3 +101,13 @@ export function t(key: Key, params?: Record<string, string | number>): string {
   if (!params) return s;
   return s.replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
 }
+
+/** Statische Seiten je Sprache (docs/spielkonzept.md 11f: Deutsch unter den bisherigen Adressen, Englisch
+ *  unter /en/). Impressum gibt es nur auf Deutsch. */
+const PAGES: Record<Lang, Record<'help' | 'news' | 'privacy' | 'imprint' | 'home', string>> = {
+  de: { help: '/hilfe.html', news: '/neuigkeiten.html', privacy: '/datenschutz.html', imprint: '/impressum.html', home: '/' },
+  en: { help: '/en/help.html', news: '/en/news.html', privacy: '/en/privacy.html', imprint: '/impressum.html', home: '/en/' },
+};
+
+/** Adresse einer statischen Seite in der aktuellen Sprache, optional mit Anker. */
+export const pageURL = (page: keyof (typeof PAGES)['de'], anchor?: string) => PAGES[current][page] + (anchor ? `#${anchor}` : '');

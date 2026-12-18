@@ -4,7 +4,8 @@
 import * as api from './api';
 import type { Preset, UnitType } from './api';
 import { app } from './app';
-import { esc, eur } from './format';
+import { dec, esc, eur } from './format';
+import { t } from './i18n';
 import { facesRear } from './live';
 
 export let units: UnitType[] = [];
@@ -20,7 +21,7 @@ export function setCatalog(cat: { units: UnitType[]; presets: Preset[]; goods?: 
   for (const g of cat.goods ?? []) goods.set(g.id, g);
 }
 
-export const MODE_LABEL: Record<string, string> = { rail: 'Eisenbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur', subway: 'U-Bahn' };
+export const MODE_LABEL: Record<string, string> = { rail: t('mode.rail'), tram: t('mode.tram'), narrow_gauge: t('mode.narrow_gauge'), subway: t('mode.subway') };
 
 export const presetUnlocked = (p: { units: string[] }) => p.units.every((id) => app.unlocked(catalog.get(id)?.unlock));
 // Ereignis: Faktor auf Neufahrzeuge (Rabatt/Aufschlag) – kommt mit dem Spielstand (setPriceFactor)
@@ -58,11 +59,11 @@ export function stripHTML(ids: string[], editable = false, scale = 3): string {
       continue;
     }
     parts.push(`<span class="unit" style="${joined}">${img}<span class="unit-tools">
-          <button class="icon" data-unit-move="${i}:-1" title="nach vorne">◀</button>
-          <button class="icon" data-unit-move="${i}:1" title="nach hinten">▶</button>
-          <button class="icon" data-unit-remove="${i}" title="abhängen">✕</button></span></span>`);
+          <button class="icon" data-unit-move="${i}:-1" title="${t('cat.moveFront')}">◀</button>
+          <button class="icon" data-unit-move="${i}:1" title="${t('cat.moveBack')}">▶</button>
+          <button class="icon" data-unit-remove="${i}" title="${t('cat.detach')}">✕</button></span></span>`);
   }
-  return `<div class="strip" title="Fahrtrichtung ← (vorne ist links)">${parts.join('')}</div>`;
+  return `<div class="strip" title="${t('cat.stripTip')}">${parts.join('')}</div>`;
 }
 
 /** Kennzahlen eines Zuges – im Editor aus dem Katalog gerechnet, sonst vom Server. */
@@ -85,27 +86,27 @@ export function specHTML(ids: string[]): string {
     `${length.toFixed(0)} m`,
     `${vmax} km/h`,
     signalFact(us),
-    `${(power / mass).toFixed(1)} kW/t`,
-    seats ? `${seats} Sitz-${standing ? ` + ${standing} Steh` : ''}plätze` : '',
+    `${dec(power / mass, 1)} kW/t`,
+    seats ? (standing ? t('cat.seatsStanding', { seats, standing }) : t('cat.seats', { seats })) : '',
     cargoFacts(us),
-    `Neupreis ${eur(price * 100)}`,
-    electric ? 'braucht Fahrdraht' : '',
-    battery ? `Akku: höchstens ${range} km am Stück ohne Fahrdraht` : '',
-    powered.some((u) => u.traction === 'dual') ? 'Zweikraft: fährt auch ohne Fahrdraht' : '',
+    t('cat.newPrice', { price: eur(price * 100) }),
+    electric ? t('cat.needsWire') : '',
+    battery ? t('cat.batteryRange', { km: range }) : '',
+    powered.some((u) => u.traction === 'dual') ? t('cat.dualNoWire') : '',
     isHistoric(us)
-      ? 'historischer Zug: doppelte Betriebskosten, steigert das Ansehen'
+      ? t('cat.historicTrain')
       : us.some((u) => u.historic)
-        ? `nicht komplett historisch (${us.filter((u) => !u.historic).map((u) => u.name).filter((v, i, a) => a.indexOf(v) === i).join(', ')}) – zählt als normaler Zug`
+        ? t('cat.partlyHistoric', { names: us.filter((u) => !u.historic).map((u) => u.name).filter((v, i, a) => a.indexOf(v) === i).join(', ') })
         : '',
     powered.length && powered.every((u) => u.systems?.includes(';')) ? `${multiName(powered[0].systems)}: ${systemsPair(powered[0].systems)}` : '',
-    powered.length ? '' : '⚠ ohne Antrieb',
+    powered.length ? '' : t('cat.noTraction'),
   ].filter(Boolean);
   const hint =
     d.key === 'both'
-      ? 'Führerstand an beiden Zugenden – wendet überall, wo das Gleis es erlaubt'
+      ? t('cat.hintBoth')
       : us[0].mode === 'tram'
-        ? 'Kein Führerstand am Zugende – wendet nur in Wendeschleifen (oder hinten einen Zweirichtungswagen anhängen)'
-        : 'Ohne Führerstand am Zugende: wenden durch Umsetzen der Lok (nur im Bahnhofsbereich) oder geschoben als Rangierfahrt – höchstens 25 km/h und 3 km, nur auf Nebengleisen und in Bahnhöfen (z. B. in ein Anschlussgleis)';
+        ? t('cat.hintTram')
+        : t('cat.hintRail');
   return `<div class="spec">${dirBadge(d.key, d.label, hint)} ${powerBadge(us)}${historicBadge(us)} <span class="muted">${facts.join(' · ')}</span></div>`;
 }
 
@@ -123,32 +124,32 @@ function powerKey(us: UnitType[]): string {
 const freightKey = (us: UnitType[], single: boolean) =>
   us.some((u) => !!u.cargo) || (single && us.every((u) => u.kind === 'loco')) ? '1' : '0';
 export const MAKERS = ['Gotha', 'Tatra', 'Stadler', 'Alstom', 'Bombardier', 'Siemens', 'Hitachi', 'Talgo', 'ÖBB'];
-export const makerOf = (name: string) => MAKERS.find((m) => name.startsWith(m)) ?? MAKERS.find((m) => name.includes(m)) ?? 'Sonstige';
+export const makerOf = (name: string) => MAKERS.find((m) => name.startsWith(m)) ?? MAKERS.find((m) => name.includes(m)) ?? t('cat.otherMaker');
 
 /** Fahrtrichtung einer Einheit: both = Zweirichtung, one = Einrichtung, part = ohne Führerstand. */
 export function unitDir(u: UnitType): { key: 'both' | 'one' | 'part'; label: string; title: string } {
   if (u.kind === 'car') {
-    return { key: 'part', label: u.mode === 'tram' ? 'Beiwagen' : 'Wagen', title: 'ohne Führerstand und Antrieb' };
+    return { key: 'part', label: u.mode === 'tram' ? t('cat.trailer') : t('cat.car'), title: t('cat.carTip') };
   }
-  if (u.part === 'kopf') return { key: 'part', label: 'Kopfteil', title: 'vorderes Teil eines Gelenkfahrzeugs, mit Führerstand – dahinter Mittelteile und ein Endteil' };
-  if (u.part === 'mitte') return { key: 'part', label: 'Mittelteil', title: 'zwischen Kopf- und Endteil' };
+  if (u.part === 'kopf') return { key: 'part', label: t('cat.head'), title: t('cat.headTip') };
+  if (u.part === 'mitte') return { key: 'part', label: t('cat.middle'), title: t('cat.middleTip') };
   if (u.part === 'ende') {
     return u.cab_ends
-      ? { key: 'one', label: 'Endteil → Einrichtung', title: 'ohne Führerstand: mehr Sitzplätze, günstiger – das Fahrzeug wendet nur in Wendeschleifen' }
-      : { key: 'both', label: 'Endteil ↔ Zweirichtung', title: 'mit Führerstand: wendet überall, kostet aber Sitzplätze und mehr Geld' };
+      ? { key: 'one', label: t('cat.endOne'), title: t('cat.endOneTip') }
+      : { key: 'both', label: t('cat.endBoth'), title: t('cat.endBothTip') };
   }
-  if (u.kind === 'control') return { key: 'both', label: 'Steuerwagen', title: 'Führerstand für den Wendezug' };
-  if (u.kind === 'loco') return { key: 'both', label: 'Lok', title: 'Führerstände an beiden Enden' };
-  if (u.cab_ends === 'none') return { key: 'part', label: 'Teil ohne Führerstand', title: 'z. B. hintere Hälfte eines Gelenkwagens' };
-  if (u.cab_ends === 'front') return { key: 'one', label: '→ Einrichtung', title: 'nur vorn ein Führerstand – wendet allein nur in Wendeschleifen' };
-  return { key: 'both', label: '↔ Zweirichtung', title: 'Führerstände an beiden Enden – wendet überall, wo das Gleis es erlaubt' };
+  if (u.kind === 'control') return { key: 'both', label: t('cat.control'), title: t('cat.controlTip') };
+  if (u.kind === 'loco') return { key: 'both', label: t('cat.loco'), title: t('cat.locoTip') };
+  if (u.cab_ends === 'none') return { key: 'part', label: t('cat.noCab'), title: t('cat.noCabTip') };
+  if (u.cab_ends === 'front') return { key: 'one', label: t('cat.single'), title: t('cat.singleTip') };
+  return { key: 'both', label: t('cat.double'), title: t('cat.doubleTip') };
 }
 
 /** Fahrtrichtung eines ganzen Zuges. */
 export function trainDir(us: UnitType[]): { key: 'both' | 'one'; label: string } {
   const cab = us.length > 0 && us[0].kind !== 'car' && us[0].cab_ends !== 'none' && us[us.length - 1].kind !== 'car' && !us[us.length - 1].cab_ends;
-  if (us[0]?.mode === 'tram') return cab ? { key: 'both', label: '↔ wendefähig' } : { key: 'one', label: '→ nur Wendeschleifen' };
-  return cab ? { key: 'both', label: '↔ Wendezug' } : { key: 'one', label: '→ Lok setzt um oder schiebt' };
+  if (us[0]?.mode === 'tram') return cab ? { key: 'both', label: t('cat.tramBoth') } : { key: 'one', label: t('cat.tramOne') };
+  return cab ? { key: 'both', label: t('cat.pushPull') } : { key: 'one', label: t('cat.runRound') };
 }
 
 export const dirBadge = (key: string, label: string, title = '') =>
@@ -169,9 +170,9 @@ export const isHistoric = (us: UnitType[]) => us.length > 0 && us.every((u) => u
 
 export function historicBadge(us: UnitType[]): string {
   if (isHistoric(us) && !us.every((u) => u.museum))
-    return `<span class="badge hist" title="${us.length > 1 ? 'Nostalgiezug' : 'Nostalgiefahrzeug'}: steigert das Ansehen und zieht Ausflügler an – ohne Betriebszuschlag; nur wenn der ganze Zug historisch ist">nostalgisch</span>`;
+    return `<span class="badge hist" title="${t('cat.nostalgiaTip', { what: us.length > 1 ? t('cat.nostalgiaTrain') : t('cat.nostalgiaVehicle') })}">${t('cat.nostalgic')}</span>`;
   if (isHistoric(us))
-    return `<span class="badge hist" title="${us.length > 1 ? 'Historischer Zug' : 'Historisches Fahrzeug'}: doppelte Betriebskosten (Zuschlag in Höhe der Trassengebühr, doppelter Verschleiß), steigert das Ansehen – nur wenn der ganze Zug historisch ist">historisch</span>`;
+    return `<span class="badge hist" title="${t('cat.historicTip', { what: us.length > 1 ? t('cat.historicTrainLabel') : t('cat.historicVehicle') })}">${t('cat.historic')}</span>`;
   return '';
 }
 
@@ -183,51 +184,51 @@ export function powerInfo(us: UnitType[]): { icon: string; title: string } | nul
   const rail = powered.every((u) => u.systems?.startsWith('rail_') && !u.systems.includes(';'));
   const dcMain = powered.every((u) => u.systems?.startsWith('dc_') && !u.systems.includes(';'));
   let icon: string, title: string;
-  if (tr.has('dual')) [icon, title] = ['⚡⛽', 'Zweikraft: unter Fahrdraht elektrisch, sonst Diesel – fährt überall'];
-  else if (tr.has('diesel') && tr.size === 1) [icon, title] = ['⛽', 'Diesel – braucht keinen Fahrdraht'];
-  else if (tr.has('steam') && tr.size === 1) [icon, title] = ['♨', 'Dampf – braucht keinen Fahrdraht'];
-  else if (tr.has('diesel') || tr.has('steam')) [icon, title] = ['⛽', 'mit Diesel- bzw. Dampfantrieb – braucht keinen Fahrdraht'];
+  if (tr.has('dual')) [icon, title] = ['⚡⛽', t('cat.powerDual')];
+  else if (tr.has('diesel') && tr.size === 1) [icon, title] = ['⛽', t('cat.powerDiesel')];
+  else if (tr.has('steam') && tr.size === 1) [icon, title] = ['♨', t('cat.powerSteam')];
+  else if (tr.has('diesel') || tr.has('steam')) [icon, title] = ['⛽', t('cat.powerMixed')];
   else if (tr.has('battery')) {
     const km = Math.min(...powered.filter((u) => u.traction === 'battery').map((u) => u.battery_km ?? 0));
-    [icon, title] = ['🔋', `Akku – höchstens ${km} km am Stück ohne Fahrdraht${two}`];
-  } else if (rail) [icon, title] = ['⚡', `braucht eine ${railSystemLabel(powered[0].systems ?? '')}`];
-  else if (dcMain) [icon, title] = ['⚡', `braucht Fahrdraht mit ${systemLabel(powered[0].systems ?? '')}`];
-  else [icon, title] = ['⚡', `braucht Fahrdraht${two}`];
+    [icon, title] = ['🔋', t('cat.powerBattery', { km }) + two];
+  } else if (rail) [icon, title] = ['⚡', t('cat.powerRail', { system: railSystemLabel(powered[0].systems ?? '') })];
+  else if (dcMain) [icon, title] = ['⚡', t('cat.powerDc', { system: systemLabel(powered[0].systems ?? '') })];
+  else [icon, title] = ['⚡', t('cat.powerWire') + two];
   return { icon, title };
 }
 
 /** Antrieb in Worten (nur, wo er für die Strecke zählt: Zweikraft, Akku, Zweisystem, Stadtbahn). */
 export function tractionFact(u: UnitType): string {
   const parts: string[] = [];
-  if (u.traction === 'dual') parts.push('Zweikraft (Fahrdraht + Diesel)');
-  if (u.traction === 'battery') parts.push(`Akku${u.battery_km ? ` bis ${u.battery_km} km ohne Fahrdraht` : ''}`);
+  if (u.traction === 'dual') parts.push(t('cat.factDual'));
+  if (u.traction === 'battery') parts.push(u.battery_km ? t('cat.factBatteryKm', { km: u.battery_km }) : t('cat.factBattery'));
   if (u.systems?.includes(';')) parts.push(`${multiName(u.systems)} (${systemsPair(u.systems)})`);
   else if (u.systems?.startsWith('rail_')) parts.push(railSystemLabel(u.systems));
-  if (u.mode === 'subway' && u.width_m) parts.push(`${u.width_m.toFixed(2).replace('.', ',')} m breit`);
-  if (u.mode === 'tram' && u.railways.includes('rail')) parts.push('auch auf Eisenbahngleisen');
+  if (u.mode === 'subway' && u.width_m) parts.push(t('cat.width', { m: dec(u.width_m, 2) }));
+  if (u.mode === 'tram' && u.railways.includes('rail')) parts.push(t('cat.alsoRail'));
   return parts.join(', ');
 }
 
 /** Ein Stromsystem in Worten (wie network.PowerNames im Server, kurz). */
 export function systemLabel(sys: string): string {
-  if (sys.startsWith('rail_')) return 'Stromschiene';
-  return { ac: 'Bahnstrom', dc: 'Straßenbahnstrom', dc_1500: 'Gleichstrom 1,5 kV', dc_3000: 'Gleichstrom 3 kV' }[sys] ?? sys;
+  if (sys.startsWith('rail_')) return t('cat.sysRail');
+  return { ac: t('cat.sysAc'), dc: t('cat.sysDc'), dc_1500: t('cat.sysDc1500'), dc_3000: t('cat.sysDc3000') }[sys] ?? sys;
 }
 
 /** Die Systeme eines Zwei- bzw. Mehrsystemfahrzeugs in Worten. */
 const systemsPair = (sys: string | undefined) => {
   const names = (sys ?? '').split(';').map(systemLabel).filter((v, i, a) => a.indexOf(v) === i);
-  return names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names.at(-1)}` : names.join('');
+  return names.length > 1 ? t('cat.and', { list: names.slice(0, -1).join(', '), last: names.at(-1)! }) : names.join('');
 };
 
 /** „Zweisystem“ bzw. „Mehrsystem“ (ab drei Systemen). */
-const multiName = (sys: string | undefined) => ((sys ?? '').split(';').length > 2 ? 'Mehrsystem' : 'Zweisystem');
+const multiName = (sys: string | undefined) => ((sys ?? '').split(';').length > 2 ? t('cat.multiSystem') : t('cat.dualSystem'));
 
 /** Stromschiene in Worten, z. B. „Stromschiene 750 V von unten“ (wie network.PowerName im Server). */
 export function railSystemLabel(sys: string): string {
   const [, contact, volt] = sys.split('_');
-  const where = { top: ' von oben', side: ' seitlich', bottom: ' von unten' }[contact] ?? '';
-  return `Stromschiene ${volt} V${where}`;
+  const where = { top: t('cat.railTop'), side: t('cat.railSide'), bottom: t('cat.railBottom') }[contact] ?? '';
+  return t('cat.railLabel', { volt, where });
 }
 
 /** Zugsicherung eines Zuges (wie game.Train.Signals): die schwächste der Einheiten mit Führerstand oder Antrieb. */
@@ -244,7 +245,7 @@ export function unitFacts(u: UnitType): string {
     `${u.vmax_kmh} km/h`,
     u.kind !== 'car' && u.mode === 'rail' ? signalFact([u]) : '',
     tractionFact(u),
-    u.seats || u.standing ? `${u.seats ?? 0} + ${u.standing ?? 0} Plätze` : '',
+    u.seats || u.standing ? t('cat.places', { seats: u.seats ?? 0, standing: u.standing ?? 0 }) : '',
     u.cargo ? cargoFacts([u]) : '',
     eur(buyPrice(u.price)),
   ]
@@ -257,7 +258,7 @@ export function baseModeLabel(b: api.Base): string {
   const m = MODE_LABEL[b.mode] ?? b.mode;
   if (b.mode !== 'narrow_gauge') return m;
   const c = gaugeClass(b.gauge);
-  return c === 'meter' ? `${m} (Meterspur)` : c === 'schmal' ? `${m} (750 mm)` : m;
+  return c === 'meter' ? t('cat.meterGauge', { mode: m }) : c === 'schmal' ? t('cat.gauge750', { mode: m }) : m;
 }
 
 /** Spurklasse wie network.GaugeClass im Server: Regelspur (auch Breitspur), Meterspur, Schmalspur (750 mm), Feldbahn. */
@@ -307,11 +308,11 @@ export function catalogHTML(mode: string | undefined, gauge?: string, fit?: api.
           data-maker="${makerOf(u.name)}" data-avail="${open ? 1 : 0}" data-power="${powerKey([u])}" data-freight="${freightKey([u], true)}">
         <span class="cat-img"><img src="${unitURL(u.image)}" alt="" style="transform:scaleX(-1);width:${w.toFixed(0)}px"></span>
         <span class="cat-main"><b>${app.unlocked(u.unlock) ? '' : '🔒 '}${esc(u.name)}</b> ${dirBadge(d.key, d.label, d.title)} ${powerBadge([u])}${historicBadge([u])}
-          <br><span class="muted">${unitFacts(u)}</span>${unfit ? `<br><span class="warn">⛔ fährt hier nicht: ${esc(unfit)}</span>` : ''}</span>
+          <br><span class="muted">${unitFacts(u)}</span>${unfit ? `<br><span class="warn">${t('cat.unfit', { reason: esc(unfit) })}</span>` : ''}</span>
         <span class="cat-add">${open
-          ? `<button class="icon" data-add="front" data-add-id="${u.id}" title="vorne anhängen">◀ +</button>
-             <button class="icon" data-add="back" data-add-id="${u.id}" title="hinten anhängen">+ ▶</button>`
-          : `<span class="muted">${unfit ? 'passt nicht' : 'gesperrt'}</span>`}</span>
+          ? `<button class="icon" data-add="front" data-add-id="${u.id}" title="${t('cat.addFront')}">◀ +</button>
+             <button class="icon" data-add="back" data-add-id="${u.id}" title="${t('cat.addBack')}">+ ▶</button>`
+          : `<span class="muted">${unfit ? t('cat.doesNotFit') : t('cat.locked')}</span>`}</span>
       </li>`;
     })
     .join('');
@@ -330,25 +331,25 @@ export function catalogHTML(mode: string | undefined, gauge?: string, fit?: api.
           data-maker="${makerOf(us[0].name)}" data-avail="${open ? 1 : 0}" data-power="${powerKey(us)}" data-freight="${freightKey(us, false)}">
         <span class="cat-img">${stripHTML(p.units, false, Math.min(3, 108 / length))}</span>
         <span class="cat-main"><b>${unlockedP ? '' : '🔒 '}${esc(p.name)}</b> ${dirBadge(d.key, d.label)} ${powerBadge(us)}${historicBadge(us)}
-          <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${seats} + ${standing} Plätze · ` : ''}${eur(presetPrice(p))}</span>${unfit ? `<br><span class="warn">⛔ fährt hier nicht: ${esc(unfit)}</span>` : ''}</span>
-        <span class="cat-add">${open ? `<button data-preset-use="${p.id}">übernehmen</button>` : `<span class="muted">${unfit ? 'passt nicht' : 'gesperrt'}</span>`}</span>
+          <br><span class="muted">${length.toFixed(0)} m · ${seats ? `${t('cat.places', { seats, standing })} · ` : ''}${eur(presetPrice(p))}</span>${unfit ? `<br><span class="warn">${t('cat.unfit', { reason: esc(unfit) })}</span>` : ''}</span>
+        <span class="cat-add">${open ? `<button data-preset-use="${p.id}">${t('cat.use')}</button>` : `<span class="muted">${unfit ? t('cat.doesNotFit') : t('cat.locked')}</span>`}</span>
       </li>`;
     })
     .join('');
   const opt = (v: string, label: string, cur: string) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
   return `<div class="catalog">
       <div class="cat-filter">
-        <input type="search" data-cat-q placeholder="Suchen …" value="${esc(catFilter.q)}">
-        <select data-cat-dir>${opt('', 'alle Richtungen', catFilter.dir)}${opt('both', '↔ Zweirichtung', catFilter.dir)}${opt('one', '→ Einrichtung', catFilter.dir)}${opt('part', 'Wagen & Teile', catFilter.dir)}</select>
-        ${makers.length > 1 ? `<select data-cat-maker>${opt('', 'alle Hersteller', catFilter.maker)}${makers.map((m) => opt(m, m, catFilter.maker)).join('')}</select>` : ''}
-        <select data-cat-power>${opt('', 'alle Antriebe', catFilter.power)}${opt('wire', '⚡ mit Fahrdraht', catFilter.power)}${opt('free', 'ohne Fahrdraht', catFilter.power)}</select>
-        <label class="muted"><input type="checkbox" data-cat-open ${catFilter.onlyOpen ? 'checked' : ''}> nur verfügbare</label>
-        <label class="muted"><input type="checkbox" data-cat-freight ${catFilter.freight ? 'checked' : ''}> nur Güterzüge</label>
+        <input type="search" data-cat-q placeholder="${t('cat.search')}" value="${esc(catFilter.q)}">
+        <select data-cat-dir>${opt('', t('cat.allDirs'), catFilter.dir)}${opt('both', t('cat.double'), catFilter.dir)}${opt('one', t('cat.single'), catFilter.dir)}${opt('part', t('cat.carsParts'), catFilter.dir)}</select>
+        ${makers.length > 1 ? `<select data-cat-maker>${opt('', t('cat.allMakers'), catFilter.maker)}${makers.map((m) => opt(m, m, catFilter.maker)).join('')}</select>` : ''}
+        <select data-cat-power>${opt('', t('cat.allPower'), catFilter.power)}${opt('wire', t('cat.withWire'), catFilter.power)}${opt('free', t('cat.withoutWire'), catFilter.power)}</select>
+        <label class="muted"><input type="checkbox" data-cat-open ${catFilter.onlyOpen ? 'checked' : ''}> ${t('cat.onlyAvail')}</label>
+        <label class="muted"><input type="checkbox" data-cat-freight ${catFilter.freight ? 'checked' : ''}> ${t('cat.onlyFreight')}</label>
       </div>
       <div class="cat-scroll" data-keep-scroll="catalog">
-        ${tplRows ? `<div class="cat-head">Vorlagen – ganzer Zug</div><ul class="cat-list">${tplRows}</ul>` : ''}
-        <div class="cat-head">Einzelne Fahrzeuge</div><ul class="cat-list">${unitRows}</ul>
-        <p class="muted cat-empty" hidden>Nichts gefunden – Filter anpassen.</p>
+        ${tplRows ? `<div class="cat-head">${t('cat.presets')}</div><ul class="cat-list">${tplRows}</ul>` : ''}
+        <div class="cat-head">${t('cat.singleVehicles')}</div><ul class="cat-list">${unitRows}</ul>
+        <p class="muted cat-empty" hidden>${t('cat.nothingFound')}</p>
       </div>
     </div>`;
 }
@@ -388,6 +389,6 @@ export function cargoFacts(us: UnitType[]): string {
     const loads = [...goods.values()].filter((g) => g.cargo === c).map((g) => g.name);
     return `${n}× ${api.CARGO_LABEL[c] ?? c}${loads.length ? ` (${loads.join(', ')})` : ''}`;
   });
-  return `Güterwagen: ${what.join(', ')}`;
+  return t('cat.wagons', { list: what.join(', ') });
 }
 

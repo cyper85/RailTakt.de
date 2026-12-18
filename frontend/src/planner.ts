@@ -1,5 +1,6 @@
 import { stepKey, type Graph, type Step, type StopInfo, type Zone } from './graph';
 import { cumulative, nearestOnLine, pointAt } from './geo';
+import { locale, t } from './i18n';
 
 /** Zustand eines Zuglaufs in Planung. Positionen wie im Backend:
  *  0 = Startknoten, i = Knoten am Ende von steps[i-1]. */
@@ -211,7 +212,7 @@ export class Planner {
       const side = { side: c.side };
       if (pass) {
         // Gleis egal: geplant ist der beste Weg, der Betrieb nimmt das freie Gleis
-        out.push(this.choice(routes[0], [...routes[0], ...tail], from, { ...side, track: 'Gleis egal – der Betrieb nimmt das freie', anyPass: true }));
+        out.push(this.choice(routes[0], [...routes[0], ...tail], from, { ...side, track: t('plan.anyTrack'), anyPass: true }));
       }
       const labels = routes.map((r) => this.trackLabel(zone, r));
       routes.forEach((r, i) => {
@@ -265,9 +266,9 @@ export class Planner {
       o.choice.side =
         lateral.length === 2
           ? i === 0
-            ? sameLine ? 'rechtes Gleis (Regelgleis)' : 'rechtes Gleis'
-            : sameLine ? 'linkes Gleis (Gegengleis)' : 'linkes Gleis'
-          : i === 0 ? 'ganz rechts' : i === lateral.length - 1 ? 'ganz links' : `${i + 1}. Gleis von rechts`;
+            ? sameLine ? t('plan.rightTrackNormal') : t('plan.rightTrack')
+            : sameLine ? t('plan.leftTrackWrong') : t('plan.leftTrack')
+          : i === 0 ? t('plan.farRight') : i === lateral.length - 1 ? t('plan.farLeft') : t('plan.nthFromRight', { n: i + 1 });
     });
   }
 
@@ -277,9 +278,9 @@ export class Planner {
     for (const s of route) {
       const node = this.graph.exit(s);
       const stop = zone.nodes.has(node) ? this.graph.stopAt(node) : undefined;
-      if (stop) tracks.push(stop.trackRef ? `Gleis ${stop.trackRef}` : stop.station);
+      if (stop) tracks.push(stop.trackRef ? t('plan.platform', { ref: stop.trackRef }) : stop.station);
     }
-    return tracks.length ? `über ${[...new Set(tracks)].join(', ')}` : 'über Gleis ohne Bahnsteig (Überholgleis)';
+    return tracks.length ? t('plan.via', { list: [...new Set(tracks)].join(', ') }) : t('plan.viaNoPlatform');
   }
 
   /** Weg im Bahnhofsbereich selbst wählen (an jeder Weiche) – bzw. zurück zur Auswahl. */
@@ -303,8 +304,8 @@ export class Planner {
     }
     out.sort(
       (a, b) =>
-        a.stop.station.localeCompare(b.stop.station, 'de') ||
-        (a.stop.trackRef ?? '').localeCompare(b.stop.trackRef ?? '', 'de', { numeric: true }),
+        a.stop.station.localeCompare(b.stop.station, locale()) ||
+        (a.stop.trackRef ?? '').localeCompare(b.stop.trackRef ?? '', locale(), { numeric: true }),
     );
     // "Beliebiges Gleis" nur anbieten, wenn eine Station mehrere Gleise hat.
     const counts = new Map<string, number>();

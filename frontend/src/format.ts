@@ -59,3 +59,7 @@ export function hoursMinutes(min: number): string {
 
 /** Wochentage, Montag zuerst (Spieltag 0 ist ein Montag). */
 export const WEEKDAYS = t('fmt.weekdays').split(',');
+
+/** Dezimalzahl mit fester Zahl Nachkommastellen in der Schreibweise der Sprache: „1,5“ (en: „1.5“). */
+export const dec = (n: number, digits: number) =>
+  n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });

@@ -5,10 +5,11 @@
 // Zugriff nur für freigegebene Seiten (Referer-Prüfung im nginx vor dem Kachelserver).
 // Auch der Netz-Inspektor (inspector.ts) nutzt diese Grundkarte.
 import maplibregl from 'maplibre-gl';
+import { t } from './i18n';
 
 const STYLE_URL = 'https://vtile.stadtplan-ilmenau.de/styles/osm-bright/style.json';
 const RASTER_TILES = ['a', 'b', 'c'].map((s) => `https://${s}.tile.stadtplan-ilmenau.de/tile/{z}/{x}/{y}.png`);
-const ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende (ODbL), © <a href="https://openmaptiles.org/">OpenMapTiles</a>';
+const ATTRIBUTION = t('map.attribution');
 
 const FADE = 0.55; // Anteil Weiß in Flächen und Linien
 const TEXT_FADE = 0.25; // Beschriftungen bleiben lesbarer

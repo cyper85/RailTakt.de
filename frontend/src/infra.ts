@@ -1,13 +1,12 @@
 import type { InfraInfo, News } from './api';
-import { esc, eur, eurShort } from './format';
-import { locale } from './i18n';
+import { esc, eur, eurShort, WEEKDAYS } from './format';
+import { locale, t } from './i18n';
 
 // Infrastrukturkasse (Reiter Finanzen) und Nachrichtenfenster.
 // Farben wie in der Statistik: Blau = Einnahmen der Kasse, Rot = Ausgaben (Diverging-Paar).
 
 const BLUE = '#257de0';
 const RED = '#ec4647';
-const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
 const fx = (f: number) => `×${f.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -27,14 +26,16 @@ function infraChart(inf: InfraInfo): string {
   const mid = H / 2;
   const half = mid - 8;
   const label = (b: number) =>
-    inf.bucket === 1 ? `${WEEKDAYS[Math.floor(b / 24) % 7]} ${b % 24}–${(b % 24) + 1} Uhr` : `${WEEKDAYS[b % 7]}, Spieltag ${b}`;
+    inf.bucket === 1
+      ? `${WEEKDAYS[Math.floor(b / 24) % 7]} ${t('fmt.hourRange', { from: b % 24, to: (b % 24) + 1 })}`
+      : t('fmt.gameDay', { weekday: WEEKDAYS[b % 7], day: b });
   const bars = pts
     .map((x, i) => {
       const p = x.p;
       const hi = (inc[i] / max) * half;
       const ho = (out[i] / max) * half;
       const tip = p
-        ? `${label(x.b)}\nGebühren ${eur(p.fees)} (davon deine ${eur(p.own)})\nInstandhaltung ${eur(-(p.wear + p.track + p.stations))} (Verschleiß ${eur(-p.wear)}, Strecken ${eur(-p.track)}, Bahnhöfe ${eur(-p.stations)})${p.state ? `\nan das Land ${eur(-p.state)}` : ''}`
+        ? `${label(x.b)}\n${t('infra.tipFees', { fees: eur(p.fees), own: eur(p.own) })}\n${t('infra.tipUpkeep', { total: eur(-(p.wear + p.track + p.stations)), wear: eur(-p.wear), track: eur(-p.track), stations: eur(-p.stations) })}${p.state ? `\n${t('infra.tipState', { n: eur(-p.state) })}` : ''}`
         : label(x.b);
       const xx = L + i * slot;
       return `<g><title>${esc(tip)}</title><rect x="${xx}" y="4" width="${slot}" height="${H - 8}" fill="transparent"/>
@@ -50,35 +51,35 @@ function infraChart(inf: InfraInfo): string {
 
 /** Abschnitt „Infrastrukturkasse“ im Reiter Finanzen. */
 export function infraHTML(inf: InfraInfo | null, range: 'hours' | 'days'): string {
-  if (!inf) return '<h2>Infrastrukturkasse</h2><p class="muted">Lade …</p>';
+  if (!inf) return `<h2>${t('infra.heading')}</h2><p class="muted">${t('common.loading')}</p>`;
   const f = inf.factors;
   const sum = (k: 'fees' | 'own') => inf.series.reduce((s, p) => s + p[k], 0);
   const upkeep = inf.series.reduce((s, p) => s - (p.wear + p.track + p.stations), 0);
   const reserve = inf.warming
-    ? 'Die Instandhaltung je Tag wird noch gemessen (ein ganzer Spieltag)'
+    ? t('infra.warming')
     : inf.upkeep_day > 0
       ? inf.reserve_days < 0
-        ? '<span class="error">im Minus – Gebühren steigen</span>'
-        : `reicht für ${Math.floor(inf.reserve_days)} Tage Instandhaltung`
+        ? `<span class="error">${t('infra.negative')}</span>`
+        : t('infra.reserveDays', { n: Math.floor(inf.reserve_days) })
       : '';
-  const event = f.event !== 1 ? ` · Ereignis ${fx(f.event)}` : '';
-  return `<h2>Deine Trassen- und Stationsentgelte</h2>
-    <div class="fee-factor"><b>${fx(f.total)}</b> <span class="muted">auf die Grundgebühr: Netz ${fx(f.level)} · Unternehmensgröße ${fx(f.size)}${event}</span></div>
-    <p class="muted">Größe: ${eur(f.assets)} Vermögen (Geld + Fahrzeugwert), ${eur(f.week)} Umsatz in 7 Spieltagen – der höhere Wert zählt (ab 1 Mio € bzw. 500.000 €, höchstens ×2).</p>
-    ${inf.price_factor !== 1 ? `<p class="warn">Fahrzeugpreise zurzeit ${fx(inf.price_factor)} (Ereignis)</p>` : ''}
-    <h2>Infrastrukturkasse (öffentliche Hand)</h2>
+  const event = f.event !== 1 ? t('infra.event', { f: fx(f.event) }) : '';
+  return `<h2>${t('infra.feesHeading')}</h2>
+    <div class="fee-factor"><b>${fx(f.total)}</b> <span class="muted">${t('infra.factorLine', { level: fx(f.level), size: fx(f.size) })}${event}</span></div>
+    <p class="muted">${t('infra.sizeLine', { assets: eur(f.assets), week: eur(f.week) })}</p>
+    ${inf.price_factor !== 1 ? `<p class="warn">${t('infra.priceEvent', { f: fx(inf.price_factor) })}</p>` : ''}
+    <h2>${t('infra.fundHeading')}</h2>
     <div class="stat-tiles">
-      <div class="stat-tile"><div class="muted">Bestand</div><b class="${inf.balance < 0 ? 'error' : ''}">${eur(inf.balance)}</b></div>
-      <div class="stat-tile"><div class="muted">Instandhaltung je Tag</div><b>${eur(inf.upkeep_day)}</b></div>
+      <div class="stat-tile"><div class="muted">${t('infra.balance')}</div><b class="${inf.balance < 0 ? 'error' : ''}">${eur(inf.balance)}</b></div>
+      <div class="stat-tile"><div class="muted">${t('infra.upkeepDay')}</div><b>${eur(inf.upkeep_day)}</b></div>
     </div>
-    <p class="muted">${reserve}. Alle Spieler zahlen ein; die Kasse hält Strecken und Bahnhöfe instand – je mehr ein Abschnitt genutzt wird, desto teurer. Ist sie knapp, steigen die Gebühren, ist sie übervoll, bedient sich das Land.</p>
+    <p class="muted">${reserve ? `${reserve}. ` : ''}${t('infra.explain')}</p>
     <div class="row stat-range">
-      <button data-infra-range="hours" class="${range === 'hours' ? 'active' : ''}">48 Spielstunden</button>
-      <button data-infra-range="days" class="${range === 'days' ? 'active' : ''}">30 Spieltage</button>
+      <button data-infra-range="hours" class="${range === 'hours' ? 'active' : ''}">${t('infra.range48h')}</button>
+      <button data-infra-range="days" class="${range === 'days' ? 'active' : ''}">${t('infra.range30d')}</button>
     </div>
-    <div class="legend"><span><i style="background:${BLUE}"></i>Gebühren</span><span><i style="background:${RED}"></i>Instandhaltung</span></div>
+    <div class="legend"><span><i style="background:${BLUE}"></i>${t('infra.legendFees')}</span><span><i style="background:${RED}"></i>${t('infra.legendUpkeep')}</span></div>
     ${infraChart(inf)}
-    <p class="muted">Im Zeitraum: Gebühren ${eur(sum('fees'))} (davon deine ${eur(sum('own'))}), Instandhaltung ${eur(upkeep)}.</p>`;
+    <p class="muted">${t('infra.periodSum', { fees: eur(sum('fees')), own: eur(sum('own')), upkeep: eur(upkeep) })}</p>`;
 }
 
 // ── Nachrichten ──────────────────────────────────────────────────────────────
@@ -94,7 +95,7 @@ function newsTime(n: News): string {
 /** Nachrichtenfenster: eingeklappt nur die Kopfzeile mit Zahl der neuen Meldungen. */
 export function newsHTML(list: News[], open: boolean, seen: number): string {
   const unread = list.filter((n) => n.id > seen).length;
-  const head = `<button class="news-head" data-news-toggle title="${open ? 'einklappen' : 'aufklappen'}">📰 Nachrichten${unread ? ` <span class="news-new">${unread} neu</span>` : ''}<span class="news-caret">${open ? '▾' : '▴'}</span></button>`;
+  const head = `<button class="news-head" data-news-toggle title="${open ? t('news.collapse') : t('news.expand')}">📰 ${t('news.heading')}${unread ? ` <span class="news-new">${t('news.unread', { n: unread })}</span>` : ''}<span class="news-caret">${open ? '▾' : '▴'}</span></button>`;
   if (!open) return head;
   const items = list.length
     ? list
@@ -104,6 +105,6 @@ export function newsHTML(list: News[], open: boolean, seen: number): string {
             <span><span class="muted">${newsTime(n)}</span> <b>${esc(n.title)}</b><br><span class="news-body">${esc(n.body)}</span></span></li>`,
         )
         .join('')
-    : '<li class="muted">Noch keine Nachrichten.</li>';
+    : `<li class="muted">${t('news.none')}</li>`;
   return `${head}<ul class="news-list">${items}</ul>`;
 }

@@ -2,12 +2,14 @@
 // fahren. Alle Teile fahren die erste Zeile (Taktabfahrt). Die Regeln prüft der Server
 // (cmd/server/fluegel.go); hier nur der Entwurf und die Anzeige.
 
+import { t } from './i18n';
+
 export const MAX_PARTS = 4;
 export const SPLIT_MIN = 3;
 export const JOIN_MIN = 7;
 
 export const partLetter = (j: number) => String.fromCharCode(65 + j);
-export const partName = (j: number) => `Teil ${partLetter(j)}`;
+export const partName = (j: number) => t('fluegel.part', { letter: partLetter(j) });
 
 const all = (n: number) => Array.from({ length: n }, (_, j) => j);
 

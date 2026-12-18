@@ -211,8 +211,11 @@ Wahl im Browser (`localStorage` `trainsim.lang`), sonst die erste angebotene Bro
 `/api/me` gilt die am Konto gespeicherte (`player.lang`, abweichend: merken und neu laden); hat das Konto
 noch keine, speichert das Spiel die aktuelle. Ein Wechsel lädt die Seite neu, weil die Oberfläche aus
 Template-Strings gebaut wird, auch in Konstanten. Beide Wörterbücher sind fest eingebunden (klein, kein
-Nachladen). `format.ts` formatiert Geld, Zahlen und Wochentage nach der Sprache. Ohne Browser (Vitest)
-gilt Deutsch.
+Nachladen). `format.ts` formatiert Geld, Zahlen, Dezimalzahlen (`dec`) und Wochentage nach der Sprache.
+Ohne Browser (Vitest) gilt Deutsch. Feste Texte der Spielseite (`index.html`: Kopf, Ladehinweis, Fußzeile)
+tragen `data-i18n` mit dem Schlüssel und werden beim Start ersetzt (`localizeStatic` in `main.ts`); Links
+mit `data-page` zeigen über `pageURL` auf die Seiten der Sprache, bei KI-Übersetzung steht der Hinweis in
+der Fußzeile. Der Netz-Inspektor bleibt deutsch.
 
 Tests mit Vitest (`*.test.ts`, kleines Testnetz in `testnet.ts`).
 

@@ -1,7 +1,7 @@
 import * as api from './api';
 import type { HaltFlow, PassengerFlow } from './api';
 import { esc } from './format';
-import { locale } from './i18n';
+import { locale, t } from './i18n';
 
 // Fahrgastfluss je Halt: Belastungsprofil eines Umlaufs (bzw. eines Zuglaufs ohne Umlauf) – wo der
 // Zug voll wird, wo Fahrgäste zurückbleiben. Im Statistik-Fenster mit Auswahl des Umlaufs, im
@@ -66,10 +66,10 @@ function ensure(ctx: Ctx) {
 }
 
 const HOUR_OPTIONS: [string, string][] = [
-  ['all', 'ganzer Tag'],
-  ['am', 'Berufsverkehr früh (6–9 Uhr)'],
-  ['pm', 'Berufsverkehr nachmittags (15–19 Uhr)'],
-  ...Array.from({ length: 24 }, (_, h): [string, string] => [String(h), `${h}–${h + 1} Uhr`]),
+  ['all', t('flow.allDay')],
+  ['am', t('flow.am')],
+  ['pm', t('flow.pm')],
+  ...Array.from({ length: 24 }, (_, h): [string, string] => [String(h), t('fmt.hourRange', { from: h, to: h + 1 })]),
 ];
 
 /** Mittel je Fahrt, bei kleinen Zahlen mit einer Nachkommastelle. */
@@ -82,14 +82,14 @@ function avg(v: number, runs: number): string {
 
 /** Besetzung nach dem Halt als Balken: Anteil an allen Plätzen, Strich bei den Sitzplätzen. */
 function loadBar(h: HaltFlow, last: boolean): string {
-  if (last) return '<span class="muted">Endhalt</span>';
+  if (last) return `<span class="muted">${t('flow.terminus')}</span>`;
   if (!h.runs || h.capacity <= 0) return '–';
   const load = h.load / h.runs;
   const cap = h.capacity / h.runs;
   const seats = h.seats / h.runs;
   const share = Math.min(1, load / cap);
   const cls = share >= 0.95 ? 'full' : load > seats ? 'standing' : '';
-  const tip = `Ø ${Math.round(load)} Fahrgäste nach dem Halt · ${Math.round(seats)} Sitz- und ${Math.round(cap - seats)} Stehplätze`;
+  const tip = t('flow.barTip', { load: Math.round(load), seats: Math.round(seats), standing: Math.round(cap - seats) });
   return `<div class="flow-bar ${cls}" title="${esc(tip)}"><i style="width:${(share * 100).toFixed(1)}%"></i>
       <b style="left:${((seats / cap) * 100).toFixed(1)}%"></b></div>
     <span class="flow-load">${Math.round(load)} / ${Math.round(cap)}</span>`;
@@ -101,15 +101,15 @@ function routeHTML(r: PassengerFlow['routes'][number]): string {
   const rows = r.halts
     .map((h, i) => {
       const last = i === r.halts.length - 1;
-      const th = through ? `<td title="bleiben im Zug (Weiterfahrt im Umlauf bzw. Flügelzug)">${h.through ? avg(h.through, h.runs) : ''}</td>` : '';
+      const th = through ? `<td title="${t('flow.throughTip')}">${h.through ? avg(h.through, h.runs) : ''}</td>` : '';
       return `<tr><td>${esc(h.name || '–')}</td><td>${avg(h.boarded, h.runs)}</td><td>${avg(h.alighted, h.runs)}</td>${th}
         <td${h.left_behind / Math.max(1, h.runs) >= 0.5 ? ' class="flag"' : ''}>${avg(h.left_behind, h.runs)}</td>
         <td class="flow-cell">${loadBar(h, last)}</td></tr>`;
     })
     .join('');
-  return `<h3>${esc(r.name || `Zuglauf ${r.route_id}`)} <span class="muted">· ${r.runs} Fahrt${r.runs === 1 ? '' : 'en'}</span></h3>
+  return `<h3>${esc(r.name || t('flow.routeN', { id: r.route_id }))} <span class="muted">· ${t('flow.runs', { n: r.runs })}</span></h3>
     <div class="stat-table-wrap"><table class="stat-table flow-table">
-      <thead><tr><th>Halt</th><th>ein</th><th>aus</th>${through ? '<th>durch</th>' : ''}<th>zurück</th><th>Besetzung danach</th></tr></thead>
+      <thead><tr><th>${t('flow.colHalt')}</th><th>${t('flow.colOn')}</th><th>${t('flow.colOff')}</th>${through ? `<th>${t('flow.colThrough')}</th>` : ''}<th>${t('flow.colBack')}</th><th>${t('flow.colLoad')}</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
 }
 
@@ -122,24 +122,22 @@ export function flowHTML(ctx: Ctx, fixedTarget?: string): string {
   }
   ensure(ctx);
   const d = s.data;
-  const hours = `<select data-flow-hours="${ctx}" aria-label="Tageszeit">${HOUR_OPTIONS.map(
+  const hours = `<select data-flow-hours="${ctx}" aria-label="${t('flow.timeOfDay')}">${HOUR_OPTIONS.map(
     ([v, label]) => `<option value="${v}" ${v === s.hours ? 'selected' : ''}>${label}</option>`,
   ).join('')}</select>`;
   const targets =
     ctx === 'stats' && d && d.targets.length > 1
-      ? `<select data-flow-target="${ctx}" aria-label="Umlauf">${d.targets
-          .map((t) => `<option value="${esc(t.key)}" ${t.key === d.target ? 'selected' : ''}>${esc(t.name)}</option>`)
+      ? `<select data-flow-target="${ctx}" aria-label="${t('flow.schedule')}">${d.targets
+          .map((x) => `<option value="${esc(x.key)}" ${x.key === d.target ? 'selected' : ''}>${esc(x.name)}</option>`)
           .join('')}</select>`
       : '';
   const head = `<div class="row flow-controls">${targets}${hours}</div>`;
-  if (!d) return `${head}<p class="muted">Lade Fahrgastfluss …</p>`;
-  if (ctx === 'stats' && !d.targets.length) return `<p class="muted">Noch keine Fahrten mit Fahrgästen in den letzten ${d.keep_days} Spieltagen.</p>`;
+  if (!d) return `${head}<p class="muted">${t('flow.loading')}</p>`;
+  if (ctx === 'stats' && !d.targets.length) return `<p class="muted">${t('flow.noneYet', { days: d.keep_days })}</p>`;
   const body = d.routes.length
     ? d.routes.map(routeHTML).join('')
-    : `<p class="muted">Keine Fahrten ${s.hours === 'all' ? `in den letzten ${d.keep_days} Spieltagen` : 'zu dieser Tageszeit'}.</p>`;
+    : `<p class="muted">${s.hours === 'all' ? t('flow.noneDays', { days: d.keep_days }) : t('flow.noneHour')}</p>`;
   return `${head}${body}
-    <p class="muted">Mittel je Fahrt über die letzten ${d.keep_days} Spieltage${s.hours === 'all' ? '' : ' zur gewählten Tageszeit'}.
-      Balken: Besetzung bis zum nächsten Halt, Strich = Sitzplätze; orange = es wird gestanden, rot = voll.
-      „zurück“: Wartende, die nicht mehr hineinpassten. „durch“: bleiben am Anfang bzw. Ende des Zuglaufs
-      im Zug sitzen – derselbe Zug fährt im Umlauf gleich weiter (beim Flügelzug im passenden Zugteil).</p>`;
+    <p class="muted">${t(s.hours === 'all' ? 'flow.explainAll' : 'flow.explainHour', { days: d.keep_days })}
+      ${t('flow.explain')}</p>`;
 }

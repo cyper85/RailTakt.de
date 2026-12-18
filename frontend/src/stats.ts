@@ -1,6 +1,6 @@
 import type { SatisfactionInfo, StatHint, StatPoint, StatRoute, StationSat, StatStation, Statistics } from './api';
-import { dialogHead, esc, eur, eurShort, num, numShort, pct } from './format';
-import { locale } from './i18n';
+import { dialogHead, esc, eur, eurShort, num, numShort, pct, WEEKDAYS } from './format';
+import { locale, t } from './i18n';
 import { flowHTML } from './passenger-flow';
 
 // Statistikseite: Verlauf (Fahrgäste, Güterwagen, Einnahmen/Ausgaben), Zugläufe, Stationen und
@@ -10,7 +10,6 @@ import { flowHTML } from './passenger-flow';
 const BLUE = '#257de0';
 const RED = '#ec4647';
 const ORANGE = '#f47230';
-const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
 const mins = (s: number) => (s < 60 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
 
@@ -19,9 +18,9 @@ function bucketLabel(st: Statistics, b: number, short = false): string {
   if (st.bucket === 1) {
     const day = Math.floor(b / 24);
     const h = ((b % 24) + 24) % 24;
-    return short ? `${h}` : `${WEEKDAYS[((day % 7) + 7) % 7]} ${h}–${h + 1} Uhr`;
+    return short ? `${h}` : `${WEEKDAYS[((day % 7) + 7) % 7]} ${t('fmt.hourRange', { from: h, to: h + 1 })}`;
   }
-  return short ? WEEKDAYS[((b % 7) + 7) % 7] : `${WEEKDAYS[((b % 7) + 7) % 7]}, Spieltag ${b}`;
+  return short ? WEEKDAYS[((b % 7) + 7) % 7] : t('fmt.gameDay', { weekday: WEEKDAYS[((b % 7) + 7) % 7], day: b });
 }
 
 const income = (p: StatPoint) => p.fares + p.freight + p.sales;
@@ -90,7 +89,13 @@ function financeChart(st: Statistics): string {
       const x = PAD_L + i * slot + 1;
       const hi = (inc[i] / max) * half;
       const he = (exp[i] / max) * half;
-      const tip = `${bucketLabel(st, p.bucket)}\nEinnahmen ${eur(inc[i])} (Fahrgeld ${eur(p.fares)}, Fracht ${eur(p.freight)}${p.sales ? `, Verkäufe ${eur(p.sales)}` : ''})\nAusgaben ${eur(exp[i])} (Trassen ${eur(p.fees)}, Werkstatt ${eur(-p.repair)}, Investitionen ${eur(-p.invest)})\nSaldo ${eur(inc[i] - exp[i])}`;
+      const sales = p.sales ? t('stats.tipSales', { n: eur(p.sales) }) : '';
+      const tip = [
+        bucketLabel(st, p.bucket),
+        t('stats.tipIncome', { total: eur(inc[i]), fares: eur(p.fares), freight: eur(p.freight), sales }),
+        t('stats.tipExpense', { total: eur(exp[i]), fees: eur(p.fees), repair: eur(-p.repair), invest: eur(-p.invest) }),
+        t('stats.tipBalance', { n: eur(inc[i] - exp[i]) }),
+      ].join('\n');
       return `<g><title>${esc(tip)}</title><rect x="${x}" y="6" width="${slot}" height="${H - PAD_B - 6}" fill="transparent"/>
         ${hi > 0.5 ? `<rect x="${x}" y="${mid - hi}" width="${bw}" height="${hi}" rx="${Math.min(4, bw / 2)}" fill="${BLUE}"/>` : ''}
         ${he > 0.5 ? `<rect x="${x}" y="${mid}" width="${bw}" height="${he}" rx="${Math.min(4, bw / 2)}" fill="${RED}"/>` : ''}</g>`;
@@ -137,9 +142,11 @@ function dayChart(st: Statistics): string {
       const hl = (left[i] / max) * ph;
       const base = H - PAD_B;
       const crowd = h.pkm > 0 ? h.crowd_pkm / h.pkm : 0;
-      const tip = `${h.hour}–${h.hour + 1} Uhr (Ø je Tag)
-${num(boarded[i])} Fahrgäste, ${num(left[i])} zurückgelassen
-${pct(crowd)} der Fahrt im Stehen`;
+      const tip = [
+        t('stats.dayTipHead', { range: t('fmt.hourRange', { from: h.hour, to: h.hour + 1 }) }),
+        t('stats.dayTipPax', { boarded: num(boarded[i]), left: num(left[i]) }),
+        t('stats.standingShare', { p: pct(crowd) }),
+      ].join('\n');
       return `<g><title>${esc(tip)}</title><rect x="${x}" y="6" width="${slot}" height="${ph}" fill="transparent"/>
         ${hb > 0.5 ? `<rect x="${x}" y="${base - hb}" width="${bw}" height="${hb}" fill="${BLUE}"/>` : ''}
         ${hl > 0.5 ? `<rect x="${x}" y="${base - hb - hl}" width="${bw}" height="${hl}" fill="${RED}"/>` : ''}</g>`;
@@ -160,26 +167,26 @@ ${pct(crowd)} der Fahrt im Stehen`;
       const c = h.pkm > 0 ? h.crowd_pkm / h.pkm : 0;
       const hh = c * (SH - 14);
       const x = PAD_L + i * slot + 1;
-      return `<g><title>${esc(`${h.hour}–${h.hour + 1} Uhr: ${pct(c)} der Fahrt im Stehen`)}</title>
+      return `<g><title>${esc(`${t('fmt.hourRange', { from: h.hour, to: h.hour + 1 })}: ${t('stats.standingShare', { p: pct(c) })}`)}</title>
         <rect x="${x}" y="2" width="${slot}" height="${SH - 14}" fill="transparent"/>
         ${hh > 0.5 ? `<rect x="${x}" y="${SH - 12 - hh}" width="${bw}" height="${hh}" fill="${ORANGE}"/>` : ''}</g>`;
     })
     .join('');
   const crowd = `<svg class="stat-chart stat-chart-small" viewBox="0 0 ${W} ${SH}" preserveAspectRatio="none" role="img">
     <line x1="${PAD_L}" x2="${W}" y1="${SH - 12}" y2="${SH - 12}" stroke="var(--border)"/>
-    <text x="${PAD_L - 4}" y="10" text-anchor="end">100 %</text>
+    <text x="${PAD_L - 4}" y="10" text-anchor="end">${pct(1)}</text>
     <text x="${PAD_L - 4}" y="${SH - 12}" text-anchor="end">0</text>${crowdBars}</svg>`;
-  return `<div class="legend"><span><i style="background:${BLUE}"></i>Fahrgäste</span><span><i style="background:${RED}"></i>zurückgelassen</span><span><i style="background:${ORANGE}"></i>Anteil im Stehen</span></div>
+  return `<div class="legend"><span><i style="background:${BLUE}"></i>${t('stats.legendPax')}</span><span><i style="background:${RED}"></i>${t('stats.legendLeft')}</span><span><i style="background:${ORANGE}"></i>${t('stats.legendStanding')}</span></div>
     ${chart}${crowd}`;
 }
 
 // ── Seitenteile ──────────────────────────────────────────────────────────────
 
 const HINT_ICON: Record<StatHint['level'], string> = { bad: '⛔', warn: '⚠', info: 'ℹ' };
-const HINT_LABEL: Record<StatHint['level'], string> = { bad: 'Engpass', warn: 'Achtung', info: 'Hinweis' };
+const HINT_LABEL: Record<StatHint['level'], string> = { bad: t('stats.hintBad'), warn: t('stats.hintWarn'), info: t('stats.hintInfo') };
 
 export function hintsHTML(st: Statistics): string {
-  if (!st.hints.length) return '<p class="muted">Keine Engpässe erkannt – weiter so.</p>';
+  if (!st.hints.length) return `<p class="muted">${t('stats.noBottlenecks')}</p>`;
   return `<ul class="stat-hints">${st.hints
     .map(
       (h) => `<li class="hint-${h.level}"><span class="hint-icon" title="${HINT_LABEL[h.level]}">${HINT_ICON[h.level]}</span>
@@ -190,10 +197,10 @@ export function hintsHTML(st: Statistics): string {
 
 /** Stufe einer Zufriedenheit für Farbe und Text (Status: nie ohne Text). */
 export function satLevel(score: number): { cls: string; label: string } {
-  if (score >= 75) return { cls: 'sat-good', label: 'zufrieden' };
-  if (score >= 50) return { cls: 'sat-ok', label: 'geht so' };
-  if (score >= 25) return { cls: 'sat-warn', label: 'unzufrieden' };
-  return { cls: 'sat-bad', label: 'verärgert' };
+  if (score >= 75) return { cls: 'sat-good', label: t('stats.satGood') };
+  if (score >= 50) return { cls: 'sat-ok', label: t('stats.satOk') };
+  if (score >= 25) return { cls: 'sat-warn', label: t('stats.satWarn') };
+  return { cls: 'sat-bad', label: t('stats.satBad') };
 }
 
 const factorText = (f: number) => `×${f.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -202,32 +209,32 @@ const factorText = (f: number) => `×${f.toLocaleString(locale(), { minimumFract
 function satisfactionHTML(s: SatisfactionInfo): string {
   const lvl = satLevel(s.score);
   const head = `<div class="sat-head ${lvl.cls}"><span class="sat-score">${Math.round(s.score)}</span>
-      <span><b>Kundenzufriedenheit: ${lvl.label}</b><br><span class="muted">Nachfrage auf deinen Verbindungen ${factorText(s.factor)} · letzte 72 Spielstunden</span></span></div>`;
-  if (s.no_data) return `${head}<p class="muted">Noch keine Fahrten – neutral (50).</p>`;
+      <span><b>${t('stats.satHead', { level: lvl.label })}</b><br><span class="muted">${t('stats.satSub', { f: factorText(s.factor) })}</span></span></div>`;
+  if (s.no_data) return `${head}<p class="muted">${t('stats.satNoData')}</p>`;
   const parts = s.parts
     .map(
-      (p) => `<div class="sat-part" title="${esc(p.detail)} – Gewicht ${p.weight} %">
+      (p) => `<div class="sat-part" title="${esc(p.detail)} – ${t('stats.weight', { n: p.weight })}">
         <span>${esc(p.label)}</span><span class="sat-bar"><i class="${satLevel(p.score).cls}" style="width:${Math.max(2, p.score)}%"></i></span>
         <b>${Math.round(p.score)}</b><span class="muted">${esc(p.detail)}</span></div>`,
     )
     .join('');
   const bonus = s.bonus
-    ? `<p class="sat-bonus">✚ <b>Ansehen – ${esc(s.bonus.label)}: +${s.bonus.points.toLocaleString(locale())} Punkte</b>
+    ? `<p class="sat-bonus">✚ <b>${t('stats.reputation', { label: esc(s.bonus.label), points: `+${s.bonus.points.toLocaleString(locale())}` })}</b>
         <span class="muted">· ${esc(s.bonus.detail)}</span></p>`
     : '';
   const malus = s.malus
-    ? `<p class="sat-malus">− <b>Ansehen – ${esc(s.malus.label)}: ${s.malus.points.toLocaleString(locale())} Punkte</b>
+    ? `<p class="sat-malus">− <b>${t('stats.reputation', { label: esc(s.malus.label), points: s.malus.points.toLocaleString(locale()) })}</b>
         <span class="muted">· ${esc(s.malus.detail)}</span></p>`
     : '';
   return `${head}<div class="sat-parts">${parts}</div>${bonus}${malus}`;
 }
 
 function satStationList(list: StationSat[]): string {
-  if (!list.length) return '<p class="muted">Noch zu wenige Fahrgäste.</p>';
+  if (!list.length) return `<p class="muted">${t('stats.tooFewPax')}</p>`;
   return `<ol class="stat-stations">${list
     .map((s) => {
       const lvl = satLevel(s.score);
-      return `<li><span>${esc(s.name)}</span><b class="${lvl.cls}-text">${Math.round(s.score)}</b><span class="muted">${s.score >= 99.5 ? 'alles gut' : `${esc(s.worst.label)}: ${esc(s.worst.detail)}`}</span></li>`;
+      return `<li><span>${esc(s.name)}</span><b class="${lvl.cls}-text">${Math.round(s.score)}</b><span class="muted">${s.score >= 99.5 ? t('stats.allGood') : `${esc(s.worst.label)}: ${esc(s.worst.detail)}`}</span></li>`;
     })
     .join('')}</ol>`;
 }
@@ -235,30 +242,30 @@ function satStationList(list: StationSat[]): string {
 /** Kennzahlen und Hinweise im Panel (schmal). */
 export function statsPanelHTML(st: Statistics | null, range: 'hours' | 'days'): string {
   const toggle = `<div class="row stat-range">
-      <button data-stats-range="hours" class="${range === 'hours' ? 'active' : ''}">48 Spielstunden</button>
-      <button data-stats-range="days" class="${range === 'days' ? 'active' : ''}">30 Spieltage</button>
+      <button data-stats-range="hours" class="${range === 'hours' ? 'active' : ''}">${t('infra.range48h')}</button>
+      <button data-stats-range="days" class="${range === 'days' ? 'active' : ''}">${t('infra.range30d')}</button>
     </div>`;
-  if (!st) return `${toggle}<p class="muted">Lade Statistik …</p>`;
-  const t = totals(st);
+  if (!st) return `${toggle}<p class="muted">${t('stats.loading')}</p>`;
+  const tot = totals(st);
   const tiles = [
-    ['Fahrgäste', num(t.boarded)],
-    ['Betriebsergebnis', eur(t.income - t.expense)],
-    ['Investitionen', eur(t.invest)],
-    ['Fahrten', num(t.runs)],
-    ['Auslastung', t.ckm > 0 ? pct(t.pkm / t.ckm) : '–'],
-    ['zurückgelassen', num(t.left)],
-    ['Wartezeit je Fahrt', t.runs ? mins(t.delay / t.runs) : '–'],
-    ['Störungen', num(t.breakdowns)],
+    [t('stats.tilePax'), num(tot.boarded)],
+    [t('stats.tileResult'), eur(tot.income - tot.expense)],
+    [t('stats.tileInvest'), eur(tot.invest)],
+    [t('stats.tileRuns'), num(tot.runs)],
+    [t('stats.tileLoad'), tot.ckm > 0 ? pct(tot.pkm / tot.ckm) : '–'],
+    [t('stats.tileLeft'), num(tot.left)],
+    [t('stats.tileWait'), tot.runs ? mins(tot.delay / tot.runs) : '–'],
+    [t('stats.tileBreakdowns'), num(tot.breakdowns)],
   ]
     .map(([k, v]) => `<div class="stat-tile"><div class="muted">${k}</div><b>${v}</b></div>`)
     .join('');
   return `${toggle}${satisfactionHTML(st.satisfaction)}<div class="stat-tiles">${tiles}</div>
-    <h2>Engpässe und Hinweise</h2>${hintsHTML(st)}
-    <p class="muted">Verlauf, Zugläufe und Stationen im Fenster rechts.</p>`;
+    <h2>${t('stats.bottlenecksHeading')}</h2>${hintsHTML(st)}
+    <p class="muted">${t('stats.panelNote')}</p>`;
 }
 
 function routesTable(routes: StatRoute[], span: string): string {
-  if (!routes.length) return `<p class="muted">Noch keine Fahrten ${span}.</p>`;
+  if (!routes.length) return `<p class="muted">${t('stats.noRuns', { span })}</p>`;
   const rows = routes
     .map((r) => {
       const name = `${esc(r.route_name)}${r.schedule && r.schedule !== r.route_name ? `<br><span class="muted">⟳ ${esc(r.schedule)}</span>` : ''}`;
@@ -274,51 +281,50 @@ function routesTable(routes: StatRoute[], span: string): string {
     })
     .join('');
   return `<div class="stat-table-wrap"><table class="stat-table">
-    <thead><tr><th>Zuglauf</th><th>Fahrten</th><th>Fahrgäste</th><th>Ø Auslastung</th><th>Spitze</th><th>Stehende</th>
-      <th>zurückgelassen</th><th>Ergebnis</th><th>Wartezeit/Fahrt</th><th>Störungen</th></tr></thead>
+    <thead><tr><th>${t('stats.colRoute')}</th><th>${t('stats.colRuns')}</th><th>${t('stats.colPax')}</th><th>${t('stats.colLoad')}</th><th>${t('stats.colPeak')}</th><th>${t('stats.colStanding')}</th>
+      <th>${t('stats.colLeft')}</th><th>${t('stats.colResult')}</th><th>${t('stats.colWait')}</th><th>${t('stats.colBreakdowns')}</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <p class="muted">Ergebnis = Fahrgeld + Fracht − Trassengebühren. Spitze: voller Abschnitt. Hervorgehoben: auffällige Werte.</p>`;
+    <p class="muted">${t('stats.tableNote')}</p>`;
 }
 
 function stationList(list: StatStation[], kind: 'top' | 'bottom'): string {
-  if (!list.length) return `<p class="muted">${kind === 'top' ? 'Noch keine Halte.' : 'Niemand wurde zurückgelassen.'}</p>`;
+  if (!list.length) return `<p class="muted">${kind === 'top' ? t('stats.noHalts') : t('stats.nobodyLeft')}</p>`;
   return `<ol class="stat-stations">${list
     .map((s) =>
       kind === 'top'
-        ? `<li><span>${esc(s.name)}</span><b>${num(s.boarded)}</b><span class="muted">${num(s.alighted)} aus · ${s.halts} Halte</span></li>`
-        : `<li><span>${esc(s.name)}</span><b>${num(s.left_behind)}</b><span class="muted">${pct(s.left_share)} der Wartenden</span></li>`,
+        ? `<li><span>${esc(s.name)}</span><b>${num(s.boarded)}</b><span class="muted">${t('stats.stationTop', { off: num(s.alighted), halts: s.halts })}</span></li>`
+        : `<li><span>${esc(s.name)}</span><b>${num(s.left_behind)}</b><span class="muted">${t('stats.stationBottom', { p: pct(s.left_share) })}</span></li>`,
     )
     .join('')}</ol>`;
 }
 
 /** Fenster: Verlauf, Zugläufe, Stationen. */
 export function statsDialogHTML(st: Statistics): string {
-  const span = st.range === 'hours' ? 'in den letzten 24 Spielstunden' : 'in den letzten 7 Spieltagen';
-  const per = st.range === 'hours' ? 'je Spielstunde' : 'je Spieltag';
+  const span = st.range === 'hours' ? t('stats.span24h') : t('stats.span7d');
+  const per = st.range === 'hours' ? t('stats.perHour') : t('stats.perDay');
   const wagons = st.series.some((p) => p.wagons > 0);
-  return `${dialogHead('Statistik', `Verlauf ${st.range === 'hours' ? 'der letzten 48 Spielstunden' : 'der letzten 30 Spieltage'}, Tabellen ${span}`)}
+  return `${dialogHead(t('stats.heading'), t(st.range === 'hours' ? 'stats.sub48h' : 'stats.sub30d', { span }))}
     <div class="stats">
-      <h2>Fahrgäste ${per}</h2>
-      ${barChart(st, st.series.map((p) => p.boarded), BLUE, num, 'Fahrgäste')}
-      ${wagons ? `<h2>Beladene Güterwagen ${per}</h2>${barChart(st, st.series.map((p) => p.wagons), ORANGE, num, 'Wagen')}` : ''}
-      <h2>Einnahmen und Ausgaben ${per}</h2>
-      <div class="legend"><span><i style="background:${BLUE}"></i>Einnahmen</span><span><i style="background:${RED}"></i>Ausgaben</span></div>
+      <h2>${t('stats.paxPer', { per })}</h2>
+      ${barChart(st, st.series.map((p) => p.boarded), BLUE, num, t('stats.unitPax'))}
+      ${wagons ? `<h2>${t('stats.wagonsPer', { per })}</h2>${barChart(st, st.series.map((p) => p.wagons), ORANGE, num, t('stats.unitWagons'))}` : ''}
+      <h2>${t('stats.financePer', { per })}</h2>
+      <div class="legend"><span><i style="background:${BLUE}"></i>${t('stats.legendIncome')}</span><span><i style="background:${RED}"></i>${t('stats.legendExpense')}</span></div>
       ${financeChart(st)}
-      <h2>Tagesverlauf <span class="muted">(Ø je Tag, Uhrzeit)</span></h2>
+      <h2>${t('stats.dayHeading')} <span class="muted">${t('stats.daySub')}</span></h2>
       ${dayChart(st)}
-      <h2>Zugläufe</h2>
+      <h2>${t('stats.routesHeading')}</h2>
       ${routesTable(st.routes, span)}
-      <h2>Fahrgastfluss je Umlauf</h2>
+      <h2>${t('stats.flowHeading')}</h2>
       ${flowHTML('stats')}
       <div class="stat-cols">
-        <div><h2>Top 10: meiste Fahrgäste</h2>${stationList(st.top_stations, 'top')}</div>
-        <div><h2>Bottom 10: zurückgelassen</h2>${stationList(st.bottom_stations, 'bottom')}</div>
+        <div><h2>${t('stats.topPax')}</h2>${stationList(st.top_stations, 'top')}</div>
+        <div><h2>${t('stats.bottomLeft')}</h2>${stationList(st.bottom_stations, 'bottom')}</div>
       </div>
       <div class="stat-cols">
-        <div><h2>Top 10: zufriedenste Stationen</h2>${satStationList(st.sat_top)}</div>
-        <div><h2>Bottom 10: unzufriedenste Stationen</h2>${satStationList(st.sat_bottom)}</div>
+        <div><h2>${t('stats.topSat')}</h2>${satStationList(st.sat_top)}</div>
+        <div><h2>${t('stats.bottomSat')}</h2>${satStationList(st.sat_bottom)}</div>
       </div>
-      <p class="muted">Zufriedenheit je Station: Warten dort, dazu Pünktlichkeit, Störungen, Fahrzeuge und Komfort der eigenen
-        Zugläufe, die dort halten (letzte 72 Spielstunden).</p>
+      <p class="muted">${t('stats.satNote')}</p>
     </div>`;
 }

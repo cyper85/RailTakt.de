@@ -4,10 +4,12 @@
 // bucht der Server nach eigener Prüfung genau einmal.
 import type { Me, SavedRoute } from './api';
 import { esc, eur } from './format';
+import { pageURL, t } from './i18n';
+
+type StepId = 'base' | 'outward' | 'return' | 'send' | 'wait' | 'sendBack' | 'next';
 
 export interface TutorialStep {
-  title: string;
-  text: string;
+  id: StepId; // Texte: tut.<id>.title / .text
   /** Hilfeabschnitt (Anker auf /hilfe.html) */
   help: string;
   /** Was hervorgehoben wird – der erste vorhandene, nicht aktive Treffer pulsiert. */
@@ -18,54 +20,37 @@ export const TUTORIAL_REWARD = 200000; // Cent, wie TutorialReward im Server
 
 export const STEPS: TutorialStep[] = [
   {
-    title: 'Erste Basis gründen',
-    text: `Öffne den Reiter <b>Basen</b> und klicke auf der Karte einen weißen Punkt an einem kleinen Bahnhof
-      oder einer kleinen Straßenbahnhaltestelle an (ab Zoomstufe 10 sichtbar). Die erste Basis an einer Station
-      der Klasse 6–7 ist kostenlos – mit Einsteigerzug.`,
+    id: 'base',
     help: 'basen',
     targets: ['[data-tab="bases"]'],
   },
   {
-    title: 'Hinfahrt planen',
-    text: `Reiter <b>Zugläufe</b>: Klicke den weißen Punkt deiner Basis an. Dann wählst du Abschnitt für
-      Abschnitt die farbige Fortsetzung, in Bahnhöfen nur Halt und Ausfahrt. Am Ziel <b>Speichern</b>.
-      Tipp: 5–15 km mit zwei, drei größeren Orten.`,
+    id: 'outward',
     help: 'zuglaeufe',
     targets: ['[data-tab="routes"]'],
   },
   {
-    title: 'Rückfahrt planen',
-    text: `Die Rückfahrt ist ein eigener Zuglauf: Klicke im Reiter <b>Zugläufe</b> den Zielbahnhof deiner
-      Hinfahrt an und plane zurück zur Basis.`,
+    id: 'return',
     help: 'zuglaeufe',
     targets: ['[data-tab="routes"]'],
   },
   {
-    title: 'Zug losschicken',
-    text: `Reiter <b>Züge</b>: Öffne deinen Zug und klicke unter „Zuglauf wählen“ die Hinfahrt an. Die
-      Trassengebühr wird vorher bezahlt, der Zug fährt sofort ab.`,
+    id: 'send',
     help: 'fahren',
     targets: ['[data-go]:not([disabled])', '[data-open]', '[data-tab="fleet"]'],
   },
   {
-    title: 'Ankunft abwarten',
-    text: `Dein Zug ist unterwegs. Klicke ihn auf der Karte an: Du siehst nächsten Halt, Ankunftszeit und
-      Fahrgäste. Die Spielzeit läuft viermal so schnell – eine kurze Linie dauert wenige echte Minuten.`,
+    id: 'wait',
     help: 'fahren',
     targets: [],
   },
   {
-    title: 'Rückfahrt losschicken',
-    text: `Angekommen! Das Fahrgeld wird Halt für Halt gebucht. Schicke den Zug jetzt im Reiter <b>Züge</b>
-      mit der Rückfahrt wieder los.`,
+    id: 'sendBack',
     help: 'fahren',
     targets: ['[data-go]:not([disabled])', '[data-open]', '[data-tab="fleet"]'],
   },
   {
-    title: 'Geschafft – wie geht es weiter?',
-    text: `Fahre regelmäßig: Je öfter ein Zug kommt, desto mehr Fahrgäste. Ab <b>1.000 beförderten
-      Fahrgästen</b> kannst du im Reiter <b>Takt</b> Hin- und Rückfahrt zu einem Umlauf verbinden – dann fährt
-      der Betrieb von selbst. ☺ oben zeigt die Kundenzufriedenheit, der Reiter <b>Statistik</b> deinen Verlauf.`,
+    id: 'next',
     help: 'takt',
     targets: [],
   },
@@ -99,15 +84,15 @@ export function tutorialHTML(step: number, reward: boolean): string {
   const s = STEPS[step];
   const last = step === STEPS.length - 1;
   const dots = STEPS.map((_, i) => `<span class="${i < step ? 'done' : i === step ? 'now' : ''}"></span>`).join('');
-  const finish = reward ? `Abschließen und ${eur(TUTORIAL_REWARD)} erhalten` : 'Abschließen';
+  const finish = reward ? t('tut.finishReward', { amount: eur(TUTORIAL_REWARD) }) : t('tut.finish');
   return `<section class="tutorial" id="tutorial">
-      <div class="tut-head"><b>Erste Schritte</b><span class="tut-dots" title="Schritt ${step + 1} von ${STEPS.length}">${dots}</span>
-        ${last ? '' : '<button class="link muted" data-tut-skip title="Tutorial ausblenden (im Nutzerkonto neu starten)">überspringen</button>'}</div>
-      <p><b>${step + 1}. ${esc(s.title)}</b></p>
-      <p>${s.text}</p>
+      <div class="tut-head"><b>${t('tut.heading')}</b><span class="tut-dots" title="${t('tut.stepOf', { step: step + 1, total: STEPS.length })}">${dots}</span>
+        ${last ? '' : `<button class="link muted" data-tut-skip title="${esc(t('tut.skipTitle'))}">${t('tut.skip')}</button>`}</div>
+      <p><b>${step + 1}. ${esc(t(`tut.${s.id}.title`))}</b></p>
+      <p>${t(`tut.${s.id}.text`)}</p>
       <div class="row">${last ? `<button data-tut-done>${finish}</button>` : ''}
-        <a href="/hilfe.html#${s.help}" target="_blank" rel="noopener">Mehr in der Hilfe</a></div>
-      ${!last && reward ? `<p class="muted">Am Ende gibt es ${eur(TUTORIAL_REWARD)} Startbonus.</p>` : ''}
+        <a href="${pageURL('help', s.help)}" target="_blank" rel="noopener">${t('hint.moreHelp')}</a></div>
+      ${!last && reward ? `<p class="muted">${t('tut.rewardNote', { amount: eur(TUTORIAL_REWARD) })}</p>` : ''}
     </section>`;
 }
 

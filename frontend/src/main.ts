@@ -13,8 +13,8 @@ import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats
 import { flowHTML, setFlowHours, setFlowRedraw, setFlowTarget } from './passenger-flow';
 import { openTimetable, refreshTimetable, setPlannerHooks } from './timetable';
 import { infraHTML, newsHTML } from './infra';
-import { dialogHead, duration, esc, eur, hoursMinutes, km, num, WEEKDAYS } from './format';
-import { LANGS, lang, locale, offeredLangs, rememberLang, t, type Lang } from './i18n';
+import { dialogHead, duration, esc, eur, hoursMinutes, km, num, pct as fmtPct, WEEKDAYS } from './format';
+import { LANGS, lang, locale, offeredLangs, pageURL, rememberLang, t, type Key, type Lang } from './i18n';
 import { OWN } from './colors';
 import { delegate, on, onEvent, stopAt } from './actions';
 import { app } from './app';
@@ -38,6 +38,18 @@ const OPTION_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#ea580c', '#7c3aed', '#
 type Tab = 'fleet' | 'bases' | 'routes' | 'takt' | 'stats' | 'account';
 
 const content = document.getElementById('content')!;
+
+/** Feste Texte der Spielseite (index.html) in der Spielersprache; Links auf die Seiten der Sprache. */
+function localizeStatic() {
+  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => (el.textContent = t(el.dataset.i18n as Key)));
+  document.querySelectorAll<HTMLAnchorElement>('a[data-page]').forEach((a) => (a.href = pageURL(a.dataset.page as 'help' | 'news' | 'privacy')));
+  const ai = document.querySelector<HTMLElement>('[data-ai-notice]');
+  if (ai && LANGS[lang()].ai) {
+    ai.append(t('lang.aiNotice'));
+    ai.hidden = false;
+  }
+}
+localizeStatic();
 let graph: Graph;
 let planner: Planner;
 let live: LiveTrains;
@@ -120,9 +132,9 @@ let draft = {
 };
 const fluegel = () => draft.parts > 1;
 
-/** Alphabetisch nach Name (deutsch, Zahlen natürlich: „Linie 2“ vor „Linie 10“). */
+/** Alphabetisch nach Name (in der Spielersprache, Zahlen natürlich: „Linie 2“ vor „Linie 10“). */
 const byName = (a: { name: string }, b: { name: string }) =>
-  a.name.localeCompare(b.name, 'de', { numeric: true, sensitivity: 'base' });
+  a.name.localeCompare(b.name, locale(), { numeric: true, sensitivity: 'base' });
 
 /** Namen aus Halten: „A - B - C“ ohne direkte Wiederholungen. */
 const joinStops = (names: (string | undefined)[]) =>
@@ -196,10 +208,10 @@ async function updateCycleHint() {
     const lines = cycleCache.parts.map((cyc, j) => {
       const need = Math.max(1, Math.ceil(cyc / Math.max(1, draft.interval)));
       const have = vparts.filter((p) => p === j).length;
-      return { ok: have >= need, text: `<b>${partName(j)}</b>: etwa ${hoursMinutes(cyc)} unterwegs – braucht mindestens <b>${need} ${need === 1 ? 'Zug' : 'Züge'}</b> (ausgewählt: ${have})` };
+      return { ok: have >= need, text: t('sched.cycleParts', { part: partName(j), time: hoursMinutes(cyc), trains: t('common.trains', { n: need }), have }) };
     });
     const ok = lines.every((l) => l.ok);
-    el.innerHTML = `<p class="${ok ? 'ok' : 'warn'}">${lines.map((l) => l.text).join('<br>')}${ok ? '' : '<br>So lässt sich der Umlauf nicht speichern.'}</p>`;
+    el.innerHTML = `<p class="${ok ? 'ok' : 'warn'}">${lines.map((l) => l.text).join('<br>')}${ok ? '' : `<br>${t('sched.cannotSave')}`}</p>`;
     return;
   }
   if (cycleCache.cycle === undefined) {
@@ -208,9 +220,7 @@ async function updateCycleHint() {
   }
   const need = Math.max(1, Math.ceil(cycleCache.cycle / Math.max(1, draft.interval)));
   const enough = vehicles.length >= need;
-  el.innerHTML = `<p class="${enough ? 'ok' : 'warn'}">Ein Umlauf dauert etwa ${hoursMinutes(cycleCache.cycle)} – für den
-    Takt alle ${hoursMinutes(draft.interval)} braucht es mindestens <b>${need} ${need === 1 ? 'Zug' : 'Züge'}</b>
-    (ausgewählt: ${vehicles.length}).${enough ? '' : ' So lässt sich der Umlauf nicht speichern.'}</p>`;
+  el.innerHTML = `<p class="${enough ? 'ok' : 'warn'}">${t('sched.cycle', { time: hoursMinutes(cycleCache.cycle), interval: hoursMinutes(draft.interval), trains: t('common.trains', { n: need }), have: vehicles.length })}${enough ? '' : ` ${t('sched.cannotSave')}`}</p>`;
 }
 
 function resetDraft() {
@@ -308,36 +318,35 @@ function openAccount(open: boolean) {
 }
 
 const SUSPEND_REASON: Record<string, string> = {
-  inactive: 'du warst länger als 14 Tage nicht im Spiel',
-  network: 'ein Zuglauf passt nicht mehr zum Netz',
+  inactive: t('welcome.inactive'),
+  network: t('welcome.network'),
 };
 
 /** Beim Besuch: ruhende Umläufe (mit „alle aktivieren“) und Neuigkeiten seit dem letzten Besuch. */
 function welcomeHTML(m: api.Me): string {
   const sus = m.suspended ?? [];
   const notes = m.release?.unseen ?? [];
-  const title = sus.some((x) => x.reason === 'inactive') ? 'Willkommen zurück' : 'Neu seit deinem letzten Besuch';
+  const title = sus.some((x) => x.reason === 'inactive') ? t('welcome.back') : t('welcome.newSince');
   let html = dialogHead(title, undefined, 'data-welcome-close');
   if (sus.length) {
-    html += `<h2>Ruhende Umläufe</h2>
-      <p class="muted">Diese Umläufe fahren gerade nicht. Ihre Takttrassen sind freigegeben, die Gebühr ist erstattet –
-        gekostet hat dich das nichts. Beim Aktivieren prüft das Spiel, ob sie wieder fahrbar sind.</p>
+    html += `<h2>${t('welcome.suspended')}</h2>
+      <p class="muted">${t('welcome.suspendedNote')}</p>
       <ul>${sus.map((x) => `<li><b>${esc(x.name)}</b><br><span class="muted">${esc(x.note || SUSPEND_REASON[x.reason] || '')}</span></li>`).join('')}</ul>
-      <div class="row"><button data-resume-all>Alle prüfen und aktivieren</button></div>`;
+      <div class="row"><button data-resume-all>${t('welcome.resumeAll')}</button></div>`;
   }
   if (notes.length) {
-    if (sus.length) html += '<h2>Neuigkeiten</h2>';
+    if (sus.length) html += `<h2>${t('welcome.news')}</h2>`;
     html += notes.map(releaseNoteHTML).join('');
   }
-  return `${html}<div class="row"><button data-welcome-close>Verstanden</button>
-    <a href="/neuigkeiten.html" target="_blank" rel="noopener">alle Neuigkeiten</a></div>`;
+  return `${html}<div class="row"><button data-welcome-close>${t('common.ok')}</button>
+    <a href="${pageURL('news')}" target="_blank" rel="noopener">${t('welcome.allNews')}</a></div>`;
 }
 
 function releaseNoteHTML(n: api.ReleaseNote): string {
   const date = new Date(n.date).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' });
   const badge: Record<string, string> = { neu: 'badge', 'geändert': 'badge warn', behoben: 'badge' };
   return `<div class="release-note"><b>${esc(n.title)}</b> <span class="muted">${date} · ${esc(n.version)}</span>
-    <ul>${n.items.map((it) => `<li><span class="${badge[it.kind] ?? 'badge'}">${esc(it.kind)}</span> ${esc(it.text)}</li>`).join('')}</ul></div>`;
+    <ul>${n.items.map((it) => `<li><span class="${badge[it.kind] ?? 'badge'}">${esc(t(`rel.${it.kind}`))}</span> ${esc(it.text)}</li>`).join('')}</ul></div>`;
 }
 
 function closeWelcome() {
@@ -361,8 +370,8 @@ async function resumeAll() {
   }
   schedules = null;
   await refreshMe();
-  if (failed.length) message = { text: `Noch nicht aktiviert – ${failed.join(' · ')}`, error: true };
-  else message = { text: 'Umläufe wieder aktiviert.' };
+  if (failed.length) message = { text: t('welcome.notResumed', { list: failed.join(' · ') }), error: true };
+  else message = { text: t('welcome.resumed') };
   if (!me?.release?.unseen.length) welcomeOpen = false;
   render();
 }
@@ -396,51 +405,49 @@ function syncLang() {
 }
 
 function accountPageHTML(): string {
-  const head = dialogHead('Nutzerkonto');
+  const head = dialogHead(t('acct.heading'));
   if (!account) {
     void api.loadAccount().then((a) => {
       account = a;
       if (accountOpen) renderSoon();
     });
-    return `${head}<p class="muted">Lade …</p>`;
+    return `${head}<p class="muted">${t('common.loading')}</p>`;
   }
   const p = account.player;
   const s = account.stats;
   const since = new Date(p.created_at).toLocaleDateString(locale(), { day: '2-digit', month: 'long', year: 'numeric' });
   return `${head}
-    <p><b>${esc(p.name)}</b><br><span class="muted">Spieler seit ${since}</span></p>
+    <p><b>${esc(p.name)}</b><br><span class="muted">${t('acct.since', { date: since })}</span></p>
     <table class="stats">
-      <tr><td>Kontostand</td><td>${eur(p.money)}</td></tr>
-      <tr><td>Fahrten</td><td>${num(s.runs)}</td></tr>
-      <tr><td>Beförderte Fahrgäste</td><td>${num(s.passengers)}</td></tr>
-      <tr><td>Fahrgeld insgesamt</td><td>${eur(s.revenue)}</td></tr>
-      <tr><td>Züge · Basen</td><td>${s.vehicles} · ${s.bases}</td></tr>
-      <tr><td>Zugläufe · Umläufe</td><td>${s.routes} · ${s.schedules}</td></tr>
+      <tr><td>${t('acct.balance')}</td><td>${eur(p.money)}</td></tr>
+      <tr><td>${t('acct.runs')}</td><td>${num(s.runs)}</td></tr>
+      <tr><td>${t('acct.passengers')}</td><td>${num(s.passengers)}</td></tr>
+      <tr><td>${t('acct.revenue')}</td><td>${eur(s.revenue)}</td></tr>
+      <tr><td>${t('acct.trainsBases')}</td><td>${s.vehicles} · ${s.bases}</td></tr>
+      <tr><td>${t('acct.routesScheds')}</td><td>${s.routes} · ${s.schedules}</td></tr>
     </table>
-    <h2>Anmeldung</h2>
-    <p class="muted">Du meldest dich über ein bestehendes Konto an. Wir erfahren davon nur eine Kennung – keinen
-      Namen, keine E-Mail. Mehrere verknüpfte Konten: Anmelden geht mit jedem.</p>
+    <h2>${t('acct.login')}</h2>
+    <p class="muted">${t('acct.loginNote')}</p>
     <table class="stats">${account.providers
       .map((pr) =>
         account!.linked.includes(pr.key)
-          ? `<tr><td>${providerLogo(pr.key)}${esc(pr.label)}</td><td>✓ verknüpft${
-              account!.linked.length > 1 ? ` · <button class="link" data-unlink="${esc(pr.key)}">lösen</button>` : ''
+          ? `<tr><td>${providerLogo(pr.key)}${esc(pr.label)}</td><td>${t('acct.linked')}${
+              account!.linked.length > 1 ? ` · <button class="link" data-unlink="${esc(pr.key)}">${t('acct.unlink')}</button>` : ''
             }</td></tr>`
-          : `<tr><td>${providerLogo(pr.key)}${esc(pr.label)}</td><td><a href="${api.loginURL(pr.key, true)}">verknüpfen</a></td></tr>`,
+          : `<tr><td>${providerLogo(pr.key)}${esc(pr.label)}</td><td><a href="${api.loginURL(pr.key, true)}">${t('acct.link')}</a></td></tr>`,
       )
       .join('')}</table>
     ${langPickerHTML() ? `<h2>${esc(t('lang.heading'))}</h2>${langPickerHTML()}` : ''}
     <h2>Tutorial</h2>
-    <p class="muted">${me?.tutorial?.state === 'done' ? 'Die ersten Schritte hast du geschafft.' : me?.tutorial?.state ? 'Das Tutorial „Erste Schritte“ ist ausgeblendet.' : 'Das Tutorial „Erste Schritte“ läuft.'}
-      ${me?.tutorial?.rewarded ? '' : 'Wer es abschließt, bekommt einmalig einen Startbonus.'}</p>
-    <div class="row">${me?.tutorial?.state ? '<button data-tut-restart>Tutorial neu starten</button>' : ''}
-      ${me?.tutorial?.hints?.length ? '<button data-hints-reset title="Erklärungen beim ersten Mal (Takt, Bahnhofsbereich, Störung …) wieder zeigen">Hinweise wieder zeigen</button>' : ''}</div>
-    <h2>Konto löschen</h2>
-    <p class="muted">Löscht dein Konto mit allem, was dazugehört: Basen, Züge, auch fahrende, Zugläufe, Umläufe,
-      Freischaltungen und Buchungen. Das lässt sich nicht rückgängig machen.</p>
-    <label class="check">Zur Bestätigung deinen Spielernamen eingeben:
+    <p class="muted">${me?.tutorial?.state === 'done' ? t('acct.tutDone') : me?.tutorial?.state ? t('acct.tutHidden') : t('acct.tutRunning')}
+      ${me?.tutorial?.rewarded ? '' : t('acct.tutBonus')}</p>
+    <div class="row">${me?.tutorial?.state ? `<button data-tut-restart>${t('acct.tutRestart')}</button>` : ''}
+      ${me?.tutorial?.hints?.length ? `<button data-hints-reset title="${t('acct.hintsResetTip')}">${t('acct.hintsReset')}</button>` : ''}</div>
+    <h2>${t('acct.delete')}</h2>
+    <p class="muted">${t('acct.deleteNote')}</p>
+    <label class="check">${t('acct.deleteConfirm')}
       <input data-delete-confirm autocomplete="off" placeholder="${esc(p.name)}"></label>
-    <div class="row"><button class="danger" data-account-delete disabled>Konto endgültig löschen</button></div>`;
+    <div class="row"><button class="danger" data-account-delete disabled>${t('acct.deleteFinal')}</button></div>`;
 }
 
 function openDetail(vehicleId: number | null) {
@@ -503,7 +510,7 @@ Promise.all([loadNetworkData(), basemapReady, catalogReady])
   })
   .catch((err) => {
     console.error(err);
-    content.innerHTML = `<p class="error">Netz konnte nicht geladen werden: ${esc(String(err))}</p>`;
+    content.innerHTML = `<p class="error">${t('app.netFailed', { err: esc(String(err)) })}</p>`;
   });
 
 async function loadNetworkData() {
@@ -601,7 +608,7 @@ function cleanAuthParams() {
   if (!['signup', 'auth_error', 'linked'].some((k) => q.has(k))) return;
   const linked = q.get('linked');
   if (linked && me) {
-    message = { text: 'Anmeldung verknüpft.' };
+    message = { text: t('auth.linked') };
     accountOpen = true;
   } else if (q.get('auth_error') && me) message = { text: q.get('auth_error')!, error: true };
   history.replaceState(null, '', location.pathname + location.hash);
@@ -693,7 +700,7 @@ async function onTutorial(action: 'done' | 'skip' | 'restart' | 'hints_reset') {
   try {
     const res = await api.tutorialAction(action);
     if (action === 'done')
-      message = { text: res.rewarded ? `Erste Schritte geschafft – ${eur(res.amount)} gutgeschrieben. Gute Fahrt!` : 'Erste Schritte geschafft. Gute Fahrt!' };
+      message = { text: res.rewarded ? t('tut.doneReward', { amount: eur(res.amount) }) : t('tut.doneNoReward') };
     if (action === 'restart') {
       accountOpen = false;
       tab = 'fleet';
@@ -869,13 +876,13 @@ function showTrainPopup(runId: number, at: maplibregl.LngLat) {
     '300px',
     `<div class="popup"><b>${esc(run.vehicle_name)}</b><br>
        <span class="muted">${esc(run.player_name)} · ${esc(run.route_name)}</span><br>
-       ${run.charter ? `<div class="excursion">🚂 Sonderzug: ${esc(run.charter)} (geschlossene Gesellschaft)</div>` : ''}
-       <span data-motion-run="${run.id}">${motionText(run) || `Nächster Halt: ${esc(next)}`}</span><br>Ziel: ${esc(run.end_name)}, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span><br>
+       ${run.charter ? `<div class="excursion">${t('train.charter', { name: esc(run.charter) })}</div>` : ''}
+       <span data-motion-run="${run.id}">${motionText(run) || t('train.nextStop', { name: esc(next) })}</span><br>${t('train.destEta', { name: esc(run.end_name), eta: `<span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>` })}<br>
        ${waitingState(run) ? `<div class="warn">${esc(waitingState(run))}</div>` : ''}
-       ${run.broken_since ? `<div class="error">⚠ Störung – der Zug steht${run.player_id === me?.player.id ? ' (entstören im Reiter Züge)' : ''}</div>` : ''}
-       <div data-popup-load>${Math.round(run.on_board)} von ${run.capacity} Plätzen besetzt</div>
-       <button class="link" data-popup-follow>${CAMERA} verfolgen</button>
-       ${run.player_id === me?.player.id ? '<button class="link" data-popup-detail>Details</button>' : ''}</div>`,
+       ${run.broken_since ? `<div class="error">${run.player_id === me?.player.id ? t('train.brokenOwn') : t('train.broken')}</div>` : ''}
+       <div data-popup-load>${t('pop.seatsTaken', { n: num(Math.round(run.on_board)), cap: num(run.capacity) })}</div>
+       <button class="link" data-popup-follow>${CAMERA} ${t('train.follow')}</button>
+       ${run.player_id === me?.player.id ? `<button class="link" data-popup-detail>${t('train.details')}</button>` : ''}</div>`,
     { follow: () => startFollow(run.id), detail: () => openDetail(run.vehicle_id) },
   );
   void fillRunLoad(popup.getElement().querySelector('[data-popup-load]'), run.id);
@@ -958,8 +965,8 @@ function updateFollowBadge() {
   const run = live.runs.find((r) => r.id === followRun);
   followBadge.hidden = !run;
   if (run) {
-    followBadge.innerHTML = `${CAMERA} Verfolge <b>${esc(run.vehicle_name)}</b> <span class="muted">(${esc(run.player_name)})</span>
-      <button class="icon" data-stop-follow title="Verfolgung beenden">✕</button>`;
+    followBadge.innerHTML = `${CAMERA} ${t('follow.badge', { name: esc(run.vehicle_name) })} <span class="muted">(${esc(run.player_name)})</span>
+      <button class="icon" data-stop-follow title="${t('follow.stop')}">✕</button>`;
     followBadge.querySelector('[data-stop-follow]')!.addEventListener('click', stopFollow);
   }
 }
@@ -1073,7 +1080,7 @@ function onLogout(server = true) {
 
 async function onCreateBase(node: number, station: string) {
   pickingBase = false;
-  await act(() => api.createBase(node), `Basis in ${station} gegründet.`);
+  await act(() => api.createBase(node), t('act.baseFounded', { station }));
 }
 
 async function onDispatch(vehicleId: number, routeId: number) {
@@ -1085,31 +1092,31 @@ async function onDispatch(vehicleId: number, routeId: number) {
     const run = await api.dispatch(vehicleId, routeId, attach);
     await refreshRuns();
     return run;
-  }, 'Zug ist abgefahren.');
+  }, t('act.departed'));
 }
 
 async function onSave(name: string, asVariant = false) {
   const result = planner.result();
   if (!result) return;
   const edit = planner.editing;
-  if (edit && asVariant && name.trim() === edit.name) name = `${name.trim()} (Variante)`;
+  if (edit && asVariant && name.trim() === edit.name) name = t('act.variant', { name: name.trim() });
   try {
     const rec = edit && !asVariant ? await api.replaceRoute(edit.id, name, result) : await api.saveRoute(name, result);
     await loadSaved();
     planner.reset();
     routeNameTyped = null;
     shownRoute = rec.id;
-    message = { text: `„${rec.name}“ gespeichert.` };
+    message = { text: t('act.saved', { name: rec.name }) };
     saveError = null;
   } catch (err) {
-    saveError = { text: `Speichern fehlgeschlagen: ${(err as Error).message}`, plan: planKey() };
+    saveError = { text: t('act.saveFailed', { err: (err as Error).message }), plan: planKey() };
   }
   render();
 }
 
 async function onDeleteRoute(id: number) {
   const r = saved.find((s) => s.id === id);
-  if (!r || !confirm(`Zuglauf „${r.name}“ löschen?`)) return;
+  if (!r || !confirm(t('act.deleteRoute', { name: r.name }))) return;
   await act(() => api.deleteRoute(id));
   await loadSaved();
   if (shownRoute === id) shownRoute = null;
@@ -1221,9 +1228,8 @@ function applyPowerFilter() {
 function powerFilterHTML(): string {
   const box = (k: 'wire' | 'rail', label: string, title: string) =>
     `<label title="${title}"><input type="checkbox" data-power-filter="${k}" ${powerFilter[k] ? 'checked' : ''}> ${label}</label>`;
-  return `<p class="muted power-filter">Nur Gleise mit ${box('wire', 'Fahrdraht', 'Oberleitung – für Elektrolok, Elektrotriebzug, Straßenbahn')}
-    ${box('rail', 'Stromschiene', 'Seitliche Stromschiene – U-Bahn, S-Bahn Berlin und Hamburg')}
-    <span title="Andere Gleise sind auf der Karte abgeblendet, ihre Ausfahrten ausgeblendet. Gleise ohne Angabe zur Stromversorgung bleiben sichtbar.">ⓘ</span></p>`;
+  return `<p class="muted power-filter">${t('power.only', { wire: box('wire', t('power.wire'), t('power.wireTip')), rail: box('rail', t('power.rail'), t('power.railTip')) })}
+    <span title="${t('power.info')}">ⓘ</span></p>`;
 }
 
 function renderMap() {
@@ -1296,7 +1302,7 @@ function renderBases() {
 function updateCountdowns() {
   qa('[data-eta-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.etaRun));
-    el.textContent = run ? duration(live.remainingReal(run)) : 'gleich';
+    el.textContent = run ? duration(live.remainingReal(run)) : t('clock.soon');
   });
   qa('[data-motion-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.motionRun));
@@ -1313,7 +1319,7 @@ function updateCountdowns() {
   qa('[data-tow-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.towRun));
     const left = run ? towIn(run) : null;
-    el.textContent = left === null ? 'gleich' : duration(left);
+    el.textContent = left === null ? t('clock.soon') : duration(left);
   });
   qa('[data-wait-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.waitRun));
@@ -1334,7 +1340,7 @@ function gameHour(): number {
 
 /** Nachts (0–5 Uhr) gibt es nur Grundverkehr. */
 const isNight = () => gameHour() < 5;
-const NIGHT_HINT = 'Nacht – kaum Fahrgäste (bis etwa 5 Uhr nur Grundverkehr)';
+const NIGHT_HINT = t('clock.night');
 
 /** Spieluhr: Tag 0 ist ein Montag. */
 function gameClock(): string {
@@ -1352,14 +1358,14 @@ const cargoTotal = (run: api.Run) => Object.values(run.cargo_capacity ?? {}).red
 /** Kurz: „12/96“ Fahrgäste bzw. „7/10 Wg“ beladene Güterwagen. */
 function shortLoad(run: api.Run): string {
   if (run.capacity > 0 || !cargoTotal(run)) return `${Math.round(run.on_board)}/${run.capacity}`;
-  return `${run.wagons}/${cargoTotal(run)} Wg`;
+  return t('load.wagonsShort', { n: run.wagons, total: cargoTotal(run) });
 }
 
 function loadText(run: api.Run): string {
   const parts: string[] = [];
-  if (run.capacity > 0) parts.push(`${Math.round(run.on_board)}/${run.capacity} Fahrgäste an Bord`);
-  if (cargoTotal(run)) parts.push(`${run.wagons}/${cargoTotal(run)} Güterwagen beladen`);
-  parts.push(`bisher ${eur(run.revenue)} eingenommen (Gebühr ${eur(run.fee)})`);
+  if (run.capacity > 0) parts.push(t('load.pax', { n: Math.round(run.on_board), cap: run.capacity }));
+  if (cargoTotal(run)) parts.push(t('load.wagons', { n: run.wagons, total: cargoTotal(run) }));
+  parts.push(t('load.revenue', { revenue: eur(run.revenue), fee: eur(run.fee) }));
   return parts.join(' · ');
 }
 
@@ -1369,27 +1375,26 @@ function loginHTML(): string {
   if (signupPending)
     return `
     ${messageHTML()}
-    <p>Willkommen bei RailTakt! Du hast dich über <b>${esc(signupPending.label)}</b> angemeldet.
-      Wähle jetzt deinen Spielernamen – ihn sehen die anderen Spieler.</p>
+    <p>${t('login.signupIntro', { provider: esc(signupPending.label) })}</p>
     <form id="signup" class="row">
-      <input name="name" placeholder="Spielername" required maxlength="40" autofocus>
-      <button type="submit">Konto anlegen</button>
+      <input name="name" placeholder="${t('login.playerName')}" required maxlength="40" autofocus>
+      <button type="submit">${t('login.createAccount')}</button>
     </form>`;
   const list = authList ?? [];
   return `
     ${messageHTML()}
-    <p>Willkommen bei RailTakt! Melde dich mit einem bestehenden Konto an – ein eigenes Passwort gibt es nicht.</p>
+    <p>${t('login.intro')}</p>
     <div class="login-providers">${
       list.length
         ? list
             .map(
               (p) =>
-                `<a class="login-btn" href="${api.loginURL(p.key)}">${providerLogo(p.key, '')}<span>Mit ${esc(p.label)} anmelden</span></a>`,
+                `<a class="login-btn" href="${api.loginURL(p.key)}">${providerLogo(p.key, '')}<span>${t('login.with', { provider: esc(p.label) })}</span></a>`,
             )
             .join('')
-        : '<p class="muted">Gerade ist keine Anmeldung möglich (kein Anbieter eingerichtet).</p>'
+        : `<p class="muted">${t('login.none')}</p>`
     }</div>
-    <p class="muted">Wir erfahren vom Anbieter nur eine Kennung – keinen Namen, keine E-Mail.</p>
+    <p class="muted">${t('login.privacy')}</p>
     ${langPickerHTML()}`;
 }
 
@@ -1415,16 +1420,16 @@ function renderStatus() {
       const pos = live.positions().find((x) => x.run.id === r.id);
       const near = pos ? (r.halt_names[pos.nextHalt] ?? r.end_name) : r.end_name;
       const left = towIn(r);
-      return `${r.vehicle_name}: Störung vor ${near} (${r.route_name})${left !== null ? ` – abgeschleppt in ${duration(left)}` : ''}`;
+      return t('status.brokenTip', { train: r.vehicle_name, near, route: r.route_name }) + (left !== null ? t('status.towIn', { time: duration(left) }) : '');
     })
     .join('\n');
   statusBar.hidden = false;
-  statusBar.innerHTML = `${broken.length ? `<button class="alert" data-status-alert title="${esc(tip)}\nKlicken: hinfahren und entstören">⚠ ${broken.length}</button>` : ''}
+  statusBar.innerHTML = `${broken.length ? `<button class="alert" data-status-alert title="${esc(tip)}\n${t('status.alertTip')}">⚠ ${broken.length}</button>` : ''}
     ${satChipHTML()}
-    <span class="muted" title="Spielzeit (läuft ${clock.speed}× so schnell). 🌙 = ${NIGHT_HINT}">🕐 <span data-clock>${gameClock()}</span></span>
-    <button class="link" data-status-money title="Finanzen"><b data-money class="${p.money < 0 ? 'neg' : ''}">${eur(p.money)}</b></button>
-    <button class="link account-link" data-status-account title="Nutzerkonto"><b>${esc(p.name)}</b></button>
-    <button class="link muted" data-status-logout>abmelden</button>`;
+    <span class="muted" title="${t('status.clockTip', { speed: clock.speed, night: NIGHT_HINT })}">🕐 <span data-clock>${gameClock()}</span></span>
+    <button class="link" data-status-money title="${t('status.finances')}"><b data-money class="${p.money < 0 ? 'neg' : ''}">${eur(p.money)}</b></button>
+    <button class="link account-link" data-status-account title="${t('status.account')}"><b>${esc(p.name)}</b></button>
+    <button class="link muted" data-status-logout>${t('status.logout')}</button>`;
   statusBar.querySelector('[data-status-money]')?.addEventListener('click', () => {
     accountOpen = false;
     tab = 'account';
@@ -1485,18 +1490,16 @@ function headerHTML(): string {
   return `<nav class="tabs">
       ${(['fleet', 'bases', 'routes', 'takt', 'stats', 'account'] as Tab[])
         .map(
-          (t) =>
-            `<button data-tab="${t}" class="${tab === t ? 'active' : ''}">${{ fleet: 'Züge', bases: 'Basen', routes: 'Zugläufe', takt: 'Takt', stats: 'Statistik', account: 'Finanzen' }[t]}</button>`,
+          (k) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${t(`tab.${k}`)}</button>`,
         )
         .join('')}
     </nav>`;
 }
 
-const LEDGER_KIND: Record<string, string> = {
-  base: 'Basis', slot: 'Stellplatz', vehicle: 'Kauf', rebuild: 'Umbau', sale: 'Verkauf', fee: 'Trassengebühr', reservation: 'Takttrasse',
-  fares: 'Fahrgeld', freight: 'Fracht', dev: 'Entwicklung', start: 'Start', repair: 'Werkstatt', unlock: 'Freischaltung', event: 'Ereignis',
-  charter: 'Sonderzug', historic: 'Betriebszuschlag', tutorial: 'Tutorial',
-};
+const LEDGER_KIND: Record<string, string> = Object.fromEntries(
+  (['base', 'slot', 'vehicle', 'rebuild', 'sale', 'fee', 'reservation', 'fares', 'freight', 'dev', 'start', 'repair', 'unlock', 'event', 'charter', 'historic', 'tutorial'] as const)
+    .map((k) => [k, t(`ledger.${k}`)]),
+);
 
 function accountHTML(): string {
   if (!ledger) {
@@ -1504,7 +1507,7 @@ function accountHTML(): string {
       ledger = l;
       if (tab === 'account') renderSoon();
     });
-    return '<p class="muted">Lade Kontoauszug …</p>';
+    return `<p class="muted">${t('ledger.loading')}</p>`;
   }
   const rows = ledger
     .map(
@@ -1514,13 +1517,12 @@ function accountHTML(): string {
     )
     .join('');
   return `
-    <p>Kontostand: <b>${eur(me!.player.money)}</b></p>
-    <p class="muted">Einnahmen kommen Halt für Halt: Wer aussteigt, zahlt – je Fahrgast ein Grundpreis plus Kilometer Luftlinie.
-      Vor jeder Fahrt wird die Trassengebühr fällig.</p>
+    <p>${t('ledger.balance', { n: eur(me!.player.money) })}</p>
+    <p class="muted">${t('ledger.note')}</p>
     ${infraSectionHTML()}
-    <h2>Kontoauszug</h2>
-    ${ledger.length ? `<table class="ledger">${rows}</table>` : '<p class="muted">Noch keine Buchungen.</p>'}
-    <button data-ledger-reload>Aktualisieren</button>
+    <h2>${t('ledger.heading')}</h2>
+    ${ledger.length ? `<table class="ledger">${rows}</table>` : `<p class="muted">${t('ledger.none')}</p>`}
+    <button data-ledger-reload>${t('ledger.reload')}</button>
     ${unlocksHTML()}`;
 }
 
@@ -1538,17 +1540,17 @@ function unlocksHTML(): string {
   const rows = unlocks.unlocks
     .map((u) => {
       let action: string;
-      if (u.has) action = '<span class="ok">✓ freigeschaltet</span>';
+      if (u.has) action = `<span class="ok">${t('unlock.has')}</span>`;
       else if (u.passengers)
-        action = `<span class="muted">ab ${num(u.passengers)} Fahrgästen – noch ${num(Math.max(0, u.passengers - unlocks!.passengers))}</span>`;
+        action = `<span class="muted">${t('unlock.fromPax', { n: num(u.passengers), left: num(Math.max(0, u.passengers - unlocks!.passengers)) })}</span>`;
       else if (u.can_buy)
-        action = `<button data-unlock="${u.id}" ${(u.price ?? 0) > me!.player.money ? 'disabled' : ''}>Freischalten für ${eur(u.price ?? 0)}</button>`;
+        action = `<button data-unlock="${u.id}" ${(u.price ?? 0) > me!.player.money ? 'disabled' : ''}>${t('unlock.buy', { price: eur(u.price ?? 0) })}</button>`;
       else action = `<span class="muted">${esc(u.reason ?? '')} (${eur(u.price ?? 0)})</span>`;
       return `<li class="vehicle"><b>${esc(u.name)}</b><br><span class="muted">${esc(u.description)}</span><div>${action}</div></li>`;
     })
     .join('');
-  return `<h2>Freischaltungen</h2>
-    <p>Bisher beförderte Fahrgäste: <b>${num(unlocks.passengers)}</b></p>
+  return `<h2>${t('unlock.heading')}</h2>
+    <p>${t('unlock.carried', { n: num(unlocks.passengers) })}</p>
     <ul class="vehicles">${rows}</ul>`;
 }
 
@@ -1563,16 +1565,16 @@ function taktHTML(): string {
   const m = me!;
   if (!unlocked('schedule')) {
     const need = 1000;
-    return `<p><b>Takt</b> – Umläufe mit festen Abfahrten, die der Betrieb selbst losschickt.</p>
-      <p>Freigespielt ab <b>${num(need)} beförderten Fahrgästen</b>. Bisher: ${num(m.progress.passengers)}.</p>
-      <p class="muted">Bis dahin schickst du deine Züge von Hand los.</p>`;
+    return `<p>${t('takt.lockedIntro')}</p>
+      <p>${t('takt.lockedNeed', { n: num(need), have: num(m.progress.passengers) })}</p>
+      <p class="muted">${t('takt.lockedManual')}</p>`;
   }
   if (!schedules) {
     void api.loadSchedules().then((s) => {
       schedules = s;
       if (tab === 'takt') renderSoon();
     });
-    return '<p class="muted">Lade Umläufe …</p>';
+    return `<p class="muted">${t('takt.loading')}</p>`;
   }
   // Weitere Umläufe: der erste ab 1.000 Fahrgästen, jeder weitere 10.000 mehr
   const limit = scheduleLimit(m.progress.passengers);
@@ -1582,28 +1584,27 @@ function taktHTML(): string {
     .map((s) => {
       const last = s.log[0];
       const badge = s.suspended
-        ? `<span class="badge warn" title="${esc(s.suspended_note || SUSPEND_REASON[s.suspended])}">ruht</span>`
+        ? `<span class="badge warn" title="${esc(s.suspended_note || SUSPEND_REASON[s.suspended])}">${t('takt.dormant')}</span>`
         : !s.active
-        ? '<span class="badge">angehalten</span>'
+        ? `<span class="badge">${t('takt.paused')}</span>`
         : last && !last.ok
-          ? '<span class="badge warn" title="letzte Meldung im Protokoll">⚠</span>'
+          ? `<span class="badge warn" title="${t('takt.lastLogTip')}">⚠</span>`
           : '';
       const status = s.active
-        ? `alle ${hoursMinutes(s.interval_min)}${operatingText(s.hour_from, s.hour_to, s.days)} · nächste ${s.next >= 0 ? clockAt(s.next) : '–'}`
-        : `alle ${hoursMinutes(s.interval_min)}`;
+        ? `${t('takt.every', { interval: hoursMinutes(s.interval_min) })}${operatingText(s.hour_from, s.hour_to, s.days)} · ${t('takt.next', { time: s.next >= 0 ? clockAt(s.next) : '–' })}`
+        : t('takt.every', { interval: hoursMinutes(s.interval_min) });
       return `<li class="vehicle-row ${schedView === s.id ? 'active' : ''}" data-sched-open="${s.id}">
           <div class="vr-main"><b>${esc(s.name)}</b><span class="vr-status muted">${status}</span></div>
-          <div class="vr-badges"><span class="badge">${s.vehicles.length} ${s.vehicles.length === 1 ? 'Zug' : 'Züge'}</span>${badge}</div>
+          <div class="vr-badges"><span class="badge">${t('common.trains', { n: s.vehicles.length })}</span>${badge}</div>
         </li>`;
     })
     .join('');
   return `
-    <p class="muted">Ein <b>Umlauf</b> ist eine Folge von Zugläufen, die zum Start zurückführt. Der erste Zuglauf fährt im
-      festen Takt (Spielzeit), danach fährt der Zug die übrigen gleich weiter. Umlauf anklicken für Details.</p>
-    ${schedules.length ? `<ul class="vehicle-list">${rows}</ul>` : '<p class="muted">Noch kein Umlauf.</p>'}
-    <div class="row"><button data-sched-new ${atLimit ? 'disabled' : ''}>+ Neuer Umlauf</button></div>
-    <p class="${atLimit ? 'warn' : 'muted'}">Umläufe: ${schedules.length} von ${limit}.
-      ${atLimit ? `Ein ${schedules.length + 1}. Umlauf ab ${num(scheduleThreshold(schedules.length + 1))} beförderten Fahrgästen (bisher ${num(m.progress.passengers)}).` : ''}</p>`;
+    <p class="muted">${t('takt.explain')}</p>
+    ${schedules.length ? `<ul class="vehicle-list">${rows}</ul>` : `<p class="muted">${t('takt.none')}</p>`}
+    <div class="row"><button data-sched-new ${atLimit ? 'disabled' : ''}>${t('takt.new')}</button></div>
+    <p class="${atLimit ? 'warn' : 'muted'}">${t('takt.count', { n: schedules.length, limit })}
+      ${atLimit ? t('takt.nextLimit', { nth: schedules.length + 1, need: num(scheduleThreshold(schedules.length + 1)), have: num(m.progress.passengers) }) : ''}</p>`;
 }
 
 /** Seitenfenster im Reiter Takt: Details eines Umlaufs oder das Formular (neu bzw. bearbeiten). */
@@ -1611,19 +1612,19 @@ function taktHTML(): string {
 function scheduleFinanceHTML(s: api.Schedule): string {
   const f = s.finance;
   if (!f) return '';
-  if (!f.runs && !f.reservation) return '<h2>Finanzen (letzte 24 h)</h2><p class="muted">Noch keine Fahrten.</p>';
+  if (!f.runs && !f.reservation) return `<h2>${t('fin.heading')}</h2><p class="muted">${t('fin.noRuns')}</p>`;
   const costs = f.fees + f.reservation + f.surcharge + f.repairs;
   const saldo = f.revenue - costs;
   const row = (label: string, cents: number, cls = '') => (cents ? `<tr class="${cls}"><td>${label}</td><td>${eur(cents)}</td></tr>` : '');
-  return `<h2>Finanzen (letzte 24 h)</h2>
-    <p class="muted">${num(f.runs)} Fahrten · ${num(Math.round(f.passengers))} Fahrgäste</p>
+  return `<h2>${t('fin.heading')}</h2>
+    <p class="muted">${t('fin.summary', { runs: num(f.runs), pax: num(Math.round(f.passengers)) })}</p>
     <table class="sched-finance">
-      ${row('Einnahmen (Fahrgeld, Fracht)', f.revenue)}
-      ${row('Trassengebühren', -f.fees)}
-      ${row('Takttrassen', -f.reservation)}
-      ${row('Betriebszuschlag (historisch)', -f.surcharge)}
-      ${row('Entstören', -f.repairs)}
-      <tr class="sum ${saldo < 0 ? 'neg' : ''}"><td>Ergebnis</td><td>${eur(saldo)}</td></tr>
+      ${row(t('fin.revenue'), f.revenue)}
+      ${row(t('fin.fees'), -f.fees)}
+      ${row(t('fin.reservation'), -f.reservation)}
+      ${row(t('fin.surcharge'), -f.surcharge)}
+      ${row(t('fin.repairs'), -f.repairs)}
+      <tr class="sum ${saldo < 0 ? 'neg' : ''}"><td>${t('fin.result')}</td><td>${eur(saldo)}</td></tr>
     </table>`;
 }
 
@@ -1631,53 +1632,53 @@ function scheduleDialogHTML(): string {
   const m = me!;
   const s = typeof schedView === 'number' ? schedules?.find((x) => x.id === schedView) : undefined;
   if (schedView === 'new' || (s && schedEditing)) {
-    return `${dialogHead(s ? `„${esc(s.name)}“ bearbeiten` : 'Neuer Umlauf')}
+    return `${dialogHead(s ? t('sched.editTitle', { name: esc(s.name) }) : t('sched.newTitle'))}
       ${scheduleFormHTML(s)}`;
   }
-  if (!s) return `${dialogHead('Umlauf')}<p class="muted">Nicht gefunden.</p>`;
-  const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? `Zuglauf ${id}`;
+  if (!s) return `${dialogHead(t('sched.title'))}<p class="muted">${t('common.notFound')}</p>`;
+  const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? t('sched.routeN', { id });
   const trains = s.vehicles
     .map((sv) => {
       const v = m.vehicles.find((x) => x.id === sv.vehicle_id);
-      if (!v) return `<li>Zug ${sv.vehicle_id}</li>`;
+      if (!v) return `<li>${t('sched.trainN', { id: sv.vehicle_id })}</li>`;
       const run = runOf(v.id);
-      const where = run ? `unterwegs nach ${esc(run.end_name)}` : `steht in ${esc(v.location_name ?? '?')}`;
+      const where = run ? t('sched.onWayTo', { name: esc(run.end_name) }) : t('sched.standingAt', { name: esc(v.location_name ?? '?') });
       const next = routeName(s.routes[sv.next_index] ?? s.routes[0]);
       const part = s.parts ? `<span class="badge">${partName(sv.part)}</span> ` : '';
-      return `<li>${part}<b>${esc(v.name)}</b><br><span class="muted">${where} · als Nächstes „${esc(next)}“</span></li>`;
+      return `<li>${part}<b>${esc(v.name)}</b><br><span class="muted">${where} · ${t('sched.nextRoute', { name: esc(next) })}</span></li>`;
     })
     .join('');
-  return `${dialogHead(esc(s.name), `alle ${hoursMinutes(s.interval_min)}${s.offset_min ? `, Versatz ${hoursMinutes(s.offset_min)}` : ''}${operatingText(s.hour_from, s.hour_to, s.days)}`)}
-    <div>${s.active ? `nächste Abfahrt <b>${s.next >= 0 ? clockAt(s.next) : '–'}</b>` : s.suspended ? '<span class="warn">ruht</span>' : '<span class="warn">angehalten</span>'}</div>
-    ${s.suspended ? `<p class="muted">Das Spiel lässt diesen Umlauf ruhen, weil ${esc(SUSPEND_REASON[s.suspended])}${s.suspended_note ? ` (${esc(s.suspended_note)})` : ''}.
-      Takttrassen sind freigegeben, Kosten fallen keine an.${s.suspended === 'network' ? ' Korrigiere den Zuglauf, dann hier wieder aktivieren.' : ''}</p>` : ''}
+  return `${dialogHead(esc(s.name), `${t('takt.every', { interval: hoursMinutes(s.interval_min) })}${s.offset_min ? t('sched.offset', { n: hoursMinutes(s.offset_min) }) : ''}${operatingText(s.hour_from, s.hour_to, s.days)}`)}
+    <div>${s.active ? t('sched.nextDep', { time: s.next >= 0 ? clockAt(s.next) : '–' }) : s.suspended ? `<span class="warn">${t('takt.dormant')}</span>` : `<span class="warn">${t('takt.paused')}</span>`}</div>
+    ${s.suspended ? `<p class="muted">${t('sched.dormantWhy', { reason: esc(SUSPEND_REASON[s.suspended]), note: s.suspended_note ? ` (${esc(s.suspended_note)})` : '' })}
+      ${t('sched.dormantFree')}${s.suspended === 'network' ? t('sched.dormantFix') : ''}</p>` : ''}
     <div class="row">
-      ${unlocked('timetable') ? `<button data-sched-graph="${s.id}" title="Zeit-Weg-Diagramm: alle Züge auf der Strecke, planmäßige Wartezeiten">Bildfahrplan</button>` : ''}
-      <button data-sched-edit="${s.id}">Bearbeiten</button>
-      <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? 'Anhalten' : s.suspended ? 'Wieder aktivieren' : 'Fortsetzen'}</button>
-      <button class="danger" data-sched-delete="${s.id}">Löschen</button>
+      ${unlocked('timetable') ? `<button data-sched-graph="${s.id}" title="${t('sched.graphTip')}">${t('sched.graph')}</button>` : ''}
+      <button data-sched-edit="${s.id}">${t('sched.edit')}</button>
+      <button data-sched-toggle="${s.id}:${s.active ? 0 : 1}">${s.active ? t('sched.pause') : s.suspended ? t('sched.reactivate') : t('sched.resume')}</button>
+      <button class="danger" data-sched-delete="${s.id}">${t('sched.delete')}</button>
     </div>
     ${scheduleFinanceHTML(s)}
-    <h2>Zugläufe</h2>
+    <h2>${t('sched.routes')}</h2>
     <ol class="draft">${s.routes
       .map((id, i) => {
         const ps = s.parts?.[i];
         return `<li>${esc(routeName(id))}${ps ? ` <span class="muted">${ps.map(partLetter).join(' + ')}${couplingBadge(s.parts!, i)}</span>` : ''}</li>`;
       })
       .join('')}</ol>
-    <p class="muted">… und dann wieder von vorn.</p>
-    <h2>Züge</h2>
+    <p class="muted">${t('sched.again')}</p>
+    <h2>${t('sched.trains')}</h2>
     <ul class="sched-trains">${trains}</ul>
-    <h2>Fahrgastfluss</h2>
+    <h2>${t('sched.flow')}</h2>
     ${flowHTML('sched', `s:${s.id}`)}
-    <h2>Protokoll</h2>
-    ${s.log.length ? `<div class="schedule-log">${s.log.map((l) => `<div class="${l.ok ? '' : 'warn'}">${esc(l.text)}</div>`).join('')}</div>` : '<p class="muted">Noch keine Abfahrten.</p>'}`;
+    <h2>${t('sched.log')}</h2>
+    ${s.log.length ? `<div class="schedule-log">${s.log.map((l) => `<div class="${l.ok ? '' : 'warn'}">${esc(l.text)}</div>`).join('')}</div>` : `<p class="muted">${t('sched.noDeps')}</p>`}`;
 }
 
 /** Formular für einen neuen bzw. zu ändernden Umlauf (Entwurf in draft/draftRoutes). */
 function scheduleFormHTML(s?: api.Schedule): string {
   const m = me!;
-  const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? `Zuglauf ${id}`;
+  const routeName = (id: number) => saved.find((r) => r.id === id)?.name ?? t('sched.routeN', { id });
   const usable = saved.filter((r) => r.status === 'ok');
   // Ab dem zweiten Zuglauf nur die, die dort beginnen, wo der vorige endet. Wer zum Start des
   // Umlaufs zurückführt, steht vorn und ist markiert.
@@ -1696,8 +1697,8 @@ function scheduleFormHTML(s?: api.Schedule): string {
     : usable;
   const routeSelect = choices.length
     ? `<select data-draft-route>${choices.map((r) => `<option value="${r.id}">${closes(r) ? '↩ ' : ''}${esc(r.name)}</option>`).join('')}</select>
-        <button type="button" data-draft-add>Zuglauf anhängen</button>`
-    : `<span class="muted">Kein gespeicherter Zuglauf beginnt in ${esc(prev?.halts.at(-1)?.name ?? '?')} – plane im Reiter Zugläufe einen von dort.</span>`;
+        <button type="button" data-draft-add>${t('sched.addRoute')}</button>`
+    : `<span class="muted">${t('sched.noRouteFrom', { name: esc(prev?.halts.at(-1)?.name ?? '?') })}</span>`;
   // wählbar: freie Züge und – beim Bearbeiten – die des Umlaufs selbst
   const own = new Set(s?.vehicles.map((v) => v.vehicle_id) ?? []);
   const unfit = scheduleFitFor(draftRoutes);
@@ -1707,58 +1708,54 @@ function scheduleFormHTML(s?: api.Schedule): string {
   const isEdit = !!s;
   const atLimit = (schedules?.length ?? 0) >= scheduleLimit(m.progress.passengers);
   const draftList = !draftRoutes.length
-    ? '<p class="muted">Noch kein Zuglauf gewählt.</p>'
+    ? `<p class="muted">${t('sched.noRouteYet')}</p>`
     : fluegel()
       ? fluegelMatrixHTML(routeName)
-      : `<ol class="draft">${draftRoutes.map((id, i) => `<li>${esc(routeName(id))} <button class="icon" data-draft-remove="${i}" title="entfernen">✕</button></li>`).join('')}</ol>`;
+      : `<ol class="draft">${draftRoutes.map((id, i) => `<li>${esc(routeName(id))} <button class="icon" data-draft-remove="${i}" title="${t('common.remove')}">✕</button></li>`).join('')}</ol>`;
   const partsControl = !unlocked('fluegel')
     ? ''
     : fluegel()
-      ? `<div class="row">${draft.parts < MAX_PARTS ? `<button type="button" data-draft-parts="${draft.parts + 1}">+ Zugteil</button>` : ''}
-          <button type="button" data-draft-parts="1">Kein Flügelzug</button></div>`
-      : `<div class="row"><button type="button" data-draft-parts="2" title="Zugteile: gemeinsam losfahren, flügeln, stehen lassen, vereinigen">Als Flügelzug (Zugteile)</button></div>`;
+      ? `<div class="row">${draft.parts < MAX_PARTS ? `<button type="button" data-draft-parts="${draft.parts + 1}">${t('sched.addPart')}</button>` : ''}
+          <button type="button" data-draft-parts="1">${t('sched.noFluegel')}</button></div>`
+      : `<div class="row"><button type="button" data-draft-parts="2" title="${t('sched.fluegelTip')}">${t('sched.asFluegel')}</button></div>`;
   const dup = (v: Vehicle) => {
     const q = unlocked('planner_plus') ? duplicateQuote(v) : null;
     return q
-      ? ` <button type="button" class="link" data-dup="${v.id}" ${q.price > m.player.money ? 'disabled' : ''} title="Gleichen Zug an seiner Basis kaufen${q.full ? ' – die Basis ist voll, dazu ein Stellplatz' : ''} und hier zuordnen">${q.full ? 'Stellplatz + Zug' : 'duplizieren'} (${eur(q.price)})</button>`
+      ? ` <button type="button" class="link" data-dup="${v.id}" ${q.price > m.player.money ? 'disabled' : ''} title="${q.full ? t('sched.dupTipFull') : t('sched.dupTip')}">${q.full ? t('sched.dupFull') : t('sched.dup')} (${eur(q.price)})</button>`
       : '';
   };
   const partSelect = (v: Vehicle) =>
     fluegel()
-      ? ` <select name="vpart_${v.id}" title="Zugteil">${Array.from({ length: draft.parts }, (_, j) => `<option value="${j}" ${(draft.vehicleParts[v.id] ?? 0) === j ? 'selected' : ''}>${partName(j)}</option>`).join('')}</select>`
+      ? ` <select name="vpart_${v.id}" title="${t('sched.partTip')}">${Array.from({ length: draft.parts }, (_, j) => `<option value="${j}" ${(draft.vehicleParts[v.id] ?? 0) === j ? 'selected' : ''}>${partName(j)}</option>`).join('')}</select>`
       : '';
   return `
-    <p class="muted">${isEdit ? 'Änderungen gelten ab der nächsten Taktabfahrt. Züge mitten im Umlauf fahren mit dem Zuglauf weiter, der an ihrem Standort beginnt.' : 'Zugläufe in Fahrtreihenfolge anhängen, bis der Umlauf wieder am Start ankommt (z. B. Hin- und Rückfahrt). Mehrere Züge fahren reihum; Gebühren werden bei jeder Abfahrt bezahlt.'}</p>
+    <p class="muted">${isEdit ? t('sched.editNote') : t('sched.newNote')}</p>
     <form id="schedule">
-      <input name="name" placeholder="Name, z. B. Linie 1" required value="${esc(draft.nameAuto ? scheduleNameSuggestion() : draft.name)}">
+      <input name="name" placeholder="${t('sched.namePh')}" required value="${esc(draft.nameAuto ? scheduleNameSuggestion() : draft.name)}">
       <div class="row">
         ${routeSelect}
       </div>
       ${draftList}
       ${partsControl}
-      ${prev && !fluegel() ? '<p class="muted">Zur Auswahl stehen nur Zugläufe, die dort beginnen, wo der letzte endet; ↩ führt zurück zum Start des Umlaufs.</p>' : ''}
-      ${fluegel() ? `<p class="muted">Häkchen: Dieser Zugteil fährt den Zuglauf. Alle fahren die erste Zeile gemeinsam (Taktabfahrt).
-        Trennen sich die Teile, wird geflügelt (${SPLIT_MIN} min), kommen sie aus verschiedenen Zeilen zusammen, vereinigt (${JOIN_MIN} min);
-        ein Teil ohne Häkchen wartet, wo er steht. Jeder Teil braucht eigene Züge (unten zuordnen) und muss zum Start zurückkehren.
-        Kommt ein Teil zum Vereinigen viel früher an, nimmt er den anderen Teil einer früheren Taktfahrt mit und braucht so weniger Züge.
-        Bis 5 min Verspätung wird trotzdem vereinigt und pünktlich abgefahren; sonst wartet der andere bis zu 10 min und fährt dann allein.</p>` : ''}
+      ${prev && !fluegel() ? `<p class="muted">${t('sched.chainNote')}</p>` : ''}
+      ${fluegel() ? `<p class="muted">${t('sched.fluegelNote', { split: SPLIT_MIN, join: JOIN_MIN })}</p>` : ''}
       <div class="row">
-        <label>Takt alle <input name="interval_h" type="number" min="0" max="24" value="${Math.floor(draft.interval / 60)}" style="width:3.5em"> h
+        <label>${t('sched.every')} <input name="interval_h" type="number" min="0" max="24" value="${Math.floor(draft.interval / 60)}" style="width:3.5em"> h
           <input name="interval_m" type="number" min="0" max="59" value="${draft.interval % 60}" style="width:3.5em"> min</label>
-        <label title="Verschiebung der ersten Abfahrt gegenüber dem Takt (z. B. 3 h 39 min: im 8-h-Takt um 3:39, 11:39 und 19:39 Uhr)">Versatz
+        <label title="${t('sched.offsetTip')}">${t('sched.offsetLabel')}
           <input name="offset_h" type="number" min="0" max="23" value="${Math.floor(draft.offset / 60)}" style="width:3.5em"> h
           <input name="offset_m" type="number" min="0" max="59" value="${draft.offset % 60}" style="width:3.5em"> min</label>
       </div>
-      <p class="muted">Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h, U-Bahn 5 min bis 8 h (Spielzeit).</p>
+      <p class="muted">${t('sched.intervalNote')}</p>
       ${operatingFormHTML()}
       <div data-cycle-hint></div>
-      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? 'unterwegs')}</span>${unfit?.[v.id] ? ` <span class="warn" title="${esc(unfit[v.id])}">⚠ fährt hier nicht</span>` : ''}${partSelect(v)}${dup(v)}</label>`).join('') : '<span class="muted">Kein freier Zug, der diese Zugläufe fahren kann.</span>'}</div>
-      ${hidden ? `<p class="muted">${hidden} ${hidden === 1 ? 'Zug ist' : 'Züge sind'} ausgeblendet – ${hidden === 1 ? 'er kann' : 'sie können'} diese Zugläufe nicht fahren (Gleisart, Spurweite, Strom, Profil, zu langsam für eine Schnellfahrstrecke).</p>` : ''}
+      <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? t('sched.onTheMove'))}</span>${unfit?.[v.id] ? ` <span class="warn" title="${esc(unfit[v.id])}">${t('sched.unfit')}</span>` : ''}${partSelect(v)}${dup(v)}</label>`).join('') : `<span class="muted">${t('sched.noFree')}</span>`}</div>
+      ${hidden ? `<p class="muted">${t('sched.hidden', { n: hidden })}</p>` : ''}
       ${schedFormError ? `<p class="error" role="alert">${esc(schedFormError)}</p>` : ''}
       <div class="row">
-        <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? 'Änderungen speichern' : 'Umlauf anlegen'}</button>
-        ${unlocked('planner_plus') && unlocked('timetable') ? `<button type="submit" data-then-graph ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'} title="Speichern und gleich im Bildfahrplan weiterplanen">Speichern &amp; Bildfahrplan</button>` : ''}
-        <button type="button" data-sched-cancel>Abbrechen</button>
+        <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? t('sched.saveChanges') : t('sched.create')}</button>
+        ${unlocked('planner_plus') && unlocked('timetable') ? `<button type="submit" data-then-graph ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'} title="${t('sched.saveGraphTip')}">${esc(t('sched.saveGraph'))}</button>` : ''}
+        <button type="button" data-sched-cancel>${t('common.cancel')}</button>
       </div>
     </form>`;
 }
@@ -1850,7 +1847,7 @@ setPlannerHooks({
   },
   async add(sid, src) {
     const s = schedules?.find((x) => x.id === sid);
-    if (!s) throw new Error('Umlauf nicht gefunden');
+    if (!s) throw new Error(t('sched.notFound'));
     const v = await api.duplicateVehicle(src, true);
     const part = s.vehicles.find((sv) => sv.vehicle_id === src)?.part ?? 0;
     try {
@@ -1886,7 +1883,7 @@ setPlannerHooks({
 /** Hinweis „flügeln“ bzw. „vereinigen“ vor Zeile i. */
 function couplingBadge(rows: number[][], i: number): string {
   const c = coupling(rows, i);
-  return c === 'split' ? ` · flügeln (${SPLIT_MIN} min)` : c === 'join' ? ` · vereinigen (${JOIN_MIN} min)` : '';
+  return c === 'split' ? ` · ${t('sched.split', { min: SPLIT_MIN })}` : c === 'join' ? ` · ${t('sched.join', { min: JOIN_MIN })}` : '';
 }
 
 /** Flügelzug im Formular: Zeilen = Zugläufe, Spalten = Zugteile. */
@@ -1894,20 +1891,20 @@ function fluegelMatrixHTML(routeName: (id: number) => string): string {
   const n = draft.parts;
   const head = Array.from(
     { length: n },
-    (_, j) => `<th>${partLetter(j)}${n > 2 ? ` <button type="button" class="icon" data-draft-part-remove="${j}" title="${partName(j)} entfernen">✕</button>` : ''}</th>`,
+    (_, j) => `<th>${partLetter(j)}${n > 2 ? ` <button type="button" class="icon" data-draft-part-remove="${j}" title="${t('sched.removePart', { part: partName(j) })}">✕</button>` : ''}</th>`,
   ).join('');
   const rows = draftRoutes
     .map((id, i) => {
       const cells = Array.from(
         { length: n },
-        (_, j) => `<td><input type="checkbox" data-draft-toggle="${i}:${j}" ${draft.rowParts[i]?.includes(j) ? 'checked' : ''} ${i === 0 ? 'disabled title="Taktabfahrt: alle Teile"' : ''}></td>`,
+        (_, j) => `<td><input type="checkbox" data-draft-toggle="${i}:${j}" ${draft.rowParts[i]?.includes(j) ? 'checked' : ''} ${i === 0 ? `disabled title="${t('sched.firstRowTip')}"` : ''}></td>`,
       ).join('');
       const note = couplingBadge(draft.rowParts, i);
       return `<tr><td>${i + 1}. ${esc(routeName(id))}${note ? `<br><span class="muted">${note.replace(/^ · /, '')}</span>` : ''}</td>${cells}
-        <td><button type="button" class="icon" data-draft-remove="${i}" title="entfernen">✕</button></td></tr>`;
+        <td><button type="button" class="icon" data-draft-remove="${i}" title="${t('common.remove')}">✕</button></td></tr>`;
     })
     .join('');
-  return `<table class="fl-matrix"><tr><th>Zuglauf</th>${head}<th></th></tr>${rows}</table>`;
+  return `<table class="fl-matrix"><tr><th>${t('sched.route')}</th>${head}<th></th></tr>${rows}</table>`;
 }
 
 function tabHTML(): string {
@@ -1938,8 +1935,8 @@ function compatible(v: Vehicle, r: SavedRoute): boolean {
 function fleetHTML(): string {
   const m = me!;
   if (!m.vehicles.length) {
-    return `<p>Du hast noch keine Züge.</p>
-      <p class="muted">${m.bases.length ? 'Kaufe im Reiter <b>Basen</b> einen Zug.' : 'Gründe im Reiter <b>Basen</b> deine erste Basis.'}</p>`;
+    return `<p>${t('fleet.none')}</p>
+      <p class="muted">${m.bases.length ? t('fleet.buyHint') : t('fleet.baseHint')}</p>`;
   }
   const row = (v: Vehicle) => {
       const run = runOf(v.id);
@@ -1949,14 +1946,14 @@ function fleetHTML(): string {
       if (run) {
         status = `→ ${esc(run.end_name)} · <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>`;
         badge = run.broken_since
-          ? '<span class="badge bad">⚠ Störung</span>'
+          ? `<span class="badge bad">${t('fleet.fault')}</span>`
           : `<span class="badge" data-load-short="${run.id}">${shortLoad(run)}</span>`;
       } else if (!v.place) {
-        status = 'unterwegs';
+        status = t('sched.onTheMove');
       } else {
         status = `${esc(v.location_name ?? '?')} · ${conditionHTML(v.condition)}`;
-        if (v.broken) badge = '<span class="badge bad">defekt</span>';
-        else if (inRepair) badge = '<span class="badge warn">Werkstatt</span>';
+        if (v.broken) badge = `<span class="badge bad">${t('fleet.broken')}</span>`;
+        else if (inRepair) badge = `<span class="badge warn">${t('fleet.workshop')}</span>`;
       }
       return `<li class="vehicle-row ${detailVehicle === v.id ? 'active' : ''}" data-open="${v.id}">
           <div class="vr-main"><b>${esc(v.name)}</b><span class="vr-status muted">${status}</span></div>
@@ -1971,12 +1968,12 @@ function fleetHTML(): string {
       const title = g.schedule ? `⟳ ${esc(g.label)}` : esc(g.label);
       return `<details class="fleet-group" data-fleet-group="${esc(g.key)}" ${open ? 'open' : ''}>
           <summary><span class="fg-name" title="${esc(g.label)}">${title}</span>
-            <span class="fg-count muted">${g.vehicles.length} ${g.vehicles.length === 1 ? 'Zug' : 'Züge'}</span>${alerts ? `<span class="badge bad">⚠ ${alerts}</span>` : ''}</summary>
+            <span class="fg-count muted">${t('common.trains', { n: g.vehicles.length })}</span>${alerts ? `<span class="badge bad">⚠ ${alerts}</span>` : ''}</summary>
           <ul class="vehicle-list">${g.vehicles.map(row).join('')}</ul>
         </details>`;
     })
     .join('');
-  return `${chartersHTML()}<p class="muted">Zug anklicken für Details und Aktionen.</p>${html}`;
+  return `${chartersHTML()}<p class="muted">${t('fleet.clickHint')}</p>${html}`;
 }
 
 /** Aufgeklappte Gruppen der Zugliste (Schlüssel aus fleetGroups); fehlt = Grundzustand. */
@@ -1999,23 +1996,23 @@ function fleetGroups(m: api.Me): FleetGroup[] {
     if (v.schedule_id || v.schedule) {
       const key = `sched:${v.schedule_id ?? v.schedule}`;
       let g = scheds.get(key);
-      if (!g) scheds.set(key, (g = { key, label: v.schedule ?? 'Umlauf', schedule: true, vehicles: [] }));
+      if (!g) scheds.set(key, (g = { key, label: v.schedule ?? t('fleet.diagram'), schedule: true, vehicles: [] }));
       g.vehicles.push(v);
       continue;
     }
     const base = m.bases.find((b) => b.id === v.home_base);
-    const mode = base ? baseModeLabel(base) : 'Sonstige';
+    const mode = base ? baseModeLabel(base) : t('fleet.other');
     const key = `mode:${mode}`;
     let g = free.get(key);
     if (!g) {
       const i = base ? modeOrder.indexOf(base.mode) : -1;
-      free.set(key, (g = { key, label: `${mode} ohne Umlauf`, schedule: false, vehicles: [], order: i < 0 ? modeOrder.length : i }));
+      free.set(key, (g = { key, label: t('fleet.noDiagram', { mode }), schedule: false, vehicles: [], order: i < 0 ? modeOrder.length : i }));
     }
     g.vehicles.push(v);
   }
   return [
-    ...[...free.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, 'de')),
-    ...[...scheds.values()].sort((a, b) => a.label.localeCompare(b.label, 'de')),
+    ...[...free.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, locale())),
+    ...[...scheds.values()].sort((a, b) => a.label.localeCompare(b.label, locale())),
   ];
 }
 
@@ -2036,10 +2033,7 @@ function ensureCharters() {
     .catch(() => {});
 }
 
-const CHARTER_STATUS: Record<api.Charter['status'], string> = {
-  offered: 'Anfrage', accepted: 'angenommen', running: 'unterwegs', done: 'erledigt', late: 'mit Störung erledigt',
-  failed: 'geplatzt', expired: 'verfallen', declined: 'abgelehnt',
-};
+const charterStatus = (s: api.Charter['status']) => t(`charter.${s}`);
 
 /** Aufträge im Reiter Züge: Anfragen zum Annehmen, angenommene mit Zeitfenster, Ergebnisse des letzten Spieltags. */
 function chartersHTML(): string {
@@ -2053,25 +2047,26 @@ function chartersHTML(): string {
       let detail = '';
       let actions = '';
       if (c.status === 'offered') {
-        detail = `Abfahrt ${clockAt(c.depart_at)} · Pauschale <b>${eur(c.fee)}</b> · annehmen bis ${clockAt(c.accept_by)}`;
-        actions = `<button data-charter="${c.id}" data-charter-accept="1">Annehmen</button>
-          <button class="link" data-charter="${c.id}" data-charter-accept="0">ablehnen</button>`;
+        detail = t('charter.offerDetail', { time: clockAt(c.depart_at), fee: eur(c.fee), by: clockAt(c.accept_by) });
+        actions = `<button data-charter="${c.id}" data-charter-accept="1">${t('charter.accept')}</button>
+          <button class="link" data-charter="${c.id}" data-charter-accept="0">${t('charter.decline')}</button>`;
       } else if (c.status === 'accepted') {
-        detail = `Abfahrt in ${esc(c.from_name)} ${clockAt(c.depart_at)} (${Math.round(w.early / 60)} min früher bis ${Math.round(w.late / 60)} min später) –
-          schicke einen historischen Zug auf einem Zuglauf über ${esc(c.from_name)} nach ${esc(c.to_name)} los.
-          Pauschale ${eur(c.fee)}, bei Ausfall Vertragsstrafe ${eur(c.penalty)}.`;
+        detail = t('charter.acceptedDetail', {
+          from: esc(c.from_name), to: esc(c.to_name), time: clockAt(c.depart_at),
+          early: Math.round(w.early / 60), late: Math.round(w.late / 60), fee: eur(c.fee), penalty: eur(c.penalty),
+        });
       } else if (c.status === 'running') {
-        detail = `Der Sonderzug ist unterwegs (geschlossene Gesellschaft) – Pauschale ${eur(c.fee)} bei Ankunft.`;
+        detail = t('charter.runningDetail', { fee: eur(c.fee) });
       } else {
-        detail = c.paid > 0 ? `${eur(c.paid)} erhalten` : c.paid < 0 ? `Vertragsstrafe ${eur(-c.paid)}` : '';
+        detail = c.paid > 0 ? t('charter.paid', { amount: eur(c.paid) }) : c.paid < 0 ? t('charter.penalty', { amount: eur(-c.paid) }) : '';
       }
       const cls = c.status === 'failed' ? 'bad' : c.status === 'offered' || c.status === 'accepted' ? 'warn' : '';
       return `<li class="charter"><div><b>🚂 ${esc(c.title)}</b> <span class="muted">${route}</span>
-          <span class="badge ${cls}">${CHARTER_STATUS[c.status]}</span></div>
+          <span class="badge ${cls}">${charterStatus(c.status)}</span></div>
           <div class="muted">${detail}</div>${actions ? `<div class="row">${actions}</div>` : ''}</li>`;
     })
     .join('');
-  return `<h2>Sonderzug-Aufträge</h2><ul class="charter-list">${rows}</ul>`;
+  return `<h2>${t('charter.heading')}</h2><ul class="charter-list">${rows}</ul>`;
 }
 
 /** Fahrender Zug: aktuelle Geschwindigkeit und nächster Halt (mit Ankunft bzw. Abfahrt). */
@@ -2082,56 +2077,56 @@ function motionText(run: api.Run): string {
   const name = m.halt >= 0 ? run.halt_names[m.halt] : undefined;
   if (!name) return speed;
   const changed = run.halt_tracks?.[m.halt];
-  const track = changed ? ` <span class="warn" title="Ausgewichen: das geplante Gleis war belegt">(${esc(changed)})</span>` : '';
-  if (m.stopped) return `${speed} · hält in <b>${esc(name)}</b>${track}, Abfahrt in ${duration(m.inReal)}`;
-  return `${speed} · nächster Halt <b>${esc(name)}</b>${track} in ${duration(m.inReal)}`;
+  const track = changed ? ` <span class="warn" title="${t('motion.trackTip')}">(${esc(changed)})</span>` : '';
+  if (m.stopped) return `${speed} · ${t('motion.stopped', { name: esc(name), track, time: duration(m.inReal) })}`;
+  return `${speed} · ${t('motion.next', { name: esc(name), track, time: duration(m.inReal) })}`;
 }
 
 /** Detailansicht eines Zuges (im eigenen Fenster). */
 /** Umlauf eines Zuges als Link in den Reiter Takt (Fenster mit den Details des Umlaufs). */
 const schedLink = (v: Vehicle) =>
   v.schedule_id
-    ? `<button class="link" data-goto-sched="${v.schedule_id}"><b>${esc(v.schedule ?? '')}</b> öffnen</button>`
-    : `<b>${esc(v.schedule ?? '')}</b> (Reiter Takt)`;
+    ? `<button class="link" data-goto-sched="${v.schedule_id}">${t('veh.openSched', { name: esc(v.schedule ?? '') })}</button>`
+    : t('veh.schedTab', { name: esc(v.schedule ?? '') });
 
 function vehicleDetailHTML(v: Vehicle): string {
   const run = runOf(v.id);
   const head = dialogHead(esc(v.name), esc(v.spec?.summary ?? ''));
   if (!v.place) {
     return `${head}${stripHTML(v.composition)}
-      <div>${run ? `unterwegs nach <b>${esc(run.end_name)}</b>, Ankunft in <span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>
-        ${run.attached?.length ? `<br><span class="muted">gekuppelt im Flügelzug <b>${esc(run.vehicle_name)}</b></span>` : ''}
+      <div>${run ? `${t('veh.toward', { name: esc(run.end_name), time: `<span data-eta-run="${run.id}">${duration(live.remainingReal(run))}</span>` })}
+        ${run.attached?.length ? `<br><span class="muted">${t('veh.coupled', { name: esc(run.vehicle_name) })}</span>` : ''}
         <br><span data-motion-run="${run.id}">${motionText(run)}</span>
         ${breakdownHTML(run)}
         <br><span class="warn" data-wait-run="${run.id}">${esc(waitingState(run))}</span>
         <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
-        <button class="link" data-follow="${run.id}">${followRun === run.id ? 'Verfolgung beenden' : `${CAMERA} verfolgen`}</button>
-        <div data-load-detail="${run.id}" class="muted">Lade Fahrgäste …</div>` : '<span class="muted">unterwegs</span>'}</div>
-      ${v.schedule ? `<p class="muted">fährt im Umlauf ${schedLink(v)}</p>` : ''}`;
+        <button class="link" data-follow="${run.id}">${followRun === run.id ? t('veh.stopFollow') : t('veh.follow', { camera: CAMERA })}</button>
+        <div data-load-detail="${run.id}" class="muted">${t('veh.loadingPax')}</div>` : `<span class="muted">${t('sched.onTheMove')}</span>`}</div>
+      ${v.schedule ? `<p class="muted">${t('veh.inSched', { link: schedLink(v) })}</p>` : ''}`;
   }
   if (editing?.vehicleId === v.id) return `${head}${editorHTML(v)}`;
   const inRepair = !!v.repair_until && Date.parse(v.repair_until) > Date.now();
   const repairBtn =
     v.at_base && !inRepair && (v.broken || v.condition < 0.995)
-      ? `<button data-repair="${v.id}" ${v.repair_price > me!.player.money ? 'disabled' : ''}>${v.broken ? 'Reparieren' : 'Warten'} (${eur(v.repair_price)}, ${Math.round(v.repair_minutes)} min)</button>`
+      ? `<button data-repair="${v.id}" ${v.repair_price > me!.player.money ? 'disabled' : ''}>${v.broken ? t('veh.repair') : t('veh.service')} (${eur(v.repair_price)}, ${Math.round(v.repair_minutes)} min)</button>`
       : '';
   const baseTools = v.at_base
-    ? `<button data-edit="${v.id}">Umbauen</button><button data-sell="${v.id}">Verkaufen</button>${repairBtn}`
+    ? `<button data-edit="${v.id}">${t('veh.rebuild')}</button><button data-sell="${v.id}">${t('veh.sell')}</button>${repairBtn}`
     : '';
   const state = v.broken
-    ? `<div class="error">⚠ defekt – ${v.at_base ? 'hier reparieren lassen' : 'muss an seiner Basis repariert werden'}</div>`
+    ? `<div class="error">${v.at_base ? t('veh.brokenHere') : t('veh.brokenAway')}</div>`
     : inRepair
-      ? `<div class="warn">in der Werkstatt bis ${new Date(v.repair_until!).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}</div>`
+      ? `<div class="warn">${t('veh.inWorkshop', { time: new Date(v.repair_until!).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })}</div>`
       : '';
   const canGo = !v.broken && !inRepair && !v.schedule;
   return `${head}${stripHTML(v.composition)}${specHTML(v.composition)}
-      <div>steht in <b>${esc(v.location_name ?? '?')}</b>${v.at_base ? ' <span class="muted">(Basis)</span>' : ''}
+      <div>${t('veh.standsAt', { name: esc(v.location_name ?? '?') })}${v.at_base ? ` <span class="muted">${t('veh.base')}</span>` : ''}
         · ${conditionHTML(v.condition)}</div>
       ${state}
-      ${v.schedule ? `<div class="muted">fährt im Umlauf ${schedLink(v)}</div>` : ''}
-      ${v.cargo?.length ? `<div>Ladung für den nächsten Zuglauf:<div class="dest-list">${v.cargo.map((c) => `<div><span>${esc(c.good_name)} → ${esc(c.to_name)}${c.via_name ? ` <span class="muted">über ${esc(c.via_name)}</span>` : ''}</span><b>${c.n} Wg</b></div>`).join('')}</div></div>` : ''}
+      ${v.schedule ? `<div class="muted">${t('veh.inSched', { link: schedLink(v) })}</div>` : ''}
+      ${v.cargo?.length ? `<div>${t('veh.cargo')}<div class="dest-list">${v.cargo.map((c) => `<div><span>${esc(c.good_name)} → ${esc(c.to_name)}${c.via_name ? ` <span class="muted">${t('veh.via', { name: esc(c.via_name) })}</span>` : ''}</span><b>${t('veh.wagons', { n: c.n })}</b></div>`).join('')}</div></div>` : ''}
       <div class="row">
-        ${canGo ? `<button data-dispatch="${v.id}">${dispatchFor === v.id ? 'Abbrechen' : 'Losschicken'}</button>` : ''}
+        ${canGo ? `<button data-dispatch="${v.id}">${dispatchFor === v.id ? t('common.cancel') : t('veh.dispatch')}</button>` : ''}
         ${baseTools}
       </div>
       ${dispatchFor === v.id && canGo ? dispatchHTML(v) : ''}`;
@@ -2144,19 +2139,19 @@ function editorHTML(v: Vehicle): string {
   const mode = v.spec?.mode ?? catalog.get(ids[0])?.mode;
   const check = trainCheck(ids, v.home_base);
   return `
-    <p class="muted">Zug umbauen – vorne ist links. Fahrzeuge mit ◀ ▶ verschieben, mit ✕ abhängen.</p>
+    <p class="muted">${t('edit.intro')}</p>
     ${stripHTML(ids, true)}
     ${specHTML(ids)}
     ${check === 'loading' ? '' : check ? `<p class="error">${esc(check)}</p>` : ''}
     ${partsEditHTML(v, ids)}
     ${rebuildCostHTML(v, ids)}
     <div class="row">
-      <button data-edit-save="${v.id}">Speichern</button>
-      <button data-edit-cancel>Abbrechen</button>
+      <button data-edit-save="${v.id}">${t('common.save')}</button>
+      <button data-edit-cancel>${t('common.cancel')}</button>
     </div>
-    <h2>Fahrzeuge anhängen</h2>
+    <h2>${t('edit.attach')}</h2>
     ${catalogHTML(mode, v.gauge, baseFit(v.home_base))}
-    <h2>Schnellauswahl</h2>
+    <h2>${t('edit.presets')}</h2>
     ${savePresetHTML(check === null)}`;
 }
 
@@ -2175,7 +2170,7 @@ function ensureMyPresets(): api.PlayerPreset[] {
 
 /** Prüft eine Zusammenstellung beim Server (Kupplung, Länge, Antrieb). null = in Ordnung. */
 function trainCheck(ids: string[], baseId?: number): string | null | 'loading' {
-  if (!ids.length) return 'Noch kein Fahrzeug gewählt.';
+  if (!ids.length) return t('edit.noVehicle');
   const key = `${baseId ?? 0}:${ids.join(',')}`;
   const cached = trainChecks.get(key);
   if (cached !== undefined) return cached;
@@ -2192,18 +2187,18 @@ function trainCheck(ids: string[], baseId?: number): string | null | 'loading' {
 // Filter bleiben beim Neuzeichnen erhalten (und gelten für Umbau und Kauf gleichermaßen).
 function savePresetHTML(ok: boolean): string {
   return `<div class="row">
-      <input data-preset-name placeholder="Name für die Schnellauswahl" maxlength="60">
-      <button data-preset-save ${ok ? '' : 'disabled'}>Als Schnellauswahl speichern</button>
+      <input data-preset-name placeholder="${t('edit.presetName')}" maxlength="60">
+      <button data-preset-save ${ok ? '' : 'disabled'}>${t('edit.presetSave')}</button>
     </div>
-    <p class="muted">Die Schnellauswahl siehst nur du; du kaufst daraus direkt in der Basen-Übersicht.</p>`;
+    <p class="muted">${t('edit.presetNote')}</p>`;
 }
 
 /** Zug-Editor an einer Basis: neuen Zug zusammenstellen, kaufen oder als Schnellauswahl speichern. */
 function composeHTML(): string {
   const e = editing!;
   const b = me!.bases.find((x) => x.id === e.baseId);
-  const head = dialogHead('Zug zusammenstellen', b && `Basis ${esc(b.station_name)} · ${esc(baseModeLabel(b))}`);
-  if (!b) return `${head}<p class="muted">Basis nicht gefunden.</p>`;
+  const head = dialogHead(t('compose.title'), b && t('compose.sub', { name: esc(b.station_name), mode: esc(baseModeLabel(b)) }));
+  if (!b) return `${head}<p class="muted">${t('compose.noBase')}</p>`;
   const ids = e.units;
   const check = trainCheck(ids, b.id);
   const ok = check === null;
@@ -2211,34 +2206,34 @@ function composeHTML(): string {
   const locked = ids.some((id) => !unlocked(catalog.get(id)?.unlock));
   const full = b.used >= b.slots;
   const reason = full
-    ? 'Alle Stellplätze belegt'
+    ? t('compose.full')
     : locked
-      ? 'Enthält noch nicht freigeschaltete Fahrzeuge'
+      ? t('compose.locked')
       : price > me!.player.money
-        ? 'Nicht genug Geld'
+        ? t('compose.noMoney')
         : '';
   const mine = ensureMyPresets().filter((p) => presetFits(p, b.mode, b.gauge));
   const mineList = mine.length
     ? `<ul class="preset-list">${mine
         .map(
-          (p) => `<li><span><b>${esc(p.name)}</b><br><span class="muted">${p.units.length} Fahrzeuge · ${eur(presetPrice(p))}</span></span>
-            <span class="route-actions"><button class="link" data-preset-load="${p.id}">in den Editor</button>
-            <button class="icon" data-preset-delete="${p.id}" title="Löschen">✕</button></span></li>`,
+          (p) => `<li><span><b>${esc(p.name)}</b><br><span class="muted">${t('compose.vehicles', { n: p.units.length })} · ${eur(presetPrice(p))}</span></span>
+            <span class="route-actions"><button class="link" data-preset-load="${p.id}">${t('compose.load')}</button>
+            <button class="icon" data-preset-delete="${p.id}" title="${t('compose.delete')}">✕</button></span></li>`,
         )
         .join('')}</ul>`
-    : '<p class="muted">Noch keine eigenen Züge gespeichert.</p>';
+    : `<p class="muted">${t('compose.noPresets')}</p>`;
   return `${head}
-    <p class="muted">Vorne ist links. Fahrzeuge mit ◀ ▶ verschieben, mit ✕ abhängen.</p>
+    <p class="muted">${t('compose.intro')}</p>
     ${ids.length ? stripHTML(ids, true) : ''}
     ${specHTML(ids)}
-    ${check === 'loading' ? '<p class="muted">Prüfe …</p>' : check ? `<p class="${ids.length ? 'error' : 'muted'}">${esc(check)}</p>` : ''}
+    ${check === 'loading' ? `<p class="muted">${t('compose.checking')}</p>` : check ? `<p class="${ids.length ? 'error' : 'muted'}">${esc(check)}</p>` : ''}
     <div class="row">
-      <button data-compose-buy ${ok && !reason ? '' : 'disabled'}>Kaufen${ids.length ? ` für ${eur(price)}` : ''}</button>
+      <button data-compose-buy ${ok && !reason ? '' : 'disabled'}>${ids.length ? t('compose.buyFor', { price: eur(price) }) : t('compose.buy')}</button>
       ${reason && ids.length ? `<span class="warn">${reason}</span>` : ''}
     </div>
-    <h2>Vorlage wählen oder Fahrzeuge anhängen</h2>
+    <h2>${t('compose.pick')}</h2>
     ${catalogHTML(b.mode, b.gauge, baseFit(b.id))}
-    <h2>Schnellauswahl</h2>
+    <h2>${t('edit.presets')}</h2>
     ${savePresetHTML(ok)}
     ${mineList}`;
 }
@@ -2246,19 +2241,18 @@ function composeHTML(): string {
 /** Hinweis, wenn die Trasse belegt ist (Zeiten in Echtzeit). */
 function waitText(q: Quote): string {
   const parts = [];
-  if (q.delay > 1) parts.push(`fährt erst in ${duration(q.delay / clock.speed)} ab`);
-  if (q.wait > 1) parts.push(`wartet unterwegs ${duration(q.wait / clock.speed)} auf freie Strecke`);
-  return parts.length ? `<br><span class="warn">Strecke belegt: ${parts.join(', ')}</span>` : '';
+  if (q.delay > 1) parts.push(t('wait.delay', { time: duration(q.delay / clock.speed) }));
+  if (q.wait > 1) parts.push(t('wait.onRoute', { time: duration(q.wait / clock.speed) }));
+  return parts.length ? `<br><span class="warn">${t('wait.busy', { list: parts.join(', ') })}</span>` : '';
 }
 
 /** Steht der Zug gerade vor einem belegten Abschnitt oder wartet er auf die Abfahrt? */
 /** Zustand eines Zuges in Prozent, farbig. */
 function conditionHTML(c: number): string {
   // Schwellen wie die automatische Wartung (game.MaintDueAt / MaintUrgentAt)
-  const pct = Math.round(c * 100);
   const cls = c > 0.8 ? 'ok' : c > 0.6 ? 'warn' : 'error';
-  const due = c > 0.8 ? '' : c > 0.6 ? ' · Wartung fällig' : ' · Wartung dringend';
-  return `Zustand <span class="${cls}">${pct} %${due}</span>`;
+  const due = c > 0.8 ? '' : c > 0.6 ? t('cond.due') : t('cond.urgent');
+  return `${t('cond.label')} <span class="${cls}">${fmtPct(c)}${due}</span>`;
 }
 
 /** Liegengeblieben? Restzeit bis zum Abschleppen (echte Sekunden) oder null. */
@@ -2274,18 +2268,18 @@ function breakdownHTML(run: api.Run): string {
   const left = towIn(run);
   if (left === null) return '';
   const button = fixing.has(run.id)
-    ? `<button disabled>Entstöre …</button>`
-    : `<button data-fix="${run.id}" ${(run.fix_price ?? 0) > (me?.player.money ?? 0) ? 'disabled' : ''}>Entstören (${eur(run.fix_price ?? 0)})</button>`;
-  return `<div class="error">⚠ Störung – der Zug steht. Ohne Entstören wird er in <span data-tow-run="${run.id}">${duration(left)}</span> abgeschleppt (zurück zur Basis, defekt).</div>
+    ? `<button disabled>${t('fault.fixing')}</button>`
+    : `<button data-fix="${run.id}" ${(run.fix_price ?? 0) > (me?.player.money ?? 0) ? 'disabled' : ''}>${t('fault.fix', { price: eur(run.fix_price ?? 0) })}</button>`;
+  return `<div class="error">${t('fault.text', { time: `<span data-tow-run="${run.id}">${duration(left)}</span>` })}</div>
     ${button}`;
 }
 
 /** Worauf wartet ein Zug gerade? Fahrt-ID der blockierenden Fahrt oder 0. */
 function currentBlocker(run: api.Run): number {
   if (run.broken_since) return 0;
-  const t = live.gameElapsed(run);
-  if (t < 0) return run.profile.delay_by ?? 0;
-  return run.profile.waits?.find((x) => t >= x.arr && t < x.arr + x.dur)?.by ?? 0;
+  const el = live.gameElapsed(run);
+  if (el < 0) return run.profile.delay_by ?? 0;
+  return run.profile.waits?.find((x) => el >= x.arr && el < x.arr + x.dur)?.by ?? 0;
 }
 
 /** Grund des Wartens: der blockierende Zug – liegt am Ende einer Wartekette ein Zug mit
@@ -2298,21 +2292,21 @@ function blockerText(run: api.Run): string {
     const r = live.runs.find((x) => x.id === id);
     if (!r) break;
     if (r.broken_since) {
-      return r === first ? `hinter liegengebliebenem Zug „${r.vehicle_name}“` : `Stau hinter liegengebliebenem Zug „${r.vehicle_name}“`;
+      return t(r === first ? 'wait.behindBroken' : 'wait.jamBroken', { name: r.vehicle_name });
     }
     id = currentBlocker(r);
   }
-  return `wartet auf „${first.vehicle_name}“`;
+  return t('wait.for', { name: first.vehicle_name });
 }
 
 function waitingState(run: api.Run): string {
   if (run.broken_since) return '';
-  const t = live.gameElapsed(run);
+  const el = live.gameElapsed(run);
   const why = blockerText(run);
   const reason = why ? ` – ${why}` : '';
-  if (t < 0) return `wartet auf freie Strecke${reason} – Abfahrt in ${duration(-t / clock.speed)}`;
-  const w = run.profile.waits?.find((x) => t >= x.arr && t < x.arr + x.dur);
-  return w ? `wartet auf freie Strecke${reason} (noch ${duration((w.arr + w.dur - t) / clock.speed)})` : '';
+  if (el < 0) return t('wait.depart', { reason, time: duration(-el / clock.speed) });
+  const w = run.profile.waits?.find((x) => el >= x.arr && el < x.arr + x.dur);
+  return w ? t('wait.left', { reason, time: duration((w.arr + w.dur - el) / clock.speed) }) : '';
 }
 
 /** Umbaukosten wie auf dem Server: neue Fahrzeuge zum Neupreis, abgehängte bringen den Verkaufserlös. */
@@ -2322,21 +2316,21 @@ function partsEditHTML(v: Vehicle, ids: string[]): string {
     .map((a, i) => {
       const f = a.family;
       const lens = f.sections.length > 1
-        ? `<label>Länge <select data-parts-len="${i}">${f.sections
-            .map((n) => `<option value="${n}" ${n === a.sections ? 'selected' : ''}>${n}-teilig</option>`)
+        ? `<label>${t('parts.length')} <select data-parts-len="${i}">${f.sections
+            .map((n) => `<option value="${n}" ${n === a.sections ? 'selected' : ''}>${t('parts.sections', { n })}</option>`)
             .join('')}</select></label>`
         : '';
       const tails = f.tail && f.tail_cab
-        ? `<label>Endteil <select data-parts-cab="${i}">
-            <option value="0" ${a.cab ? '' : 'selected'}>ohne Führerstand (→ Einrichtung)</option>
-            <option value="1" ${a.cab ? 'selected' : ''}>mit Führerstand (↔ Zweirichtung)</option></select></label>`
+        ? `<label>${t('parts.tail')} <select data-parts-cab="${i}">
+            <option value="0" ${a.cab ? '' : 'selected'}>${t('parts.noCab')}</option>
+            <option value="1" ${a.cab ? 'selected' : ''}>${t('parts.cab')}</option></select></label>`
         : '';
       return lens || tails ? `<div class="parts-row"><b>${esc(f.name)}</b>${lens}${tails}</div>` : '';
     })
     .join('');
   if (!rows) return '';
-  const sched = v.schedule ? `<p class="warn">Fährt im Umlauf „${esc(v.schedule)}“ – Teile umbauen geht erst, wenn der Zug dort herausgenommen ist.</p>` : '';
-  return `<h2>Teile umbauen</h2>${rows}${sched}`;
+  const sched = v.schedule ? `<p class="warn">${t('parts.inSched', { name: esc(v.schedule) })}</p>` : '';
+  return `<h2>${t('parts.heading')}</h2>${rows}${sched}`;
 }
 
 function rebuildCostHTML(v: Vehicle, next: string[]): string {
@@ -2344,8 +2338,7 @@ function rebuildCostHTML(v: Vehicle, next: string[]): string {
   const rebuilt = partsRebuild(old, next, (id) => catalog.get(id), families);
   const fee = partsFee(rebuilt, (id) => catalog.get(id), partsFeeShare);
   const workshop = rebuilt.length
-    ? `<p class="muted">Werkstattgebühr für den Teile-Umbau: <b>${eur(fee)}</b> (${Math.round(partsFeeShare * 100)} % des Fahrzeugpreises).
-        Danach ist der Zug eine Weile in der Werkstatt – so lange wie nach einem Ausfall.</p>`
+    ? `<p class="muted">${t('rebuild.workshop', { fee: eur(fee), share: fmtPct(partsFeeShare) })}</p>`
     : '';
   const count = new Map<string, number>();
   for (const id of old) count.set(id, (count.get(id) ?? 0) + 1);
@@ -2360,8 +2353,8 @@ function rebuildCostHTML(v: Vehicle, next: string[]): string {
   const total = cost + fee;
   if (total === 0) return workshop;
   return (total > 0
-    ? `<p>Umbau kostet <b>${eur(total)}</b>${total > me!.player.money ? ' <span class="error">– nicht genug Geld</span>' : ''}</p>`
-    : `<p>Umbau bringt <b>${eur(-total)}</b> (ausgebaute Teile und abgehängte Fahrzeuge werden verkauft)</p>`) + workshop;
+    ? `<p>${t('rebuild.costs', { amount: eur(total) })}${total > me!.player.money ? ` <span class="error">${t('rebuild.noMoney')}</span>` : ''}</p>`
+    : `<p>${t('rebuild.earns', { amount: eur(-total) })}</p>`) + workshop;
 }
 
 /** Züge, die sich an v ankuppeln lassen (Flügelzug): eigene, am selben Ort bereit, gleiche
@@ -2379,9 +2372,8 @@ function couplingHTML(v: Vehicle, candidates: Vehicle[]): string {
   if (!candidates.length) return '';
   const chosen = coupled.get(v.id) ?? [];
   return `<details class="coupling" ${chosen.length ? 'open' : ''}>
-      <summary>Flügelzug: Züge ankuppeln${chosen.length ? ` <b>(${chosen.length})</b>` : ''}</summary>
-      <p class="muted">Gekuppelt fahren die Züge als einer: eine Trasse, eine Gebühr, die Plätze aller Teile. Am Ziel
-        stehen sie wieder einzeln und fahren getrennt weiter – oder wieder gekuppelt.</p>
+      <summary>${t('couple.summary')}${chosen.length ? ` <b>(${chosen.length})</b>` : ''}</summary>
+      <p class="muted">${t('couple.note')}</p>
       ${candidates
         .map(
           (x) => `<label class="couple-row"><input type="checkbox" data-couple="${v.id}:${x.id}" ${chosen.includes(x.id) ? 'checked' : ''}>
@@ -2397,7 +2389,7 @@ function dispatchHTML(v: Vehicle): string {
   const parts = [v, ...chosen.map((id) => candidates.find((x) => x.id === id)!)];
   const routes = saved.filter((r) => r.status === 'ok' && r.start_place === v.place && parts.every((x) => compatible(x, r)));
   if (!routes.length) {
-    return `${couplingHTML(v, candidates)}<p class="muted">Kein passender Zuglauf ab ${esc(v.location_name ?? '?')}. Plane einen im Reiter <b>Zugläufe</b> – er muss hier beginnen.</p>`;
+    return `${couplingHTML(v, candidates)}<p class="muted">${t('disp.noRoute', { name: esc(v.location_name ?? '?') })}</p>`;
   }
   const q = quotes.get(v.id);
   if (q === undefined) {
@@ -2412,19 +2404,19 @@ function dispatchHTML(v: Vehicle): string {
     return `${couplingHTML(v, candidates)}<p class="error">${esc(q.error)}</p>`;
   }
   const quoteOf = (id: number) => (Array.isArray(q) ? q.find((x) => x.route_id === id) : undefined);
-  return `${couplingHTML(v, candidates)}<p class="muted">Zuglauf wählen – Abfahrt sofort, die Trassengebühr wird vorher bezahlt:</p>
+  return `${couplingHTML(v, candidates)}<p class="muted">${t('disp.pick')}</p>
     ${routes
       .map((r) => {
         const quote = quoteOf(r.id);
         const cost = quote
           ? quote.error
             ? `<br><span class="error">${esc(quote.error)}</span>`
-            : `<br>Gebühr <b>${eur(quote.fee.total)}</b> <span class="muted">(Strecke ${eur(quote.fee.track)}, Halte ${eur(quote.fee.stations)}) · Fahrzeit ${duration(quote.duration / clock.speed)}</span>${waitText(quote)}`
-          : q === 'loading' ? '<br><span class="muted">Gebühr wird berechnet …</span>' : '';
+            : `<br>${t('disp.fee', { total: eur(quote.fee.total) })} <span class="muted">${t('disp.feeParts', { track: eur(quote.fee.track), stations: eur(quote.fee.stations), time: duration(quote.duration / clock.speed) })}</span>${waitText(quote)}`
+          : q === 'loading' ? `<br><span class="muted">${t('disp.feeLoading')}</span>` : '';
         const blocked = !!quote?.error || (!!quote && quote.fee.total > me!.player.money);
         return `<button class="option" data-go="${v.id}:${r.id}" ${blocked ? 'disabled' : ''}>
           <span class="swatch" style="background:${OWN}"></span>
-          <span><b>${esc(r.name)}</b><br><span class="muted">${esc(r.halts[0]?.name ?? '?')} → ${esc(r.halts.at(-1)?.name ?? '?')} · ${r.halts.length} Halte · ${km(r.length_m)}</span>${cost}</span>
+          <span><b>${esc(r.name)}</b><br><span class="muted">${esc(r.halts[0]?.name ?? '?')} → ${esc(r.halts.at(-1)?.name ?? '?')} · ${t('disp.halts', { n: r.halts.length })} · ${km(r.length_m)}</span>${cost}</span>
         </button>`;
       })
       .join('')}`;
@@ -2434,7 +2426,7 @@ function basesHTML(): string {
   const m = me!;
   // alphabetisch nach Station, damit man sie in langen Listen findet
   const rows = [...m.bases]
-    .sort((a, b) => a.station_name.localeCompare(b.station_name, 'de'))
+    .sort((a, b) => a.station_name.localeCompare(b.station_name, locale()))
     .map((b) => {
       const chosen = buyChoice.get(b.id);
       // fertige Züge (wenige je Verkehrsart) und die eigene Schnellauswahl
@@ -2448,7 +2440,7 @@ function basesHTML(): string {
         const us = p.units.map((id) => catalog.get(id)).filter((u): u is UnitType => !!u);
         const dir = us.length ? `${trainDir(us).key === 'both' ? '↔' : '→'} ` : '';
         const power = powerInfo(us);
-        const title = unfit ? `fährt hier nicht: ${unfit}` : power?.title ?? '';
+        const title = unfit ? t('base.unfit', { reason: unfit }) : power?.title ?? '';
         const mark = unfit ? '⛔ ' : presetUnlocked(p) ? '' : '🔒 ';
         return `<option value="${value}" ${ok ? '' : 'disabled'} ${value === chosen ? 'selected' : ''} ${title ? `title="${esc(title)}"` : ''}>${mark}${dir}${power ? `${power.icon} ` : ''}${esc(p.name)} – ${eur(presetPrice(p))}</option>`;
       };
@@ -2456,43 +2448,36 @@ function basesHTML(): string {
       const open =baseOpen.get(b.id) ?? m.bases.length === 1;
       return `<li class="vehicle base-item">
           <details data-base-details="${b.id}" ${open ? 'open' : ''}>
-            <summary><b>${esc(b.station_name)}</b> <span class="muted">${esc(baseModeLabel(b))} · Klasse ${b.size_class}
-              · Stellplätze ${b.used}/${b.slots}</span></summary>
-            <div>Stellplätze: <b>${b.used}/${b.slots}</b> belegt
-              <button class="link" data-slot="${b.id}" ${b.slot_price > m.player.money ? 'disabled' : ''}>+1 Stellplatz für ${eur(b.slot_price)}</button></div>
+            <summary><b>${esc(b.station_name)}</b> <span class="muted">${t('base.summary', { mode: esc(baseModeLabel(b)), cls: b.size_class, used: b.used, slots: b.slots })}</span></summary>
+            <div>${t('base.slots', { used: b.used, slots: b.slots })}
+              <button class="link" data-slot="${b.id}" ${b.slot_price > m.player.money ? 'disabled' : ''}>${t('base.addSlot', { price: eur(b.slot_price) })}</button></div>
             <div class="row">
               <select data-buy-preset="${b.id}">
-                <optgroup label="Fertige Züge">${options.map((p) => option(p.id, p)).join('')}</optgroup>
-                ${mine.length ? `<optgroup label="Meine Züge">${mine.map((p) => option(`mine:${p.id}`, p)).join('')}</optgroup>` : ''}
+                <optgroup label="${t('base.ready')}">${options.map((p) => option(p.id, p)).join('')}</optgroup>
+                ${mine.length ? `<optgroup label="${t('base.mine')}">${mine.map((p) => option(`mine:${p.id}`, p)).join('')}</optgroup>` : ''}
               </select>
-              <button data-buy="${b.id}" ${full ? 'disabled title="Alle Stellplätze belegt"' : ''}>Zug kaufen</button>
+              <button data-buy="${b.id}" ${full ? `disabled title="${t('compose.full')}"` : ''}>${t('base.buy')}</button>
             </div>
-            <div class="row"><button data-compose="${b.id}">Zug zusammenstellen …</button></div>
-            <p class="muted">Im Editor stellst du einen Zug aus einzelnen Fahrzeugen zusammen und speicherst ihn als
-              <b>Meine Züge</b> für den schnellen Kauf hier.</p>
+            <div class="row"><button data-compose="${b.id}">${t('base.compose')}</button></div>
+            <p class="muted">${t('base.composeNote')}</p>
           </details>
         </li>`;
     })
     .join('');
   const pick = pickingBase
-    ? `<p class="warn">Klicke auf der Karte auf eine Halteposition (weißer Punkt) – dort siehst du Größe, Preis und kannst gründen.
-         Die Verkehrsart ergibt sich aus dem Gleis dort.</p>
-       <button data-pick-cancel>Abbrechen</button>`
-    : `<button data-pick-base>Neue Basis gründen</button>`;
+    ? `<p class="warn">${t('base.pick')}</p>
+       <button data-pick-cancel>${t('common.cancel')}</button>`
+    : `<button data-pick-base>${t('base.new')}</button>`;
   const dev = m.dev_mode
-    ? `<h2>Entwicklung</h2><div class="row"><button data-grant="10000">+10.000 €</button><button data-grant="100000">+100.000 €</button></div>`
+    ? `<h2>${t('base.dev')}</h2><div class="row"><button data-grant="10000">+${eur(10000)}</button><button data-grant="100000">+${eur(100000)}</button></div>`
     : '';
   const start = m.bases.length || tutStep() >= 0 // bei laufendem Tutorial erklärt das die Karte oben
     ? ''
-    : `<p><b>So geht es los:</b> Gründe deine erste Basis – kostenlos an einem kleinen Bahnhof oder einer kleinen
-         Straßenbahnhaltestelle (Klasse 6–7). Dort steht gleich ein Einsteigerzug für dich bereit. Plane im Reiter <b>Zugläufe</b>
-         eine kurze Linie und schicke den Zug los. Die Rückfahrt ist ein eigener Zuglauf.</p>
-       <p class="muted">Fahrgäste gibt es nur zwischen Stationen, die ein Zuglauf verbindet. Anfangs kommen wenige –
-         je öfter du fährst, desto mehr.</p>`;
+    : `<p>${t('base.start')}</p>
+       <p class="muted">${t('base.startNote')}</p>`;
   return `
     ${start}
-    <p class="muted">An Basen kaufst, verkaufst und baust du Züge um. Jeder Zug belegt einen Stellplatz seiner Basis.
-      Losfahren kann ein Zug von jedem Bahnhof, an dem er steht.</p>
+    <p class="muted">${t('base.intro')}</p>
     ${m.bases.length ? `<ul class="vehicles">${rows}</ul>` : ''}
     ${pick}
     ${dev}`;
@@ -2506,36 +2491,36 @@ function routesHTML(): string {
           // Nach einem Neuimport automatisch neu verlegt: übernehmen oder im Planer korrigieren (auch im Umlauf).
           const fixable = r.status === 'review' && r.route.steps.length > 0;
           const accept = fixable
-            ? ` <button class="link" data-route-accept="${r.id}" title="Den neu verlegten Fahrweg (auf der Karte anzeigen per Klick auf den Zuglauf) so übernehmen">Übernehmen</button>`
+            ? ` <button class="link" data-route-accept="${r.id}" title="${t('routes.acceptTip')}">${t('routes.accept')}</button>`
             : '';
           const review =
             r.status === 'review'
-              ? `<div class="warn">Prüfen: ${esc(r.problem ?? '')}${accept}${r.route.steps.length ? '' : ' – Fahrweg bitte neu anlegen.'}</div>`
+              ? `<div class="warn">${t('routes.check', { problem: esc(r.problem ?? '') })}${accept}${r.route.steps.length ? '' : t('routes.relay')}</div>`
               : '';
           const notes = (r.notes ?? []).map((n) => `<div class="route-note muted">ⓘ ${esc(n)}</div>`).join('');
           const scheds = r.schedules ?? [];
           const inSched = scheds.length
-            ? `<div class="route-scheds muted">im Umlauf ${scheds.map((s) => `<button class="link" data-goto-sched="${s.id}">${esc(s.name)}</button>`).join(', ')}</div>`
+            ? `<div class="route-scheds muted">${t('routes.inSched', { list: scheds.map((s) => `<button class="link" data-goto-sched="${s.id}">${esc(s.name)}</button>`).join(', ') })}</div>`
             : '';
           const replan = fixable
-            ? `<button class="icon" data-route-replan="${r.id}" title="Fahrweg im Planer korrigieren${scheds.length ? ' – bleibt im Umlauf, dafür mit gleich vielen Halten' : ''}">⤳</button>`
+            ? `<button class="icon" data-route-replan="${r.id}" title="${scheds.length ? t('routes.replanTipSched') : t('routes.replanTip')}">⤳</button>`
             : scheds.length
-            ? `<button class="icon" disabled title="Fahrweg gesperrt: steckt im Umlauf ${esc(scheds.map((s) => `„${s.name}“`).join(', '))}. Als Variante bearbeiten geht trotzdem.">⤳</button>`
-            : `<button class="icon" data-route-replan="${r.id}" title="Fahrweg im Planer nachbearbeiten">⤳</button>`;
+            ? `<button class="icon" disabled title="${esc(t('routes.lockedTip', { list: scheds.map((s) => t('fmt.quoted', { name: s.name })).join(', ') }))}">⤳</button>`
+            : `<button class="icon" data-route-replan="${r.id}" title="${t('routes.editTip')}">⤳</button>`;
           const variant = scheds.length
-            ? `<button class="icon" data-route-variant="${r.id}" title="Im Planer als neue Variante bearbeiten">⧉</button>`
+            ? `<button class="icon" data-route-variant="${r.id}" title="${t('routes.variantTip')}">⧉</button>`
             : '';
           return `<li class="${r.id === shownRoute ? 'active' : ''}" data-show="${r.id}">
               <div><b>${esc(r.name)}</b><br>
-              <span class="muted">${esc(halts[0]?.name ?? '?')} → ${esc(halts.at(-1)?.name ?? '?')} · ${halts.length} Halte · ${km(r.length_m)}</span>${inSched}${notes}${review}</div>
-              <span class="route-actions">${replan}${variant}<button class="icon" data-route-edit="${r.id}" title="Name und Halte bearbeiten">✎</button><button class="icon" data-delete="${r.id}" title="Löschen">✕</button></span>
+              <span class="muted">${esc(halts[0]?.name ?? '?')} → ${esc(halts.at(-1)?.name ?? '?')} · ${t('disp.halts', { n: halts.length })} · ${km(r.length_m)}</span>${inSched}${notes}${review}</div>
+              <span class="route-actions">${replan}${variant}<button class="icon" data-route-edit="${r.id}" title="${t('routes.renameTip')}">✎</button><button class="icon" data-delete="${r.id}" title="${t('compose.delete')}">✕</button></span>
             </li>`;
         })
         .join('')
-    : '<li class="muted">Noch keine Zugläufe.</li>';
+    : `<li class="muted">${t('routes.none')}</li>`;
   return `
-    <p><b>Neuer Zuglauf:</b> Klicke auf der Karte auf eine Halteposition (weißer Punkt, ab Zoomstufe 10 sichtbar).</p>
-    <p class="muted">In Bahnhofsbereichen wählst du nur Gleis und Ausfahrt – den Weg durch die Weichen bestimmt später der Betrieb.</p>
+    <p>${t('routes.newHint')}</p>
+    <p class="muted">${t('routes.zoneHint')}</p>
     <ul class="routes">${list}</ul>`;
 }
 
@@ -2555,7 +2540,7 @@ function openRouteEdit(id: number | null) {
 async function onAcceptRoute(id: number) {
   const r = saved.find((s) => s.id === id);
   if (!r) return;
-  await act(() => api.updateRoute(id, { accept: true }), `Fahrweg von „${r.name}“ übernommen.`);
+  await act(() => api.updateRoute(id, { accept: true }), t('routes.accepted', { name: r.name }));
   await loadSaved();
 }
 
@@ -2578,7 +2563,7 @@ async function onSaveRouteEdit() {
   let failed = false;
   await act(
     () => api.updateRoute(e.id, change).catch((err) => ((failed = true), Promise.reject(err))),
-    `Zuglauf „${name}“ gespeichert.`,
+    t('routes.saved', { name }),
   );
   if (failed) return; // Fenster offen lassen, Meldung steht im Panel
   await loadSaved();
@@ -2592,7 +2577,7 @@ function lineButton(c: LineChoice, i: number): string {
       .map((s) => graph.stopAt(graph.exit(s)))
       .filter((s) => s !== undefined && !graph.zoneOf(s.node))
       // mit Gleis, damit man z. B. in einer Wendeschleife sieht, welcher Bahnsteig zuerst kommt
-      .map((s) => (s!.trackRef ? `${s!.station} Gl. ${s!.trackRef}` : s!.station)),
+      .map((s) => (s!.trackRef ? `${s!.station} ${t('common.track', { ref: s!.trackRef })}` : s!.station)),
   );
   const end = c.preview[c.preview.length - 1];
   const zone = graph.entersZone(end);
@@ -2600,13 +2585,13 @@ function lineButton(c: LineChoice, i: number): string {
   const here = view && 'zone' in view ? view.zone : undefined;
   const until =
     zone && zone.id === here?.id
-      ? 'durch die Schleife zurück in diesen Bereich'
+      ? t('line.loop')
       : zone
-        ? `bis ${esc(zone.name)}`
+        ? t('line.until', { name: esc(zone.name) })
         : onward === 0
-          ? 'bis Gleisende'
-          : 'bis zur nächsten Weiche';
-  const via = stopsOnWay.length ? `über ${esc(stopsOnWay.slice(0, 3).join(', '))}${stopsOnWay.length > 3 ? ' …' : ''} · ` : '';
+          ? t('line.untilEnd')
+          : t('line.untilSwitch');
+  const via = stopsOnWay.length ? `${t('line.via', { list: esc(stopsOnWay.slice(0, 3).join(', ')) + (stopsOnWay.length > 3 ? ' …' : '') })} · ` : '';
   // Name der Strecke hinter der Ausfahrt bzw. Weiche: ab dem letzten angehängten Schritt
   // (Ausfahrtsgleis) das erste Gleis mit Namen.
   const name = c.preview
@@ -2615,19 +2600,19 @@ function lineButton(c: LineChoice, i: number): string {
     .find((n) => n);
   // Baustelle auf dem Weg: befahrbar, aber Langsamfahrstelle
   const site = c.preview.some((s) => graph.path(s.path).construction)
-    ? '<span class="warn" title="Gleis im Bau bzw. in Sanierung (OpenStreetMap) – befahrbar mit Langsamfahrstelle (Straßenbahn 20, Eisenbahn 40 km/h)">🚧 Baustelle</span><br>'
+    ? `<span class="warn" title="${t('line.siteTip')}">${t('line.site')}</span><br>`
     : '';
   // Durchschnittsgeschwindigkeit zuerst (Hauptgleis gegen langsames Nebengleis), dann die Weichenfahrten
   const speed =
     c.kmh !== undefined
-      ? `<span title="Durchschnitt bei ausgefahrener Höchstgeschwindigkeit der Strecke (ohne Anfahren, Bremsen und Zug; Züge ohne LZB/ETCS fahren höchstens 160 km/h) – bis ${until.replace(/<[^>]*>/g, '')}">Ø ${Math.round(c.kmh)} km/h</span> · `
+      ? `<span title="${t('line.speedTip', { until: until.replace(/<[^>]*>/g, '') })}">Ø ${Math.round(c.kmh)} km/h</span> · `
       : '';
   const switches =
     c.switches === 0
-      ? 'keine Weiche abzweigend'
-      : `<span class="warn" title="Im abzweigenden Strang einer Weiche gilt deren Geschwindigkeit – ohne eigene Angabe des Gleises 40 km/h">${c.switches} ${c.switches === 1 ? 'Weiche' : 'Weichen'} abzweigend</span>`;
+      ? t('line.noDiverge')
+      : `<span class="warn" title="${t('line.divergeTip')}">${t('line.diverge', { n: c.switches })}</span>`;
   const rec = c.recommended
-    ? ' <span class="badge" title="Wenigste abzweigende Weichenfahrten, dann der kürzeste Weg">empfohlen</span>'
+    ? ` <span class="badge" title="${t('line.recTip')}">${t('line.rec')}</span>`
     : '';
   return `<button class="option" data-option="${i}">
       <span class="swatch" style="${swatchStyle(i)}"></span>
@@ -2637,8 +2622,8 @@ function lineButton(c: LineChoice, i: number): string {
 
 function haltButton(h: HaltChoice, i: number): string {
   const label = h.anyTrack
-    ? `<b>${esc(h.stop.station)}</b>, beliebiges Gleis`
-    : `${esc(h.stop.station)}${h.stop.trackRef ? `, Gleis ${esc(h.stop.trackRef)}` : ''}`;
+    ? t('halt.any', { name: esc(h.stop.station) })
+    : `${esc(h.stop.station)}${h.stop.trackRef ? t('halt.track', { ref: esc(h.stop.trackRef) }) : ''}`;
   return `<button class="option" data-halt-choice="${i}">
       <span class="swatch halt"></span><span>${label}</span>
     </button>`;
@@ -2650,42 +2635,43 @@ function decisionHTML(v: View): string {
   const lines =
     v.lines.map((c, i) => (lineFits(c) ? lineButton(c, i) : '')).join('') +
     (hidden
-      ? `<p class="muted">${hidden} ${hidden === 1 ? 'Ausfahrt' : 'Ausfahrten'} ohne passende Stromversorgung ausgeblendet (Filter oben).</p>`
+      ? `<p class="muted">${t('dec.hidden', { n: hidden })}</p>`
       : '');
-  const deadEnd = '<p class="warn">Hier geht es nicht weiter. Mache den letzten Schritt rückgängig.</p>';
+  const deadEnd = `<p class="warn">${t('dec.deadEnd')}</p>`;
   // Weg im Bahnhofsbereich selbst wählen (Weiche für Weiche) – in großen Bahnhöfen der Weg zu einem
   // bestimmten Gleis beim Durchfahren
   const manual = (many: boolean) =>
-    `<p class="muted">${many ? 'Mehrere Gleise führen zur Ausfahrt – angeboten ist der kürzeste Weg. ' : ''}<button class="link" data-manual="1"
-      title="Im Bahnhofsbereich an jeder Weiche selbst entscheiden (wie auf freier Strecke)">Weg selbst wählen</button></p>`;
+    `<p class="muted">${many ? t('dec.many') : ''}<button class="link" data-manual="1"
+      title="${t('dec.manualTip')}">${t('dec.manual')}</button></p>`;
+  const reverseBtn = `<button class="option" data-reverse><span class="swatch rev">⟲</span><span>${t('dec.reverse')}</span></button>`;
   switch (v.mode) {
     case 'manual':
       return `
-        <p>Weg durch <b>${esc(v.zone.name)}</b> selbst wählen – an jeder Weiche${v.stop ? `; hier: ${esc(v.stop.station)}${v.stop.trackRef ? `, Gleis ${esc(v.stop.trackRef)}` : ''}` : ''}</p>
-        ${v.stop && !planner.halts.has(planner.steps.length) && planner.steps.length > 0 ? '<button class="option" data-halt-here><span class="swatch rev">■</span><span>Hier halten</span></button>' : ''}
-        ${v.lines.length ? `<p class="muted">Fortsetzung wählen – hier oder auf der Karte:</p>${lines}` : '<p class="muted">Gleisende erreicht.</p>'}
-        ${v.canReverse ? '<button class="option" data-reverse><span class="swatch rev">⟲</span><span>Hier wenden</span></button>' : ''}
-        <p class="muted"><button class="link" data-manual="0">zurück zur Auswahl von Halt und Ausfahrt</button></p>`;
+        <p>${t('dec.manualHead', { zone: esc(v.zone.name) })}${v.stop ? t('dec.here', { name: esc(v.stop.station) + (v.stop.trackRef ? t('halt.track', { ref: esc(v.stop.trackRef) }) : '') }) : ''}</p>
+        ${v.stop && !planner.halts.has(planner.steps.length) && planner.steps.length > 0 ? `<button class="option" data-halt-here><span class="swatch rev">■</span><span>${t('dec.haltHere')}</span></button>` : ''}
+        ${v.lines.length ? `<p class="muted">${t('dec.pickHere')}</p>${lines}` : `<p class="muted">${t('dec.trackEnd')}</p>`}
+        ${v.canReverse ? reverseBtn : ''}
+        <p class="muted"><button class="link" data-manual="0">${t('dec.backToHalt')}</button></p>`;
     case 'open':
       if (!v.lines.length && !v.canReverse) return deadEnd;
       return `
-        ${v.lines.length ? `<p class="muted">Wähle die Fortsetzung – hier oder auf der Karte:</p>${lines}` : '<p class="muted">Gleisende erreicht.</p>'}
-        ${v.canReverse ? '<button class="option" data-reverse><span class="swatch rev">⟲</span><span>Hier wenden</span></button>' : ''}`;
+        ${v.lines.length ? `<p class="muted">${t('dec.pickOpen')}</p>${lines}` : `<p class="muted">${t('dec.trackEnd')}</p>`}
+        ${v.canReverse ? reverseBtn : ''}`;
     case 'zoneEntry':
       if (!v.lines.length && !v.halts.length) return deadEnd;
       return `
-        <p>Einfahrt in den Bahnhofsbereich <b>${esc(v.zone.name)}</b></p>
-        ${v.halts.length ? `<p class="muted">Halten an (oder grünen Punkt auf der Karte anklicken):</p>${v.halts.map(haltButton).join('')}` : ''}
-        ${v.lines.length ? `<p class="muted">Oder ohne Halt durchfahren – Ausfahrt:</p>${lines}` : ''}
+        <p>${t('dec.zoneEntry', { zone: esc(v.zone.name) })}</p>
+        ${v.halts.length ? `<p class="muted">${t('dec.haltAt')}</p>${v.halts.map(haltButton).join('')}` : ''}
+        ${v.lines.length ? `<p class="muted">${t('dec.through')}</p>${lines}` : ''}
         ${manual(v.many)}`;
     case 'zoneHalt':
       return `
-        <p>Halt in <b>${esc(v.stop.station)}</b>${v.stop.trackRef ? `, Gleis ${esc(v.stop.trackRef)}` : ''}${planner.anyTrack.has(planner.steps.length) ? ' <span class="muted">(beliebiges Gleis)</span>' : ''}</p>
-        ${v.lines.length ? `<p class="muted">Ausfahrt wählen – oder speichern, um hier zu enden:</p>${lines}` : '<p class="muted">Keine Ausfahrt erreichbar – speichern, um hier zu enden.</p>'}
+        <p>${t('dec.haltIn', { name: esc(v.stop.station) })}${v.stop.trackRef ? t('halt.track', { ref: esc(v.stop.trackRef) }) : ''}${planner.anyTrack.has(planner.steps.length) ? ` <span class="muted">${t('dec.anyTrack')}</span>` : ''}</p>
+        ${v.lines.length ? `<p class="muted">${t('dec.exitOrSave')}</p>${lines}` : `<p class="muted">${t('dec.noExit')}</p>`}
         ${manual(v.many)}`;
     case 'zoneStart':
       if (!v.lines.length) return deadEnd;
-      return `<p class="muted">Ausfahrt aus <b>${esc(v.zone.name)}</b> wählen:</p>${lines}${manual(v.many)}`;
+      return `<p class="muted">${t('dec.exitFrom', { zone: esc(v.zone.name) })}</p>${lines}${manual(v.many)}`;
   }
 }
 
@@ -2702,17 +2688,17 @@ function planningHTML(): string {
     .map(({ pos, stop, inZone }) => {
       const isTip = pos === planner.steps.length && pos > 0;
       const canTurn = !inZone && pos > 0 && pos < planner.steps.length && graph.canReverse(planner.nodeAt(pos));
-      const any = planner.anyTrack.has(pos) ? ' <span class="muted">beliebiges Gleis</span>' : '';
-      const track = stop.trackRef && !planner.anyTrack.has(pos) ? ` <span class="muted">Gl. ${esc(stop.trackRef)}</span>` : '';
+      const any = planner.anyTrack.has(pos) ? ` <span class="muted">${t('plan.anyPlatform')}</span>` : '';
+      const track = stop.trackRef && !planner.anyTrack.has(pos) ? ` <span class="muted">${t('common.track', { ref: esc(stop.trackRef) })}</span>` : '';
       return `<li>
           <label><input type="checkbox" data-halt="${pos}" ${planner.halts.has(pos) ? 'checked' : ''} ${pos === 0 ? 'disabled' : ''}>
-          ${esc(stop.station)}${track}${any}${isTip ? ' <span class="muted">(Spitze)</span>' : ''}</label>
+          ${esc(stop.station)}${track}${any}${isTip ? ` <span class="muted">${t('plan.tip')}</span>` : ''}</label>
           <span class="stop-actions">${
             planner.canAnyTrack(pos)
-              ? `<button class="link" data-any-track="${pos}" title="${planner.anyTrack.has(pos) ? 'Zurück auf das geplante Gleis' : 'Der Betrieb nimmt das freieste Gleis der Station – am Start das, auf dem der Zug steht'}">${planner.anyTrack.has(pos) ? 'festes Gleis' : 'Gleis egal'}</button>`
+              ? `<button class="link" data-any-track="${pos}" title="${planner.anyTrack.has(pos) ? t('plan.fixedTip') : t('plan.anyTip')}">${planner.anyTrack.has(pos) ? t('plan.fixed') : t('plan.any')}</button>`
               : ''
-          }${canTurn ? `<button class="link" data-turn="${pos}">hier wenden</button>` : ''}
-          ${pos < planner.steps.length && (pos === 0 || planner.halts.has(pos)) ? `<button class="link" data-truncate="${pos}" title="Ab hier neu planen: alles danach verwerfen">✂</button>` : ''}</span>
+          }${canTurn ? `<button class="link" data-turn="${pos}">${t('plan.turn')}</button>` : ''}
+          ${pos < planner.steps.length && (pos === 0 || planner.halts.has(pos)) ? `<button class="link" data-truncate="${pos}" title="${t('plan.truncateTip')}">✂</button>` : ''}</span>
         </li>`;
     })
     .join('');
@@ -2721,31 +2707,31 @@ function planningHTML(): string {
   const edit = planner.editing;
   const saveForm = edit
     ? `<form id="save" class="edit">
-      <input name="name" placeholder="Name des Zuglaufs" required value="${esc(edit.name)}">
-      ${edit.locked ? '' : `<button type="submit" value="replace" ${result ? '' : 'disabled'} title="„${esc(edit.name)}“ überschreiben – Statistik und Takt bleiben">Speichern</button>`}
-      <button type="submit" value="variant" ${result ? '' : 'disabled'} title="Als zusätzlichen Zuglauf speichern, das Original bleibt">Als neue Variante speichern</button>
+      <input name="name" placeholder="${t('plan.namePh')}" required value="${esc(edit.name)}">
+      ${edit.locked ? '' : `<button type="submit" value="replace" ${result ? '' : 'disabled'} title="${t('plan.replaceTip', { name: esc(edit.name) })}">${t('common.save')}</button>`}
+      <button type="submit" value="variant" ${result ? '' : 'disabled'} title="${t('plan.variantTip')}">${t('plan.saveVariant')}</button>
     </form>
-    ${edit.locked ? '<p class="muted">Der Zuglauf fährt in einem Umlauf – sein Fahrweg bleibt unverändert, du kannst nur eine Variante anlegen.</p>' : ''}`
+    ${edit.locked ? `<p class="muted">${t('plan.locked')}</p>` : ''}`
     : `<form id="save">
-      <input name="name" placeholder="Name des Zuglaufs" required value="${esc(routeNameTyped ?? routeNameSuggestion())}" data-route-name>
-      <button type="submit" ${result ? '' : 'disabled'}>Speichern</button>
+      <input name="name" placeholder="${t('plan.namePh')}" required value="${esc(routeNameTyped ?? routeNameSuggestion())}" data-route-name>
+      <button type="submit" ${result ? '' : 'disabled'}>${t('common.save')}</button>
     </form>`;
   const saveErr = saveError && saveError.plan === planKey() ? `<p class="error">${esc(saveError.text)}</p>` : '';
   return `
-    <h2>${edit ? `Zuglauf „${esc(edit.name)}“ bearbeiten` : 'Zuglauf planen'}</h2>
-    <p>Start: <b>${esc(graph.stopAt(planner.startNode!)?.station ?? '?')}</b></p>
+    <h2>${edit ? t('plan.editHead', { name: esc(edit.name) }) : t('plan.newHead')}</h2>
+    <p>${t('plan.start', { name: esc(graph.stopAt(planner.startNode!)?.station ?? '?') })}</p>
     ${powerFilterHTML()}
     ${view ? decisionHTML(view) : ''}
-    <h2>Halte und Haltepositionen unterwegs</h2>
-    <p class="muted">Haken = Zug hält. Der Zuglauf endet am letzten Halt. ✂ = ab hier neu planen.</p>
+    <h2>${t('plan.stopsHead')}</h2>
+    <p class="muted">${t('plan.stopsNote')}</p>
     <ul class="stops">${stops}</ul>
-    <p>Länge bis zum letzten Halt: <b>${km(result ? graph.length(result.steps) : 0)}</b></p>
+    <p>${t('plan.length', { km: km(result ? graph.length(result.steps) : 0) })}</p>
     ${result ? powerHTML(result.steps) : ''}
     ${saveErr}
     ${saveForm}
     <div class="row">
-      <button data-undo ${planner.canUndo() ? '' : 'disabled'}>Rückgängig</button>
-      <button data-cancel>Abbrechen</button>
+      <button data-undo ${planner.canUndo() ? '' : 'disabled'}>${t('plan.undo')}</button>
+      <button data-cancel>${t('common.cancel')}</button>
     </div>`;
 }
 
@@ -2777,24 +2763,24 @@ function powerHTML(steps: { path: number }[]): string {
   if (!none && !other) {
     if (!ok) return '';
     return unknown
-      ? `<p class="muted">⚡ ${km(ok)} unter Fahrdraht, ${km(unknown)} ohne Angabe</p>`
-      : '<p class="muted">⚡ durchgehend unter Fahrdraht</p>';
+      ? `<p class="muted">${t('pw.partly', { ok: km(ok), unknown: km(unknown) })}</p>`
+      : `<p class="muted">${t('pw.full')}</p>`;
   }
   if (!ok && !other) {
     return tram
-      ? `<p class="warn">⚡ ohne Fahrdraht – nur Zweikraft- oder Akku-Straßenbahnen (Akku bis ${km(longest)} am Stück nötig)</p>`
-      : '<p class="muted">⚡ Strecke ohne Fahrdraht – Diesel-, Dampf-, Zweikraft- oder Akkufahrzeuge</p>';
+      ? `<p class="warn">${t('pw.tramNone', { km: km(longest) })}</p>`
+      : `<p class="muted">${t('pw.railNone')}</p>`;
   }
   const parts: string[] = [];
-  if (none) parts.push(`${km(none)} ohne Fahrdraht`);
+  if (none) parts.push(t('pw.none', { km: km(none) }));
   if (other) {
-    const names = [...others].filter((s) => s !== 'rail').map((s) => (s === 'ac' ? 'Bahnstrom (Wechselstrom)' : s === 'dc' ? 'Gleichstrom der Straßen-/Stadtbahn' : systemLabel(s)));
-    parts.push(`${km(other)} mit ${own === 'rail' || !names.length ? 'anderem Stromsystem' : names.join(' bzw. ')}`);
+    const names = [...others].filter((s) => s !== 'rail').map((s) => (s === 'ac' ? t('pw.ac') : s === 'dc' ? t('pw.dc') : systemLabel(s)));
+    parts.push(t('pw.with', { km: km(other), what: own === 'rail' || !names.length ? t('pw.otherSystem') : names.join(t('pw.or')) }));
   }
   const who = other && !none
-    ? tram ? 'nur Zweisystem-, Zweikraft- oder Akkufahrzeuge' : 'nur Zwei-/Mehrsystem-, Diesel-, Zweikraft- oder Akkufahrzeuge'
-    : tram ? 'nur Zweikraft- oder Akku-Straßenbahnen' : 'reine Elektrofahrzeuge fahren hier nicht – Diesel, Zweikraft oder Akku';
-  return `<p class="warn">⚡ ${parts.join(', ')}: ${who} (längstes Stück ${km(longest)})</p>`;
+    ? tram ? t('pw.tramMulti') : t('pw.railMulti')
+    : tram ? t('pw.tramOnly') : t('pw.railOnly');
+  return `<p class="warn">${t('pw.summary', { parts: parts.join(', '), who, km: km(longest) })}</p>`;
 }
 
 /** Handler für Panel und Fenster – einmal beim Start (siehe actions.ts). */
@@ -2814,11 +2800,11 @@ function registerActions() {
   on('[data-unlink]', (el) => {
     const key = el.dataset.unlink!;
     const label = account?.providers.find((p) => p.key === key)?.label ?? key;
-    if (!confirm(`Anmeldung über ${label} lösen?`)) return;
+    if (!confirm(t('acct.unlinkConfirm', { label }))) return;
     void act(async () => {
       await api.unlinkIdentity(key);
       account = null;
-    }, `${label} ist nicht mehr verknüpft.`);
+    }, t('acct.unlinked', { label }));
   });
   on('[data-open]', (el) => {
     const id = Number(el.dataset.open);
@@ -2847,7 +2833,7 @@ function registerActions() {
   });
   on('[data-account-delete]', async () => {
     const name = dialog.querySelector<HTMLInputElement>('[data-delete-confirm]')?.value.trim() ?? '';
-    if (!me || name !== me.player.name || !confirm('Konto wirklich endgültig löschen?')) return;
+    if (!me || name !== me.player.name || !confirm(t('acct.deleteAsk'))) return;
     try {
       await api.deleteAccount(name);
     } catch (err) {
@@ -2858,7 +2844,7 @@ function registerActions() {
     accountOpen = false;
     onLogout(false); // Sitzung ist mit dem Konto gelöscht
     await loadAuthState();
-    message = { text: `Das Konto „${name}“ wurde gelöscht.` };
+    message = { text: t('acct.deleted', { name }) };
     await refreshRuns().catch(() => {});
     render();
   });
@@ -2997,7 +2983,7 @@ function registerActions() {
   on('[data-edit-save]', (el) => {
     const units = editing!.units;
     editing = null;
-    void act(() => api.rebuildTrain(Number(el.dataset.editSave), units), 'Zug umgebaut.');
+    void act(() => api.rebuildTrain(Number(el.dataset.editSave), units), t('msg.rebuilt'));
   });
   on('[data-edit-cancel]', () => {
     editing = null;
@@ -3009,20 +2995,20 @@ function registerActions() {
     void act(async () => {
       await api.answerCharter(Number(el.dataset.charter), accept);
       charters = null; // neu laden
-    }, accept ? 'Auftrag angenommen – schicke den historischen Zug rechtzeitig los.' : 'Auftrag abgelehnt.');
+    }, accept ? t('msg.charterAccepted') : t('msg.charterDeclined'));
   });
   on('[data-sell]', (el) => {
     const v = me?.vehicles.find((x) => x.id === Number(el.dataset.sell));
-    if (v && confirm(`${v.name} für ${eur(v.value)} verkaufen?`)) void act(() => api.sellVehicle(v.id), `${v.name} verkauft.`);
+    if (v && confirm(t('msg.sellAsk', { name: v.name, price: eur(v.value) }))) void act(() => api.sellVehicle(v.id), t('msg.sold', { name: v.name }));
   });
   // Freischaltungen und Takt
   on('[data-unlock]', (el) => {
     const u = unlocks?.unlocks.find((x) => x.id === el.dataset.unlock);
-    if (!u || !confirm(`„${u.name}“ für ${eur(u.price ?? 0)} freischalten?`)) return;
+    if (!u || !confirm(t('msg.unlockAsk', { name: u.name, price: eur(u.price ?? 0) }))) return;
     void act(async () => {
       await api.buyUnlock(u.id);
       unlocks = null;
-    }, `${u.name} freigeschaltet.`);
+    }, t('msg.unlocked', { name: u.name }));
   });
   on('[data-draft-add]', () => {
     readDraftForm();
@@ -3082,7 +3068,7 @@ function registerActions() {
         `<input type="hidden" name="vehicle" value="${v.id}">${part !== undefined ? `<input type="hidden" name="vpart_${v.id}" value="${part}">` : ''}`,
       );
       cycleCache = null;
-    }, 'Zug gekauft und angehakt – Umlauf speichern nicht vergessen.');
+    }, t('msg.dupBought'));
   });
   on('[data-sched-cancel]', () => {
     resetDraft();
@@ -3118,13 +3104,13 @@ function registerActions() {
   });
   on('[data-sched-delete]', (el) => {
     const s = schedules?.find((x) => x.id === Number(el.dataset.schedDelete));
-    if (!s || !confirm(`Umlauf „${s.name}“ löschen? Die Züge bleiben, wo sie sind.`)) return;
+    if (!s || !confirm(t('msg.schedDeleteAsk', { name: s.name }))) return;
     void act(async () => {
       await api.deleteSchedule(s.id);
       resetDraft();
       closeSchedule();
       schedules = null;
-    }, 'Umlauf gelöscht.');
+    }, t('msg.schedDeleted'));
   });
   // Hinweis zur Zahl der Züge aktuell halten
   onEvent('input', '#schedule', () => void updateCycleHint());
@@ -3154,8 +3140,8 @@ function registerActions() {
         schedules = null;
         message = {
           text: id === null
-            ? `Umlauf „${req.name}“ angelegt – die erste Abfahrt kommt mit dem nächsten Takt.`
-            : `Umlauf „${req.name}“ geändert – gilt ab der nächsten Taktabfahrt.`,
+            ? t('msg.schedCreated', { name: req.name })
+            : t('msg.schedChanged', { name: req.name }),
         };
         quotes.clear();
         if (graph) {
@@ -3176,7 +3162,7 @@ function registerActions() {
     if (fixing.has(id)) return;
     fixing.add(id);
     (el as HTMLButtonElement).disabled = true;
-    el.textContent = 'Entstöre …';
+    el.textContent = t('fault.fixing');
     void act(async () => {
       try {
         await api.fixRun(id);
@@ -3184,17 +3170,17 @@ function registerActions() {
         fixing.delete(id);
       }
       await refreshRuns();
-    }, 'Entstört – der Zug fährt weiter.');
+    }, t('msg.fixed'));
   });
   on('[data-repair]', (el) => {
     const v = me?.vehicles.find((x) => x.id === Number(el.dataset.repair));
-    if (v && confirm(`${v.name} für ${eur(v.repair_price)} in die Werkstatt geben (${Math.round(v.repair_minutes)} min)?`))
-      void act(() => api.repairVehicle(v.id), `${v.name} ist in der Werkstatt.`);
+    if (v && confirm(t('msg.repairAsk', { name: v.name, price: eur(v.repair_price), min: Math.round(v.repair_minutes) })))
+      void act(() => api.repairVehicle(v.id), t('msg.inWorkshop', { name: v.name }));
   });
   on('[data-slot]', (el) => {
     const b = me?.bases.find((x) => x.id === Number(el.dataset.slot));
-    if (b && confirm(`Basis ${b.station_name} um einen Stellplatz für ${eur(b.slot_price)} vergrößern?`))
-      void act(() => api.addSlot(b.id), 'Basis vergrößert.');
+    if (b && confirm(t('msg.slotAsk', { name: b.station_name, price: eur(b.slot_price) })))
+      void act(() => api.addSlot(b.id), t('msg.slotAdded'));
   });
   on('[data-ledger-reload]', () => {
     ledger = null;
@@ -3209,7 +3195,7 @@ function registerActions() {
     buyChoice.set(Number(id), value);
     const mine = value.startsWith('mine:') ? myPresets?.find((p) => `mine:${p.id}` === value) : undefined;
     const what = mine ? { units: mine.units } : { preset: value };
-    void act(() => api.buyTrain(Number(id), what), 'Neuer Zug steht bereit.');
+    void act(() => api.buyTrain(Number(id), what), t('msg.trainReady'));
   });
   // Zug-Editor an der Basis und Schnellauswahl
   on('[data-compose]', (el) => {
@@ -3220,19 +3206,19 @@ function registerActions() {
   on('[data-compose-buy]', () => {
     const e = editing;
     if (!e?.baseId) return;
-    void act(() => api.buyTrain(e.baseId!, { units: [...e.units] }), 'Neuer Zug steht bereit.'); // Editor bleibt offen
+    void act(() => api.buyTrain(e.baseId!, { units: [...e.units] }), t('msg.trainReady')); // Editor bleibt offen
   });
   on('[data-preset-save]', () => {
     const e = editing;
     if (!e) return;
     const input = dialog.querySelector<HTMLInputElement>('[data-preset-name]');
-    const name = input?.value.trim() || prompt('Name für die Schnellauswahl:')?.trim();
+    const name = input?.value.trim() || prompt(t('msg.presetPrompt'))?.trim();
     if (!name) return;
     const ids = [...e.units];
     void act(async () => {
       await api.saveMyPreset(name, ids);
       myPresets = null; // neu laden
-    }, `„${name}“ steht jetzt unter „Meine Züge“ in der Basen-Übersicht.`);
+    }, t('msg.presetSaved', { name }));
   });
   on('[data-preset-load]', (el) => {
     const p = myPresets?.find((x) => x.id === Number(el.dataset.presetLoad));
@@ -3241,7 +3227,7 @@ function registerActions() {
   });
   on('[data-preset-delete]', (el) => {
     const p = myPresets?.find((x) => x.id === Number(el.dataset.presetDelete));
-    if (!p || !confirm(`„${p.name}“ aus der Schnellauswahl löschen?`)) return;
+    if (!p || !confirm(t('msg.presetDeleteAsk', { name: p.name }))) return;
     void act(async () => {
       await api.deleteMyPreset(p.id);
       myPresets = null;
@@ -3445,10 +3431,10 @@ const scheduleThreshold = (n: number) => (n <= 1 ? 1000 : (n - 1) * 10000);
 /** Kurzbeschreibung der Betriebszeit, z. B. „ · 22–5 Uhr · Fr, Sa“ (leer = immer). */
 function operatingText(from: number, to: number, days: number): string {
   const parts: string[] = [];
-  if (!(from === 0 && to === 24) && from !== to) parts.push(`${from}–${to} Uhr`);
+  if (!(from === 0 && to === 24) && from !== to) parts.push(t('fmt.hourRange', { from, to }));
   if (days !== ALL_DAYS) {
-    if (days === 0x1f) parts.push('Mo–Fr');
-    else if (days === 0x60) parts.push('Sa, So');
+    if (days === 0x1f) parts.push(t('op.weekdays'));
+    else if (days === 0x60) parts.push(t('op.weekend'));
     else parts.push(WEEKDAYS.filter((_, i) => days & (1 << i)).join(', '));
   }
   return parts.length ? ` · ${parts.join(' · ')}` : '';
@@ -3460,19 +3446,19 @@ function operatingFormHTML(): string {
   const days = unlocked('schedule_days');
   const opt = (sel: number, max: number, min = 0) =>
     Array.from({ length: max - min + 1 }, (_, i) => i + min)
-      .map((h) => `<option value="${h}" ${h === sel ? 'selected' : ''}>${h} Uhr</option>`)
+      .map((h) => `<option value="${h}" ${h === sel ? 'selected' : ''}>${t('op.hour', { h })}</option>`)
       .join('');
   const hoursHTML = hours
-    ? `<label>Betrieb von <select name="hour_from">${opt(draft.hourFrom, 23)}</select></label>
-       <label>bis <select name="hour_to">${opt(draft.hourTo, 24, 1)}</select></label>`
-    : '<span class="muted">🔒 Betriebszeiten (Freischaltung im Reiter Finanzen)</span>';
+    ? `<label>${t('op.from')} <select name="hour_from">${opt(draft.hourFrom, 23)}</select></label>
+       <label>${t('op.to')} <select name="hour_to">${opt(draft.hourTo, 24, 1)}</select></label>`
+    : `<span class="muted">${t('op.hoursLocked')}</span>`;
   const daysHTML = days
     ? `<input type="hidden" name="days_set" value="1">${WEEKDAYS.map(
         (d, i) => `<label class="check inline"><input type="checkbox" name="day" value="${i}" ${draft.days & (1 << i) ? 'checked' : ''}> ${d}</label>`,
       ).join('')}`
-    : '<span class="muted">🔒 Betriebstage (Freischaltung im Reiter Finanzen)</span>';
+    : `<span class="muted">${t('op.daysLocked')}</span>`;
   return `<div class="row">${hoursHTML}</div>
-    ${hours ? '<p class="muted">Bis-Zeit kleiner als Von-Zeit = über Mitternacht (Nachtlinie, z. B. 22–5 Uhr; zählt zum Tag des Beginns). Gleiche Zeiten = ganztags.</p>' : ''}
+    ${hours ? `<p class="muted">${t('op.note')}</p>` : ''}
     <div class="row">${daysHTML}</div>`;
 }
 
@@ -3511,7 +3497,7 @@ function ensureStats(force = false) {
 function statsPanelHTML(): string {
   ensureStats();
   const panel = statsPanel(stats?.range === statsRange ? stats : null, statsRange);
-  return statsDialogOpen ? panel : panel + '<button data-stats-open>Verlauf und Tabellen öffnen</button>';
+  return statsDialogOpen ? panel : panel + `<button data-stats-open>${t('stats.openDialog')}</button>`;
 }
 
 /** Kundenzufriedenheit in der Statusleiste (Klick: Statistik). */
@@ -3521,8 +3507,8 @@ function satChipHTML(): string {
   const lvl = satLevel(s.score);
   const factor = s.factor.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const tip = s.no_data
-    ? 'Kundenzufriedenheit: noch keine Fahrten (neutral)'
-    : `Kundenzufriedenheit ${Math.round(s.score)} (${lvl.label}) – Nachfrage ×${factor}. Klicken: Statistik`;
+    ? t('sat.noData')
+    : t('sat.tip', { score: Math.round(s.score), label: lvl.label, factor });
   return `<button class="sat-chip ${lvl.cls}" data-status-sat title="${esc(tip)}">☺ ${Math.round(s.score)}</button>`;
 }
 

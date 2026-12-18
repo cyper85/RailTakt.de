@@ -1,5 +1,6 @@
 import type { Family } from './parts';
 import type { Step } from './graph';
+import { t } from './i18n';
 
 // ── Anmeldung ────────────────────────────────────────────────────────────────
 // Über OAuth-Anbieter (OpenStreetMap, Google, GitHub, Discord); die Sitzung hält ein Cookie, das der
@@ -26,7 +27,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     if (res.status === 502 || res.status === 503 || res.status === 504)
-      msg = 'Der Server antwortet gerade nicht rechtzeitig – bitte gleich noch einmal versuchen.';
+      msg = t('api.timeout');
     try {
       msg = (await res.json()).error ?? msg;
     } catch {
@@ -711,13 +712,13 @@ export interface CargoLine {
 
 /** Ladegattungen der Güterwagen (siehe internal/freight). */
 export const CARGO_LABEL: Record<string, string> = {
-  schuett: 'Schüttgutwagen',
-  silo: 'Silowagen',
-  kessel: 'Kesselwagen',
-  flach: 'Rungenwagen',
-  stueck: 'Schiebewandwagen',
-  container: 'Containerwagen',
-  auto: 'Autotransportwagen',
+  schuett: t('cargo.schuett'),
+  silo: t('cargo.silo'),
+  kessel: t('cargo.kessel'),
+  flach: t('cargo.flach'),
+  stueck: t('cargo.stueck'),
+  container: t('cargo.container'),
+  auto: t('cargo.auto'),
 };
 
 // ── Statistik ───────────────────────────────────────────────────────────────

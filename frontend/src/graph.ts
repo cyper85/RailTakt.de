@@ -13,6 +13,8 @@
 // (Netz-Kacheln) lassen sich zusammenführen; ein Knoten ist „vollständig“, wenn seine Anschlüsse und
 // Übergänge geladen sind.
 
+import { t } from './i18n';
+
 export type Dir = 1 | -1;
 
 /** Ein Pfad, in einer Richtung befahren: +1 = from → to, -1 = to → from. */
@@ -87,7 +89,7 @@ export interface Chunk {
 /** Binärblock lesen – die Arrays zeigen direkt in den Puffer (nichts wird kopiert). */
 export function decodeChunk(buf: ArrayBuffer): Chunk {
   const head = new Uint8Array(buf, 0, 4);
-  if (String.fromCharCode(head[0], head[1], head[2], head[3]) !== 'RTG3') throw new Error('Unbekanntes Netzformat');
+  if (String.fromCharCode(head[0], head[1], head[2], head[3]) !== 'RTG3') throw new Error(t('net.unknownFormat'));
   const metaLen = new DataView(buf).getUint32(4, true);
   const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, metaLen)));
   let off = 8 + metaLen;

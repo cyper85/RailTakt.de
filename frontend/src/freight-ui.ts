@@ -4,7 +4,8 @@ import maplibregl from 'maplibre-gl';
 import * as api from './api';
 import { app } from './app';
 import { FREIGHT } from './colors';
-import { dialogHead, esc, num } from './format';
+import { dec, dialogHead, esc, num } from './format';
+import { locale, t } from './i18n';
 import type { LngLat } from './graph';
 
 // Warenfilter der Karte: Versender (grün) und Empfänger (pink – blau sind die eigenen Züge) hervorheben
@@ -82,12 +83,12 @@ export class FreightFilterControl implements maplibregl.IControl {
     const show = app.unlocked('freight') && app.goods.size > 0;
     this.el.hidden = !show;
     if (!show) return;
-    const list = [...app.goods.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    this.el.innerHTML = `<label title="Versender (grün) und Empfänger (pink) einer Ware auf der Karte zeigen">Ware
-      <select data-freight-good><option value="">– alle Güterkunden –</option>${list
+    const list = [...app.goods.values()].sort((a, b) => a.name.localeCompare(b.name, locale()));
+    this.el.innerHTML = `<label title="${t('frt.filterTip')}">${t('frt.good')}
+      <select data-freight-good><option value="">${t('frt.allCustomers')}</option>${list
         .map((g) => `<option value="${esc(g.id)}" ${g.id === freightGood ? 'selected' : ''}>${esc(g.name)}</option>`)
         .join('')}</select></label>
-      ${freightGood ? `<div class="legend">${legendDot(FREIGHT.send)}versendet ${legendDot(FREIGHT.recv)}empfängt ${legendDot(FREIGHT.send, FREIGHT.recv)}beides</div>` : ''}`;
+      ${freightGood ? `<div class="legend">${legendDot(FREIGHT.send)}${t('frt.sends')} ${legendDot(FREIGHT.recv)}${t('frt.receives')} ${legendDot(FREIGHT.send, FREIGHT.recv)}${t('frt.both')}</div>` : ''}`;
     this.el.querySelector<HTMLSelectElement>('[data-freight-good]')!.addEventListener('change', (ev) => {
       freightGood = (ev.target as HTMLSelectElement).value || null;
       try {
@@ -105,24 +106,23 @@ export class FreightFilterControl implements maplibregl.IControl {
 export function freightPopupHTML(f: api.FreightInfo): string {
   const names = (ids: string[]) => ids.map((id) => esc(app.goods.get(id)?.name ?? id)).join(', ');
   const offers = f.offers.length
-    ? `<table class="offers"><tr><th>Ware → Ziel</th><th title="wartende Wagenladungen">wartet</th><th title="Angebot je Spieltag (Obergrenze)">je Tag</th><th title="Fracht je Wagen">€/Wg</th></tr>
+    ? `<table class="offers"><tr><th>${t('frt.colGoodDest')}</th><th title="${t('frt.colWaitingTip')}">${t('frt.colWaiting')}</th><th title="${t('frt.colPerDayTip')}">${t('frt.colPerDay')}</th><th title="${t('frt.colPayTip')}">${t('frt.colPay')}</th></tr>
         ${f.offers
           .map(
             (o) => `<tr><td>${esc(o.good_name)} → ${esc(o.to_name)} <span class="muted">${o.km} km, ${esc(api.CARGO_LABEL[o.cargo] ?? o.cargo)}</span></td>
-              <td><b>${Math.floor(o.wagons)}</b></td><td>${o.transfer ? '<span class="muted" title="umgeschlagen – wartet hier auf die Weiterfahrt">↻</span>' : `${o.per_day.toFixed(1)} <span class="muted">(${o.max.toFixed(1)})</span>`}</td><td>${num(o.pay)}</td></tr>`,
+              <td><b>${Math.floor(o.wagons)}</b></td><td>${o.transfer ? `<span class="muted" title="${t('frt.transferTip')}">↻</span>` : `${dec(o.per_day, 1)} <span class="muted">(${dec(o.max, 1)})</span>`}</td><td>${num(o.pay)}</td></tr>`,
           )
           .join('')}</table>
-       <div class="muted">Wagenladungen verfallen nach etwa einem Spieltag. Wer eine Relation regelmäßig bedient,
-         bekommt mehr angeboten – bis zur Obergrenze in Klammern.</div>`
+       <div class="muted">${t('frt.offersNote')}</div>`
     : f.produces.length
-      ? '<div class="muted">Kein Empfänger für diese Ware in Reichweite.</div>'
+      ? `<div class="muted">${t('frt.noReceiver')}</div>`
       : '';
   const flows = f.produces.length || f.consumes.length
-    ? `<div class="row"><button class="link" data-flows="${esc(f.key)}">${flowKey === f.key ? 'Güterströme ausblenden' : '⇄ Güterströme zeigen'}</button></div>`
+    ? `<div class="row"><button class="link" data-flows="${esc(f.key)}">${flowKey === f.key ? t('frt.hideFlows') : t('frt.showFlows')}</button></div>`
     : '';
-  return `<div class="popup"><b>${esc(f.name)}</b> <span class="muted">${esc(f.label)}${f.category === 'uebergabe' || f.category === 'umschlag' ? '' : ' · Ladestelle'}</span><br>
-    ${f.produces.length ? `versendet: <b>${names(f.produces)}</b><br>` : ''}
-    ${f.consumes.length ? `empfängt: <b>${names(f.consumes)}</b><br>` : ''}
+  return `<div class="popup"><b>${esc(f.name)}</b> <span class="muted">${esc(f.label)}${f.category === 'uebergabe' || f.category === 'umschlag' ? '' : t('frt.loadingPoint')}</span><br>
+    ${f.produces.length ? `${t('frt.sendsList', { list: names(f.produces) })}<br>` : ''}
+    ${f.consumes.length ? `${t('frt.receivesList', { list: names(f.consumes) })}<br>` : ''}
     ${offers}${flows}</div>`;
 }
 
@@ -182,13 +182,12 @@ export async function showFlows(key: string | null) {
   app.setData('freight-flow-pts', [...pts.values()]);
   const row = (f: api.Flow, dir: 'out' | 'in') => {
     const other = dir === 'out' ? f.to : f.from;
-    const via = f.via?.length ? ` <span class="muted">über ${f.via.map((v) => esc(v.name)).join(', ')}</span>` : '';
+    const via = f.via?.length ? ` <span class="muted">${t('pop.via', { name: f.via.map((v) => esc(v.name)).join(', ') })}</span>` : '';
     return `<li><span class="flow-mark ${f.served ? 'served' : ''}" style="border-color:${dir === 'out' ? FREIGHT.send : FREIGHT.recv}"></span>${esc(f.good_name)} ${dir === 'out' ? '→' : '←'} ${esc(other.name)}${via}
-      <span class="muted">· ${f.per_day.toFixed(1)}/Tag${f.waiting ? ` · ${f.waiting} wartet` : ''}${f.served ? ' · bedient' : ''}</span></li>`;
+      <span class="muted">· ${t('frt.perDay', { n: f.per_day.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}${f.waiting ? t('frt.waiting', { n: f.waiting }) : ''}${f.served ? t('frt.served') : ''}</span></li>`;
   };
-  flowPanel.innerHTML = `${dialogHead(`Güterströme ${esc(self?.name ?? '')}`, undefined, 'data-flows-close', 'Ausblenden')}
-    <p class="muted">Grün: versendet · Pink: empfängt · durchgezogen = bedient, gestrichelt = noch nicht · Breite = Angebot je Tag.
-      Braun = Umladestelle (Spurwechsel), türkis = Umschlagplatz mit wartender Ladung.</p>
+  flowPanel.innerHTML = `${dialogHead(t('frt.flowsHeading', { name: esc(self?.name ?? '') }), undefined, 'data-flows-close', t('frt.hide'))}
+    <p class="muted">${t('frt.flowsNote')}</p>
     <ul class="flow-list">${res.out.map((f) => row(f, 'out')).join('')}${res.in.map((f) => row(f, 'in')).join('')}</ul>`;
   flowPanel.hidden = false;
   flowPanel.querySelector('[data-flows-close]')?.addEventListener('click', () => void showFlows(null));

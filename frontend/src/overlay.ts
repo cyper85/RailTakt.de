@@ -3,6 +3,7 @@ import type { UnitType } from './api';
 import type { LngLat } from './graph';
 import { placeUnits, type LiveTrains } from './live';
 import { FREIGHT, OTHER, OWN } from './colors';
+import { t } from './i18n';
 
 // Fahrende Züge werden auf einer eigenen Zeichenfläche über der Karte gezeichnet – in jedem
 // Bild, mit der aktuellen Kartenansicht. (Über GeoJSON-Quellen der Karte ginge jede
@@ -91,7 +92,7 @@ export class TrainOverlay {
       for (const fl of map.getZoom() >= 12 ? this.freight : []) {
         const s = px(fl.coord);
         if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
-        this.badge(s.x + 8, s.y - 16, `▣ ${fl.n} Wg`, FREIGHT.badgeBg, FREIGHT.customerEdge);
+        this.badge(s.x + 8, s.y - 16, `▣ ${t('pop.wagonsShort', { n: fl.n })}`, FREIGHT.badgeBg, FREIGHT.customerEdge);
       }
     }
     // Besetzung der Züge (über den Zügen, nach dem Zeichnen)
@@ -100,7 +101,7 @@ export class TrainOverlay {
         const s = px(p.coord);
         if (s.x < -40 || s.y < -40 || s.x > w + 40 || s.y > h + 40) continue;
         if (p.run.broken_since) {
-          this.badge(s.x + 10, s.y + 10, '⚠ Störung', '#b91c1c', '#ffffff');
+          this.badge(s.x + 10, s.y + 10, t('map.breakdown'), '#b91c1c', '#ffffff');
           continue;
         }
         if (!labels) continue;

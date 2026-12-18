@@ -2,7 +2,8 @@
 // Der Zustand (RouteEdit) liegt in main.ts; hier stehen Darstellung und Treffertest auf der Karte.
 import type { SavedRoute } from './api';
 import { app } from './app';
-import { dialogHead, esc } from './format';
+import { dec, dialogHead, esc } from './format';
+import { t } from './i18n';
 import { pointAlong } from './geo';
 import type { LngLat, Step, StopInfo } from './graph';
 
@@ -91,48 +92,44 @@ export function stopsOnRoute(steps: Step[]): { pos: number; stop: StopInfo; km: 
 
 /** Seitenfenster „Zuglauf bearbeiten“: Name und Halte auf dem bestehenden Fahrweg. */
 export function routeEditHTML(e: RouteEdit, r: SavedRoute | undefined): string {
-  const head = dialogHead('Zuglauf bearbeiten');
-  if (!r) return `${head}<p class="muted">Nicht gefunden.</p>`;
+  const head = dialogHead(t('redit.heading'));
+  if (!r) return `${head}<p class="muted">${t('common.notFound')}</p>`;
   const ok = r.status === 'ok' && r.route.steps.length > 0;
   const stops = ok ? stopsOnRoute(r.route.steps) : [];
   const last = r.route.steps.length;
   const rows = stops
     .map(({ pos, stop, km: d, zone }) => {
       const fixed = pos === 0 || pos === last;
-      const track = stop.trackRef ? ` <span class="muted">Gl. ${esc(stop.trackRef)}</span>` : '';
+      const track = stop.trackRef ? ` <span class="muted">${t('common.track', { ref: esc(stop.trackRef) })}</span>` : '';
       const where = zone && zone !== stop.station ? ` <span class="muted">· ${esc(zone)}</span>` : '';
       return `<label class="check inline-row ${fixed ? 'muted' : ''}">
           <input type="checkbox" data-redit-halt="${pos}" ${e.halts.has(pos) ? 'checked' : ''} ${fixed ? 'disabled' : ''}>
-          <span class="redit-km">${d.toFixed(1).replace('.', ',')}</span> ${esc(stop.station)}${track}${where}${fixed ? ' <span class="muted">(Start/Ziel)</span>' : ''}
+          <span class="redit-km">${dec(d, 1)}</span> ${esc(stop.station)}${track}${where}${fixed ? ` <span class="muted">${t('redit.startEnd')}</span>` : ''}
         </label>`;
     })
     .join('');
   return `${head}
-    <label class="check">Name <input data-redit-name value="${esc(e.name)}"></label>
-    <h2>Halte</h2>
+    <label class="check">${t('redit.name')} <input data-redit-name value="${esc(e.name)}"></label>
+    <h2>${t('redit.halts')}</h2>
     ${
       ok
-        ? `<p class="muted">Alle Haltestellen auf dem Fahrweg (km ab Start). Der Weg bleibt gleich; in Bahnhofsbereichen ist je Durchfahrt
-            ein Halt möglich. Änderungen gelten ab der nächsten Abfahrt.</p>
-           <p class="muted"><span data-redit-count>${e.halts.size}</span> von ${stops.length} Haltestellen gewählt.</p>
+        ? `<p class="muted">${t('redit.haltsNote')}</p>
+           <p class="muted">${t('redit.chosen', { count: `<span data-redit-count>${e.halts.size}</span>`, total: stops.length })}</p>
            <div class="redit-stops">${rows}</div>
-           <h2>Betriebshalte</h2>
-           <p class="muted">Klicke auf der Karte auf den Fahrweg in einem Bahnhofsbereich – auch auf ein Überholgleis ohne Bahnsteig –,
-             um dort einen Betriebshalt (rotes Achteck) zu setzen; noch ein Klick entfernt ihn. Der Zug hält dort ohne
-             Fahrgastwechsel, ohne Stationsentgelt und ohne Haltezeit – zum Warten auf einen Gegenzug. Die Wartezeit
-             ziehst du im Bildfahrplan. Der Fahrweg ändert sich nicht – das geht auch bei Zugläufen in einem Umlauf.</p>
+           <h2>${t('redit.opHalts')}</h2>
+           <p class="muted">${t('redit.opNote')}</p>
            ${opHaltsListHTML(r.route.steps, e.ops)}`
-        : '<p class="warn">Der Zuglauf passt nicht mehr zum Gleisnetz – Halte lassen sich erst nach einer Neuplanung ändern.</p>'
+        : `<p class="warn">${t('redit.outdated')}</p>`
     }
     <div class="row">
-      <button data-redit-save>Speichern</button>
-      <button data-dialog-close>Abbrechen</button>
+      <button data-redit-save>${t('common.save')}</button>
+      <button data-dialog-close>${t('common.cancel')}</button>
     </div>`;
 }
 
 /** Liste der gesetzten Betriebshalte (Bereich und km ab Start) mit „entfernen“. */
 function opHaltsListHTML(steps: Step[], ops: Set<number>): string {
-  if (!ops.size) return '<p class="muted">Noch keine Betriebshalte.</p>';
+  if (!ops.size) return `<p class="muted">${t('redit.noOpHalts')}</p>`;
   let dist = 0;
   const kmAt = new Map<number, number>();
   for (let pos = 1; pos <= steps.length; pos++) {
@@ -144,10 +141,10 @@ function opHaltsListHTML(steps: Step[], ops: Set<number>): string {
     .map((pos) => {
       const zone = app.graph.zoneOf(routeNode(steps, pos));
       const stop = app.graph.stopAt(routeNode(steps, pos));
-      const where = stop ? `${esc(stop.station)}${stop.trackRef ? ` Gl. ${esc(stop.trackRef)}` : ''}` : 'Gleis ohne Bahnsteig';
-      return `<div class="inline-row"><span class="redit-km">${(kmAt.get(pos) ?? 0).toFixed(1).replace('.', ',')}</span>
-        🛑 Betriebshalt ${esc(zone?.name ?? '')} <span class="muted">· ${where}</span>
-        <button class="link" data-redit-op-del="${pos}">entfernen</button></div>`;
+      const where = stop ? `${esc(stop.station)}${stop.trackRef ? ` ${t('common.track', { ref: esc(stop.trackRef) })}` : ''}` : t('redit.noPlatform');
+      return `<div class="inline-row"><span class="redit-km">${dec(kmAt.get(pos) ?? 0, 1)}</span>
+        ${t('redit.opHalt', { zone: esc(zone?.name ?? '') })} <span class="muted">· ${where}</span>
+        <button class="link" data-redit-op-del="${pos}">${t('common.remove')}</button></div>`;
     })
     .join('')}</div>`;
 }

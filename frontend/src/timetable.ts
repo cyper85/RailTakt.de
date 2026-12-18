@@ -2,7 +2,8 @@
 // Zuglaufs, senkrecht die Zeit (nach unten). Jede Fahrt ist eine Linie; senkrecht = Aufenthalt.
 // An Halten des eigenen Umlaufs (Vorschau) lässt sich die planmäßige Wartezeit ziehen.
 import * as api from './api';
-import { esc, eur, hoursMinutes } from './format';
+import { esc, eur, hoursMinutes, WEEKDAYS } from './format';
+import { t } from './i18n';
 
 /** Taktplaner Plus: Züge eines Umlaufs (je Zugteil) und was ein weiterer kostet. */
 export interface PlannerTrains {
@@ -29,7 +30,6 @@ export const refreshTimetable = () => {
   if (root && !root.hidden) render();
 };
 
-const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const SPANS = [2, 4, 8, 12]; // Stunden
 const M = { top: 120, left: 64, right: 24, bottom: 16 };
 
@@ -124,38 +124,29 @@ function render(): void {
   const ownConflicts = d?.trains.filter((t) => editing(t) && t.conflicts?.length).length ?? 0;
   const editName = d?.trains.find((t) => t.sid === st.edit)?.schedule ?? d?.schedule.name ?? '';
   root.innerHTML = `<div class="tt-head">
-      <div><b>Bildfahrplan${d ? ` – ${esc(d.schedule.name)}` : ''}</b>
-        <span class="muted">${d ? `alle ${hoursMinutes(d.schedule.interval_min)}` : 'lädt …'}</span>
-        ${st.edit !== st.id && d ? `<br><span class="tt-editing">Bearbeitet: <b>${esc(editName)}</b></span> <button data-tt-edit="${st.id}">zurück zu „${esc(d.schedule.name)}“</button> <button data-tt-open="${st.edit}">Bildfahrplan von „${esc(editName)}“</button>` : ''}
-        ${ownConflicts ? `<span class="warn">⚠ ${ownConflicts} Taktfahrt${ownConflicts > 1 ? 'en' : ''} mit Konflikt – rot markiert</span>` : ''}</div>
-      <label>Achse <select data-tt-route>${routes.map((n, i) => `<option value="${i}" ${i === st.route ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <div><b>${t('tt.heading')}${d ? ` – ${esc(d.schedule.name)}` : ''}</b>
+        <span class="muted">${d ? t('tt.every', { interval: hoursMinutes(d.schedule.interval_min) }) : t('tt.loading')}</span>
+        ${st.edit !== st.id && d ? `<br><span class="tt-editing">${t('tt.editing', { name: esc(editName) })}</span> <button data-tt-edit="${st.id}">${t('tt.backTo', { name: esc(d.schedule.name) })}</button> <button data-tt-open="${st.edit}">${t('tt.graphOf', { name: esc(editName) })}</button>` : ''}
+        ${ownConflicts ? `<span class="warn">${t('tt.conflicts', { n: ownConflicts })}</span>` : ''}</div>
+      <label>${t('tt.axis')} <select data-tt-route>${routes.map((n, i) => `<option value="${i}" ${i === st.route ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <div class="tt-nav">
         <button data-tt-shift="-1">◀ 1 h</button>
-        <button data-tt-now ${st.start === null ? 'disabled' : ''}>jetzt</button>
+        <button data-tt-now ${st.start === null ? 'disabled' : ''}>${t('tt.now')}</button>
         <button data-tt-shift="1">1 h ▶</button>
         <select data-tt-span>${SPANS.map((h) => `<option value="${h}" ${h * 3600 === st.span ? 'selected' : ''}>${h} h</option>`).join('')}</select>
       </div>
       ${d ? plannerHTML() : ''}
       ${d?.symmetry ? symmetryHTML(d) : ''}
       <div class="tt-legend">
-        <span><i class="own"></i>bearbeiteter Umlauf</span><span><i class="mine"></i>eigene</span><span><i class="other"></i>andere Spieler</span>
-        <span><i class="res"></i>reserviert</span><span><i class="plan"></i>Vorschau</span>
-        <span><i class="conflict"></i>Konflikt</span><span><i class="double"></i>zweigleisig</span><span><b>fett</b> = Kreuzungshalt</span>${d?.symmetry ? '<span><i class="sym"></i>Symmetrieachse</span>' : ''}
+        <span><i class="own"></i>${t('tt.legendOwn')}</span><span><i class="mine"></i>${t('tt.legendMine')}</span><span><i class="other"></i>${t('tt.legendOther')}</span>
+        <span><i class="res"></i>${t('tt.legendRes')}</span><span><i class="plan"></i>${t('tt.legendPlan')}</span>
+        <span><i class="conflict"></i>${t('tt.legendConflict')}</span><span><i class="double"></i>${t('tt.legendDouble')}</span><span>${t('tt.legendBold')}</span>${d?.symmetry ? `<span><i class="sym"></i>${t('tt.legendSym')}</span>` : ''}
       </div>
-      <button class="icon" data-tt-close title="Schließen (Esc)">✕</button>
+      <button class="icon" data-tt-close title="${t('tt.closeEsc')}">✕</button>
     </div>
     ${st.msg ? `<div class="tt-msg warn">${esc(st.msg)}</div>` : ''}
     <div class="tt-body"></div>
-    <div class="tt-foot muted">Linien: schräg = Fahrt, senkrecht = Aufenthalt im Bahnhof. Kreuzen sich zwei Linien
-      zwischen zwei Stationen, begegnen sich die Züge auf der Strecke – das geht nur auf zweigleisigen (grün hinterlegten) Abschnitten.
-      Rot: Hier streitet sich die Vorschau mit einer anderen Fahrt um Strecke oder Weiche – einer müsste warten.
-      ○ an Kreuzungshalten des bearbeiteten Umlaufs ziehen = planmäßig länger warten, ◇ am Start = Startminute des
-      Takts verschieben (ganze Minuten, gilt für jede Taktfahrt). Klick auf die Linie eines anderen eigenen Umlaufs = diesen bearbeiten.${
-        d?.symmetry
-          ? ` Gestrichelt: Symmetrieachsen – liegen Hin- und Rückfahrt spiegelbildlich dazu, passen Anschlüsse in beiden
-      Richtungen; ziehen verschiebt die Symmetrieminute. Über den Stationen: Abweichung des Umlaufs von der Symmetrie.`
-          : ''
-      }</div>`;
+    <div class="tt-foot muted">${t('tt.foot')}${d?.symmetry ? t('tt.footSym') : ''}</div>`;
   // Diagramm erst jetzt: seine Größe hängt davon ab, wie hoch der Kopf geworden ist
   if (d) root.querySelector('.tt-body')!.innerHTML = svgHTML(d);
 }
@@ -188,7 +179,7 @@ function svgHTML(d: api.Timetable): string {
   d.axis.double?.forEach((dbl, i) => {
     if (dbl)
       parts.push(
-        `<rect class="tt-double" x="${x(i).toFixed(1)}" y="${M.top}" width="${(x(i + 1) - x(i)).toFixed(1)}" height="${H - M.top - M.bottom}"><title>zweigleisig – hier können sich Züge auf der Strecke begegnen</title></rect>`,
+        `<rect class="tt-double" x="${x(i).toFixed(1)}" y="${M.top}" width="${(x(i + 1) - x(i)).toFixed(1)}" height="${H - M.top - M.bottom}"><title>${t('tt.doubleTip')}</title></rect>`,
       );
   });
   // Stationen
@@ -198,7 +189,7 @@ function svgHTML(d: api.Timetable): string {
     const cls = s.pass ? ' pass' : weak ? ' weak' : '';
     parts.push(`<line class="tt-station${cls}" x1="${xx}" x2="${xx}" y1="${M.top}" y2="${H - M.bottom}"/>`);
     parts.push(
-      `<text class="tt-sname${cls}" transform="translate(${xx},${M.top - 6}) rotate(-50)">${s.pass ? '<title>Kreuzungsstelle: zwei Bahnsteiggleise oder ein Überholgleis (dort mit Betriebshalt)</title>' : ''}${esc(weak ? s.name.replace('Weichenbereich bei ', 'Weichen ') : s.name)}</text>`,
+      `<text class="tt-sname${cls}" transform="translate(${xx},${M.top - 6}) rotate(-50)">${s.pass ? `<title>${t('tt.passTip')}</title>` : ''}${esc(weak ? s.name.replace('Weichenbereich bei ', 'Weichen ') : s.name)}</text>`,
     );
   });
   // Symmetrieachsen und Abweichung je Station
@@ -206,13 +197,13 @@ function svgHTML(d: api.Timetable): string {
     const m = st.sym ? st.sym.m : d.symmetry.minute;
     const half = (d.schedule.interval_min * 60) / 2;
     const first = m * 60 + Math.ceil((d.from - m * 60) / half) * half;
-    for (let t = first; t <= d.to; t += half) {
-      const yy = y(t).toFixed(1);
-      parts.push(`<g class="tt-sym${st.sym ? ' active' : ''}" data-sym="${t}">
+    for (let at = first; at <= d.to; at += half) {
+      const yy = y(at).toFixed(1);
+      parts.push(`<g class="tt-sym${st.sym ? ' active' : ''}" data-sym="${at}">
         <line x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}"/>
         <line class="hit" x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}"/>
-        <text x="${W - M.right - 4}" y="${yy}" dy="-4" text-anchor="end">Symmetrie :${String(m).padStart(2, '0')}</text>
-        <title>Symmetrieachse :${String(m).padStart(2, '0')} – ziehen verschiebt die Symmetrieminute</title></g>`);
+        <text x="${W - M.right - 4}" y="${yy}" dy="-4" text-anchor="end">${t('tt.symLabel', { m: String(m).padStart(2, '0') })}</text>
+        <title>${t('tt.symAxisTip', { m: String(m).padStart(2, '0') })}</title></g>`);
     }
     if (!st.sym && !st.drag)
       for (const [k, dev] of Object.entries(d.symmetry.deviations)) {
@@ -221,7 +212,7 @@ function svgHTML(d: api.Timetable): string {
         const ok = Math.abs(dev) < 60;
         const mins = Math.round(Math.abs(dev) / 60);
         parts.push(
-          `<text class="tt-dev${ok ? ' ok' : ''}" x="${x(i).toFixed(1)}" y="${M.top + 12}" text-anchor="middle">${ok ? '✓' : `${dev > 0 ? '+' : '−'}${mins}′`}<title>${esc(stations[i].name)}: ${ok ? 'symmetrisch' : `${mins} min ${dev > 0 ? 'zu spät' : 'zu früh'} gegenüber der Symmetrie (beide Richtungen)`}</title></text>`,
+          `<text class="tt-dev${ok ? ' ok' : ''}" x="${x(i).toFixed(1)}" y="${M.top + 12}" text-anchor="middle">${ok ? '✓' : `${dev > 0 ? '+' : '−'}${mins}′`}<title>${esc(stations[i].name)}: ${ok ? t('tt.symmetric') : t(dev > 0 ? 'tt.late' : 'tt.early', { n: mins })}</title></text>`,
         );
       }
   }
@@ -236,49 +227,49 @@ function svgHTML(d: api.Timetable): string {
   const handles: string[] = [];
   const trainParts: string[] = [];
   const conflicts: string[] = [];
-  for (const t of trains) {
-    const cls = `tt-train ${editing(t) ? 'own' : t.mine ? 'mine' : 'other'} ${t.kind}`;
+  for (const tr of trains) {
+    const cls = `tt-train ${editing(tr) ? 'own' : tr.mine ? 'mine' : 'other'} ${tr.kind}`;
     const title = esc(
-      `${t.label}${t.kind === 'plan' ? ' – Vorschau' : t.kind === 'res' ? ' – Takttrasse reserviert' : ''}`,
+      `${tr.label}${tr.kind === 'plan' ? t('tt.titlePlan') : tr.kind === 'res' ? t('tt.titleRes') : ''}`,
     );
-    for (const seg of shifted(t)) {
+    for (const seg of shifted(tr)) {
       const pts: string[] = [];
       for (const v of seg) {
         pts.push(`${x(v.i).toFixed(1)},${y(v.a).toFixed(1)}`, `${x(v.i).toFixed(1)},${y(v.b).toFixed(1)}`);
-        if (editing(t) && t.kind !== 'run' && v.h) {
+        if (editing(tr) && tr.kind !== 'run' && v.h) {
           const dragging = st.drag && st.drag.r === v.h.r && st.drag.k === v.h.k;
           const s = dragging ? st.drag!.s : v.h.s;
           const start = v.h.r === 0 && v.h.k === 0;
           const [hx, hy] = [x(v.i).toFixed(1), y(v.b).toFixed(1)];
           const name = esc(d.axis.stations[v.i].name);
-          handles.push(`<g class="tt-hold${dragging ? ' active' : ''}${start ? ' start' : ''}" data-hold="${t.sid}:${v.h.r}:${v.h.k}:${v.h.s}">
+          handles.push(`<g class="tt-hold${dragging ? ' active' : ''}${start ? ' start' : ''}" data-hold="${tr.sid}:${v.h.r}:${v.h.k}:${v.h.s}">
             ${
               start
-                ? `<rect x="${Number(hx) - 4.5}" y="${Number(hy) - 4.5}" width="9" height="9" transform="rotate(45 ${hx} ${hy})"><title>${name}: Start des Takts zur Minute ${s / 60} – ziehen verschiebt alle Taktfahrten</title></rect>`
-                : `<circle cx="${hx}" cy="${hy}" r="4.5"><title>${name}: ${s ? `${s / 60} min planmäßige Wartezeit` : 'ziehen für planmäßige Wartezeit'}</title></circle>`
+                ? `<rect x="${Number(hx) - 4.5}" y="${Number(hy) - 4.5}" width="9" height="9" transform="rotate(45 ${hx} ${hy})"><title>${t('tt.startTip', { name, m: s / 60 })}</title></rect>`
+                : `<circle cx="${hx}" cy="${hy}" r="4.5"><title>${s ? t('tt.holdTip', { name, n: s / 60 }) : t('tt.holdDrag', { name })}</title></circle>`
             }
             ${start ? (dragging ? `<text x="${Number(hx) + 9}" y="${hy}" dy="4">:${String((((s / 60) % 60) + 60) % 60).padStart(2, '0')}</text>` : '') : s ? `<text x="${(x(v.i) + (x(v.i) > W - 60 ? -8 : 8)).toFixed(1)}" text-anchor="${x(v.i) > W - 60 ? 'end' : 'start'}" y="${y(v.b).toFixed(1)}" dy="4">+${s / 60}</text>` : ''}</g>`);
         }
       }
       trainParts.push(`<polyline class="${cls}" points="${pts.join(' ')}"><title>${title}</title></polyline>`);
       // Flügelzug: Zugteil am Anfang jedes Stücks der eigenen Vorschau
-      if (t.part && editing(t) && seg.length > 1) {
+      if (tr.part && editing(tr) && seg.length > 1) {
         trainParts.push(
-          `<text class="tt-part" x="${(x(seg[0].i) + 5).toFixed(1)}" y="${y(seg[0].b).toFixed(1)}" dy="-4">${esc(t.part)}</text>`,
+          `<text class="tt-part" x="${(x(seg[0].i) + 5).toFixed(1)}" y="${y(seg[0].b).toFixed(1)}" dy="-4">${esc(tr.part)}</text>`,
         );
       }
-      if (t.sid && !editing(t))
+      if (tr.sid && !editing(tr))
         trainParts.push(
-          `<polyline class="tt-hit" data-sid="${t.sid}" points="${pts.join(' ')}"><title>${title} – klicken zum Bearbeiten</title></polyline>`,
+          `<polyline class="tt-hit" data-sid="${tr.sid}" points="${pts.join(' ')}"><title>${title}${t('tt.titleClick')}</title></polyline>`,
         );
     }
     if (!st.drag) {
-      for (const c of t.conflicts ?? []) {
-        for (const seg of t.segs) {
+      for (const c of tr.conflicts ?? []) {
+        for (const seg of tr.segs) {
           const pts = clip(seg, c.from, c.to, x).map(([px, tt]) => `${px.toFixed(1)},${y(tt).toFixed(1)}`);
           if (pts.length)
             conflicts.push(
-              `<polyline class="tt-conflict" points="${pts.join(' ')}"><title>${esc(`Konflikt: ${t.label} – ${c.with}`)}</title></polyline>`,
+              `<polyline class="tt-conflict" points="${pts.join(' ')}"><title>${esc(t('tt.conflictTip', { train: tr.label, other: c.with }))}</title></polyline>`,
             );
         }
       }
@@ -317,13 +308,13 @@ function plannerHTML(): string {
     .map((p) => {
       const add =
         p.src !== undefined && p.price !== undefined
-          ? ` <button data-tt-add="${p.src}" ${p.affordable && !st.busy ? '' : 'disabled'} title="Gleichen Zug wie ${esc(p.name ?? '')} an seiner Basis kaufen${p.full ? ' (Basis voll: samt Stellplatz)' : ''} und dem Umlauf zuordnen">+ Zug${p.full ? ' + Stellplatz' : ''} (${eur(p.price)})</button>`
+          ? ` <button data-tt-add="${p.src}" ${p.affordable && !st.busy ? '' : 'disabled'} title="${t(p.full ? 'tt.addTipFull' : 'tt.addTip', { name: esc(p.name ?? '') })}">${t(p.full ? 'tt.addTrainSlot' : 'tt.addTrain', { price: eur(p.price) })}</button>`
           : '';
-      return `<span>${p.label ? `${esc(p.label)}: ` : ''}<b>${p.count}</b> ${p.count === 1 ? 'Zug' : 'Züge'}${add}</span>`;
+      return `<span>${p.label ? `${esc(p.label)}: ` : ''}${t('tt.trains', { n: p.count })}${add}</span>`;
     })
     .join(' · ');
-  return `<div class="tt-planner">Züge im Umlauf: ${items}
-      <button data-tt-editsched title="Umlauf-Formular öffnen (Zugläufe, Takt, Züge)">Umlauf bearbeiten</button></div>`;
+  return `<div class="tt-planner">${t('tt.trainsInSchedule', { items })}
+      <button data-tt-editsched title="${t('tt.editSchedTip')}">${t('tt.editSched')}</button></div>`;
 }
 
 /** Kopfzeile Symmetrieminute: Minute, eigene für den Umlauf, Ausrichten. */
@@ -333,16 +324,16 @@ function symmetryHTML(d: api.Timetable): string {
   const worst = devs.length ? Math.max(...devs.map(Math.abs)) : 0;
   const align =
     s.align_offset !== undefined && s.align_offset !== d.schedule.offset_min
-      ? `<button data-tt-align="${s.align_offset}" title="Startminute so verschieben, dass der Umlauf im Mittel symmetrisch liegt">Symmetrisch ausrichten (Start :${String(s.align_offset % 60).padStart(2, '0')})</button>`
+      ? `<button data-tt-align="${s.align_offset}" title="${t('tt.alignTip')}">${t('tt.align', { m: String(s.align_offset % 60).padStart(2, '0') })}</button>`
       : '';
   const state = !devs.length
-    ? '<span class="muted">keine Station in beiden Richtungen</span>'
+    ? `<span class="muted">${t('tt.noBothWays')}</span>`
     : worst < 60
-      ? '<span class="ok">✓ symmetrisch</span>'
-      : `<span class="warn">bis ${Math.round(worst / 60)} min daneben</span>`;
+      ? `<span class="ok">✓ ${t('tt.symmetric')}</span>`
+      : `<span class="warn">${t('tt.offBy', { n: Math.round(worst / 60) })}</span>`;
   return `<div class="tt-symctl">
-      <label title="Minute, zu der Hin- und Rückfahrten spiegelbildlich liegen (gilt für alle Umläufe ohne eigene)">Symmetrie :<input type="number" min="0" max="59" step="1" value="${s.minute}" data-tt-sym></label>
-      <label title="Nur dieser Umlauf nutzt eine eigene Minute; sonst die des Netzes (:${String(s.network).padStart(2, '0')})"><input type="checkbox" data-tt-symown ${s.own ? 'checked' : ''}> eigene für diesen Umlauf</label>
+      <label title="${t('tt.symMinuteTip')}">${t('tt.symMinute')}<input type="number" min="0" max="59" step="1" value="${s.minute}" data-tt-sym></label>
+      <label title="${t('tt.symOwnTip', { m: String(s.network).padStart(2, '0') })}"><input type="checkbox" data-tt-symown ${s.own ? 'checked' : ''}> ${t('tt.symOwn')}</label>
       ${state} ${align}
     </div>`;
 }

@@ -2023,7 +2023,8 @@ Englisch. Umschalter im Nutzerkonto und auf der Anmeldeseite (später auch auf d
 Angemeldete Spieler: gespeichert in `game.player.lang` (gilt auf allen Geräten), sonst im Browser.
 Bestehende Spieler bekamen bei der Einführung Deutsch – sie haben auf Deutsch angefangen. Eine Sprache
 wird erst angeboten und aus der Browsersprache gewählt, wenn sie fertig übersetzt ist; bis dahin nur im
-Entwicklungsmodus wählbar (Englisch bis Stufe 2).
+Entwicklungsmodus wählbar (Englisch, bis auch Server-Texte und statische Seiten übersetzt sind,
+also bis Stufe 4).
 
 **Adressen.** Jede Sprache hat eigene Adressen für die statischen Seiten: Deutsch bleibt unter den
 bisherigen (`/`, `/hilfe.html`, `/neuigkeiten.html`), Englisch unter `/en/` (`/en/`, `/en/help.html`,
@@ -2046,7 +2047,9 @@ sich nach der gespeicherten Sprache.
 - Der Netz-Inspektor (Entwicklerwerkzeug) bleibt deutsch.
 
 **Stufen:** (1) ✅ `t()`, Sprachwahl, `player.lang`, Formatierung über `Intl`, Test auf vollständige
-Schlüssel und gleiche Platzhalter; (2) Spieloberfläche Deutsch/Englisch; (3) Server auf Codes; (4) Startseite, Hilfe,
+Schlüssel und gleiche Platzhalter; (2) ✅ Spieloberfläche Deutsch/Englisch (alle Texte des Frontends samt
+fester Texte der Spielseite im Wörterbuch; vom Server gelieferte Namen und Meldungen bleiben bis Stufe 3
+deutsch); (3) Server auf Codes; (4) Startseite, Hilfe,
 Neuigkeiten, Datenschutz-Zusammenfassung auf Englisch.
 
 ## 12. Fahrplan der Entwicklung
