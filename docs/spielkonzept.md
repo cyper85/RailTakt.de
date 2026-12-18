@@ -874,9 +874,10 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Symmetrieminute | 25.000 € (nach Takt und Bildfahrplan) | Symmetrieachsen und Abweichung im Bildfahrplan, Umlauf symmetrisch ausrichten (siehe 5) |
   | Elektrozüge | 30.000 € | E-Lok (Regio), Elektrotriebzug, Niederflur-Straßenbahn, schnelle Doppelstock-Triebzüge mit ETCS (KISS 200, Desiro HC 190, Coradia Max 200, CRRC DDEMU2 200) |
   | Schnellzüge | 80.000 € (nach Elektrozügen) | E-Lok (Fernverkehr), Reisezugwagen, Doppelstockwagen 200 km/h und Doppelstock-Steuerwagen mit ETCS (Vorlage re_vectron_etcs) |
-  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, 99.32 Molli, IV K, 99 4011), Triebwagen 479.2, Donnerbüchse, SVT Görlitz (VT 18.16), Zahnradbahn-Züge 1912/1929; international: Selkirk, Krokodil, Flying Scotsman, K-36 mit ihren Wagen |
+  | Historische Züge | 40.000 € | Dampfloks (auch Schmalspur: 99.73–76, 99.77–79, 99.23–24, 99.32 Molli, IV K, 99 4011), Triebwagen 479.2, Donnerbüchse, SVT Görlitz (VT 18.16), Zahnradbahn-Züge 1912/1929, Kaiserwagen der Wuppertaler Schwebebahn; international: Selkirk, Krokodil, Flying Scotsman, K-36 mit ihren Wagen |
   | Stadtbahn (Tram-Train) | 50.000 € | Combino Duo, Citylink, Karlsruher Zweisystemwagen, Akku-Citadis (setzt Elektrozüge voraus) |
   | Güterverkehr | 60.000 € | Güterlok und alle Güterwagen (Kunden an Anschlussgleisen, siehe 9) |
+  | Schwebebahn | 30.000 € (nach Elektrozügen) | Basen an Schwebebahnhöfen, Fahrzeuge für Wuppertal, H-Bahn und Dresden (siehe 11g) |
   | ETCS | 40.000 € | Strecken nur mit ETCS (VDE 8.1/8.2, Wendlingen–Ulm) mit ETCS-Fahrzeugen befahren, auch Güterzüge (siehe 6, Zugsicherung) |
 | Automatische Wartung | 25.000 € | Züge an einer eigenen Basis gehen von selbst in die Werkstatt: defekt oder dringend (≤ 60 %) sofort, fällig (≤ 80 %) nur, wenn der Umlauf es zulässt (siehe 8) |
 
@@ -2062,6 +2063,8 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Abschnitt (Bildfahrplan) | section |
 | Aufenthalt (vor einem Zuglauf) | layover |
 | Wartung, Wartungsfenster | servicing, servicing window |
+| Schwebebahn, Träger | suspended railway, girder |
+| Kaiserwagen (Eigenname) | Kaiserwagen |
 | Flügelzug, Flügeln/Vereinigen | portion working, dividing/joining |
 | Freischaltung | unlock |
 | Fahrzeug, Zug | vehicle, train |
@@ -2132,6 +2135,35 @@ Statistik-Hinweise, Kundenzufriedenheit, Anmeldefehler, Sonderzug-Besteller, Fre
 ID; alte Einträge behalten ihren deutschen Text; (4) ✅ Startseite, Hilfe, Neuigkeiten, Release-Notes,
 Datenschutz-Zusammenfassung auf Englisch, Fahrzeugkatalog, Güter, Ladestellen und erzeugte Namen
 übersetzt, Englisch freigeschaltet (Version 2026.12.11).
+
+## 11g. Schwebebahn ✅ (18. 12. 2026)
+
+Wunsch: die Wuppertaler Schwebebahn mit Fahrgastzügen planen – mit den heutigen Fahrzeugen und dem
+historischen Kaiserwagen, die **nur in Wuppertal** fahren (hängende Einschienenbahn, 750 V Gleichstrom),
+nicht auf jeder Einschienenbahn. Dazu die übrigen hängenden Bahnen Deutschlands mit eigenen Fahrzeugen.
+
+- *Import:* `railway=monorail` (Filter in `prepare-data.sh`), als Gleis aber nur mit `monorail=hanging`
+  – Gummireifen- (Frankfurt SkyLine), Magnet- und Freizeitparkbahnen bleiben draußen. Gleisart
+  `monorail`, Verkehrsart `monorail`; Halte mit `station=monorail` oder `monorail=yes`.
+- *System statt Profil* (`Path.Profile`, `network.HangingSystemFromTags`): Wuppertal (System Langen) nur
+  bei `electrified=rail`, `voltage=750`, `frequency=0`; H-Bahn (Siemens SIPEM, Dortmund und Düsseldorf)
+  am Namen „H-Bahn“/„SkyTrain“ – in OSM ohne Spannung; Dresden am Betreiber. Gleise ohne Angaben
+  (Betriebshof Vohwinkel) übernehmen das System ihres zusammenhängenden Netzes wie beim U-Bahn-Profil.
+  Ohne erkennbares System fährt dort nichts (anders als „unbekannt = erlaubt“ sonst) – Auffälligkeit
+  `monorail_system_unknown` im Inspektor, übernommene Systeme als `monorail_system_inferred`.
+- *Fahrzeuge* (`UnitType.Hanging`, Daten nach Wikipedia): Wuppertal Generation 15 (24 m, 45 + 130,
+  65 km/h, ETCS), GTW 72 (Nostalgie, 48 + 156), Kaiserwagen 5 + 22 (Museum, eine Einheit, Führerstand
+  nur vorn, braucht „Historische Züge“); H-Bahn Dortmund (Kabine 9,2 m, 16 + 29) und SkyTrain Düsseldorf
+  (2 Kabinen, 30 + 64); Bergschwebebahn Dresden (Seilzug, als Triebwagen mit 9 km/h, Plätze geschätzt).
+  Strom und ETCS gehören zum System: Auf Schwebebahngleisen prüft das Spiel nur das System.
+- *Regeln:* Freischaltung „Schwebebahn“ (30.000 €, setzt Elektrozüge voraus), keine erste Basis.
+  Gebühren, Nachfrage (Einzugsgebiet 500 m, Klassenschwellen und Wege wie Straßenbahn), Instandhaltung
+  wie U-Bahn; Block wie Eisenbahn, Takt 5 min–8 h, Züge bis 30 m, Haltezeit 25 s.
+- *Karte:* Die Fahrzeuge hängen unter dem Träger – das Zug-Overlay zeichnet über jedem
+  Schwebebahnfahrzeug den Träger entlang des Gleises nach (nur dort, alle anderen Züge liegen über den
+  Gleisen).
+- *Offen:* Einbahngleise (`oneway=yes` in Wuppertal) wertet das Routing nicht aus; der Spieler wählt das
+  Richtungsgleis selbst.
 
 ## 12. Fahrplan der Entwicklung
 

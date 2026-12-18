@@ -25,11 +25,11 @@ FILTERED=data/rail-de.osm.pbf
 OUT=data/rail-$REGION.osm.pbf
 
 # FILTER_SPEC: bei jeder Änderung des Filters erhöhen – dann werden vorhandene Auszüge neu gefiltert.
-FILTER_SPEC=2 # 2: U-Bahn (railway=subway)
+FILTER_SPEC=3 # 2: U-Bahn (railway=subway), 3: Schwebebahn (railway=monorail)
 
 filter() { # $1 → $2: nur Bahnobjekte
   osmium tags-filter "$1" \
-    nwr/railway=rail,light_rail,tram,narrow_gauge,funicular,subway \
+    nwr/railway=rail,light_rail,tram,narrow_gauge,funicular,subway,monorail \
     w/railway=disused,abandoned,construction,preserved \
     w/disused:railway w/abandoned:railway w/construction:railway \
     n/railway=switch,railway_crossing,buffer_stop,signal,stop,tram_stop,halt,station \

@@ -696,7 +696,7 @@ export const de = {
   'sched.every': "Takt alle",
   'sched.offsetTip': "Verschiebung der ersten Abfahrt gegenüber dem Takt (z. B. 3 h 39 min: im 8-h-Takt um 3:39, 11:39 und 19:39 Uhr)",
   'sched.offsetLabel': "Versatz",
-  'sched.intervalNote': "Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h, U-Bahn 5 min bis 8 h (Spielzeit).",
+  'sched.intervalNote': "Takt: Eisenbahn 1 h bis 24 h, Straßenbahn 10 min bis 8 h, U-Bahn und Schwebebahn 5 min bis 8 h (Spielzeit).",
   'sched.onTheMove': "unterwegs",
   'sched.unfit': "⚠ fährt hier nicht",
   'sched.noFree': "Kein freier Zug, der diese Zugläufe fahren kann.",
@@ -1291,7 +1291,7 @@ export const de = {
   'motion.trackInstead': "Gl. {got} statt {want}",
   'motion.otherTrack': "anderes Gleis",
   'ul.schedule': "Takt",
-  'ul.schedule.desc': "Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 Stunden, Straßenbahn alle 10–480 Minuten, U-Bahn alle 5–480 Minuten (Spielzeit).",
+  'ul.schedule.desc': "Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 Stunden, Straßenbahn alle 10–480 Minuten, U-Bahn und Schwebebahn alle 5–480 Minuten (Spielzeit).",
   'ul.electric': "Elektrozüge",
   'ul.electric.desc': "E-Loks für den Regionalverkehr, Elektro- und Akkutriebzüge (FLIRT, Talent, Mireo), schnelle Doppelstock-Triebzüge (KISS, Desiro HC, Coradia Max, DDEMU2 – bis 200 km/h, mit ETCS), S-Bahnen mit Stromschiene (Berlin, Hamburg) moderne Niederflur-Straßenbahnen und die heutigen Zahnradbahn-Züge (Wendelstein, Zugspitze).",
   'ul.express': "Schnellzüge",
@@ -1301,7 +1301,7 @@ export const de = {
   'ul.subway': "U-Bahn",
   'ul.subway.desc': "Basen an U-Bahnhöfen und U-Bahn-Züge aus München (C2), Nürnberg (G1), Berlin (J und JK), Hamburg (DT5) und Paris (MF 19). Jeder Zug fährt, wo Stromschiene und Profil passen.",
   'ul.historic': "Historische Züge",
-  'ul.historic.desc': "Dampfloks für Sonderzüge – auch auf der Schmalspur – und die ersten Züge der Zahnradbahnen (Wendelstein 1912, Zugspitze 1929).",
+  'ul.historic.desc': "Dampfloks für Sonderzüge – auch auf der Schmalspur – die ersten Züge der Zahnradbahnen (Wendelstein 1912, Zugspitze 1929) und den Kaiserwagen der Wuppertaler Schwebebahn (1900).",
   'ul.freight': "Güterverkehr",
   'ul.freight.desc': "Güterlok und Güterwagen: Wagenladungen zwischen Werken, Steinbrüchen, Silos und Terminals an Anschlussgleisen.",
   'ul.auto_repair': "Automatische Wartung",
@@ -1475,6 +1475,21 @@ export const de = {
   'tt.maintFits': "{name}: Wartungsfenster – die Zeit reicht für die Werkstatt (etwa {n} min)",
   'tt.maintShort': "{name}: eigene Basis, aber zu kurz für die Werkstatt (braucht etwa {n} min)",
   'tt.maintNoBase': "Wartungsfenster nur an einer eigenen Basis mit Automatischer Wartung",
+
+  // Schwebebahn
+  'mode.monorail': "Schwebebahn",
+  'railway.monorail': "Schwebebahn",
+  'hang.Wuppertal': "Schwebebahn Wuppertal (750 V Gleichstrom)",
+  'hang.H-Bahn': "H-Bahn (Dortmund, Düsseldorf)",
+  'hang.Dresden': "Bergschwebebahn Dresden",
+  'cat.onlyHanging': "fährt nur auf: {system}",
+  'err.hanging': "{unit} fährt nicht auf dieser Schwebebahn ({system}).",
+  'err.hangingUnknown': "{unit}: Diese Schwebebahn hat in OSM kein erkennbares System – hier fährt kein Fahrzeug.",
+  'fit.hanging': "andere Schwebebahn ({system})",
+  'fit.hangingUnknown': "Schwebebahn ohne erkennbares System",
+  'err.firstBaseMonorail': "Die erste Basis muss an einem Bahnhof oder einer Straßenbahnhaltestelle liegen – Schwebebahn-Basen kommen später dazu.",
+  'ul.monorail': "Schwebebahn",
+  'ul.monorail.desc': "Basen an Schwebebahnhöfen und ihre Fahrzeuge: Wuppertal (Generation 15, GTW 72; Kaiserwagen mit „Historische Züge“), H-Bahn Dortmund und SkyTrain Düsseldorf sowie die Bergschwebebahn Dresden. Jedes Fahrzeug fährt nur auf seiner eigenen Schwebebahn.",
 } satisfies Record<string, Msg>;
 
 export type Key = keyof typeof de;

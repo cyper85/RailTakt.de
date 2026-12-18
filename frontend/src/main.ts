@@ -1296,7 +1296,7 @@ function modeAt(node: number): string | null {
     if (!railway || r === 'tram' || r === 'narrow_gauge') railway = r;
   }
   if (!railway) return null;
-  return railway === 'tram' || railway === 'narrow_gauge' || railway === 'subway' ? railway : 'rail';
+  return railway === 'tram' || railway === 'narrow_gauge' || railway === 'subway' || railway === 'monorail' ? railway : 'rail';
 }
 
 /** Haltepositionen der eigenen Basen markieren (bei Bahnhofsbereichen alle Gleise derselben
@@ -2765,6 +2765,7 @@ function planningHTML(): string {
 function powerHTML(steps: { path: number }[]): string {
   const ps = steps.filter((s) => graph.hasPath(s.path)).map((s) => graph.path(s.path));
   if (!ps.length || ps.some((p) => p.power === '?')) return ''; // Netz ohne Fahrdraht-Angaben geladen
+  if (ps.every((p) => p.railway === 'monorail')) return ''; // Schwebebahn: Strom gehört zum System
   const tram = ps[0].railway === 'tram';
   // übliches Stromsystem der Verkehrsart; Stromschiene (U-Bahn, S-Bahn Berlin/Hamburg), wenn der Weg auf einer beginnt
   const railFirst = ps.find((p) => p.power !== '' && p.power !== 'n')?.power.split(';').includes('rail');

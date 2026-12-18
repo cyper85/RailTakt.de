@@ -38,6 +38,7 @@ var zoneLimitsByRailway = map[string]zoneLimits{
 	"narrow_gauge": {throat: 300, platform: 1500},
 	"tram":         {throat: 60, platform: 0}, // Haltestellen verbinden keine Straßenbahn-Knoten
 	"subway":       {throat: 200, platform: 600},
+	"monorail":     {throat: 200, platform: 600},
 }
 
 const zoneLargeTrackM = 30000 // Zonen mit mehr Gleis werden als Auffälligkeit gemeldet

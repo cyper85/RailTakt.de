@@ -38,13 +38,18 @@ func DefaultOptions() Options {
 // trackTypes sind die railway-Werte, die wir als Gleis importieren. Standseilbahnen (funicular) sind
 // für Züge nicht befahrbar (keine Übergänge, keine Haltepositionen) – sie erscheinen auf der Karte und
 // verbinden ihre Tal- und Bergstation für Fahrgäste und Güter (Oberweißbacher Bergbahn).
-var trackTypes = map[string]bool{"rail": true, "light_rail": true, "tram": true, "narrow_gauge": true, "funicular": true, "subway": true}
+// Einschienenbahnen (monorail) nur als hängende Schwebebahn (monorail=hanging: Wuppertal, Dresden,
+// H-Bahn Dortmund und Düsseldorf) – keine Gummireifen-, Magnet- oder Freizeitparkbahnen.
+var trackTypes = map[string]bool{"rail": true, "light_rail": true, "tram": true, "narrow_gauge": true, "funicular": true, "subway": true, "monorail": true}
 
 // isTrackWay: Way, den wir als Gleis importieren. Bei Standseilbahnen nur öffentliche Bahnen –
 // keine privaten Anlagen, Schlittenbahnen oder Schrägaufzüge für Fußgänger.
 func isTrackWay(w *osmdata.Way) bool {
 	t := w.Tags
 	if !trackTypes[t["railway"]] || t["area"] == "yes" || len(w.NodeIDs) < 2 {
+		return false
+	}
+	if t["railway"] == "monorail" && t["monorail"] != "hanging" {
 		return false
 	}
 	if t["railway"] == "funicular" {
@@ -97,6 +102,7 @@ type builder struct {
 	onTrack       map[int64]bool   // Node liegt auf einem Gleis
 	onTram        map[int64]bool   // Node liegt auf einem Straßenbahngleis
 	onSubway      map[int64]bool   // Node liegt auf einem U-Bahn-Gleis (mit Stromschiene)
+	onMonorail    map[int64]bool   // Node liegt auf einer Schwebebahn
 	onFunicular   map[int64]bool   // Node liegt auf einer Standseilbahn …
 	onTrain       map[int64]bool   // … bzw. auf einem Gleis für Züge
 	trackDegree   map[int64]int    // Anzahl Gleisstücke am Node (vor dem Einfügen von Haltepositionen)
@@ -124,6 +130,7 @@ func Build(data *osmdata.Data, opts Options) (*Network, error) {
 		onTrack:      make(map[int64]bool),
 		onTram:       make(map[int64]bool),
 		onSubway:     make(map[int64]bool),
+		onMonorail:   make(map[int64]bool),
 		onFunicular:  make(map[int64]bool),
 		onTrain:      make(map[int64]bool),
 		trackDegree:  make(map[int64]int),
@@ -234,6 +241,8 @@ func (b *builder) selectTracks() {
 				b.onTram[n] = true
 			case "subway":
 				b.onSubway[n] = true
+			case "monorail":
+				b.onMonorail[n] = true
 			}
 		}
 	}

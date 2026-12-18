@@ -47,7 +47,7 @@ func hoursMinutes(min int) string {
 }
 
 // Takt in Spielminuten je Verkehrsart.
-var intervalBounds = map[string][2]int{game.ModeRail: {60, 1440}, game.ModeNarrowGauge: {60, 1440}, game.ModeTram: {10, 480}, game.ModeSubway: {5, 480}}
+var intervalBounds = map[string][2]int{game.ModeRail: {60, 1440}, game.ModeNarrowGauge: {60, 1440}, game.ModeTram: {10, 480}, game.ModeSubway: {5, 480}, game.ModeMonorail: {5, 480}}
 
 func registerScheduleAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, econ *economy) {
 	// Freischaltungen mit Stand des Spielers

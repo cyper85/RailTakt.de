@@ -15,10 +15,12 @@ import (
 //	Eisenbahn:   0 → 10 %,  8 (2-h-Takt) → 100 %, 16 (60 min) → 130 %, 32 (30 min) → 150 %
 //	Straßenbahn: 0 → 10 %, 16 (60 min)   → 100 %, 48 (20 min) → 130 %, 96 (10 min) → 150 %
 //	U-Bahn:      0 → 10 %, 32 (30 min)   → 100 %, 96 (10 min) → 130 %, 192 (5 min) → 150 %
+//	Schwebebahn: wie U-Bahn (Wuppertal fährt alle 3–6 min)
 var taktCurve = map[string][][2]float64{
-	"rail":   {{0, ServiceMin}, {8, 1}, {16, 1.3}, {32, 1.5}},
-	"tram":   {{0, ServiceMin}, {16, 1}, {48, 1.3}, {96, 1.5}},
-	"subway": {{0, ServiceMin}, {32, 1}, {96, 1.3}, {192, 1.5}},
+	"rail":     {{0, ServiceMin}, {8, 1}, {16, 1.3}, {32, 1.5}},
+	"tram":     {{0, ServiceMin}, {16, 1}, {48, 1.3}, {96, 1.5}},
+	"subway":   {{0, ServiceMin}, {32, 1}, {96, 1.3}, {192, 1.5}},
+	"monorail": {{0, ServiceMin}, {32, 1}, {96, 1.3}, {192, 1.5}},
 }
 
 type relKey struct{ From, To string }

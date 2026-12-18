@@ -8,7 +8,7 @@ import { addBasemap } from './basemap';
 import { esc } from './format';
 
 const COLORS = {
-  railway: { rail: '#1f2937', light_rail: '#7c3aed', tram: '#dc2626', narrow_gauge: '#b45309', subway: '#0369a1', funicular: '#0f766e' },
+  railway: { rail: '#1f2937', light_rail: '#7c3aed', tram: '#dc2626', narrow_gauge: '#b45309', subway: '#0369a1', monorail: '#0f5132', funicular: '#0f766e' },
   node: { switch: '#2563eb', crossing: '#0891b2', slip: '#9333ea', end: '#111827', border: '#9ca3af', joint: '#a3a3a3' },
   stop: { osm: '#16a34a', platform: '#f59e0b', generated: '#ef4444' },
   signal: { osmBlock: '#111827', virtual: '#a855f7', osmOther: '#9ca3af' },
@@ -20,7 +20,7 @@ const SIZE_COLORS = ['#7f1d1d', '#b91c1c', '#ea580c', '#f59e0b', '#84cc16', '#22
 const SIZE_RADIUS: ExpressionSpecification = ['match', ['coalesce', ['get', 'size_class'], 0], 1, 16, 2, 13, 3, 10, 4, 8, 5, 6, 6, 4.5, 7, 3.5, 4];
 
 const LABELS: Record<'railway' | 'node' | 'stop' | 'signal', Record<string, string>> = {
-  railway: { rail: 'Eisenbahn', light_rail: 'Stadtbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur', subway: 'U-Bahn', funicular: 'Standseilbahn (nicht befahrbar)' },
+  railway: { rail: 'Eisenbahn', light_rail: 'Stadtbahn', tram: 'Straßenbahn', narrow_gauge: 'Schmalspur', subway: 'U-Bahn', monorail: 'Schwebebahn', funicular: 'Standseilbahn (nicht befahrbar)' },
   node: { switch: 'Weiche', crossing: 'Kreuzung', slip: 'Kreuzungsweiche', end: 'Gleisende/Prellbock', border: 'Gebietsrand', joint: 'Attributwechsel' },
   stop: { osm: 'Halteposition aus OSM', platform: 'aus Bahnsteig erzeugt', generated: 'aus Bahnhofspunkt erzeugt' },
   signal: { osmBlock: 'Hauptsignal (OSM)', virtual: 'virtuelles Signal', osmOther: 'sonstiges Signal (OSM)' },

@@ -37,6 +37,7 @@
           <li><a href="#zuglaeufe">Planning routes</a></li>
           <li><a href="#fahren">Sending trains and operations</a></li>
           <li><a href="#ubahn">Metro and third-rail S-Bahn</a></li>
+          <li><a href="#schwebebahn">Suspended railway</a></li>
           <li><a href="#takt">Intervals and diagrams</a></li>
           <li><a href="#fahrgaeste">Passengers and satisfaction</a></li>
           <li><a href="#geld">Income, charges and finances</a></li>
@@ -109,7 +110,7 @@
     signed in – your diagrams keep running without you.</p>
 
   <h2 id="basen">Depots and trains</h2>
-  <!-- de:basen:1e494744a0 -->
+  <!-- de:basen:9e790b96d6 -->
   <p>A <b>depot</b> is your base at a station. Only there can you buy trains, rebuild them (attach and
     detach vehicles, reorder them) and sell them. Larger stations cost more; each depot has 2 stabling
     slots, further slots cost 30% of the depot price each.</p>
@@ -119,7 +120,9 @@
       picture strip reads from left to right: the left is the front.</li>
     <li><b>Rules:</b> Every train needs at least one powered vehicle. Electric trains only run under
       suitable overhead wires or on a suitable conductor rail, trams only on tram tracks, narrow-gauge
-      trains only on narrow gauge, metro trains only on metro tracks (see <a href="#ubahn">Metro</a>).
+      trains only on narrow gauge, metro trains only on metro tracks (see <a href="#ubahn">Metro</a>),
+      suspended railway vehicles only on their own suspended railway (see <a href="#schwebebahn">Suspended
+      railway</a>).
       A depot only sells trains that can leave from there – the others are greyed out in the catalogue
       with the reason (e.g. “too wide for the Hamburg loading gauge” or “no overhead wire at the depot”).</li>
     <li><b>Overhead power systems:</b> All electric railway vehicles can use railway AC (15 kV in Germany,
@@ -227,8 +230,32 @@
       Stuttgart) belong to the light rail network and are served with tram vehicles.</li>
   </ul>
 
+  <h2 id="schwebebahn">Suspended railway</h2>
+  <!-- de:schwebebahn:c332302e41 -->
+  <p>The <b>suspended railway</b> (Schwebebahn) is a type of service of its own: the vehicles hang beneath
+    a girder. Depots at suspended railway stations come with the <b>Suspended railway</b> unlock (€30,000,
+    requires Electric trains); your first depot can't be a suspended railway depot. Charges and demand are
+    as for trams, trains run on the block system, intervals every 5 minutes to 8 hours.</p>
+  <ul>
+    <li><b>Every vehicle runs only on its own suspended railway</b> – girder, running gear and power
+      supply are each a design of their own:
+      <ul>
+        <li><b>Wuppertal</b> (hanging, conductor rail at 750 V DC): Generation 15 (since 2016), GTW 72
+          (until 2019, nostalgia train) and the <b>Kaiserwagen</b> from 1900 (museum train, also needs
+          Heritage trains; cab at the front only – it turns in the loops at Vohwinkel and
+          Oberbarmen).</li>
+        <li><b>H-Bahn</b> in Dortmund and Düsseldorf (SkyTrain): the H-Bahn Dortmund cabin and the
+          two-cabin SkyTrain.</li>
+        <li><b>Dresden Suspension Railway</b> (Loschwitz): the cable-hauled car, 9 km/h.</li>
+      </ul></li>
+    <li>Which suspended railway a track belongs to comes from OpenStreetMap: Wuppertal by its power supply
+      (conductor rail, 750 V, DC), the others by name or operator. Tracks without this information take
+      it from the adjoining track; if nothing can be recognised, no vehicle runs there.</li>
+    <li>On the map the vehicles visibly hang beneath the girder.</li>
+  </ul>
+
   <h2 id="takt">Intervals and diagrams</h2>
-  <!-- de:takt:7e49fb7c51 -->
+  <!-- de:takt:6bef5f9850 -->
   <p>A <b>diagram</b> chains routes until the train is back at its start (e.g. outward and return
     journey) and repeats this at a fixed <b>interval</b>. Operations then send the trains off by
     themselves.</p>
@@ -237,7 +264,8 @@
       diagram.</li>
     <li><b>+ New diagram</b> → add routes in running order with <b>Add route</b> → set the interval in
       hours and minutes and the first departure → assign trains. The railway runs every 1–24 hours, trams
-      every 10 minutes to 8 hours, the metro every 5 minutes to 8 hours (game time).</li>
+      every 10 minutes to 8 hours, the metro and the suspended railway every 5 minutes to 8 hours (game
+      time).</li>
     <li>The panel shows <b>how many trains are needed at least</b>: the cycle time including reversals
       (2 min), running round (8 min) and preparation (15 min) divided by the interval. Several trains run
       in turn.</li>
@@ -392,10 +420,10 @@
   </ul>
 
   <h2 id="freischaltungen">Unlocks</h2>
-  <!-- de:freischaltungen:9474b16269 -->
+  <!-- de:freischaltungen:527972576b -->
   <table>
     <tr><th>Unlock</th><th>Price</th><th>What it brings</th></tr>
-    <tr><td>Intervals</td><td>1,000&nbsp;passengers</td><td>Diagrams with fixed departures: railway every 1–24 h, tram every 10 min–8 h, metro every 5 min–8 h</td></tr>
+    <tr><td>Intervals</td><td>1,000&nbsp;passengers</td><td>Diagrams with fixed departures: railway every 1–24 h, tram every 10 min–8 h, metro and suspended railway every 5 min–8 h</td></tr>
     <tr><td>Operating days</td><td>€10,000</td><td>Diagrams only on certain days of the week, e.g. weekdays only</td></tr>
     <tr><td>Operating hours</td><td>€15,000</td><td>Diagrams only at certain times, e.g. extra services at rush hour</td></tr>
     <tr><td>Time-distance graph</td><td>€20,000</td><td>Time-distance diagram per diagram, start minute by dragging (requires Intervals)</td></tr>
@@ -405,23 +433,25 @@
     <tr><td>Automatic servicing</td><td>€25,000</td><td>Trains at the depot go into the workshop by themselves – urgent ones immediately, due ones when the interval allows</td></tr>
     <tr><td>Electric trains</td><td>€30,000</td><td>Electric locos, electric and battery multiple units, fast double-deck units up to 200 km/h with ETCS (KISS, Desiro HC, Coradia Max, DDEMU2), third-rail S-Bahn trains (Berlin, Hamburg), modern low-floor trams</td></tr>
     <tr><td>Portion working</td><td>€30,000</td><td>Diagrams with portions: divide, leave standing, join (requires Intervals and Time-distance graph)</td></tr>
-    <tr><td>Heritage trains</td><td>€40,000</td><td>Steam locos and museum railcars for special trains, narrow gauge too; SVT Görlitz; the first rack railway trains</td></tr>
+    <tr><td>Heritage trains</td><td>€40,000</td><td>Steam locos and museum railcars for special trains, narrow gauge too; SVT Görlitz; the first rack railway trains; Kaiserwagen of the Wuppertal Suspension Railway</td></tr>
     <tr><td>Tram-train</td><td>€50,000</td><td>Trams that also run on railway and narrow-gauge lines (requires Electric trains)</td></tr>
     <tr><td>Metro</td><td>€60,000</td><td>Depots at metro stations and metro trains (requires Electric trains)</td></tr>
+    <tr><td>Suspended railway</td><td>€30,000</td><td>Depots at suspended railway stations and their vehicles: Wuppertal, H-Bahn Dortmund and Düsseldorf, Dresden Suspension Railway (requires Electric trains)</td></tr>
     <tr><td>Freight</td><td>€60,000</td><td>Freight wagons, customers on private sidings</td></tr>
     <tr><td>Express trains</td><td>€80,000</td><td>ICE, Railjet &amp; co., long-distance locos and coaches above 160 km/h, fast double-deck coaches with ETCS driving trailers (requires Electric trains)</td></tr>
   </table>
 
   <h2 id="historisch">Heritage and nostalgia trains</h2>
-  <!-- de:historisch:54f27546df -->
+  <!-- de:historisch:20adf7eed4 -->
   <p>Heritage trains are <b>purely a bonus – you miss nothing without them</b>; there is no penalty if
     you don't run any.</p>
   <ul>
     <li><b>Nostalgia trains</b> are the old starter vehicles (Ferkeltaxi railbus, Gotha trams) and the
-      Tatra trams. They cost nothing extra.</li>
+      Tatra trams, plus the GTW 72 of the Wuppertal Suspension Railway. They cost nothing extra.</li>
     <li><b>Museum trains</b> (Heritage trains unlock) are e.g. steam trains: +100% fare, but double the
       wear. Only they can accept special trains (charters). They also include the SVT Görlitz express
-      railcar (DR VT 18.16, 160 km/h) and the first trains of the rack railways.</li>
+      railcar (DR VT 18.16, 160 km/h), the first trains of the rack railways and the Kaiserwagen of the
+      Wuppertal Suspension Railway (1900).</li>
     <li>A train only counts as heritage if <b>all</b> its vehicles are heritage vehicles.</li>
     <li><b>Reputation:</b> up to +5 points of customer satisfaction, in full from 10% of your journeys
       with heritage trains. Day trippers prefer them (×1.5), and journeys to leisure destinations bring

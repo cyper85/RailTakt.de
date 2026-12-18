@@ -36,6 +36,7 @@
           <li><a href="#zuglaeufe">Zugläufe planen</a></li>
           <li><a href="#fahren">Züge losschicken und Betrieb</a></li>
           <li><a href="#ubahn">U-Bahn und S-Bahn mit Stromschiene</a></li>
+          <li><a href="#schwebebahn">Schwebebahn</a></li>
           <li><a href="#takt">Takt und Umläufe</a></li>
           <li><a href="#fahrgaeste">Fahrgäste und Zufriedenheit</a></li>
           <li><a href="#geld">Einnahmen, Gebühren und Finanzen</a></li>
@@ -114,7 +115,8 @@
       links nach rechts: links ist vorn.</li>
     <li><b>Regeln:</b> Jeder Zug braucht mindestens einen Antrieb. Elektrische Züge fahren nur unter
       passendem Fahrdraht bzw. an passender Stromschiene, Straßenbahnen nur auf Straßenbahngleisen,
-      Schmalspurzüge nur auf Schmalspur, U-Bahnen nur auf U-Bahn-Gleisen (siehe <a href="#ubahn">U-Bahn</a>).
+      Schmalspurzüge nur auf Schmalspur, U-Bahnen nur auf U-Bahn-Gleisen (siehe <a href="#ubahn">U-Bahn</a>),
+      Schwebebahnen nur auf ihrer eigenen Schwebebahn (siehe <a href="#schwebebahn">Schwebebahn</a>).
       Eine Basis verkauft nur Züge, die von dort losfahren können – die anderen stehen ausgegraut mit dem
       Grund im Katalog (z. B. „zu breit für das Profil Hamburg“ oder „kein Fahrdraht an der Basis“).</li>
     <li><b>Stromsysteme am Fahrdraht:</b> Bahnstrom (15 kV in Deutschland, Österreich, Schweiz; 25 kV etwa in
@@ -217,6 +219,29 @@
       zur Stadtbahn und werden mit Straßenbahnfahrzeugen befahren.</li>
   </ul>
 
+  <h2 id="schwebebahn">Schwebebahn</h2>
+  <p>Die <b>Schwebebahn</b> ist eine eigene Verkehrsart: Die Fahrzeuge hängen unter einem Träger. Basen an
+    Schwebebahnhöfen gibt es mit der Freischaltung <b>Schwebebahn</b> (30.000 €, setzt Elektrozüge voraus);
+    die erste Basis kann keine Schwebebahn-Basis sein. Gebühren und Nachfrage wie bei der Straßenbahn,
+    gefahren wird im Block, Takt alle 5 Minuten bis 8 Stunden.</p>
+  <ul>
+    <li><b>Jedes Fahrzeug fährt nur auf seiner eigenen Schwebebahn</b> – Träger, Fahrwerk und Strom sind
+      jeweils eigene Bauarten:
+      <ul>
+        <li><b>Wuppertal</b> (hängend, Stromschiene mit 750 V Gleichstrom): Generation 15 (seit 2016),
+          GTW 72 (bis 2019, Nostalgiezug) und der <b>Kaiserwagen</b> von 1900 (Museumszug, braucht
+          zusätzlich Historische Züge; Führerstand nur vorn – er wendet in den Schleifen Vohwinkel und
+          Oberbarmen).</li>
+        <li><b>H-Bahn</b> in Dortmund und Düsseldorf (SkyTrain): Kabine der H-Bahn Dortmund und der
+          SkyTrain mit zwei Kabinen.</li>
+        <li><b>Bergschwebebahn Dresden</b> (Loschwitz): der Wagen am Seil, 9 km/h.</li>
+      </ul></li>
+    <li>Welche Schwebebahn ein Gleis ist, steht in OpenStreetMap: Wuppertal am Strom (Stromschiene, 750 V,
+      Gleichstrom), die anderen an Name oder Betreiber. Gleise ohne diese Angaben übernehmen sie vom
+      angrenzenden Gleis; lässt sich gar nichts erkennen, fährt dort kein Fahrzeug.</li>
+    <li>Auf der Karte hängen die Fahrzeuge sichtbar unter dem Träger.</li>
+  </ul>
+
   <h2 id="takt">Takt und Umläufe</h2>
   <p>Ein <b>Umlauf</b> verkettet Zugläufe, bis der Zug wieder am Start steht (z. B. Hin- und Rückfahrt),
     und wiederholt das im festen <b>Takt</b>. Der Betrieb schickt die Züge dann selbst los.</p>
@@ -225,7 +250,8 @@
       weiterer Umlauf dazu.</li>
     <li><b>+ Neuer Umlauf</b> → Zugläufe in Fahrtreihenfolge mit <b>Zuglauf anhängen</b> hinzufügen →
       Takt in Stunden und Minuten und erste Abfahrt festlegen → Züge zuweisen. Eisenbahn fährt alle
-      1–24 Stunden, Straßenbahn alle 10 Minuten bis 8 Stunden, U-Bahn alle 5 Minuten bis 8 Stunden (Spielzeit).</li>
+      1–24 Stunden, Straßenbahn alle 10 Minuten bis 8 Stunden, U-Bahn und Schwebebahn alle 5 Minuten bis
+      8 Stunden (Spielzeit).</li>
     <li>Das Fenster zeigt, <b>wie viele Züge mindestens nötig</b> sind: Umlaufzeit inklusive Wenden
       (2 min), Umsetzen (8 min) und Bereitstellung (15 min) geteilt durch den Takt. Mehrere Züge fahren
       reihum.</li>
@@ -380,7 +406,7 @@
   <h2 id="freischaltungen">Freischaltungen</h2>
   <table>
     <tr><th>Freischaltung</th><th>Preis</th><th>Was sie bringt</th></tr>
-    <tr><td>Takt</td><td>1.000&nbsp;Fahrgäste</td><td>Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 h, Straßenbahn alle 10 min–8 h, U-Bahn alle 5 min–8 h</td></tr>
+    <tr><td>Takt</td><td>1.000&nbsp;Fahrgäste</td><td>Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 h, Straßenbahn alle 10 min–8 h, U-Bahn und Schwebebahn alle 5 min–8 h</td></tr>
     <tr><td>Betriebstage</td><td>10.000&nbsp;€</td><td>Umläufe nur an bestimmten Wochentagen, z. B. nur werktags</td></tr>
     <tr><td>Betriebszeiten</td><td>15.000&nbsp;€</td><td>Umläufe nur zu bestimmten Uhrzeiten, z. B. Verstärker im Berufsverkehr</td></tr>
     <tr><td>Bildfahrplan</td><td>20.000&nbsp;€</td><td>Zeit-Weg-Diagramm je Umlauf, Startminute per Ziehen (setzt Takt voraus)</td></tr>
@@ -390,9 +416,10 @@
     <tr><td>Automatische Wartung</td><td>25.000&nbsp;€</td><td>Züge an der Basis gehen selbst in die Werkstatt – dringende sofort, fällige, wenn der Takt es zulässt</td></tr>
     <tr><td>Elektrozüge</td><td>30.000&nbsp;€</td><td>E-Loks, Elektro- und Akkutriebzüge, schnelle Doppelstock-Triebzüge bis 200 km/h mit ETCS (KISS, Desiro HC, Coradia Max, DDEMU2), S-Bahnen mit Stromschiene (Berlin, Hamburg), moderne Niederflur-Straßenbahnen</td></tr>
     <tr><td>Flügelzug</td><td>30.000&nbsp;€</td><td>Umläufe mit Zugteilen: flügeln, stehen lassen, vereinigen (setzt Takt und Bildfahrplan voraus)</td></tr>
-    <tr><td>Historische Züge</td><td>40.000&nbsp;€</td><td>Dampfloks und Museumstriebwagen für Sonderzüge, auch auf der Schmalspur; SVT Görlitz; die ersten Zahnradbahn-Züge</td></tr>
+    <tr><td>Historische Züge</td><td>40.000&nbsp;€</td><td>Dampfloks und Museumstriebwagen für Sonderzüge, auch auf der Schmalspur; SVT Görlitz; die ersten Zahnradbahn-Züge; Kaiserwagen der Wuppertaler Schwebebahn</td></tr>
     <tr><td>Stadtbahn</td><td>50.000&nbsp;€</td><td>Straßenbahnen, die auch auf Eisenbahn- und Schmalspurstrecken fahren (setzt Elektrozüge voraus)</td></tr>
     <tr><td>U-Bahn</td><td>60.000&nbsp;€</td><td>Basen an U-Bahnhöfen und U-Bahn-Züge (setzt Elektrozüge voraus)</td></tr>
+    <tr><td>Schwebebahn</td><td>30.000&nbsp;€</td><td>Basen an Schwebebahnhöfen und ihre Fahrzeuge: Wuppertal, H-Bahn Dortmund und Düsseldorf, Bergschwebebahn Dresden (setzt Elektrozüge voraus)</td></tr>
     <tr><td>Güterverkehr</td><td>60.000&nbsp;€</td><td>Güterwagen, Kunden an Anschlussgleisen</td></tr>
     <tr><td>Schnellzüge</td><td>80.000&nbsp;€</td><td>ICE, Railjet &amp; Co., Fernverkehrsloks und -wagen über 160 km/h, schnelle Doppelstockwagen mit ETCS-Steuerwagen (setzt Elektrozüge voraus)</td></tr>
   </table>
@@ -402,10 +429,11 @@
     wenn du keine fährst.</p>
   <ul>
     <li><b>Nostalgiezüge</b> sind die alten Einsteigerfahrzeuge (Ferkeltaxi, Gothaer Straßenbahnen) und
-      die Tatra-Straßenbahnen. Sie kosten nichts extra.</li>
+      die Tatra-Straßenbahnen, dazu der GTW 72 der Wuppertaler Schwebebahn. Sie kosten nichts extra.</li>
     <li><b>Museumszüge</b> (Freischaltung Historische Züge) sind z. B. Dampfzüge: +100 % Fahrpreis,
       aber doppelter Verschleiß. Nur sie können Sonderfahrten (Charter) annehmen. Dazu gehören auch der
-      Schnelltriebzug SVT Görlitz (DR VT 18.16, 160 km/h) und die ersten Züge der Zahnradbahnen.</li>
+      Schnelltriebzug SVT Görlitz (DR VT 18.16, 160 km/h), die ersten Züge der Zahnradbahnen und der
+      Kaiserwagen der Wuppertaler Schwebebahn (1900).</li>
     <li>Als historisch zählt ein Zug nur, wenn <b>alle</b> Fahrzeuge historisch sind.</li>
     <li><b>Ansehen:</b> bis zu +5 Punkte Kundenzufriedenheit, voll ab 10 % deiner Fahrten mit historischen Zügen.
       Ausflügler fahren lieber mit ihnen (×1,5), Fahrten zu Ausflugszielen bringen doppelten Fahrpreis.</li>

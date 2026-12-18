@@ -31,6 +31,8 @@ var radiiByMode = map[string]radii{
 	"tram": {attachStop: 100, attachPlatform: 80, platformTrack: 6, stationTrack: 30, dedupe: 8, mergeNearby: 40, sameName: 300},
 	// U-Bahnhöfe: kurze Bahnsteige, oft mehrere Linien übereinander (Berlin Alexanderplatz)
 	"subway": {attachStop: 200, attachPlatform: 150, platformTrack: 8, stationTrack: 60, dedupe: 15, mergeNearby: 80, sameName: 250},
+	// Schwebebahn: je Richtung ein Bahnsteig an einem eigenen Gleis, Stationen nah beieinander
+	"monorail": {attachStop: 120, attachPlatform: 80, platformTrack: 8, stationTrack: 40, dedupe: 15, mergeNearby: 60, sameName: 150},
 }
 
 // element ist ein OSM-Objekt (Node oder Way) mit seiner Geometrie.
@@ -69,7 +71,7 @@ func isStationTags(t map[string]string) bool {
 	}
 	// public_transport=station gibt es auch für Fähren, Seilbahnen und Busbahnhöfe.
 	return t["public_transport"] == "station" &&
-		(t["train"] == "yes" || t["tram"] == "yes" || t["light_rail"] == "yes" || t["subway"] == "yes")
+		(t["train"] == "yes" || t["tram"] == "yes" || t["light_rail"] == "yes" || t["subway"] == "yes" || t["monorail"] == "yes")
 }
 
 func isStopPositionTags(t map[string]string) bool {
@@ -84,7 +86,7 @@ func isStopPositionTags(t map[string]string) bool {
 }
 
 func isPlatformTags(t map[string]string) bool {
-	railYes := t["train"] == "yes" || t["tram"] == "yes" || t["light_rail"] == "yes" || t["subway"] == "yes"
+	railYes := t["train"] == "yes" || t["tram"] == "yes" || t["light_rail"] == "yes" || t["subway"] == "yes" || t["monorail"] == "yes"
 	if t["railway"] == "platform" {
 		// Manche Bussteige tragen fälschlich railway=platform (z. B. Zella-Mehlis,
 		// node/2379860628 mit bus=yes, train=no). Ausdrücklich reine Bussteige ignorieren.
@@ -95,6 +97,9 @@ func isPlatformTags(t map[string]string) bool {
 }
 
 func modeFromTags(t map[string]string) string {
+	if t["station"] == "monorail" || (t["monorail"] == "yes" && t["train"] != "yes") {
+		return "monorail" // Schwebebahn (Halte ohne Schwebebahngleis bleiben ohne Halteposition)
+	}
 	if t["railway"] == "tram_stop" || (t["tram"] == "yes" && t["train"] != "yes") {
 		return "tram"
 	}
@@ -428,6 +433,9 @@ func (b *builder) trackModeAt(nodeID int64) string {
 	if b.onSubway[nodeID] {
 		return "subway"
 	}
+	if b.onMonorail[nodeID] {
+		return "monorail"
+	}
 	return "rail"
 }
 
@@ -534,6 +542,8 @@ func modeAllows(mode string, w *osmdata.Way) bool {
 		return mode == "tram"
 	case "subway":
 		return mode == "subway"
+	case "monorail":
+		return mode == "monorail"
 	case "light_rail":
 		return mode != "subway"
 	default:

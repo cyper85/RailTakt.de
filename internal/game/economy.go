@@ -26,7 +26,7 @@ const (
 
 // Basispreis nach Größenklasse 1 … 7 (Eisenbahn). Straßenbahn, U-Bahn und Schmalspur sind günstiger.
 var basePrices = [8]float64{0, 400000, 200000, 100000, 50000, 25000, 10000, 5000}
-var baseModeFactor = map[string]float64{ModeRail: 1, ModeTram: 0.5, ModeNarrowGauge: 0.6, ModeSubway: 0.7}
+var baseModeFactor = map[string]float64{ModeRail: 1, ModeTram: 0.5, ModeNarrowGauge: 0.6, ModeSubway: 0.7, ModeMonorail: 0.6}
 
 // BasePrice: Preis einer Basis an einer Station dieser Klasse.
 func BasePrice(class int, mode string) Cents {
@@ -97,7 +97,7 @@ type Fee struct {
 // Satz je Zugkilometer (Euro) nach Streckenart.
 func trackRate(p *network.Path) float64 {
 	switch {
-	case p.Railway == "tram" || p.Railway == "subway": // U-Bahn wie Straßenbahn
+	case p.Railway == "tram" || p.Railway == "subway" || p.Railway == "monorail": // U-Bahn und Schwebebahn wie Straßenbahn
 		return 0.6
 	case p.Railway == "narrow_gauge":
 		return 0.8
@@ -151,7 +151,7 @@ func TrackFee(g *network.Graph, r network.Route, t Train) Fee {
 			class = max(1, min(7, st.Class))
 		}
 		f := stationFees[class]
-		if (t.Mode() == ModeTram || t.Mode() == ModeSubway) && (st == nil || st.Mode != ModeRail) {
+		if (t.Mode() == ModeTram || t.Mode() == ModeSubway || t.Mode() == ModeMonorail) && (st == nil || st.Mode != ModeRail) {
 			f /= 5 // Stadtbahn an einem Eisenbahnhalt zahlt den vollen Satz
 		}
 		stations += f

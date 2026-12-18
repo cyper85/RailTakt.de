@@ -62,7 +62,7 @@ const curatedRadius = 2000.0 // m
 // ExcursionStation: Ist die Station ein Ausflugsziel (automatisch erkannt oder kuratiert)? leisureOut ist
 // das Freizeitgewicht für das Fahrgastmodell (bei kuratierten Zielen mindestens ihr Ausflugsgewicht).
 func ExcursionStation(name, mode string, lon, lat, residents, jobs, leisure float64) (ok bool, leisureOut float64) {
-	if mode == "tram" || mode == "subway" {
+	if mode == "tram" || mode == "subway" || mode == "monorail" {
 		return false, leisure
 	}
 	for _, c := range curatedExcursions {

@@ -63,7 +63,7 @@ var (
 	// Takt: Abfahrten je Relation → Faktor, siehe taktCurve in takt.go
 	ServiceMin    = 0.1     // Versorgung ohne Bedienung: 10 % des Möglichen
 	ServiceMemory = 86400.0 // s Spielzeit: so lange wirken Abfahrten auf die Versorgung nach
-	maxDistKm     = map[string]float64{"rail": 120, "tram": 25, "subway": 30}
+	maxDistKm     = map[string]float64{"rail": 120, "tram": 25, "subway": 30, "monorail": 25}
 	// Fernverkehr zwischen Fernverkehrshalten (Station.LongDistance): Anteil, Anlauf und Abfall
 	// des zusätzlichen Entfernungsfaktors (longFactor) und größte Entfernung.
 	LongShare   = 0.05
@@ -117,7 +117,7 @@ func attraction(p int, s *Station) float64 {
 // liegt dazwischen.
 func distanceFactor(mode string, km float64) float64 {
 	switch mode {
-	case "tram":
+	case "tram", "monorail": // Schwebebahn: Haltestellenabstand und Wege wie bei der Straßenbahn
 		return (1 - math.Exp(-km/0.8)) * math.Exp(-km/8)
 	case "subway":
 		return (1 - math.Exp(-km/1.2)) * math.Exp(-km/12)

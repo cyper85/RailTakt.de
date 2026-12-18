@@ -38,7 +38,7 @@ type Node struct {
 
 // TrackAttrs sind die Gleiseigenschaften eines Pfades (aus den OSM-Tags).
 type TrackAttrs struct {
-	Railway     string // rail, light_rail, tram, narrow_gauge, subway
+	Railway     string // rail, light_rail, tram, narrow_gauge, subway, monorail (Schwebebahn)
 	Gauge       string
 	Electrified string
 	Voltage     string
@@ -50,7 +50,8 @@ type TrackAttrs struct {
 	// RailContact: Stromschiene – von oben (top), seitlich (side) oder unten (bottom) bestrichen
 	// (OSM electrified:rail; leer = unbekannt oder keine Stromschiene)
 	RailContact string
-	// Profile: Lichtraumprofil der U-Bahn (siehe network.ProfileWidth; leer = unbekannt)
+	// Profile: Lichtraumprofil der U-Bahn (siehe network.ProfileWidth) bzw. System der Schwebebahn
+	// (network.HangingSystems); leer = unbekannt
 	Profile string
 	// Construction: Baustellengleis (siehe construction.go) – eigener Pfad, Langsamfahrstelle
 	Construction bool
@@ -81,8 +82,11 @@ func attrsFromTags(t map[string]string) TrackAttrs {
 			a.RailContact = c
 		}
 	}
-	if railway == "subway" {
+	switch railway {
+	case "subway":
 		a.Profile = network.ProfileFromTags(t["loading_gauge"], t["operator"])
+	case "monorail":
+		a.Profile = network.HangingSystemFromTags(t)
 	}
 	return a
 }
@@ -159,7 +163,7 @@ type Station struct {
 	OSMType string // node, way, relation – leer, wenn nur aus Haltepositionen abgeleitet
 	OSMID   int64
 	Name    string
-	Mode    string // rail, tram oder subway
+	Mode    string // rail, tram, subway oder monorail
 	Point   geo.Point
 
 	// DB-Preisklasse aus OSM (railway:station_category), 0 = unbekannt – nur zum Kalibrieren.

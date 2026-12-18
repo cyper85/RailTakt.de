@@ -18,7 +18,7 @@ import (
 const ConstructionTag = "railtakt:construction"
 
 // ConstructionSpeed: Höchstgeschwindigkeit auf Baustellengleisen (km/h) je Gleisart.
-var ConstructionSpeed = map[string]float64{"tram": 20, "light_rail": 20, "narrow_gauge": 30, "rail": 40, "subway": 30}
+var ConstructionSpeed = map[string]float64{"tram": 20, "light_rail": 20, "narrow_gauge": 30, "rail": 40, "subway": 30, "monorail": 20}
 
 // constructionRailway: Gleisart eines Baustellengleises ("" = keins). Standseilbahnen nicht.
 func constructionRailway(t map[string]string) string {

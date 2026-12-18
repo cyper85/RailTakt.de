@@ -186,7 +186,7 @@ func StandingWeight(t Train) float64 {
 		return 1
 	}
 	switch t.Mode() {
-	case ModeTram, ModeSubway:
+	case ModeTram, ModeSubway, ModeMonorail:
 		return 0.25
 	}
 	if seats := t.Seats(); seats > 0 && t.Capacity()-seats >= seats {

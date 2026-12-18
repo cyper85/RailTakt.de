@@ -11,6 +11,7 @@ const (
 	ModeTram        = "tram"
 	ModeNarrowGauge = "narrow_gauge"
 	ModeSubway      = "subway"
+	ModeMonorail    = "monorail" // Schwebebahn (hängende Einschienenbahn)
 )
 
 // ModeOfRailway ordnet einer OSM-Gleisart die Verkehrsart zu.
@@ -22,6 +23,8 @@ func ModeOfRailway(railway string) string {
 		return ModeNarrowGauge
 	case "subway":
 		return ModeSubway
+	case "monorail":
+		return ModeMonorail
 	default:
 		return ModeRail
 	}

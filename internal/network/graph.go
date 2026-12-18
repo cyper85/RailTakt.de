@@ -24,13 +24,13 @@ type Path struct {
 	From, To    int64
 	Length      float64
 	Service     string
-	Railway     string     // rail, light_rail, tram, narrow_gauge, subway
+	Railway     string     // rail, light_rail, tram, narrow_gauge, subway, monorail (Schwebebahn)
 	Gauge       string     // z. B. "1435", "1000" oder "1435;1000"
 	Maxspeed    float64    // km/h aus OSM, 0 = unbekannt
 	Speeds      []SpeedSeg // Höchstgeschwindigkeit je Abschnitt und Richtung (siehe LimitAt)
 	Electrified string     // OSM electrified: contact_line, rail, no, … (leer = unbekannt)
 	RailContact string     // Stromschiene von oben (top), seitlich (side) oder unten (bottom); leer = unbekannt
-	Profile     string     // U-Bahn-Lichtraumprofil (siehe profile.go); leer = unbekannt
+	Profile     string     // U-Bahn-Lichtraumprofil bzw. Schwebebahn-System (siehe profile.go); leer = unbekannt
 	Voltage     string     // OSM voltage in Volt, ggf. mehrere ("15000;750"; leer = unbekannt)
 	Usage       string     // OSM usage: main, branch, industrial, tourism, … (leer = unbekannt)
 	Name        string     // Streckenname aus OSM (für Meldungen)

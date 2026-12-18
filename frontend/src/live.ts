@@ -272,6 +272,7 @@ export interface UnitPlacement {
   rear: LngLat;
   widthM: number;
   lengthM: number;
+  beam?: LngLat[]; // Schwebebahn: Träger über dem Fahrzeug (entlang des Gleises, etwas länger)
 }
 
 const COUPLING_GAP = 0.6; // m zwischen zwei Fahrzeugen (Teile eines Gelenkwagens: kein Abstand)
@@ -344,6 +345,13 @@ export function facesRear(list: (UnitType | undefined)[], i: number): boolean {
   return i > 0 && i >= list.length / 2;
 }
 
+/** Punkte des Schwebebahn-Trägers über einem Fahrzeug: entlang des Gleises, je Seite 2 m länger. */
+function beamAt(line: LngLat[], cum: number[], center: number, length: number): LngLat[] {
+  const half = length / 2 + 2;
+  const n = Math.max(2, Math.ceil((2 * half) / 3));
+  return Array.from({ length: n + 1 }, (_, i) => pointAt(line, cum, center - half + (2 * half * i) / n));
+}
+
 export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, ownPlayer: number | undefined): UnitPlacement[] {
   const out: UnitPlacement[] = [];
   for (const p of live.preparedRuns()) {
@@ -380,6 +388,7 @@ export function placeUnits(live: LiveTrains, catalog: Map<string, UnitType>, own
         rear: flip ? b : a,
         widthM: u.width_m,
         lengthM: u.length_m,
+        beam: u.railways.includes('monorail') ? beamAt(leg.line, leg.cum, center, u.length_m) : undefined,
       });
       offset += u.length_m + gaps[i];
     });

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 238 21" width="238" height="21">
+  <title>Kaiserwagen (Wagen 5 + 22) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1.0" y="1" width="114.0" height="19" rx="4" fill="#7a1f2b" stroke="#3f0d14" stroke-width="1"/>
+  <rect x="6.0" y="5" width="104.0" height="11" rx="2" fill="#efe4c4"/>
+  <rect x="4.0" y="2.2" width="108.0" height="1.6" fill="#d4b26a"/>
+  <rect x="4.0" y="17.2" width="108.0" height="1.6" fill="#d4b26a"/>
+  <rect x="119.0" y="1" width="118.0" height="19" rx="4" fill="#7a1f2b" stroke="#3f0d14" stroke-width="1"/>
+  <rect x="124.0" y="5" width="108.0" height="11" rx="2" fill="#efe4c4"/>
+  <rect x="122.0" y="2.2" width="112.0" height="1.6" fill="#d4b26a"/>
+  <rect x="122.0" y="17.2" width="112.0" height="1.6" fill="#d4b26a"/>
+  <rect x="232" y="4" width="4" height="13" rx="1.5" fill="#1e293b"/>
+</svg>

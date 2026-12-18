@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 23" width="184" height="23">
+  <title>SkyTrain Düsseldorf (2 Kabinen) – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1.0" y="1" width="88.0" height="21" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1"/>
+  <rect x="6.0" y="5" width="78.0" height="13" rx="2" fill="#e5e7eb"/>
+  <rect x="4.0" y="2.2" width="82.0" height="1.6" fill="#2563eb"/>
+  <rect x="4.0" y="19.2" width="82.0" height="1.6" fill="#2563eb"/>
+  <rect x="92.0" y="1" width="91.0" height="21" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1"/>
+  <rect x="97.0" y="5" width="81.0" height="13" rx="2" fill="#e5e7eb"/>
+  <rect x="95.0" y="2.2" width="85.0" height="1.6" fill="#2563eb"/>
+  <rect x="95.0" y="19.2" width="85.0" height="1.6" fill="#2563eb"/>
+  <rect x="178" y="4" width="4" height="15" rx="1.5" fill="#334155"/>
+  <rect x="2" y="4" width="4" height="15" rx="1.5" fill="#334155"/>
+</svg>

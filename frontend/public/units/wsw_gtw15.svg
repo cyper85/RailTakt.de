@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 22" width="240" height="22">
+  <title>Schwebebahn Wuppertal Generation 15 – Draufsicht (Front rechts, 1 Einheit = 10 cm)</title>
+  <rect x="1.0" y="1" width="77.3" height="20" rx="7" fill="#5bb5e5" stroke="#1e4f73" stroke-width="1"/>
+  <rect x="6.0" y="5" width="67.3" height="12" rx="2" fill="#d9e2ea"/>
+  <rect x="4.0" y="2.2" width="71.3" height="1.6" fill="#ffffff"/>
+  <rect x="4.0" y="18.2" width="71.3" height="1.6" fill="#ffffff"/>
+  <rect x="80.3" y="1" width="77.3" height="20" rx="7" fill="#5bb5e5" stroke="#1e4f73" stroke-width="1"/>
+  <rect x="85.3" y="5" width="67.3" height="12" rx="2" fill="#d9e2ea"/>
+  <rect x="83.3" y="2.2" width="71.3" height="1.6" fill="#ffffff"/>
+  <rect x="83.3" y="18.2" width="71.3" height="1.6" fill="#ffffff"/>
+  <rect x="159.7" y="1" width="79.3" height="20" rx="7" fill="#5bb5e5" stroke="#1e4f73" stroke-width="1"/>
+  <rect x="164.7" y="5" width="69.3" height="12" rx="2" fill="#d9e2ea"/>
+  <rect x="162.7" y="2.2" width="73.3" height="1.6" fill="#ffffff"/>
+  <rect x="162.7" y="18.2" width="73.3" height="1.6" fill="#ffffff"/>
+  <rect x="234" y="4" width="4" height="14" rx="1.5" fill="#0f172a"/>
+  <rect x="2" y="4" width="4" height="14" rx="1.5" fill="#0f172a"/>
+</svg>

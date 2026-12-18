@@ -33,12 +33,13 @@ const (
 	UnlockSymmetry      = "symmetry"
 	UnlockPlannerPlus   = "planner_plus"
 	UnlockSubway        = "subway"
+	UnlockMonorail      = "monorail"
 	UnlockETCS          = "etcs"
 )
 
 var Unlocks = []Unlock{
 	{ID: UnlockSchedule, Name: "Takt", Passengers: 1000,
-		Description: "Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 Stunden, Straßenbahn alle 10–480 Minuten, U-Bahn alle 5–480 Minuten (Spielzeit)."},
+		Description: "Umläufe mit festen Abfahrten: Eisenbahn alle 1–24 Stunden, Straßenbahn alle 10–480 Minuten, U-Bahn und Schwebebahn alle 5–480 Minuten (Spielzeit)."},
 	{ID: UnlockElectric, Name: "Elektrozüge", Price: 30000 * 100,
 		Description: "E-Loks für den Regionalverkehr, Elektro- und Akkutriebzüge (FLIRT, Talent, Mireo), schnelle Doppelstock-Triebzüge (KISS, Desiro HC, Coradia Max, DDEMU2 – bis 200 km/h, mit ETCS), S-Bahnen mit Stromschiene (Berlin, Hamburg) moderne Niederflur-Straßenbahnen und die heutigen Zahnradbahn-Züge (Wendelstein, Zugspitze)."},
 	{ID: UnlockExpress, Name: "Schnellzüge", Price: 80000 * 100, Requires: []string{UnlockElectric},
@@ -47,8 +48,10 @@ var Unlocks = []Unlock{
 		Description: "Straßenbahnen, die auch auf Eisenbahn- und Schmalspurstrecken fahren (Combino Duo wie in Nordhausen, Citylink wie in Chemnitz, Zweisystemwagen wie in Karlsruhe) und Akku-Straßenbahnen für Abschnitte ohne Fahrdraht."},
 	{ID: UnlockSubway, Name: "U-Bahn", Price: 60000 * 100, Requires: []string{UnlockElectric},
 		Description: "Basen an U-Bahnhöfen und U-Bahn-Züge aus München (C2), Nürnberg (G1), Berlin (J und JK), Hamburg (DT5) und Paris (MF 19). Jeder Zug fährt, wo Stromschiene und Profil passen."},
+	{ID: UnlockMonorail, Name: "Schwebebahn", Price: 30000 * 100, Requires: []string{UnlockElectric},
+		Description: "Basen an Schwebebahnhöfen und ihre Fahrzeuge: Wuppertal (Generation 15, GTW 72; Kaiserwagen mit „Historische Züge“), H-Bahn Dortmund und SkyTrain Düsseldorf sowie die Bergschwebebahn Dresden. Jedes Fahrzeug fährt nur auf seiner eigenen Schwebebahn."},
 	{ID: UnlockHistoric, Name: "Historische Züge", Price: 40000 * 100,
-		Description: "Dampfloks für Sonderzüge – auch auf der Schmalspur – und die ersten Züge der Zahnradbahnen (Wendelstein 1912, Zugspitze 1929)."},
+		Description: "Dampfloks für Sonderzüge – auch auf der Schmalspur – die ersten Züge der Zahnradbahnen (Wendelstein 1912, Zugspitze 1929) und den Kaiserwagen der Wuppertaler Schwebebahn (1900)."},
 	{ID: UnlockFreight, Name: "Güterverkehr", Price: 60000 * 100,
 		Description: "Güterlok und Güterwagen: Wagenladungen zwischen Werken, Steinbrüchen, Silos und Terminals an Anschlussgleisen."},
 	{ID: UnlockAutoRepair, Name: "Automatische Wartung", Price: 25000 * 100,
@@ -87,6 +90,8 @@ var unitUnlock = map[string]string{
 	"silowagen": UnlockFreight, "rungenwagen": UnlockFreight, "schiebewandwagen": UnlockFreight, "autowagen": UnlockFreight,
 	"schmalspur_gwagen": UnlockFreight, "schmalspur_owagen": UnlockFreight, "schmalspur_rungenwagen": UnlockFreight,
 	"schmalspur_kesselwagen": UnlockFreight,
+	"wsw_gtw15":              UnlockMonorail, "wsw_gtw72": UnlockMonorail, "hbahn_dortmund": UnlockMonorail, "skytrain_dus": UnlockMonorail,
+	"dvb_schwebebahn": UnlockMonorail, "wsw_kaiserwagen": UnlockHistoric, // Basis braucht ohnehin „Schwebebahn“
 }
 
 // UnitUnlock liefert die nötige Freischaltung eines Fahrzeugs ("" = keine).

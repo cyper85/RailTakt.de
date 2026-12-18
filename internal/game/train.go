@@ -24,7 +24,7 @@ type Train struct {
 }
 
 // Höchstlänge je Verkehrsart (m) – längere Züge passen in kaum einen Bahnhof.
-var maxTrainLength = map[string]float64{ModeRail: 740, ModeTram: 75, ModeNarrowGauge: 200, ModeSubway: 125}
+var maxTrainLength = map[string]float64{ModeRail: 740, ModeTram: 75, ModeNarrowGauge: 200, ModeSubway: 125, ModeMonorail: 30}
 
 const (
 	adhesion      = 0.25  // Haftreibungsbeiwert Rad/Schiene für die Anfahrzugkraft
@@ -148,7 +148,7 @@ func (t Train) Dwell() float64 {
 	switch {
 	case t.Mode() == ModeTram:
 		return 20
-	case t.Mode() == ModeSubway:
+	case t.Mode() == ModeSubway || t.Mode() == ModeMonorail:
 		return 25
 	case len(vehicleSpans(t.Units)) == 1:
 		return 30
@@ -217,6 +217,9 @@ func (t Train) PowerSystems() []string {
 // CanDraw: Kann der Zug auf diesem Gleis Strom aus dem Fahrdraht nehmen? Unbekannte Angaben zählen
 // als passend.
 func (t Train) CanDraw(p *network.Path) bool {
+	if p.Railway == "monorail" {
+		return true // Schwebebahn: Strom gehört zum System (FitsHanging) – 750 V Gleichstrom nur in Wuppertal
+	}
 	have := p.PowerSystems()
 	if have == nil {
 		return true
@@ -345,6 +348,9 @@ func (t Train) Check(g *network.Graph, r network.Route) ([]Reversal, error) {
 			if !slices.Contains(u.Railways, p.Railway) {
 				return nil, msg.New("err.railway", "unit", u.Name, "railway", msg.New("railway."+p.Railway))
 			}
+			if !p.FitsHanging(u.Hanging) {
+				return nil, hangingMismatch("err.hanging", u, p)
+			}
 		}
 		if !network.GaugesCompatible(p.Gauge, t.Gauge) {
 			return nil, msg.New("err.gauge", "track", p.Gauge, "train", t.Gauge)
@@ -468,6 +474,9 @@ func (t Train) TrackFit(p *network.Path) *msg.Msg {
 		if !slices.Contains(u.Railways, p.Railway) {
 			return msg.New("fit.unitTracks", "unit", u.Name)
 		}
+		if !p.FitsHanging(u.Hanging) {
+			return hangingMismatch("fit.hanging", u, p)
+		}
 	}
 	if !p.FitsProfile(t.WidthM()) {
 		return msg.New("fit.tooWide", "profile", network.ProfileMsg(p.Profile))
@@ -484,6 +493,9 @@ func UnitTrackFit(u UnitType, p *network.Path) *msg.Msg {
 	if !slices.Contains(u.Railways, p.Railway) {
 		return msg.New("fit.tracks")
 	}
+	if !p.FitsHanging(u.Hanging) {
+		return hangingMismatch("fit.hanging", u, p)
+	}
 	if !p.FitsProfile(u.WidthM) {
 		return msg.New("fit.tooWide", "profile", network.ProfileMsg(p.Profile))
 	}
@@ -491,6 +503,14 @@ func UnitTrackFit(u UnitType, p *network.Path) *msg.Msg {
 		return powerMismatch(p)
 	}
 	return nil
+}
+
+// hangingMismatch: Fahrzeug für ein anderes Schwebebahn-System (code.unknown, wenn das Gleis keins hat).
+func hangingMismatch(code string, u UnitType, p *network.Path) *msg.Msg {
+	if p.Profile == "" {
+		return msg.New(code+"Unknown", "unit", u.Name)
+	}
+	return msg.New(code, "unit", u.Name, "system", network.HangingMsg(p.Profile))
 }
 
 func powerMismatch(p *network.Path) *msg.Msg {

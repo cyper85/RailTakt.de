@@ -7,6 +7,7 @@ export const RAILWAY_COLORS: Record<string, string> = {
   tram: '#f87171',
   narrow_gauge: '#b45309',
   subway: '#0369a1',
+  monorail: '#0f5132', // Schwebebahn (Träger über den Fahrzeugen)
   funicular: '#0f766e', // Standseilbahn (gestrichelt, nicht befahrbar)
 };
 

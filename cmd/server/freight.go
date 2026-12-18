@@ -226,7 +226,7 @@ func freightTransfers(g *network.Graph) map[int]*freight.Customer {
 	var entries []entry
 	for _, s := range g.Stops {
 		st := g.Stations[s.Station]
-		if st == nil || st.Freight() || st.Mode == "tram" || st.Mode == "subway" || st.Isolated || st.Name == "" {
+		if st == nil || st.Freight() || st.Mode == "tram" || st.Mode == "subway" || st.Mode == "monorail" || st.Isolated || st.Name == "" {
 			continue
 		}
 		for _, n := range usableNets(g, g.NetsAt(s.Node)) {

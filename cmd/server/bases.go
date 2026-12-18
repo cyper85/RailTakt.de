@@ -71,16 +71,17 @@ func registerBaseAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, 
 				}
 			}
 			price := game.BasePrice(class, base.Mode)
-			if base.Mode == game.ModeSubway {
+			// U-Bahn und Schwebebahn: erst mit Freischaltung, nie als erste Basis
+			if need := map[string]string{game.ModeSubway: game.UnlockSubway, game.ModeMonorail: game.UnlockMonorail}[base.Mode]; need != "" {
 				if len(existing) == 0 {
-					return msg.New("err.firstBaseSubway")
+					return msg.New(map[string]string{game.ModeSubway: "err.firstBaseSubway", game.ModeMonorail: "err.firstBaseMonorail"}[base.Mode])
 				}
 				prog, err := store.LoadProgress(r.Context(), tx, p.ID)
 				if err != nil {
 					return err
 				}
-				if !prog.Has(game.UnlockSubway) {
-					return msg.New("err.needUnlock", "unlock", unlockName(game.UnlockSubway))
+				if !prog.Has(need) {
+					return msg.New("err.needUnlock", "unlock", unlockName(need))
 				}
 			}
 			if len(existing) == 0 {

@@ -53,6 +53,8 @@ type UnitType struct {
 	Museum    bool    `json:"museum,omitempty"`   // Museumsfahrzeug (Zuschlag, doppelter Verschleiß) – sonst Nostalgie
 	// Signal: Zugsicherung an Bord (signals.go): leer = PZB, SignalLZB = PZB + LZB, SignalETCS = PZB + LZB + ETCS.
 	Signal string `json:"signal,omitempty"`
+	// Hanging: Schwebebahn-System, auf dem das Fahrzeug fährt (network.HangWuppertal …) – nur dort.
+	Hanging string `json:"hanging,omitempty"`
 }
 
 const (
@@ -93,6 +95,7 @@ var (
 	tramways   = []string{"tram", "light_rail"}
 	narrowways = []string{"narrow_gauge"}
 	subwayways = []string{"subway"}
+	hangways   = []string{"monorail"} // Schwebebahn: welches System, sagt UnitType.Hanging
 	// Stadtbahn (Tram-Train): auch auf Eisenbahn- und Schmalspurgleisen – dort nach deren Regeln
 	// (Blockabstand, Trassenpreis); die Spurklasse muss passen (Basis).
 	tramtrainways = []string{"tram", "light_rail", "rail", "narrow_gauge"}
@@ -227,6 +230,38 @@ var baseUnits = []UnitType{
 	{ID: "br479", Name: "DR-Baureihe 479.2 (Flachstrecke Oberweißbach)", Kind: KindMU, Mode: ModeRail, Traction: "electric",
 		Systems: "dc", Coupling: "br479", PowerKW: 120, MassT: 19.5, LengthM: 11.6, WidthM: 2.2, VmaxKmh: 50, Seats: 24, Standing: 84,
 		Price: 9000, Railways: railways, Gauge: "1435", Image: "br479"},
+
+	// ── Schwebebahn (Freischaltung „Schwebebahn“) ── Werte nach Wikipedia (Stehplätze Generation 15:
+	// höchster der dort genannten Werte; H-Bahn: je Kabine). Jedes Fahrzeug fährt nur auf seinem System.
+	// Wuppertal, Baureihe 14 „Generation 15“ (Vossloh Kiepe, 2015–2020, 31 Züge): dreiteiliger
+	// Gelenktriebwagen, Führerstände an beiden Enden, 4 × 75 kW, 65 km/h (Strecke 60), ETCS.
+	{ID: "wsw_gtw15", Name: "Schwebebahn Wuppertal Generation 15", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangWuppertal,
+		Signal: SignalETCS, PowerKW: 300, MassT: 23.4, LengthM: 24, WidthM: 2.2, VmaxKmh: 65, Seats: 45, Standing: 130,
+		Price: 30000, Railways: hangways, Image: "wsw_gtw15"},
+	// Baureihe 72 (MAN/Siemens/Kiepe, 1972–1974, 28 Züge, bis 2019 im Einsatz): dreiteilig, 4 × 50 kW.
+	{ID: "wsw_gtw72", Name: "Schwebebahn Wuppertal GTW 72", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangWuppertal,
+		Signal: SignalETCS, PowerKW: 200, MassT: 22.2, LengthM: 24.06, WidthM: 2.2, VmaxKmh: 60, Seats: 48, Standing: 156,
+		Price: 14000, Railways: hangways, Image: "wsw_gtw72"},
+	// Kaiserwagen (Baureihe 00, Wagen 5 + 22, Van der Zypen & Charlier 1900): Kaiser Wilhelm II. fuhr
+	// 1900 die Probefahrt. Ein Paar aus Hauptwagen (mit Führerstand) und Nebenwagen – im Spiel eine
+	// Einheit, Führerstand nur vorn (wendet in den Schleifen Vohwinkel und Oberbarmen). Heute Kaffeefahrten.
+	{ID: "wsw_kaiserwagen", Name: "Kaiserwagen (Wagen 5 + 22)", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangWuppertal,
+		Signal: SignalETCS, CabEnds: CabFront, PowerKW: 100, MassT: 27.7, LengthM: 23.8, WidthM: 2.1, VmaxKmh: 60, Seats: 61, Standing: 16,
+		Price: 25000, Railways: hangways, Image: "wsw_kaiserwagen"},
+	// H-Bahn (Siemens SIPEM): Kabine 9,2 m, 2,24 m breit, 4 × 31 kW, 50 km/h; Dortmund 16 Sitz- und 29
+	// Stehplätze. Düsseldorf (SkyTrain): zwei fest gekuppelte Kabinen mit je 15 + 32 Plätzen.
+	{ID: "hbahn_dortmund", Name: "H-Bahn Dortmund (Kabine)", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangHBahn,
+		PowerKW: 124, MassT: 8.5, LengthM: 9.2, WidthM: 2.24, VmaxKmh: 50, Seats: 16, Standing: 29,
+		Price: 9000, Railways: hangways, Image: "hbahn_dortmund"},
+	{ID: "skytrain_dus", Name: "SkyTrain Düsseldorf (2 Kabinen)", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangHBahn,
+		PowerKW: 248, MassT: 17, LengthM: 18.4, WidthM: 2.24, VmaxKmh: 50, Seats: 30, Standing: 64,
+		Price: 16000, Railways: hangways, Image: "skytrain_dus"},
+	// Bergschwebebahn Dresden-Loschwitz (System Langen, 1901): zwei Abteilwagen am Seil, heutige
+	// Wagen seit 1991. Ohne eigenen Antrieb – im Spiel ein Triebwagen mit der Leistung der Seilwinde,
+	// 9 km/h wie auf der Strecke. Plätze geschätzt (fünf Abteile).
+	{ID: "dvb_schwebebahn", Name: "Schwebebahn Dresden (Seilzug)", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangDresden,
+		PowerKW: 60, MassT: 6, LengthM: 8.5, WidthM: 2.2, VmaxKmh: 9, Seats: 20, Standing: 20,
+		Price: 6000, Railways: hangways, Image: "dvb_schwebebahn"},
 
 	// Gothawagen (VEB Waggonbau Gotha, in Thüringen u. a. in Erfurt, Gera, Gotha, Jena, Nordhausen).
 	// Werte nach Wikipedia; wo dort nichts steht (Stehplätze T4-62/B4-62, Leistung T4-62), geschätzt.
@@ -414,6 +449,13 @@ var basePresets = []Preset{
 	{ID: "t57", Name: "Gotha T57 (Einsteiger)", Mode: ModeTram, Shop: true, Units: []string{"t57"}},
 	{ID: "t57_b57", Name: "Gotha T57 mit Beiwagen", Mode: ModeTram, Units: []string{"t57", "b57"}},
 	{ID: "t57_zug", Name: "Gotha T57 + 2 B57 + T57 (wendefähig)", Mode: ModeTram, Shop: true, Units: []string{"t57", "b57", "b57", "t57"}},
+	// Schwebebahn: je Fahrzeug eine Vorlage (die Basis zeigt nur, was auf ihr System passt)
+	{ID: "wsw_gtw15", Name: "Schwebebahn Wuppertal Generation 15", Mode: ModeMonorail, Shop: true, Units: []string{"wsw_gtw15"}},
+	{ID: "wsw_gtw72", Name: "Schwebebahn Wuppertal GTW 72", Mode: ModeMonorail, Shop: true, Units: []string{"wsw_gtw72"}},
+	{ID: "wsw_kaiserwagen", Name: "Kaiserwagen (Wagen 5 + 22)", Mode: ModeMonorail, Shop: true, Units: []string{"wsw_kaiserwagen"}},
+	{ID: "hbahn_dortmund", Name: "H-Bahn Dortmund (Kabine)", Mode: ModeMonorail, Shop: true, Units: []string{"hbahn_dortmund"}},
+	{ID: "skytrain_dus", Name: "SkyTrain Düsseldorf (2 Kabinen)", Mode: ModeMonorail, Shop: true, Units: []string{"skytrain_dus"}},
+	{ID: "dvb_schwebebahn", Name: "Schwebebahn Dresden (Seilzug)", Mode: ModeMonorail, Shop: true, Units: []string{"dvb_schwebebahn"}},
 	{ID: "t4_62", Name: "Gotha T4-62 mit Beiwagen", Mode: ModeTram, Units: []string{"t4_62", "b4_62"}},
 	{ID: "t4d_zug", Name: "Tatra T4D + T4D + B4D (Großzug)", Mode: ModeTram, Units: []string{"t4d", "t4d", "b4d"}},
 	{ID: "t6a2_zug", Name: "Tatra T6A2 + T6A2 + B6A2", Mode: ModeTram, Units: []string{"t6a2", "t6a2", "b6a2"}},

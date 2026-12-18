@@ -1,17 +1,27 @@
 package topology
 
-// U-Bahn-Profil ergänzen: Nur ein Teil der U-Bahn-Gleise trägt loading_gauge oder einen bekannten
-// Betreiber. Gleise ohne Profil übernehmen es von ihrer Umgebung: Zusammenhängende U-Bahn-Gleise
-// ohne Profil bilden ein Stück; grenzt es nur an ein einziges Profil, gilt dieses. Grenzt es an
-// mehrere (Berlin: Betriebsgleis zwischen Klein- und Großprofil) oder an keins, bleibt es unbekannt.
+// U-Bahn-Profil bzw. Schwebebahn-System ergänzen: Nur ein Teil der Gleise trägt loading_gauge, einen
+// bekannten Betreiber oder (Schwebebahn) Name und Stromangaben. Gleise ohne Profil übernehmen es von
+// ihrer Umgebung: Zusammenhängende Gleise derselben Art ohne Profil bilden ein Stück; grenzt es nur an
+// ein einziges Profil, gilt dieses. Grenzt es an mehrere (Berlin: Betriebsgleis zwischen Klein- und
+// Großprofil) oder an keins, bleibt es unbekannt – auf einer Schwebebahn fährt dann kein Fahrzeug.
 
-import "trainsimulator/internal/uf"
+import (
+	"fmt"
+
+	"trainsimulator/internal/uf"
+)
 
 func (b *builder) propagateProfiles() {
+	b.propagateProfilesOf("subway")
+	b.propagateProfilesOf("monorail")
+}
+
+func (b *builder) propagateProfilesOf(railway string) {
 	var unknown []*Path
 	known := map[int64]map[string]bool{} // Knoten → Profile der angrenzenden Gleise
 	for _, p := range b.net.Paths {
-		if p.Attrs.Railway != "subway" {
+		if p.Attrs.Railway != railway {
 			continue
 		}
 		if p.Attrs.Profile == "" {
@@ -46,9 +56,20 @@ func (b *builder) propagateProfiles() {
 			for prof := range ps {
 				p.Attrs.Profile = prof
 			}
-			b.net.Stats["subway.profile_inferred"]++
+			b.net.Stats[railway+".profile_inferred"]++
 		} else {
-			b.net.Stats["subway.profile_unknown"]++
+			b.net.Stats[railway+".profile_unknown"]++
+		}
+		if railway == "monorail" && len(p.WayIDs) > 0 && len(p.Points) > 0 {
+			// Schwebebahn: Das System folgt aus Name, Betreiber und Strom – fehlt das am Gleis, ist es in
+			// OSM nachzutragen (Inspektor). Ohne System fährt dort kein Fahrzeug.
+			if p.Attrs.Profile == "" {
+				b.issue("monorail_system_unknown", "Schwebebahn ohne erkennbares System (Name, Betreiber oder electrified/voltage/frequency fehlen) – hier fährt kein Fahrzeug",
+					"way", p.WayIDs[0], p.Points[0])
+			} else {
+				b.issue("monorail_system_inferred", fmt.Sprintf("Schwebebahn ohne eigene Angaben (Name, Betreiber, Strom) – System %s vom angrenzenden Gleis übernommen", p.Attrs.Profile),
+					"way", p.WayIDs[0], p.Points[0])
+			}
 		}
 	}
 }

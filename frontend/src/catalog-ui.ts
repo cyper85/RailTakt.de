@@ -5,7 +5,7 @@ import * as api from './api';
 import type { Preset, UnitType } from './api';
 import { app } from './app';
 import { dec, esc, eur, goodName } from './format';
-import { t } from './i18n';
+import { hasKey, t } from './i18n';
 import { facesRear } from './live';
 
 export let units: UnitType[] = [];
@@ -21,7 +21,7 @@ export function setCatalog(cat: { units: UnitType[]; presets: Preset[]; goods?: 
   for (const g of cat.goods ?? []) goods.set(g.id, { ...g, name: goodName(g.id, g.name) });
 }
 
-export const MODE_LABEL: Record<string, string> = { rail: t('mode.rail'), tram: t('mode.tram'), narrow_gauge: t('mode.narrow_gauge'), subway: t('mode.subway') };
+export const MODE_LABEL: Record<string, string> = { rail: t('mode.rail'), tram: t('mode.tram'), narrow_gauge: t('mode.narrow_gauge'), subway: t('mode.subway'), monorail: t('mode.monorail') };
 
 export const presetUnlocked = (p: { units: string[] }) => p.units.every((id) => app.unlocked(catalog.get(id)?.unlock));
 // Ereignis: Faktor auf Neufahrzeuge (Rabatt/Aufschlag) – kommt mit dem Spielstand (setPriceFactor)
@@ -205,6 +205,8 @@ export function tractionFact(u: UnitType): string {
   if (u.systems?.includes(';')) parts.push(`${multiName(u.systems)} (${systemsPair(u.systems)})`);
   else if (u.systems?.startsWith('rail_')) parts.push(railSystemLabel(u.systems));
   if (u.mode === 'subway' && u.width_m) parts.push(t('cat.width', { m: dec(u.width_m, 2) }));
+  const hang = `hang.${u.hanging ?? ''}`;
+  if (u.hanging && hasKey(hang)) parts.push(t('cat.onlyHanging', { system: t(hang) }));
   if (u.mode === 'tram' && u.railways.includes('rail')) parts.push(t('cat.alsoRail'));
   return parts.join(', ');
 }
