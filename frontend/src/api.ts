@@ -550,11 +550,18 @@ export interface HoldRef {
   k: number; // Halt im Zuglauf (0 = Übergang vor der Abfahrt)
   s: number; // Spielsekunden
 }
+/** Anfasser im Bildfahrplan; vor einem Zuglauf an einer eigenen Basis (Automatische Wartung) mit
+ *  Wartungsfenster: geschätzte Werkstattzeit und verfügbare Zeit (Spielsekunden). */
+export interface TimetableHold extends HoldRef {
+  base?: boolean;
+  need?: number;
+  wait?: number;
+}
 export interface TimetableVisit {
   i: number; // Station auf der Achse
   a: number; // Einfahrt (Spielsekunden)
   b: number; // Ausfahrt
-  h?: HoldRef; // planmäßige Wartezeit hier (eigene Umläufe, Vorschau); r = k = 0: Start, s = Startminute · 60
+  h?: TimetableHold; // planmäßige Wartezeit hier (eigene Umläufe, Vorschau); r = k = 0: Start, s = Startminute · 60
 }
 export interface TimetableTrain {
   kind: 'run' | 'res' | 'plan'; // laufend, reservierte Takttrasse, Vorschau
@@ -583,17 +590,22 @@ export interface Timetable {
   axis: {
     route: number;
     name: string;
-    stations: { name: string; d: number; pass?: boolean }[];
+    stations: { name: string; d: number; pass?: boolean; major?: boolean }[];
     double: boolean[]; // Abschnitt Station i … i+1 zweigleisig
   };
   now: number;
   from: number;
   to: number;
+  plan?: boolean; // Planungsansicht: nur Taktlinien nach Plan
+  own_times?: Record<string, [number, number]>; // je Station der Achse: Ein-/Ausfahrt des Umlaufs ab Taktabfahrt (s)
   trains: TimetableTrain[];
 }
-export const loadTimetable = (id: number, route: number, from: number | null, span: number) =>
+/** Bildfahrplan; plan: Planungsansicht (Musterfahrplan, ohne Zeitangabe morgen zur selben Stunde). */
+export const loadTimetable = (id: number, route: number, from: number | null, span: number, plan = false) =>
   request<Timetable>(
-    `/api/schedules/${id}/graph?route=${route}&span=${span}` + (from === null ? '' : `&from=${from}&to=${from + span}`),
+    `/api/schedules/${id}/graph?route=${route}&span=${span}` +
+      (from === null ? '' : `&from=${from}&to=${from + span}`) +
+      (plan ? '&mode=plan' : ''),
   );
 export const setScheduleOffset = (id: number, offsetMin: number) =>
   request<{ offset_min: number }>(`/api/schedules/${id}/offset`, {

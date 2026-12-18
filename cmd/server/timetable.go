@@ -91,9 +91,20 @@ func routeVisits(g *network.Graph, r network.Route, prof *game.Profile) []statio
 }
 
 type ttStation struct {
-	Name string  `json:"name"`
-	D    float64 `json:"d"`
-	Pass bool    `json:"pass,omitempty"` // Kreuzen/Überholen möglich
+	Name  string  `json:"name"`
+	D     float64 `json:"d"`
+	Pass  bool    `json:"pass,omitempty"`  // Kreuzen/Überholen möglich
+	Major bool    `json:"major,omitempty"` // großer Bahnhof (Fernverkehrshalt): hier beginnen Abschnitte
+}
+
+// majorVisit: Liegt im Stationsbesuch ein Fernverkehrshalt (Abschnittsgrenze im Bildfahrplan)?
+func majorVisit(g *network.Graph, r network.Route, v stationVisit) bool {
+	for pos := v.PA; pos <= v.PB; pos++ {
+		if st := g.StationAt(g.NodeAt(r, pos)); st != nil && st.LongDistance() {
+			return true
+		}
+	}
+	return false
 }
 
 // ttConflict: Zeitraum, in dem eine Vorschaufahrt mit einer anderen Fahrt um Strecke oder Weiche konkurriert.
@@ -107,6 +118,12 @@ type ttHold struct {
 	R int `json:"r"`
 	K int `json:"k"`
 	S int `json:"s"`
+	// Aufenthalt vor einem Zuglauf an einer eigenen Basis (mit Automatischer Wartung): Wartungsfenster.
+	// Need: geschätzte Werkstattzeit (Spielsekunden), wenn der Zug jeden Umlauf gewartet wird; Wait:
+	// verfügbare Zeit (Wenden plus Aufenthalt).
+	Base bool `json:"base,omitempty"`
+	Need int  `json:"need,omitempty"`
+	Wait int  `json:"wait,omitempty"`
 }
 
 type ttVisit struct {
@@ -346,11 +363,13 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 					axisVisits[n-1].Zone = v.Zone
 				}
 				stations[n-1].Pass = stations[n-1].Pass || v.Pass
+				stations[n-1].Major = stations[n-1].Major || majorVisit(g, axisRec.Route, v)
 				continue
 			}
 			lastDB = v.DB
 			axisOf[v.Place] = len(stations)
-			stations = append(stations, ttStation{Name: v.Name, D: math.Round((v.DA + v.DB) / 2), Pass: v.Pass})
+			stations = append(stations, ttStation{Name: v.Name, D: math.Round((v.DA + v.DB) / 2), Pass: v.Pass,
+				Major: majorVisit(g, axisRec.Route, v)})
 			axisVisits = append(axisVisits, v)
 		}
 		// Zweigleisige Abschnitte zwischen benachbarten Bahnhofsbereichen (Haltepunkte dazwischen
@@ -370,7 +389,14 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 		}
 
 		now := gameNow()
+		// Planungsansicht (mode=plan): Musterfahrplan aller Umläufe nach Takt – ohne laufende und
+		// gebuchte Fahrten, ohne „jetzt“; ohne Zeitangabe morgen zur selben vollen Stunde.
+		planMode := r.URL.Query().Get("mode") == "plan"
 		from, to := now-1800, now+3*3600
+		if planMode {
+			from = math.Floor(now/3600)*3600 + 86400
+			to = from + 4*3600
+		}
 		if x, err := strconv.ParseFloat(r.URL.Query().Get("span"), 64); err == nil {
 			to = from + x
 		}
@@ -435,11 +461,14 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 				}
 			}
 		}
-		// Laufende Fahrten
+		// Laufende Fahrten (nicht in der Planungsansicht)
 		runs, err := store.ListActiveRuns(ctx, pool)
 		if err != nil {
 			serverError(w, err)
 			return
+		}
+		if planMode {
+			runs = nil
 		}
 		// „Derselbe Zug“ für die Konflikte: alle Zugläufe einer Taktfahrt (laufend, reserviert, Vorschau)
 		slotGroup := func(sched int, slot int64) int {
@@ -456,9 +485,21 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 			serverError(w, err)
 			return
 		}
+		if planMode {
+			openRes = nil
+		}
 		reserved := map[resKey]bool{}
 		for _, r := range openRes {
 			reserved[resKey{r.ScheduleID, r.Slot, r.RouteIdx}] = true
+		}
+		// Wartungsfenster: eigene Basen (nur mit Automatischer Wartung)
+		basePlaces := map[string]bool{}
+		if prog, err := store.LoadProgress(ctx, pool, p.ID); err == nil && prog.Has(game.UnlockAutoRepair) {
+			if bases, err := store.ListBases(ctx, pool, p.ID); err == nil {
+				for _, b := range bases {
+					basePlaces[placeOf(g, b.Stop)+"|"+b.Mode] = true
+				}
+			}
 		}
 		// holdFor: Anfasser an den Halten eines eigenen Umlaufs (Zuglauf idx mit n Halten)
 		holdFor := func(sc *store.Schedule, idx, n int) func(stationVisit) *ttHold {
@@ -469,7 +510,17 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 				if v.K == 0 && idx == 0 { // Start des Umlaufs: Startminute verschieben
 					return &ttHold{R: 0, K: 0, S: sc.OffsetMin * 60}
 				}
-				if (v.K == 0 && idx > 0) || (v.K > 0 && v.K < n-1 && v.Pass) {
+				if v.K == 0 && idx > 0 {
+					h := &ttHold{R: idx, K: 0, S: holdSeconds(sc, idx, 0)}
+					if plan, err := umlaufPlanFor(ctx, pool, cache, sc); err == nil && idx < len(plan.items) {
+						if t := plan.items[idx].train; basePlaces[v.Place+"|"+t.Mode()] {
+							h.Base, h.Need = true, maintWindowNeed(plan.items, t)
+							h.Wait = int(math.Round(plan.items[idx-1].turn)) + h.S
+						}
+					}
+					return h
+				}
+				if v.K > 0 && v.K < n-1 && v.Pass {
 					return &ttHold{R: idx, K: v.K, S: holdSeconds(sc, idx, v.K)}
 				}
 				return nil
@@ -576,7 +627,7 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 						// Flügelzug: Hat der Teil mit einer früheren Taktfahrt vereinigt, gehört die Zeile zu ihr
 						rowSl := slot - int64(it.shift[line.partIdx])
 						dep := float64(rowSl)*interval + float64(sc.OffsetMin)*60 + it.off
-						skip := dep < now || dep > to || reserved[resKey{sc.ID, rowSl, it.idx}] || // reserviert: eigene Linie
+						skip := (dep < now && !planMode) || dep > to || reserved[resKey{sc.ID, rowSl, it.idx}] || // reserviert: eigene Linie
 							!line.draws(row) // gekuppelte Zeile: gezeichnet beim ersten Teil
 
 						for _, rt := range running[runKey{sc.ID, it.rec.ID}] {
@@ -738,12 +789,31 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 				}
 			}
 		}
+		// Zeiten des angezeigten Umlaufs an den Stationen der Achse, ab der Taktabfahrt: Damit folgt das
+		// Frontend einer Fahrt durch die Abschnitte langer Zugläufe (Zeitfenster je Abschnitt).
+		ownTimes := map[int][2]float64{}
+		if plan, err := umlaufPlanFor(ctx, pool, cache, sched); err == nil {
+			for _, it := range plan.items {
+				if it.idx != axisIdx {
+					continue
+				}
+				for _, v := range it.visits {
+					if i, ok := axisOf[v.Place]; ok {
+						if _, seen := ownTimes[i]; !seen {
+							ownTimes[i] = [2]float64{math.Round(it.off + v.A), math.Round(it.off + v.B)}
+						}
+					}
+				}
+				break
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"symmetry": sym,
+			"own_times": ownTimes,
+			"symmetry":  sym,
 			"schedule": map[string]any{"id": sched.ID, "name": sched.Name, "routes": names, "interval_min": sched.IntervalMin,
 				"offset_min": sched.OffsetMin},
 			"axis": map[string]any{"route": axisIdx, "name": axisRec.Name, "stations": stations, "double": double},
-			"now":  now, "from": from, "to": to,
+			"now":  now, "from": from, "to": to, "plan": planMode,
 			"trains": nonNilSlice(trains),
 		})
 	}))
@@ -799,8 +869,23 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 	}))
 }
 
-// maxHold: längste planmäßige Wartezeit an einem Halt (Spielsekunden).
-const maxHold = 60 * 60
+// maxHold: längste planmäßige Wartezeit an einem Halt unterwegs (Spielsekunden); vor einem Zuglauf
+// (Aufenthalt am Endbahnhof, etwa als Wartungsfenster) bis maxStartHold.
+const (
+	maxHold      = 60 * 60
+	maxStartHold = 12 * 60 * 60
+)
+
+// maintWindowNeed: geschätzte Werkstattzeit (Spielsekunden), wenn der Zug in jedem Umlauf einmal gewartet
+// wird – Verschleiß eines ganzen Umlaufs, höchstens bis zur Schwelle des Wartungsfensters.
+func maintWindowNeed(items []chainItem, t game.Train) int {
+	km := 0.0
+	for _, it := range items {
+		km += it.prof.Length / 1000
+	}
+	cond := 1 - math.Max(1-game.MaintPlannedAt, km*t.WearPerKm())
+	return int(math.Round(game.RepairDuration(t, math.Max(0, cond), false).Seconds() * game.GameSpeed))
+}
 
 func setHold(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, playerID, id int, h ttHold) error {
 	if err := requireTimetable(ctx, pool, playerID); err != nil {
@@ -841,8 +926,12 @@ func setHold(ctx context.Context, pool *pgxpool.Pool, cache *graphCache, playerI
 		return msg.New("err.holdNoPassing")
 	}
 	h.S = int(math.Round(float64(h.S)/60)) * 60
-	if h.S < 0 || h.S > maxHold {
-		return msg.New("err.holdRange", "max", maxHold/60)
+	limit := maxHold
+	if h.K == 0 {
+		limit = maxStartHold
+	}
+	if h.S < 0 || h.S > limit {
+		return msg.New("err.holdRange", "max", limit/60)
 	}
 	holds := slices.DeleteFunc(slices.Clone(s.Holds), func(x store.ScheduleHold) bool {
 		return x.R >= len(s.Routes) || x.Route != s.Routes[x.R] || (x.R == h.R && x.K == h.K)

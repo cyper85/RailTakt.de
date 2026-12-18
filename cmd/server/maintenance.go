@@ -115,8 +115,9 @@ func (e *economy) autoRepair(ctx context.Context) error {
 
 		// Kandidaten: an einer eigenen Basis, nicht schon in der Werkstatt, Wartung fällig
 		type candidate struct {
-			v     *store.Vehicle
-			train game.Train
+			v       *store.Vehicle
+			train   game.Train
+			planned bool // nur fürs Wartungsfenster (Zustand über „fällig“, bis MaintPlannedAt)
 		}
 		var due []candidate
 		for _, v := range vehicles {
@@ -124,7 +125,8 @@ func (e *economy) autoRepair(ctx context.Context) error {
 				continue
 			}
 			u := game.MaintenanceUrgency(v.Condition, v.Broken)
-			if u == game.MaintNone {
+			planned := u == game.MaintNone && v.Condition <= game.MaintPlannedAt
+			if u == game.MaintNone && !planned {
 				noteMaint(v.ID, false)
 				continue
 			}
@@ -136,7 +138,7 @@ func (e *economy) autoRepair(ctx context.Context) error {
 				repair(v, train) // defekt oder dringend: sofort
 				continue
 			}
-			due = append(due, candidate{v, train})
+			due = append(due, candidate{v, train, planned})
 		}
 		if len(due) == 0 {
 			continue
@@ -158,8 +160,13 @@ func (e *economy) autoRepair(ctx context.Context) error {
 		for _, c := range due {
 			seat, ok := seats[c.v.ID]
 			if !ok {
-				repair(c.v, c.train) // fährt in keinem aktiven Umlauf
+				if !c.planned {
+					repair(c.v, c.train) // fährt in keinem aktiven Umlauf
+				}
 				continue
+			}
+			if c.planned && !inMaintWindow(seat) {
+				continue // noch nicht fällig und kein Wartungsfenster: weiterfahren
 			}
 			ready := func(v *store.Vehicle) bool {
 				return v != nil && v.Location != nil && !v.Broken && !inRepair[v.ID] &&
@@ -171,13 +178,24 @@ func (e *economy) autoRepair(ctx context.Context) error {
 				repair(c.v, c.train)
 				continue
 			}
-			if noteMaint(c.v.ID, true) {
+			if !c.planned && noteMaint(c.v.ID, true) {
 				_ = store.LogSchedule(ctx, e.pool, seat.s.ID, msg.New("slog.maintDeferred",
 					"name", c.v.Name, "pct", int(math.Round(c.v.Condition*100)), "why", why), false)
 			}
 		}
 	}
 	return nil
+}
+
+// inMaintWindow: Steht der Zug vor einem Zuglauf mit planmäßigem Aufenthalt (Wartungsfenster)? Ob die
+// Zeit reicht, prüft maintFits; dass er an einer eigenen Basis steht, der Aufrufer.
+func inMaintWindow(seat umlaufSeat) bool {
+	idx := seat.sv.NextIndex
+	if idx <= 0 || idx >= len(seat.s.Routes) {
+		return false
+	}
+	start, _ := seat.s.HoldsFor(idx)
+	return start > 0
 }
 
 // maintFits: Passt eine fällige Wartung (need Spielsekunden) jetzt, ohne den Umlauf zu stören?

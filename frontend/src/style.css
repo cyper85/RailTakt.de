@@ -375,6 +375,14 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 #timetable .tt-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 #timetable .tt-head > div:first-child { flex: 1 1 auto; }
 #timetable .tt-nav { display: flex; gap: 4px; }
+#timetable .tt-mode { display: flex; gap: 4px; align-items: center; }
+#timetable .tt-secs { display: flex; gap: 4px; align-items: center; }
+#timetable .tt-pick { display: flex; gap: 6px; align-items: center; flex-basis: 100%; }
+#timetable .tt-pick input { width: 7ch; }
+#timetable .tt-maint { font-size: 12px; opacity: .55; }
+#timetable .tt-maint.ok { opacity: 1; }
+#timetable .tt-secs select { max-width: 32ch; }
+#timetable .tt-mode button.on { background: var(--accent, #1d4ed8); color: #fff; border-color: transparent; }
 #timetable .tt-legend { display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
 #timetable .tt-legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
 #timetable .tt-legend i.own { border-color: #1d4ed8; }

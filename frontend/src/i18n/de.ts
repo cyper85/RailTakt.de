@@ -1449,6 +1449,32 @@ export const de = {
   'fcat.uebergabe': "Übergabepunkt",
   'fcat.umschlag': "Umschlagplatz",
   'fcat.umladen': "Umladestelle (Spurwechsel)",
+
+  // Bildfahrplan: Planungsansicht
+  'tt.modePlan': "Planung",
+  'tt.modeLive': "Live",
+  'tt.modePlanTip': "Musterfahrplan aller Umläufe nach Takt – steht still, bis du ↻ drückst oder etwas änderst",
+  'tt.modeLiveTip': "Laufende und gebuchte Fahrten, mitlaufend mit der Uhr",
+  'tt.planFrom': "ab {time}",
+  'tt.refreshTip': "Neu laden (Änderungen anderer Spieler)",
+  'tt.asOf': "Stand {time}",
+  'tt.day': "Tag",
+  'tt.tomorrow': "morgen",
+  'tt.footPlan': "Planung: alle Umläufe als Taktlinien nach Plan, ohne Verspätungen und gebuchte Fahrten; das Bild ändert sich nur durch deine Änderungen oder ↻. ",
+
+  // Bildfahrplan: Abschnitte
+  'tt.secAll': "ganzer Zuglauf",
+  'tt.secPrev': "voriger Abschnitt",
+  'tt.secNext': "nächster Abschnitt",
+  'tt.following': "folgt der Fahrt ab {time}",
+
+  // Bildfahrplan: Aufenthalt und Wartungsfenster
+  'tt.pickStart': "Aufenthalt vor der Abfahrt in {name}:",
+  'tt.pickHold': "Wartezeit in {name}:",
+  'tt.pickApply': "Übernehmen",
+  'tt.maintFits': "{name}: Wartungsfenster – die Zeit reicht für die Werkstatt (etwa {n} min)",
+  'tt.maintShort': "{name}: eigene Basis, aber zu kurz für die Werkstatt (braucht etwa {n} min)",
+  'tt.maintNoBase': "Wartungsfenster nur an einer eigenen Basis mit Automatischer Wartung",
 } satisfies Record<string, Msg>;
 
 export type Key = keyof typeof de;

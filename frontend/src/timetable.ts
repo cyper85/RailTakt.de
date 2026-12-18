@@ -3,7 +3,7 @@
 // An Halten des eigenen Umlaufs (Vorschau) lässt sich die planmäßige Wartezeit ziehen.
 import * as api from './api';
 import { esc, eur, hoursMinutes, WEEKDAYS } from './format';
-import { t } from './i18n';
+import { locale, t } from './i18n';
 
 /** Taktplaner Plus: Züge eines Umlaufs (je Zugteil) und was ein weiterer kostet. */
 export interface PlannerTrains {
@@ -31,6 +31,41 @@ export const refreshTimetable = () => {
 };
 
 const SPANS = [2, 4, 8, 12]; // Stunden
+const MAX_HOLD = 3600; // Wartezeit an einem Halt unterwegs (Spielsekunden)
+const MAX_START_HOLD = 12 * 3600; // Aufenthalt vor einem Zuglauf (Endbahnhof, Wartungsfenster)
+const SECTION_KM = 200; // lange Zugläufe: Abschnitte etwa so lang
+
+/** Abschnitt der Achse: Stationen i0 bis i1 (die Grenzstation gehört zu beiden Nachbarn). */
+export interface Section {
+  i0: number;
+  i1: number;
+}
+
+/** Teilt die Achse in Abschnitte von etwa SECTION_KM, geschnitten bevorzugt an großen Bahnhöfen
+ *  (major, bis 40 % neben der idealen Stelle), sonst an der nächsten Station. Kurze Achsen: ein Abschnitt. */
+export function sections(stations: { d: number; major?: boolean }[]): Section[] {
+  const n = stations.length;
+  if (n < 3) return [{ i0: 0, i1: Math.max(0, n - 1) }];
+  const d0 = stations[0].d;
+  const total = stations[n - 1].d - d0;
+  const k = Math.ceil(total / (SECTION_KM * 1000));
+  if (k <= 1) return [{ i0: 0, i1: n - 1 }];
+  const len = total / k;
+  const cuts = [0];
+  for (let j = 1; j < k; j++) {
+    const target = d0 + j * len;
+    let best = -1;
+    let bestScore = Infinity;
+    for (let i = cuts[cuts.length - 1] + 1; i < n - 1; i++) {
+      const dist = Math.abs(stations[i].d - target);
+      const score = stations[i].major && dist <= 0.4 * len ? dist : dist + len; // große Bahnhöfe zuerst
+      if (score < bestScore) [best, bestScore] = [i, score];
+    }
+    if (best > 0) cuts.push(best);
+  }
+  cuts.push(n - 1);
+  return cuts.slice(1).map((i1, j) => ({ i0: cuts[j], i1 }));
+}
 const M = { top: 120, left: 64, right: 24, bottom: 16 };
 
 interface Drag {
@@ -48,9 +83,14 @@ const st = {
   edit: 0, // Umlauf, der bearbeitet wird (Anfasser)
   route: 0,
   span: 4 * 3600,
-  start: null as number | null, // null: ab jetzt (−30 min) mitlaufen
+  start: null as number | null, // null: Live ab jetzt (−30 min) mitlaufen, Planung morgen zur selben Stunde
+  plan: true, // Planungsansicht: Musterfahrplan, steht still (kein Neuladen von selbst)
+  sec: null as number | null, // Abschnitt der Achse (-1 = ganzer Lauf, null = noch nicht gewählt)
+  tak: null as number | null, // Taktabfahrt der Fahrt, der die Abschnitte folgen
+  asOf: 0, // Planungsansicht: wann zuletzt geladen (echte Zeit, ms)
   data: null as api.Timetable | null,
   drag: null as Drag | null,
+  pick: null as (api.TimetableHold & { sid: number; name: string }) | null, // Anfasser angeklickt: Minuten eintippen
   sym: null as { y0: number; m0: number; m: number } | null, // Symmetrieachse ziehen
   msg: '',
   busy: false,
@@ -74,8 +114,12 @@ export function openTimetable(id: number, closed?: () => void): void {
     edit: id,
     route: 0,
     start: null,
+    plan: true,
+    sec: null,
+    tak: null,
     data: null,
     drag: null,
+    pick: null,
     sym: null,
     msg: '',
   });
@@ -86,6 +130,11 @@ export function openTimetable(id: number, closed?: () => void): void {
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('pointerdown', onPointerDown);
+    root.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = root?.querySelector<HTMLInputElement>('[data-tt-pickmin]');
+      if (input) savePick(Number(input.value) || 0);
+    });
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && root?.isConnected && !root.hidden) closeTimetable();
     });
@@ -96,7 +145,7 @@ export function openTimetable(id: number, closed?: () => void): void {
   void load();
   clearInterval(st.timer);
   st.timer = window.setInterval(() => {
-    if (!st.drag && !st.sym && !st.busy && !document.hidden) void load();
+    if (!st.plan && !st.drag && !st.sym && !st.busy && !document.hidden) void load();
   }, 15000);
 }
 
@@ -109,8 +158,17 @@ export function closeTimetable(): void {
 
 async function load(): Promise<void> {
   try {
-    st.data = await api.loadTimetable(st.id, st.route, st.start, st.span);
+    st.data = await api.loadTimetable(st.id, st.route, st.start, st.span, st.plan);
     st.route = st.data.axis.route;
+    if (st.plan) {
+      st.start = st.data.from; // Fenster festhalten: es läuft nicht mit der Uhr
+      st.asOf = Date.now();
+    }
+    if (st.sec === null) {
+      // lange Zugläufe beginnen mit dem ersten Abschnitt, das Fenster folgt der Fahrt
+      st.sec = sections(st.data.axis.stations).length > 1 ? 0 : -1;
+      if (st.sec === 0) return goSection(0);
+    }
   } catch (e) {
     st.msg = (e as Error).message;
   }
@@ -128,11 +186,20 @@ function render(): void {
         <span class="muted">${d ? t('tt.every', { interval: hoursMinutes(d.schedule.interval_min) }) : t('tt.loading')}</span>
         ${st.edit !== st.id && d ? `<br><span class="tt-editing">${t('tt.editing', { name: esc(editName) })}</span> <button data-tt-edit="${st.id}">${t('tt.backTo', { name: esc(d.schedule.name) })}</button> <button data-tt-open="${st.edit}">${t('tt.graphOf', { name: esc(editName) })}</button>` : ''}
         ${ownConflicts ? `<span class="warn">${t('tt.conflicts', { n: ownConflicts })}</span>` : ''}</div>
+      ${st.pick ? pickHTML(st.pick) : ''}
+      ${d ? sectionsHTML(d) : ''}
       <label>${t('tt.axis')} <select data-tt-route>${routes.map((n, i) => `<option value="${i}" ${i === st.route ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <div class="tt-mode">
+        <button data-tt-mode="plan" class="${st.plan ? 'on' : ''}" title="${t('tt.modePlanTip')}">${t('tt.modePlan')}</button>
+        <button data-tt-mode="live" class="${st.plan ? '' : 'on'}" title="${t('tt.modeLiveTip')}">${t('tt.modeLive')}</button>
+        ${st.plan && d ? `<span class="muted">${t('tt.planFrom', { time: clock(d.from, true) })}</span> <button data-tt-refresh title="${t('tt.refreshTip')}">↻</button> <span class="muted">${t('tt.asOf', { time: new Date(st.asOf).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })}</span>` : ''}
+      </div>
       <div class="tt-nav">
+        ${st.plan ? `<button data-tt-shift="-24">◀ ${t('tt.day')}</button>` : ''}
         <button data-tt-shift="-1">◀ 1 h</button>
-        <button data-tt-now ${st.start === null ? 'disabled' : ''}>${t('tt.now')}</button>
+        ${st.plan ? `<button data-tt-now>${t('tt.tomorrow')}</button>` : `<button data-tt-now ${st.start === null ? 'disabled' : ''}>${t('tt.now')}</button>`}
         <button data-tt-shift="1">1 h ▶</button>
+        ${st.plan ? `<button data-tt-shift="24">${t('tt.day')} ▶</button>` : ''}
         <select data-tt-span>${SPANS.map((h) => `<option value="${h}" ${h * 3600 === st.span ? 'selected' : ''}>${h} h</option>`).join('')}</select>
       </div>
       ${d ? plannerHTML() : ''}
@@ -146,7 +213,7 @@ function render(): void {
     </div>
     ${st.msg ? `<div class="tt-msg warn">${esc(st.msg)}</div>` : ''}
     <div class="tt-body"></div>
-    <div class="tt-foot muted">${t('tt.foot')}${d?.symmetry ? t('tt.footSym') : ''}</div>`;
+    <div class="tt-foot muted">${st.plan ? t('tt.footPlan') : ''}${t('tt.foot')}${d?.symmetry ? t('tt.footSym') : ''}</div>`;
   // Diagramm erst jetzt: seine Größe hängt davon ab, wie hoch der Kopf geworden ist
   if (d) root.querySelector('.tt-body')!.innerHTML = svgHTML(d);
 }
@@ -156,8 +223,10 @@ function svgHTML(d: api.Timetable): string {
   const W = Math.max(600, (body?.clientWidth || root!.clientWidth - 24) - 2);
   const H = Math.max(300, (body?.clientHeight || root!.clientHeight - 140) - 4);
   const stations = d.axis.stations;
-  const d0 = stations[0]?.d ?? 0;
-  const d1 = stations[stations.length - 1]?.d ?? 1;
+  const range = currentSection(d);
+  const inRange = (i: number) => i >= range.i0 && i <= range.i1;
+  const d0 = stations[range.i0]?.d ?? 0;
+  const d1 = stations[range.i1]?.d ?? 1;
   const x = (i: number) => M.left + ((stations[i].d - d0) / Math.max(1, d1 - d0)) * (W - M.left - M.right);
   const y = (t: number) => M.top + ((t - d.from) / (d.to - d.from)) * (H - M.top - M.bottom);
   const pxPerMin = (H - M.top - M.bottom) / ((d.to - d.from) / 60);
@@ -177,13 +246,14 @@ function svgHTML(d: api.Timetable): string {
   }
   // Zweigleisige Abschnitte hinterlegen
   d.axis.double?.forEach((dbl, i) => {
-    if (dbl)
+    if (dbl && inRange(i) && inRange(i + 1))
       parts.push(
         `<rect class="tt-double" x="${x(i).toFixed(1)}" y="${M.top}" width="${(x(i + 1) - x(i)).toFixed(1)}" height="${H - M.top - M.bottom}"><title>${t('tt.doubleTip')}</title></rect>`,
       );
   });
   // Stationen
   stations.forEach((s, i) => {
+    if (!inRange(i)) return;
     const xx = x(i).toFixed(1);
     const weak = s.name.startsWith('Weichenbereich');
     const cls = s.pass ? ' pass' : weak ? ' weak' : '';
@@ -208,7 +278,7 @@ function svgHTML(d: api.Timetable): string {
     if (!st.sym && !st.drag)
       for (const [k, dev] of Object.entries(d.symmetry.deviations)) {
         const i = Number(k);
-        if (!stations[i]) continue;
+        if (!stations[i] || !inRange(i)) continue;
         const ok = Math.abs(dev) < 60;
         const mins = Math.round(Math.abs(dev) / 60);
         parts.push(
@@ -216,8 +286,8 @@ function svgHTML(d: api.Timetable): string {
         );
       }
   }
-  // jetzt
-  if (d.now >= d.from && d.now <= d.to) {
+  // jetzt (nicht in der Planungsansicht – dort ist es ein Musterfahrplan)
+  if (!d.plan && d.now >= d.from && d.now <= d.to) {
     const yy = y(d.now).toFixed(1);
     parts.push(`<line class="tt-now" x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}"/>`);
   }
@@ -242,7 +312,14 @@ function svgHTML(d: api.Timetable): string {
           const start = v.h.r === 0 && v.h.k === 0;
           const [hx, hy] = [x(v.i).toFixed(1), y(v.b).toFixed(1)];
           const name = esc(d.axis.stations[v.i].name);
-          handles.push(`<g class="tt-hold${dragging ? ' active' : ''}${start ? ' start' : ''}" data-hold="${tr.sid}:${v.h.r}:${v.h.k}:${v.h.s}">
+          if (v.h.base && !start) {
+            const ok = (v.h.wait ?? 0) - v.h.s + s >= (v.h.need ?? 0);
+            const need = Math.ceil((v.h.need ?? 0) / 60);
+            handles.push(
+              `<text class="tt-maint${ok ? ' ok' : ''}" x="${hx}" y="${hy}" dx="-14" dy="4" text-anchor="middle">🔧<title>${ok ? t('tt.maintFits', { name, n: need }) : t('tt.maintShort', { name, n: need })}</title></text>`,
+            );
+          }
+          handles.push(`<g class="tt-hold${dragging ? ' active' : ''}${start ? ' start' : ''}" data-hold="${tr.sid}:${v.h.r}:${v.h.k}:${v.h.s}" data-name="${name}" data-base="${v.h.base ? `${v.h.need ?? 0}:${v.h.wait ?? 0}` : ''}">
             ${
               start
                 ? `<rect x="${Number(hx) - 4.5}" y="${Number(hy) - 4.5}" width="9" height="9" transform="rotate(45 ${hx} ${hy})"><title>${t('tt.startTip', { name, m: s / 60 })}</title></rect>`
@@ -277,6 +354,62 @@ function svgHTML(d: api.Timetable): string {
   }
   const clipDef = `<clipPath id="tt-clip"><rect x="${M.left - 12}" y="${M.top}" width="${W - M.left - M.right + 24}" height="${H - M.top - M.bottom}"/></clipPath>`;
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" data-ppm="${pxPerMin}">${clipDef}${parts.join('')}<g clip-path="url(#tt-clip)">${trainParts.join('')}${conflicts.join('')}${handles.join('')}</g></svg>`;
+}
+
+/** Gewählter Abschnitt der Achse (ganzer Lauf, wenn keiner gewählt ist). */
+function currentSection(d: api.Timetable): Section {
+  const secs = sections(d.axis.stations);
+  return st.sec !== null && st.sec >= 0 && secs[st.sec]
+    ? secs[st.sec]
+    : { i0: 0, i1: Math.max(0, d.axis.stations.length - 1) };
+}
+
+/** Kopfzeile Abschnitte (nur bei langen Zugläufen): Auswahl, blättern, welcher Fahrt das Fenster folgt. */
+function sectionsHTML(d: api.Timetable): string {
+  const secs = sections(d.axis.stations);
+  if (secs.length < 2) return '';
+  const name = (i: number) => esc(d.axis.stations[i].name);
+  const cur = st.sec ?? -1;
+  return `<div class="tt-secs">
+      <button data-tt-secstep="-1" ${cur <= 0 ? 'disabled' : ''} title="${t('tt.secPrev')}">◀</button>
+      <select data-tt-sec>
+        <option value="-1" ${cur < 0 ? 'selected' : ''}>${t('tt.secAll')}</option>
+        ${secs.map((s, j) => `<option value="${j}" ${j === cur ? 'selected' : ''}>${j + 1}: ${name(s.i0)} – ${name(s.i1)}</option>`).join('')}
+      </select>
+      <button data-tt-secstep="1" ${cur >= secs.length - 1 ? 'disabled' : ''} title="${t('tt.secNext')}">▶</button>
+      ${cur >= 0 && st.tak !== null ? `<span class="muted">${t('tt.following', { time: clock(st.tak, true) })}</span>` : ''}
+    </div>`;
+}
+
+/** Abschnitt k zeigen; das Zeitfenster folgt einer Fahrt des Umlaufs (st.tak): von ihrer Einfahrt in den
+ *  Abschnitt bis zur Ausfahrt. Ohne Zeiten des Umlaufs auf der Achse bleibt das Fenster. */
+function goSection(k: number): void {
+  const d = st.data;
+  if (!d) return;
+  st.sec = k;
+  const secs = sections(d.axis.stations);
+  const iv = d.schedule.interval_min * 60;
+  const ot = d.own_times ?? {};
+  const sec = secs[k];
+  if (k < 0 || !sec || iv <= 0) return render();
+  const rel = (i0: number, i1: number) =>
+    Object.entries(ot)
+      .filter(([i]) => Number(i) >= i0 && Number(i) <= i1)
+      .map(([, v]) => v);
+  const inSec = rel(sec.i0, sec.i1);
+  const all = rel(0, d.axis.stations.length - 1);
+  if (!inSec.length) return render();
+  if (st.tak === null) {
+    // Fahrt wählen: die erste, die ab Fensteranfang auf die Achse kommt
+    const first = Math.min(...all.map((v) => v[0]));
+    const off = d.schedule.offset_min * 60;
+    st.tak = off + Math.ceil((d.from - first - off) / iv) * iv;
+  }
+  const entry = Math.min(...inSec.map((v) => v[0]));
+  const exit = Math.max(...inSec.map((v) => v[1]));
+  st.span = (SPANS.find((h) => h * 3600 >= exit - entry + 1800) ?? SPANS[SPANS.length - 1]) * 3600;
+  st.start = Math.floor((st.tak + entry - 900) / 60) * 60;
+  void load();
 }
 
 /** Segmente eines Zuges – beim Ziehen mit der geänderten Wartezeit (Vorschau des eigenen Umlaufs). */
@@ -360,10 +493,20 @@ function saveSymmetry(minute: number, scope?: 'network' | 'schedule' | 'reset'):
 
 function onClick(e: Event): void {
   const el = (e.target as Element).closest<HTMLElement | SVGElement>(
-    '[data-tt-close],[data-tt-shift],[data-tt-now],[data-tt-edit],[data-tt-open],[data-tt-align],[data-tt-add],[data-tt-editsched],[data-sid]',
+    '[data-tt-close],[data-tt-pickclose],[data-tt-shift],[data-tt-now],[data-tt-mode],[data-tt-secstep],[data-tt-refresh],[data-tt-edit],[data-tt-open],[data-tt-align],[data-tt-add],[data-tt-editsched],[data-sid]',
   );
   if (!el) return;
   if (el.dataset.ttClose !== undefined) return closeTimetable();
+  if (el.dataset.ttPickclose !== undefined) {
+    st.pick = null;
+    return render();
+  }
+  if (el.dataset.ttMode) {
+    const plan = el.dataset.ttMode === 'plan';
+    if (plan !== st.plan) Object.assign(st, { plan, start: null, msg: '', sec: null, tak: null });
+    return void load();
+  }
+  if (el.dataset.ttRefresh !== undefined) return void load();
   if (!st.data) return;
   if (el.dataset.ttEditsched !== undefined && hooks) {
     const sid = st.edit;
@@ -410,8 +553,10 @@ function onClick(e: Event): void {
     return render();
   }
   if (el.dataset.ttOpen) {
-    Object.assign(st, { id: Number(el.dataset.ttOpen), edit: Number(el.dataset.ttOpen), route: 0, msg: '' });
+    Object.assign(st, { id: Number(el.dataset.ttOpen), edit: Number(el.dataset.ttOpen), route: 0, msg: '', sec: null });
   }
+  if (el.dataset.ttSecstep) return goSection((st.sec ?? -1) + Number(el.dataset.ttSecstep));
+  st.tak = null; // Fenster von Hand verschoben: beim nächsten Abschnitt die Fahrt neu wählen
   if (el.dataset.ttNow !== undefined) st.start = null;
   if (el.dataset.ttShift) st.start = (st.start ?? st.data.from) + Number(el.dataset.ttShift) * 3600;
   void load();
@@ -424,8 +569,10 @@ function onChange(e: Event): void {
     const m = st.data?.symmetry?.minute ?? 0;
     return saveSymmetry(m, (el as unknown as HTMLInputElement).checked ? 'schedule' : 'reset');
   }
-  if (el.dataset.ttRoute !== undefined) st.route = Number(el.value);
+  if (el.dataset.ttSec !== undefined) return goSection(Number(el.value));
+  if (el.dataset.ttRoute !== undefined) Object.assign(st, { route: Number(el.value), sec: null });
   if (el.dataset.ttSpan !== undefined) st.span = Number(el.value) * 3600;
+  st.tak = null;
   void load();
 }
 
@@ -445,7 +592,7 @@ function onPointerDown(e: PointerEvent): void {
     const iv = (st.data?.trains.find((t) => t.sid === dr.sid && t.interval_min)?.interval_min ?? 60) * 60;
     const s = dr.start
       ? Math.min(dr.s0 + iv - 60, Math.max(dr.s0 - iv + 60, dr.s0 + step))
-      : Math.min(3600, Math.max(0, dr.s0 + step));
+      : Math.min(dr.k === 0 ? MAX_START_HOLD : MAX_HOLD, Math.max(0, dr.s0 + step));
     if (s !== dr.s) {
       dr.s = s;
       render();
@@ -456,10 +603,17 @@ function onPointerDown(e: PointerEvent): void {
     window.removeEventListener('pointerup', up);
     const dr = st.drag!;
     if (dr.s === dr.s0) {
+      // nur angeklickt: Wartezeit eintippen (nicht am Start – dort gilt die Startminute)
       st.drag = null;
+      const [need, wait] = (g.dataset.base ?? '').split(':').map(Number);
+      st.pick = dr.start
+        ? null
+        : { sid: dr.sid, r: dr.r, k: dr.k, s: dr.s0, name: g.dataset.name ?? '', base: !!g.dataset.base, need, wait };
       render();
+      root?.querySelector<HTMLInputElement>('[data-tt-pickmin]')?.focus();
       return;
     }
+    st.pick = null;
     st.busy = true;
     (dr.start
       ? api.setScheduleOffset(dr.sid, Math.round(dr.s / 60))
@@ -479,6 +633,46 @@ function onPointerDown(e: PointerEvent): void {
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+}
+
+/** Kopfzeile: Wartezeit eines angeklickten Anfassers in Minuten eintippen, mit Wartungsfenster. */
+function pickHTML(p: NonNullable<typeof st.pick>): string {
+  const max = (p.k === 0 ? MAX_START_HOLD : MAX_HOLD) / 60;
+  const need = Math.ceil((p.need ?? 0) / 60);
+  const maint = p.base
+    ? (p.wait ?? 0) >= (p.need ?? 0)
+      ? `<span class="ok">🔧 ${t('tt.maintFits', { name: p.name, n: need })}</span>`
+      : `<span class="warn">🔧 ${t('tt.maintShort', { name: p.name, n: need })}</span>`
+    : p.k === 0
+      ? `<span class="muted">${t('tt.maintNoBase')}</span>`
+      : '';
+  return `<form class="tt-pick" data-tt-pick>
+      <label>${t(p.k === 0 ? 'tt.pickStart' : 'tt.pickHold', { name: p.name })}
+        <input type="number" min="0" max="${max}" step="1" value="${p.s / 60}" data-tt-pickmin> min</label>
+      <button type="submit">${t('tt.pickApply')}</button> <button type="button" data-tt-pickclose>✕</button> ${maint}
+    </form>`;
+}
+
+/** Eingetippte Wartezeit speichern. */
+function savePick(minutes: number): void {
+  const p = st.pick;
+  if (!p) return;
+  const max = p.k === 0 ? MAX_START_HOLD : MAX_HOLD;
+  const s = Math.min(max, Math.max(0, Math.round(minutes) * 60));
+  st.busy = true;
+  api
+    .setHold(p.sid, { r: p.r, k: p.k, s })
+    .then(() => {
+      st.msg = '';
+      st.pick = null;
+    })
+    .catch((err: Error) => {
+      st.msg = err.message;
+    })
+    .finally(() => {
+      st.busy = false;
+      void load();
+    });
 }
 
 /** Symmetrieachse ziehen: verschiebt die Minute (alle Achsen gemeinsam). */

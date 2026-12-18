@@ -84,8 +84,12 @@ func FixPrice(ids []string) Cents { return Cents(float64(UnitsPrice(ids)) * FixS
 // Dringlichkeit der Wartung (automatische Wartung, Anzeige am Fahrzeug): fällig ab MaintDueAt, dringend
 // ab MaintUrgentAt oder nach einem Ausfall.
 const (
-	MaintDueAt    = 0.8
-	MaintUrgentAt = 0.6
+	MaintDueAt = 0.8
+	// MaintPlannedAt: In einem Wartungsfenster (planmäßiger Aufenthalt vor einem Zuglauf an einer eigenen
+	// Basis, Automatische Wartung) geht der Zug schon ab diesem Zustand in die Werkstatt – so kommt er
+	// auf langen Linien bei jedem Umlauf aufgefrischt zurück.
+	MaintPlannedAt = 0.95
+	MaintUrgentAt  = 0.6
 )
 
 const (

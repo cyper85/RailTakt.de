@@ -228,7 +228,7 @@
   </ul>
 
   <h2 id="takt">Intervals and diagrams</h2>
-  <!-- de:takt:caa00eb79b -->
+  <!-- de:takt:7e49fb7c51 -->
   <p>A <b>diagram</b> chains routes until the train is back at its start (e.g. outward and return
     journey) and repeats this at a fixed <b>interval</b>. Operations then send the trains off by
     themselves.</p>
@@ -245,7 +245,24 @@
       interval trains get their blocks even when many players are on the move. If a train is more than
       5 minutes late, its reservation lapses.</li>
     <li>The <b>time-distance graph</b> (unlock €20,000) shows all trains on a line as a time-distance
-      diagram – ideal for planning crossings on single-track lines.</li>
+      diagram – ideal for planning crossings on single-track lines.
+      <ul>
+        <li><b>Planning</b> (default): all diagrams as interval lines as planned, without delays and without
+          booked journeys, from tomorrow at the same hour (move it with “◀ day”, “1 h ▶” …). The picture
+          stays still – it only changes through your own changes or ↻ (which also brings in other players'
+          changes). <b>Live</b> shows running and booked journeys and moves with the clock.</li>
+        <li><b>Long routes</b> (from about 200 km) are split into <b>sections</b>, cut at large stations; page
+          through them with ◀ ▶. The time window follows one journey of your diagram from start to end.
+          “whole route” shows everything at once.</li>
+        <li>Clicking a handle ○ opens a field where you type the waiting time in minutes. Before a route, i.e.
+          at the terminus of the previous one, a <b>layover</b> of up to 12 hours is possible; at crossing
+          stops along the way up to 60 min. A longer layover makes the diagram longer – you may then need
+          one more train for the interval.</li>
+        <li><b>Servicing window</b> 🔧: if such a layover is at one of your own depots and you have
+          <b>Automatic servicing</b>, the train goes into the workshop there from 95% condition if the time
+          until departure is enough. The 🔧 shows whether it is (estimated for one service per diagram). That
+          way trains on long lines come back refreshed every time.</li>
+      </ul></li>
     <li>Changes to a diagram take effect from the next interval departure.</li>
     <li><b>Interval planner plus</b> (unlock €15,000): the diagram form gets “Save &amp; time-distance
       graph” and “duplicate” behind every train – an identical train is bought at its depot and ticked,
@@ -340,7 +357,7 @@
   </ul>
 
   <h2 id="stoerungen">Wear, breakdowns and the workshop</h2>
-  <!-- de:stoerungen:ea5bce2559 -->
+  <!-- de:stoerungen:384cd2d1e6 -->
   <p>Every train loses a little <b>condition</b> with every kilometre (starter vehicles much more than new
     ones). The worse the condition, the more often it breaks down with a <b>fault</b> and blocks the
     track – for others too.</p>
@@ -367,7 +384,8 @@
         <li><b>due</b> (up to 80%): only if it doesn't disrupt the interval – the train isn't running in an
           active diagram, a <b>spare train of the same diagram</b> is ready at the start, or the time until
           the next departure is enough for the servicing (e.g. outside operating hours or with a long
-          turnaround). Otherwise it waits for the next suitable opportunity; the diagram's log notes once
+          turnaround). In a <b>servicing window</b> (a planned layover before a route, see time-distance
+          graph) from 95%. Otherwise it waits for the next suitable opportunity; the diagram's log notes once
           that it has been postponed.</li>
       </ul>
       Servicing by hand (<i>Service</i> button) is possible at any time.</li>

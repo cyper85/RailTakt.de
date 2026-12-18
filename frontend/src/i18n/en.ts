@@ -1444,4 +1444,30 @@ export const en: Record<Key, Msg> = {
   'fcat.uebergabe': "Exchange point",
   'fcat.umschlag': "Transhipment point",
   'fcat.umladen': "Transfer point (gauge change)",
+
+  // Bildfahrplan: Planungsansicht
+  'tt.modePlan': "Planning",
+  'tt.modeLive': "Live",
+  'tt.modePlanTip': "Pattern timetable of all diagrams by interval – stays still until you press ↻ or change something",
+  'tt.modeLiveTip': "Running and booked journeys, moving with the clock",
+  'tt.planFrom': "from {time}",
+  'tt.refreshTip': "Reload (changes by other players)",
+  'tt.asOf': "as of {time}",
+  'tt.day': "day",
+  'tt.tomorrow': "tomorrow",
+  'tt.footPlan': "Planning: all diagrams as interval lines as planned, without delays or booked journeys; the picture only changes through your own changes or ↻. ",
+
+  // Bildfahrplan: Abschnitte
+  'tt.secAll': "whole route",
+  'tt.secPrev': "previous section",
+  'tt.secNext': "next section",
+  'tt.following': "following the journey from {time}",
+
+  // Bildfahrplan: Aufenthalt und Wartungsfenster
+  'tt.pickStart': "Layover before departure at {name}:",
+  'tt.pickHold': "Waiting time at {name}:",
+  'tt.pickApply': "Apply",
+  'tt.maintFits': "{name}: servicing window – there is enough time for the workshop (about {n} min)",
+  'tt.maintShort': "{name}: your own depot, but too short for the workshop (needs about {n} min)",
+  'tt.maintNoBase': "Servicing windows only at your own depot with Automatic servicing",
 };

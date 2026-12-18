@@ -791,6 +791,25 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
       (Umlauf wird gespeichert, gilt ab der nächsten Taktabfahrt) – und **„Umlauf bearbeiten“** zurück ins Formular.
     - Ohne Freischaltung bleibt alles wie bisher, damit neue Spieler nicht überfordert sind.
       API `POST /api/vehicles/{id}/duplicate {slot}`.
+  - ✅ **Planungsansicht, Abschnitte, Wartungsfenster** (Dez. 2026). Anlass: eine IC-Linie über 1 000 km
+    passte nicht auf den Bildschirm, das Nachladen alle 15 s ließ komplexe Pläne beim Bearbeiten
+    springen, und lange Aufenthalte am Endbahnhof (für die Werkstatt) waren nur mühsam einzustellen.
+    - **Planung** (Standard) gegen **Live:** Die Planungsansicht zeigt alle Umläufe auf der Strecke –
+      auch fremde – nur als Taktlinien nach Plan, ohne gebuchte und laufende Fahrten, ab morgen zur
+      selben vollen Stunde (`GET /api/schedules/{id}/graph?mode=plan`). Sie lädt nicht von selbst nach:
+      Das Bild ändert sich nur durch eigene Änderungen oder „↻“. Live ist die bisherige Ansicht mit
+      Nachladen. Planung betrifft nur künftige Fahrten; schon gebuchte Trassen bleiben, wie sie sind.
+    - **Abschnitte** statt seitlichen Scrollens: Zugläufe ab etwa 200 km werden geteilt, geschnitten
+      bevorzugt an Fernverkehrsbahnhöfen (innerhalb von ±40 % um die Zielmarke), sonst am nächsten
+      Halt. ◀ ▶ blättert, „ganzer Zuglauf“ zeigt alles. Das Zeitfenster folgt einer Fahrt des eigenen
+      Umlaufs (Ankunft/Abfahrt je Station kommt als `own_times` mit), damit man im Abschnitt die
+      eigene Linie sieht statt eines leeren Fensters.
+    - **Wartezeit eintippen:** Klick auf einen Anfasser (ohne Ziehen) öffnet ein Minutenfeld. Kreuzungs-
+      halte bis 60 min, Aufenthalt vor einem Zuglauf (am Endbahnhof des vorigen) bis **12 h**.
+    - **Wartungsfenster:** Liegt so ein Aufenthalt an einer eigenen Basis und hat der Spieler die
+      Automatische Wartung, zeigt 🔧, ob Wenden + Aufenthalt für eine Wartung reichen. Geschätzt wird
+      der Verschleiß eines Umlaufs (km × Verschleiß je km, mindestens bis 95 %). Ausland: Übergabebahnhöfe
+      erlauben keine Basen, dort gibt es (vorerst) kein Wartungsfenster.
 - ✅ **Statistik** (Reiter „Statistik“, Nov. 2026): Im Panel Kennzahlen (Fahrgäste,
   Betriebsergebnis = Fahrgeld + Fracht − Trassen − Werkstatt, Investitionen, Fahrten, Auslastung,
   zurückgelassen, Wartezeit je Fahrt, Störungen) und **Engpässe und Hinweise**; im Fenster daneben
@@ -1243,6 +1262,10 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
   Taktabfahrt in der Betriebszeit. Verschoben → einmal ins Umlauf-Protokoll. Reserve zählt nur am Start
   und nur aus dem eigenen Umlauf (Best Practice in der Hilfe: Reservezug dem Umlauf zuordnen).
   Wartung von Hand bleibt jederzeit möglich.
+  **Geplant** (`MaintPlannedAt` 95 %, Dez. 2026): Steht ein Zug mitten im Umlauf im Aufenthalt vor
+  einem Zuglauf (Wartungsfenster, siehe Bildfahrplan) und reicht die Zeit, geht er schon ab 95 % in die
+  Werkstatt. So kommen Züge langer Linien jede Runde aufgefrischt zurück; ohne Fenster wartet er bis
+  „fällig“, ohne Protokolleintrag.
 - ✅ **Folgen für andere:** Ein liegengebliebener Zug belegt seinen Abschnitt weiter. Alle Fahrten
   werden ab ihrer aktuellen Position neu geplant: Wartehalte kommen nur dort hinzu, wo ein Zug noch
   rechtzeitig halten kann – was schon gefahren ist, ändert sich nicht (kein Springen auf der Karte).
@@ -2035,6 +2058,10 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Basis | depot |
 | Bahnhofsbereich | station area |
 | Bildfahrplan | time-distance graph |
+| Planungsansicht, Live-Ansicht | planning view, live view |
+| Abschnitt (Bildfahrplan) | section |
+| Aufenthalt (vor einem Zuglauf) | layover |
+| Wartung, Wartungsfenster | servicing, servicing window |
 | Flügelzug, Flügeln/Vereinigen | portion working, dividing/joining |
 | Freischaltung | unlock |
 | Fahrzeug, Zug | vehicle, train |
