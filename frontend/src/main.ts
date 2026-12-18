@@ -18,7 +18,7 @@ import { LANGS, lang, locale, hasKey, offeredLangs, pageURL, rememberLang, t, ty
 import { OWN } from './colors';
 import { delegate, on, onEvent, stopAt } from './actions';
 import { app } from './app';
-import { fillRunLoad, openPopup, stationPopupHTML } from './popups';
+import { cachedRunLoad, fillRunLoad, openPopup, stationPopupHTML } from './popups';
 import { opHaltCoord, type RouteEdit, routeEditHTML, toggleOpHaltAt } from './route-edit';
 import { addLayers, setPowerFilter } from './map-layers';
 import { highlightTarget, tutorialHTML, tutorialStep } from './tutorial';
@@ -758,7 +758,7 @@ async function pollStatus() {
   if (statusBusy) return;
   statusBusy = true;
   try {
-    const brokenBefore = live.runs.filter((r) => r.broken_since).length;
+    const brokenBefore = ownBroken().length;
     const status = await api.loadRunStatus();
     if (live.patch(status)) await poll();
     checkNewBreakdowns();
@@ -770,11 +770,10 @@ async function pollStatus() {
       overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
     }
     map.triggerRepaint();
-    const brokenAfter = live.runs.filter((r) => r.broken_since).length;
-    if (brokenAfter !== brokenBefore && tab === 'fleet' && !editing) renderSoon();
+    if (ownBroken().length !== brokenBefore && tab === 'fleet' && !editing) renderSoon();
     else {
       updateCountdowns();
-      qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
+      fillLoadDetails();
     }
   } catch {
     /* Server kurz nicht erreichbar */
@@ -783,12 +782,25 @@ async function pollStatus() {
   }
 }
 
+/** Fahrgastlisten im Zugdetail füllen – neu geladen wird nur, wenn sich die Besetzung geändert hat,
+ *  also an einem Halt. */
+function fillLoadDetails() {
+  qa('[data-load-detail]').forEach((el) => {
+    const id = Number((el as HTMLElement).dataset.loadDetail);
+    const run = live.runs.find((r) => r.id === id);
+    void fillRunLoad(el, id, run ? `${run.on_board}|${run.wagons}` : undefined);
+  });
+}
+
 /** Regelmäßig: Fahrten aller Spieler und eigener Stand (Ankünfte). */
 async function poll() {
   try {
-    const before = new Set(live.runs.map((r) => r.id));
+    // Nur eigene Fahrten zählen: Panel und Detailfenster zeigen keine fremden, und deren Starts und
+    // Ankünfte (ständig, irgendwo im Netz) sollen das offene Fenster nicht neu aufbauen.
+    const own = () => new Set(live.runs.filter((r) => r.player_id === me?.player.id).map((r) => r.id));
+    const before = own();
     await refreshRuns();
-    const after = new Set(live.runs.map((r) => r.id));
+    const after = own();
     const changed = before.size !== after.size || [...before].some((id) => !after.has(id));
     if (me) {
       // Einnahmen kommen Halt für Halt – Kontostand daher immer auffrischen.
@@ -798,7 +810,7 @@ async function poll() {
         renderSoon();
       } else {
         updateCountdowns();
-        qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
+        fillLoadDetails();
       }
     }
   } catch {
@@ -1314,7 +1326,8 @@ function updateCountdowns() {
   });
   qa('[data-motion-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.motionRun));
-    if (run) el.innerHTML = motionText(run);
+    const html = run ? motionText(run) : '';
+    if (run && el.innerHTML !== html) el.innerHTML = html;
   });
   qa('[data-load-run]').forEach((el) => {
     const run = live.runs.find((r) => r.id === Number(el.dataset.loadRun));
@@ -2111,7 +2124,7 @@ function vehicleDetailHTML(v: Vehicle): string {
         <br><span class="warn" data-wait-run="${run.id}">${esc(waitingState(run))}</span>
         <br><span class="muted" data-load-run="${run.id}">${loadText(run)}</span><br>
         <button class="link" data-follow="${run.id}">${followRun === run.id ? t('veh.stopFollow') : t('veh.follow', { camera: CAMERA })}</button>
-        <div data-load-detail="${run.id}" class="muted">${t('veh.loadingPax')}</div>` : `<span class="muted">${t('sched.onTheMove')}</span>`}</div>
+        <div data-load-detail="${run.id}" class="muted">${cachedRunLoad(run.id) ?? t('veh.loadingPax')}</div>` : `<span class="muted">${t('sched.onTheMove')}</span>`}</div>
       ${v.schedule ? `<p class="muted">${t('veh.inSched', { link: schedLink(v) })}</p>` : ''}`;
   }
   if (editing?.vehicleId === v.id) return `${head}${editorHTML(v)}`;
@@ -3374,7 +3387,7 @@ function registerActions() {
 
 /** Nach dem Neuzeichnen: was nicht über die Ereignisverteilung geht (Nachladen, toggle, mouseenter). */
 function bindPanel() {
-  qa('[data-load-detail]').forEach((el) => void fillRunLoad(el, Number((el as HTMLElement).dataset.loadDetail)));
+  fillLoadDetails();
   applyCatalogFilter();
   if (qa('#schedule').length) void updateCycleHint();
   qa<HTMLDetailsElement>('[data-base-details]').forEach((el) =>

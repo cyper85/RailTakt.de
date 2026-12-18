@@ -55,9 +55,28 @@ function roundToTotal(list: api.DestCount[], total: number): { name: string | nu
   return out.filter((x) => x.n > 0).map(({ name, n }) => ({ name, n }));
 }
 
-/** Fahrgäste im Zug nach Ziel in ein Element laden. */
-export async function fillRunLoad(el: Element | null, runId: number) {
+// Zuletzt geladene Fahrgastliste je Fahrt. Die Liste ändert sich nur an Halten (Ein- und Aussteigen),
+// erkennbar an Besetzung und Wagen aus der Statusmeldung: Solange dieser Schlüssel gleich bleibt, wird
+// nicht neu geladen, und beim Neuzeichnen steht sofort die bekannte Liste da statt „lädt …“.
+const loadCache = new Map<number, { key: string; html: string }>();
+const loadPending = new Map<number, string>();
+
+/** Bekannte Fahrgastliste einer Fahrt (oder undefined, solange noch nichts geladen ist). */
+export function cachedRunLoad(runId: number): string | undefined {
+  return loadCache.get(runId)?.html;
+}
+
+/** Fahrgäste im Zug nach Ziel in ein Element laden. key: Stand der Besetzung – bei gleichem Stand
+ *  kommt die Liste aus dem Zwischenspeicher, ohne Abfrage. Ohne key wird immer geladen (Popup). */
+export async function fillRunLoad(el: Element | null, runId: number, key?: string) {
   if (!el) return;
+  const known = loadCache.get(runId);
+  if (key !== undefined && known?.key === key) {
+    if (el.innerHTML !== known.html) el.innerHTML = known.html;
+    return;
+  }
+  if (key !== undefined && loadPending.get(runId) === key) return; // läuft schon
+  if (key !== undefined) loadPending.set(runId, key);
   try {
     const l = await api.loadRunLoad(runId);
     const cap = Object.entries(l.cargo_capacity ?? {});
@@ -73,9 +92,15 @@ export async function fillRunLoad(el: Element | null, runId: number) {
           ? `<div class="dest-list">${l.cargo.map((c) => `<div><span>${esc(c.good_name)} → ${esc(c.to_name)}${c.via_name ? ` <span class="muted">${t('pop.via', { name: esc(c.via_name) })}</span>` : ''}</span><b>${t('pop.wagonsShort', { n: c.n })}</b></div>`).join('')}</div>`
           : `<div class="muted">${t('pop.noCargo')}</div>`}`;
     }
-    el.innerHTML = html;
+    if (key !== undefined) loadCache.set(runId, { key, html });
+    if (loadCache.size > 200) loadCache.delete(loadCache.keys().next().value!); // beendete Fahrten
+    // Das Element kann inzwischen ersetzt sein (Neuzeichnen) – dann das aktuelle füllen.
+    const target = el.isConnected || key === undefined ? el : document.querySelector(`[data-load-detail="${runId}"]`);
+    if (target && target.innerHTML !== html) target.innerHTML = html;
   } catch {
-    el.textContent = '';
+    if (!known) el.textContent = '';
+  } finally {
+    if (loadPending.get(runId) === key) loadPending.delete(runId);
   }
 }
 
