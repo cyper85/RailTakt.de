@@ -34,3 +34,19 @@ describe('LiveTrains: Fahrten einzeln nachladen', () => {
     expect(live.patch([status(1), status(9)]).fetch).toEqual([]);
   });
 });
+
+describe('DiffStore: Änderungen vom Push-Kanal', () => {
+  it('wendet Änderungen erst nach einem vollständigen Stand an', async () => {
+    const { DiffStore } = await import('./events');
+    const s = new DiffStore<RunStatus>();
+    expect(s.apply({ set: [status(1)] })).toBeNull();
+    expect(s.apply({ reset: true, set: [status(1), status(2)] })?.map((r) => r.id)).toEqual([1, 2]);
+    const next = s.apply({ set: [status(2, '2026-12-19T12:05:00Z'), status(3)], del: [1] });
+    expect(next?.map((r) => [r.id, r.arrives_at])).toEqual([
+      [2, '2026-12-19T12:05:00Z'],
+      [3, '2026-12-19T12:00:00Z'],
+    ]);
+    s.clear();
+    expect(s.apply({ set: [status(4)] })).toBeNull();
+  });
+});

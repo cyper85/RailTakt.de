@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"strconv"
@@ -93,30 +94,42 @@ func registerStationAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 
 	// Wartende je Station – für die Anzeige auf der Karte (an der ersten Halteposition).
 	mux.HandleFunc("GET /api/waiting", func(w http.ResponseWriter, r *http.Request) {
-		g, err := cache.get(r.Context())
+		res, err := waitingList(r.Context(), cache, econ)
 		if err != nil {
 			serverError(w, err)
 			return
 		}
-		totals := econ.engine.WaitingTotals(gameNow(), 1)
-		type out struct {
-			Name string  `json:"name"`
-			Lon  float64 `json:"lon"`
-			Lat  float64 `json:"lat"`
-			N    float64 `json:"n"`
-		}
-		res := []out{}
-		seen := map[int]bool{}
-		for _, s := range g.Stops {
-			st := g.Stations[s.Station]
-			if st == nil || seen[st.ID] {
-				continue
-			}
-			if n, ok := totals[st.Key]; ok {
-				seen[st.ID] = true
-				res = append(res, out{st.Name, s.Lon, s.Lat, math.Round(n)})
-			}
-		}
 		writeJSON(w, http.StatusOK, res)
 	})
+}
+
+// waitingStation: Wartende an einer Station (an ihrer ersten Halteposition), für die Karte.
+type waitingStation struct {
+	ID   int     `json:"id"` // Station
+	Name string  `json:"name"`
+	Lon  float64 `json:"lon"`
+	Lat  float64 `json:"lat"`
+	N    float64 `json:"n"`
+}
+
+// waitingList: Wartende je Station – für /api/waiting und den Push-Kanal (events.go).
+func waitingList(ctx context.Context, cache *graphCache, econ *economy) ([]waitingStation, error) {
+	g, err := cache.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	totals := econ.engine.WaitingTotals(gameNow(), 1)
+	res := []waitingStation{}
+	seen := map[int]bool{}
+	for _, s := range g.Stops {
+		st := g.Stations[s.Station]
+		if st == nil || seen[st.ID] {
+			continue
+		}
+		if n, ok := totals[st.Key]; ok {
+			seen[st.ID] = true
+			res = append(res, waitingStation{st.ID, st.Name, s.Lon, s.Lat, math.Round(n)})
+		}
+	}
+	return res, nil
 }

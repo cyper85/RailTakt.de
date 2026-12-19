@@ -433,6 +433,7 @@ export interface DestCount {
   n: number;
 }
 export interface WaitingAt {
+  id: number; // Station
   name: string;
   lon: number;
   lat: number;

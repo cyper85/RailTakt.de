@@ -1960,6 +1960,18 @@ JSON-Parsen 0,5 s, Aufbau des Graphen im Browser 1,5 s, dazu zweimal rund 2 s Cy
   (36,9 MB JSON, 247.000 Pfade, 205.000 Knoten, 280.000 Übergänge): JSON.parse 0,7 / 2,8 / 5,2 s, Aufbau
   der Maps 1,1 / 4,9 / 10,2 s; JS-Heap rund 240 MB. Bei 6× sind das 15 von 46 s – lohnt also für schwache
   Rechner (Typed Arrays bzw. Netz-Kacheln).
+- **Ruckelnde Animation** (19. 12. 2026, Firefox-Profil von railtakt.de, 70 s): Hauptthread zu 82 %
+  belegt, davon 42 % `JSON.parse`. `/api/runs` kam 35-mal mit je 4,6 MB (162 MB), weil jede Änderung
+  irgendwo im Netz – Start, Ankunft, neue Ankunftszeit – und jede Fahrt eines älteren Netzstands alle
+  Fahrten samt Profil neu laden ließ; dazu alle 10 s ein voller Abgleich und jedes Mal die Ladestellen.
+  - ✅ **Einzeln nachladen:** `/api/runs?ids=…` nur für neue und neu geplante Fahrten; nicht gelieferte
+    merkt sich der Browser. Voller Abgleich nur noch alle 5 min.
+  - ✅ **Push-Kanal** (Server-Sent Events, `cmd/server/events.go`, `frontend/src/events.ts`): Der Server
+    ermittelt alle 2 s einmal für alle Browser den Stand der Fahrten und der Wartenden und schickt nur
+    die Änderungen; dazu an den Spieler den Hinweis „Kontostand geändert“ bzw. „neue Nachricht“, worauf
+    der Browser `/api/me` bzw. `/api/news` lädt. SSE statt Websocket, weil nur der Server sendet: einfaches
+    HTTP durch nginx, gzip über die ganze Verbindung, der Browser verbindet sich selbst neu. Ohne
+    Verbindung fragt der Browser wie früher ab. Lokal mit fahrenden Zügen ~3,6 KB/s statt gut 9 KB/s.
 
 ## 11d. Versionen, Neuigkeiten und ruhende Umläufe (6. 12. 2026)
 

@@ -323,7 +323,7 @@ server {
 ```nginx
 # in http { … } (z. B. /etc/nginx/conf.d/railtakt-limits.conf)
 limit_req_zone $binary_remote_addr zone=rt_auth:10m rate=10r/m;   # Anmelden
-limit_req_zone $binary_remote_addr zone=rt_api:10m  rate=20r/s;   # Spiel-API (Karte pollt alle 2 s)
+limit_req_zone $binary_remote_addr zone=rt_api:10m  rate=20r/s;   # Spiel-API
 limit_conn_zone $binary_remote_addr zone=rt_conn:10m;
 
 upstream railtakt { server 127.0.0.1:8080; keepalive 16; }
@@ -358,6 +358,15 @@ server {
         limit_req zone=rt_api burst=60 nodelay;
         proxy_pass http://railtakt;
         include /etc/nginx/snippets/railtakt-proxy.conf;
+    }
+    # Push-Kanal (Server-Sent Events): offene Verbindung, nicht puffern (der Server setzt zusätzlich
+    # X-Accel-Buffering: no) und länger warten – Lebenszeichen kommen alle 15 s.
+    location = /api/events {
+        limit_req zone=rt_api burst=60 nodelay;
+        proxy_pass http://railtakt;
+        include /etc/nginx/snippets/railtakt-proxy.conf;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
     }
     location ~ ^/(auth/|api/auth/) {
         limit_req zone=rt_auth burst=10 nodelay;

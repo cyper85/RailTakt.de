@@ -155,6 +155,8 @@ func main() {
 	registerNewsAPI(mux, pool)
 	registerCharterAPI(mux, pool)
 	registerAuthAPI(mux, pool)
+	hub := newEventHub(pool, cache, econ)
+	mux.HandleFunc("GET /api/events", hub.serve)
 
 	// Der Netz-Inspektor ist Teil des Vite-Builds (web/play/inspector/); alte Adresse weiterleiten.
 	mux.Handle("GET /inspector/", http.RedirectHandler("/play/inspector/", http.StatusMovedPermanently))
@@ -174,6 +176,7 @@ func main() {
 		econ.run(runCtx)
 		close(econDone)
 	}()
+	go hub.run(runCtx)
 
 	if devMode {
 		// CPU-Profil: docker compose run --rm go go tool pprof -top http://server:6060/debug/pprof/profile?seconds=20
@@ -182,6 +185,7 @@ func main() {
 	// Zeitlimits gegen langsame oder hängende Verbindungen (öffentlich läuft zusätzlich nginx davor)
 	srv := &http.Server{Addr: addr, Handler: gzipMiddleware(sameOrigin(mux)),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv.RegisterOnShutdown(hub.close) // offene Push-Verbindungen trennen, sonst wartet Shutdown auf sie
 	go func() {
 		log.Printf("Server läuft auf http://localhost%s", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -235,3 +239,16 @@ type gzipResponseWriter struct {
 }
 
 func (g gzipResponseWriter) Write(b []byte) (int, error) { return g.w.Write(b) }
+
+// Flush: für den Push-Kanal (events.go) – erst den gzip-Puffer, dann die Verbindung leeren.
+func (g gzipResponseWriter) Flush() {
+	if f, ok := g.w.(interface{ Flush() error }); ok {
+		_ = f.Flush()
+	}
+	if f, ok := g.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap: http.ResponseController erreicht so die Verbindung darunter (z. B. für Lese-Fristen).
+func (g gzipResponseWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }

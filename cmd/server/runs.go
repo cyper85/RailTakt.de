@@ -134,23 +134,10 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 	// Schneller Status aller laufenden Fahrten (Besetzung, Störung, Ankunft) – die Live-Karte
 	// fragt ihn alle paar Sekunden ab; den vollen Fahrtverlauf holt sie nur bei Änderungen.
 	mux.HandleFunc("GET /api/runs/status", func(w http.ResponseWriter, r *http.Request) {
-		list, err := store.ListRunStatus(r.Context(), pool)
+		res, err := runStatusList(r.Context(), pool)
 		if err != nil {
 			serverError(w, err)
 			return
-		}
-		type out struct {
-			store.RunStatus
-			FixPrice int64 `json:"fix_price,omitempty"`
-		}
-		res := make([]out, 0, len(list))
-		for _, s := range list {
-			o := out{RunStatus: s}
-			o.OnBoard = round1(s.OnBoard)
-			if s.BrokenSince != nil {
-				o.FixPrice = game.FixPrice(s.Composition)
-			}
-			res = append(res, o)
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
@@ -926,4 +913,28 @@ func offWireJSON(km float64) float64 {
 		return -1
 	}
 	return km
+}
+
+// runStatus: schlanker Stand einer laufenden Fahrt; bei einer Störung mit Preis fürs Entstören.
+type runStatus struct {
+	store.RunStatus
+	FixPrice int64 `json:"fix_price,omitempty"`
+}
+
+// runStatusList: Stand aller laufenden Fahrten – für /api/runs/status und den Push-Kanal (events.go).
+func runStatusList(ctx context.Context, db store.Querier) ([]runStatus, error) {
+	list, err := store.ListRunStatus(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	res := make([]runStatus, 0, len(list))
+	for _, s := range list {
+		o := runStatus{RunStatus: s}
+		o.OnBoard = round1(s.OnBoard)
+		if s.BrokenSince != nil {
+			o.FixPrice = game.FixPrice(s.Composition)
+		}
+		res = append(res, o)
+	}
+	return res, nil
 }

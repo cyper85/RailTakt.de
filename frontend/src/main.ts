@@ -4,7 +4,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 
 import * as api from './api';
-import type { LedgerEntry, Me, Quote, SavedRoute, StationInfo, UnitType, Vehicle } from './api';
+import type { LedgerEntry, Me, Quote, RunStatus, SavedRoute, StationInfo, UnitType, Vehicle, WaitingAt } from './api';
+import { ServerEvents } from './events';
 import { Graph, type LngLat, type Step } from './graph';
 import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
@@ -507,13 +508,14 @@ Promise.all([loadNetworkData(), basemapReady, catalogReady])
       updateCountdowns();
       flushPendingRender();
     }, 1000);
-    // Alle 10 s Kontostand und Güterkunden, alle 5 min alle Fahrten zum Abgleich; neue und neu geplante
-    // Fahrten lädt pollStatus einzeln nach.
+    // Alle 10 s Güterkunden und – ohne Push-Kanal, sonst alle 60 s zur Sicherheit – der Kontostand;
+    // alle 5 min alle Fahrten zum Abgleich. Neue und neu geplante Fahrten kommen einzeln (onRunStatus).
+    serverEvents.start();
     let slowRound = 0;
     setInterval(() => {
       if (++slowRound % 30 === 0) void poll();
       else {
-        void refreshMe().catch(() => {});
+        if (!serverEvents.connected || slowRound % 6 === 0) void refreshMe().catch(() => {});
         void refreshFreight();
       }
     }, 10000);
@@ -769,26 +771,75 @@ async function refreshFreight() {
 
 let statusRound = 0;
 let statusBusy = false;
+let nextStatus: RunStatus[] | null = null;
 
-/** Alle 2 s: Besetzung und Störungen; alle 4 s die Wartenden. Bei neuen/beendeten oder neu geplanten
- *  Fahrten wird alles vollständig neu geladen. */
+/** Push-Kanal (events.ts): Stand der Fahrten, Wartende, Kontostand und Nachrichten kommen vom Server.
+ *  Ohne Verbindung fragt pollStatus selbst ab. */
+const serverEvents = new ServerEvents({
+  runs: (status) => onRunStatus(status),
+  waiting: (list) => showWaiting(list),
+  me: () => void refreshMeSoon(),
+  news: () => void pollNews(),
+});
+
+function showWaiting(list: WaitingAt[]) {
+  if (!overlay) return;
+  overlay.waiting = list.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
+  map.triggerRepaint();
+}
+
+let meTimer: number | undefined;
+/** Kontostand nachladen, gebündelt: Bei vielen Halten kurz nacheinander nur einmal. */
+function refreshMeSoon() {
+  if (!me || meTimer) return;
+  meTimer = window.setTimeout(() => {
+    meTimer = undefined;
+    void refreshMe().catch(() => {});
+  }, 500);
+}
+
+/** Alle 2 s, wenn der Push-Kanal nicht steht: Besetzung und Störungen; alle 4 s die Wartenden,
+ *  alle 30 s die Nachrichten. */
 async function pollStatus() {
+  if (serverEvents.connected || statusBusy) return;
+  try {
+    const status = await api.loadRunStatus();
+    if (statusRound % 15 === 0) void pollNews();
+    if (statusRound++ % 2 === 0) showWaiting(await api.loadWaiting());
+    onRunStatus(status);
+  } catch {
+    /* Server kurz nicht erreichbar */
+  }
+}
+
+/** Neuer Stand aller Fahrten (Push oder Abfrage). Während einer noch läuft, gilt danach nur der neueste. */
+function onRunStatus(status: RunStatus[]) {
+  nextStatus = status;
   if (statusBusy) return;
   statusBusy = true;
+  void (async () => {
+    try {
+      while (nextStatus) {
+        const s = nextStatus;
+        nextStatus = null;
+        await applyStatus(s);
+      }
+    } finally {
+      statusBusy = false;
+    }
+  })();
+}
+
+/** Besetzung und Störungen übernehmen; neue und neu geplante Fahrten einzeln nachladen. */
+async function applyStatus(status: RunStatus[]) {
   try {
     const brokenBefore = ownBroken().length;
-    const status = await api.loadRunStatus();
     const ownBefore = ownRunIds(); // vor patch: beendete eigene Fahrten fallen dort schon weg
     const change = live.patch(status);
     if (change.fetch.length || change.ended) await poll(change.fetch, ownBefore);
     checkNewBreakdowns();
     renderStatus();
     updateHint();
-    if (statusRound % 15 === 0) void pollNews(); // Nachrichten etwa alle 30 s
-    if (statusRound++ % 2 === 0) {
-      const waiting = await api.loadWaiting();
-      overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
-    }
     map.triggerRepaint();
     if (ownBroken().length !== brokenBefore && tab === 'fleet' && !editing) renderSoon();
     else {
@@ -797,8 +848,6 @@ async function pollStatus() {
     }
   } catch {
     /* Server kurz nicht erreichbar */
-  } finally {
-    statusBusy = false;
   }
 }
 
@@ -1099,6 +1148,7 @@ async function onSignup(name: string) {
     await api.signup(name);
     signupPending = null;
     await refreshMe();
+    serverEvents.restart(); // Kontostand und Nachrichten jetzt für das neue Konto
     await loadSaved();
     message = null;
     tab = me!.bases.length ? 'fleet' : 'bases';
@@ -1110,6 +1160,7 @@ async function onSignup(name: string) {
 
 function onLogout(server = true) {
   if (server) void api.logout().catch(() => {});
+  serverEvents.restart();
   me = null;
   saved = [];
   myPresets = null;

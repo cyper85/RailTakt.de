@@ -312,6 +312,24 @@ technical_assets:
         data_assets_received: [game-state, network-data, map-tiles, web-content, player-account]
         diagram_tweak_weight: 1
         diagram_tweak_constraint: true
+      Push-Kanal:
+        target: nginx
+        description: >
+          Server-Sent Events GET /api/events (HTTPS, nur vom Server zum Browser): Stand der Fahrten und
+          Wartenden für alle; an angemeldete Spieler nur Hinweise zum Nachladen ohne Daten (Sitzung beim
+          Verbindungsaufbau geprüft). Höchstens 2.000 Verbindungen.
+        protocol: https
+        authentication: session-id
+        authorization: enduser-identity-propagation
+        tags: []
+        vpn: false
+        ip_filtered: false
+        readonly: true
+        usage: business
+        data_assets_sent: [session-token]
+        data_assets_received: [game-state]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
       Hintergrundkarte:
         target: tile-server
         description: Vektorkacheln der Hintergrundkarte (nur lesend).
@@ -371,7 +389,7 @@ technical_assets:
     communication_links:
       Weiterleitung an den Server:
         target: railtakt-server
-        description: HTTP an 127.0.0.1:8080 (nur lokal).
+        description: HTTP an 127.0.0.1:8080 (nur lokal), auch der Push-Kanal /api/events (ungepuffert).
         protocol: http
         authentication: session-id
         authorization: enduser-identity-propagation

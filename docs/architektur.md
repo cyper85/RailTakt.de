@@ -148,6 +148,7 @@ Go-Standardrouter (`http.ServeMux` mit Methoden und Platzhaltern), gzip, Same-Or
 | `stations.go`, `departures.go`, `passengerflow.go` | Bahnhofsinfo, Abfahrten, Fahrgastfluss |
 | `freight.go`, `hubs.go`, `corridors.go` | Güterkunden; Umschlagplätze (gepflegte Liste plus große Rangierbahnhöfe); Übergabebahnhöfe als Fahrgast- und Güterquelle (Korridore) |
 | `player.go`, `stats.go`, `infra.go`, `news.go`, `charters.go` | Konto und Kontoauszug, Statistik, Infrastrukturkasse, Nachrichten, Sonderzüge |
+| `events.go` | Push-Kanal `GET /api/events` (Server-Sent Events): eigene Schleife alle 2 s, einmal für alle Verbindungen – Stand der Fahrten und Wartenden nur als Änderungen (`set`/`del`, beim Verbinden `reset`), an Spieler nur Hinweise (`me`, `news`) ohne Daten; Lebenszeichen alle 15 s, höchstens 2.000 Verbindungen, wer nicht nachkommt, wird getrennt |
 | `auth.go`, `account.go`, `tutorial.go`, `releases.go` | OAuth-Anmeldung, Nutzerkonto (mit Spielersprache `PUT /api/account/lang`), Tutorial und Hinweise, Neuigkeiten |
 | `httpx.go` | Helfer: JSON, Fehler, angemeldeter Spieler, Transaktionen |
 
@@ -235,7 +236,7 @@ TypeScript ohne Framework, Karte mit MapLibre GL, gebaut mit Vite nach `web/play
 | `api.ts` | alle Aufrufe der Server-API |
 | `graph.ts`, `planner.ts`, `route-edit.ts` | Netz im Browser (gleiche Logik wie `internal/network`), Zuglauf planen und bearbeiten |
 | `basemap.ts`, `map-layers.ts`, `colors.ts`, `popups.ts` | Hintergrundkarte, Kartenebenen, Farben, Popups |
-| `live.ts`, `overlay.ts`, `clock.ts` | fahrende Züge auf eigener Zeichenfläche, Abgleich mit der Serveruhr. Alle 2 s kommt der schlanke Stand aller Fahrten (`/api/runs/status`); vollständige Fahrten mit Profil lädt `live.ts` nur für neue oder neu geplante nach (`/api/runs?ids=…`, höchstens 500). Fahrten, die der Server nicht liefert (älterer Netzstand), merkt es sich und fragt sie nicht erneut an. Konto und Ladestellen alle 10 s, voller Abgleich aller Fahrten alle 5 min |
+| `live.ts`, `overlay.ts`, `clock.ts` | fahrende Züge auf eigener Zeichenfläche, Abgleich mit der Serveruhr. Den schlanken Stand aller Fahrten schickt der Push-Kanal (`events.ts`, ohne Verbindung alle 2 s `/api/runs/status`); vollständige Fahrten mit Profil lädt `live.ts` nur für neue oder neu geplante nach (`/api/runs?ids=…`, höchstens 500). Fahrten, die der Server nicht liefert (älterer Netzstand), merkt es sich und fragt sie nicht erneut an. Ladestellen alle 10 s, Konto bei Hinweis vom Push-Kanal (sonst alle 10 s), voller Abgleich aller Fahrten alle 5 min |
 | `catalog-ui.ts`, `parts.ts` | Fahrzeugkatalog, Umbau von Gelenkfahrzeugen |
 | `timetable.ts`, `fluegel.ts`, `passenger-flow.ts` | Bildfahrplan, Flügelzüge, Fahrgastfluss |
 | `freight-ui.ts`, `infra.ts`, `stats.ts` | Güterverkehr, Infrastrukturkasse und Nachrichten, Statistik |
