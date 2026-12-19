@@ -146,7 +146,7 @@
   </ul>
 
   <h2 id="zuglaeufe">Planning routes</h2>
-  <!-- de:zuglaeufe:1792f19e7f -->
+  <!-- de:zuglaeufe:94209a7e22 -->
   <p>A <b>route</b> is a saved journey from A to B with fixed stops. On the open line, RailTakt does
     <b>not look for a way for you</b> – you decide at every junction yourself, just like with a real
     timetable.</p>
@@ -188,6 +188,12 @@
   <p><b>Editing:</b> In the list, ✎ opens the name and stops (select or deselect stops), ⤳ replans the
     path and ⧉ creates a <b>variant</b> – the original is kept. When you overwrite a route, its statistics
     and interval are kept.</p>
+  <p><b>After a map update</b> the game rebuilds every route on the new track network. If the path has
+    changed, the route is marked <i>Check</i>: accept the suggestion or correct it with ⤳. If the game
+    cannot find a path at all, lay it out again with ⤳ from the previous start; the planner shows the
+    previous stops. If the start no longer exists either, the map jumps there and you click a stop as
+    the new start. Until you have corrected the route, its diagram stands still. If the route is in a diagram, it stays there, but it then needs the same number of
+    stops as before.</p>
   <p class="tip"><b>Tip:</b> Always plan return journeys at the same time. A train standing at the
     destination without a suitable route earns nothing.</p>
 

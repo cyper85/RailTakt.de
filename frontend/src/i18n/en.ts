@@ -1495,4 +1495,12 @@ export const en: Record<Key, Msg> = {
   'pop.intlFerryPax': "· up to {n} rail passengers per sailing",
   'pop.ferryDaily': "daily",
   'pop.ferryPerWeek': "on {n} days a week",
+
+  // Fahrweg neu anlegen
+  'routes.relayTip': "Lay out the path again in the planner – from the previous start",
+  'routes.relayTipSched': "Lay out the path again in the planner – stays in the diagram, but with the same number of stops",
+  'plan.oldHalts': "Previous stops ({n}): {list}",
+
+  // routes
+  'routes.relayPick': "The previous start “{name}” no longer exists in the new network. Click a stop on the map as the new start.",
 };

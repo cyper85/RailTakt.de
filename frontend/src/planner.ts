@@ -64,7 +64,9 @@ export class Planner {
   /** Bereiche, durch die der Weg selbst gewählt wurde (dort zeigt die Liste alle Halte zum Ankreuzen). */
   manualZones = new Set<number>();
   /** Gespeicherter Zuglauf, der gerade nachbearbeitet wird (null = Neuplanung). */
-  editing: { id: number; name: string; locked: boolean } | null = null; // locked: steckt im Umlauf, nur als Variante speicherbar
+  // locked: steckt im Umlauf, nur als Variante speicherbar; oldHalts: Halte des Originals, wenn der
+  // Fahrweg neu angelegt wird (nach einem Neuimport ohne Nachbau)
+  editing: { id: number; name: string; locked: boolean; oldHalts?: string[] } | null = null;
   private history: Snapshot[] = [];
 
   constructor(private readonly graph: Graph) {}
@@ -344,6 +346,12 @@ export class Planner {
     this.anyTrack = new Set(route.any_track ?? []);
     this.anyPass = new Set(route.any_pass ?? []);
     this.editing = { id, name, locked };
+  }
+
+  /** Gespeicherten Zuglauf ohne Fahrweg ab seinem Starthalt neu anlegen (Speichern ersetzt ihn). */
+  relay(id: number, name: string, locked: boolean, startNode: number, oldHalts: string[]) {
+    this.start(startNode);
+    this.editing = { id, name, locked, oldHalts };
   }
 
   /** Ab einer Position neu planen: alles danach verwerfen (rückgängig machbar). */

@@ -360,6 +360,8 @@ func setPlaces(g *network.Graph, rec *store.RouteRecord) {
 		rec.StartPlace = g.PlaceOf(g.NodeAt(rec.Route, 0))
 		rec.EndPlace = endPlace(g, rec)
 		rec.EndPlaces = g.NearPlaces(arrivalStep(rec), linkMaxLen)
+	} else if node, ok := g.PlanStart(rec.Plan); ok {
+		rec.StartNode = node
 	}
 	rec.Notes = routeNotes(g, rec.Route)
 }

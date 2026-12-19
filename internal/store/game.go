@@ -42,6 +42,8 @@ type RouteRecord struct {
 	Schedules []RouteSchedule `json:"schedules,omitempty"`
 	// Notes: Hinweise zum Fahrweg, z. B. Schnellfahrstrecke oder nur mit ETCS (nur Laufzeit)
 	Notes []*msg.Msg `json:"notes,omitempty"`
+	// StartNode: Starthalt im aktuellen Netz, wenn der Fahrweg fehlt – zum Neuanlegen im Planer (nur Laufzeit)
+	StartNode int64 `json:"start_node,omitempty"`
 }
 
 type RouteSchedule struct {

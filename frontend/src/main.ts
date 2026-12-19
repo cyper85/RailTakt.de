@@ -93,6 +93,8 @@ let shownRoute: number | null = null;
 let dispatchFor: number | null = null; // Fahrzeug, für das gerade ein Zuglauf gewählt wird
 let pickingBase = false;
 let message: { text: string; error?: boolean } | null = null;
+// Zuglauf ohne Fahrweg, dessen Starthalt es nicht mehr gibt: Der nächste Klick auf einen Halt startet ihn neu.
+let pendingRelay: { id: number; name: string; locked: boolean; oldHalts: string[] } | null = null;
 let resaleShare = 0.6;
 let families = new Map<string, Family>(); // Gelenkfahrzeug-Familien (Umbau mit Teilen)
 let partsFeeShare = 0.05;
@@ -874,6 +876,8 @@ function onMapClick(e: MapMouseEvent) {
         .then(() => {
           if (planner.started || !graph.stopAt(node)) return;
           planner.start(node);
+          if (pendingRelay) planner.editing = { ...pendingRelay };
+          pendingRelay = null;
           message = null;
           render();
         });
@@ -2513,6 +2517,9 @@ function routesHTML(): string {
           const halts = r.halts ?? [];
           // Nach einem Neuimport automatisch neu verlegt: übernehmen oder im Planer korrigieren (auch im Umlauf).
           const fixable = r.status === 'review' && r.route.steps.length > 0;
+          // Kein Nachbau gefunden: im Planer neu anlegen – ab dem Starthalt oder, wenn es ihn nicht mehr
+          // gibt, ab einem auf der Karte gewählten (auch im Umlauf, gleich viele Halte).
+          const relay = r.status === 'review' && !r.route.steps.length;
           const accept = fixable
             ? ` <button class="link" data-route-accept="${r.id}" title="${t('routes.acceptTip')}">${t('routes.accept')}</button>`
             : '';
@@ -2525,12 +2532,14 @@ function routesHTML(): string {
           const inSched = scheds.length
             ? `<div class="route-scheds muted">${t('routes.inSched', { list: scheds.map((s) => `<button class="link" data-goto-sched="${s.id}">${esc(s.name)}</button>`).join(', ') })}</div>`
             : '';
-          const replan = fixable
+          const replan = relay
+            ? `<button class="icon" data-route-replan="${r.id}" title="${scheds.length ? t('routes.relayTipSched') : t('routes.relayTip')}">⤳</button>`
+            : fixable
             ? `<button class="icon" data-route-replan="${r.id}" title="${scheds.length ? t('routes.replanTipSched') : t('routes.replanTip')}">⤳</button>`
             : scheds.length
             ? `<button class="icon" disabled title="${esc(t('routes.lockedTip', { list: scheds.map((s) => t('fmt.quoted', { name: s.name })).join(', ') }))}">⤳</button>`
             : `<button class="icon" data-route-replan="${r.id}" title="${t('routes.editTip')}">⤳</button>`;
-          const variant = scheds.length
+          const variant = scheds.length && (r.route.steps.length || relay)
             ? `<button class="icon" data-route-variant="${r.id}" title="${t('routes.variantTip')}">⧉</button>`
             : '';
           return `<li class="${r.id === shownRoute ? 'active' : ''}" data-show="${r.id}">
@@ -2734,7 +2743,8 @@ function planningHTML(): string {
       ${edit.locked ? '' : `<button type="submit" value="replace" ${result ? '' : 'disabled'} title="${t('plan.replaceTip', { name: esc(edit.name) })}">${t('common.save')}</button>`}
       <button type="submit" value="variant" ${result ? '' : 'disabled'} title="${t('plan.variantTip')}">${t('plan.saveVariant')}</button>
     </form>
-    ${edit.locked ? `<p class="muted">${t('plan.locked')}</p>` : ''}`
+    ${edit.locked ? `<p class="muted">${t('plan.locked')}</p>` : ''}
+    ${edit.oldHalts?.length ? `<p class="muted">${t('plan.oldHalts', { n: edit.oldHalts.length, list: edit.oldHalts.map(esc).join(' – ') })}</p>` : ''}`
     : `<form id="save">
       <input name="name" placeholder="${t('plan.namePh')}" required value="${esc(routeNameTyped ?? routeNameSuggestion())}" data-route-name>
       <button type="submit" ${result ? '' : 'disabled'}>${t('common.save')}</button>
@@ -3302,6 +3312,7 @@ function registerActions() {
   });
   on('[data-cancel]', () => {
     planner.reset();
+    pendingRelay = null;
     render();
   });
   on('[data-show]', (el) => {
@@ -3319,12 +3330,44 @@ function registerActions() {
   });
   const replan = (id: number, locked: boolean) => {
     const r = saved.find((s) => s.id === id);
-    if (!r?.route.steps.length) return;
+    if (!r) return;
+    if (!r.route.steps.length) {
+      void relayRoute(r, locked);
+      return;
+    }
     routeEdit = null;
     shownRoute = null;
     planner.load(r.id, r.name, locked, r.route);
     message = null;
     fitTo(graph.line(r.route.steps));
+    render();
+  };
+  // Fahrweg fehlt: ab dem Starthalt neu anlegen, die bisherigen Halte als Vorlage. Das Netz dort ist
+  // womöglich noch nicht geladen. Gibt es den Starthalt nicht mehr, wählt der Spieler ihn auf der Karte.
+  const relayRoute = async (r: SavedRoute, locked: boolean) => {
+    routeEdit = null;
+    shownRoute = null;
+    const oldHalts = (r.halts ?? []).map((h) => h.name ?? '?');
+    if (r.start_node != null) {
+      await graph.ensureNodes([r.start_node]);
+      const stop = graph.stopAt(r.start_node);
+      if (stop) {
+        await graph.ensureAround(stop.coord[0], stop.coord[1]);
+        pendingRelay = null;
+        planner.relay(r.id, r.name, locked, stop.node, oldHalts);
+        message = null;
+        map.easeTo({ center: stop.coord, zoom: Math.max(map.getZoom(), 13), padding: panelPadding(), duration: 600 });
+        render();
+        return;
+      }
+    }
+    planner.reset();
+    pendingRelay = { id: r.id, name: r.name, locked, oldHalts };
+    message = { text: t('routes.relayPick', { name: oldHalts[0] ?? '?' }) };
+    const first = r.halts?.[0];
+    if (first?.lon != null && first.lat != null) {
+      map.easeTo({ center: [first.lon, first.lat], zoom: Math.max(map.getZoom(), 14), padding: panelPadding(), duration: 600 });
+    }
     render();
   };
   on('[data-route-replan]', (el) => replan(Number(el.dataset.routeReplan), false));

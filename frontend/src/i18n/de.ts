@@ -1500,6 +1500,14 @@ export const de = {
   'pop.intlFerryPax': "· je Schiff bis {n} Bahnreisende",
   'pop.ferryDaily': "täglich",
   'pop.ferryPerWeek': "an {n} Tagen je Woche",
+
+  // Fahrweg neu anlegen
+  'routes.relayTip': "Fahrweg im Planer neu anlegen – ab dem bisherigen Start",
+  'routes.relayTipSched': "Fahrweg im Planer neu anlegen – bleibt im Umlauf, dafür mit gleich vielen Halten",
+  'plan.oldHalts': "Bisherige Halte ({n}): {list}",
+
+  // routes
+  'routes.relayPick': "Den bisherigen Start „{name}“ gibt es im neuen Netz nicht mehr. Klicke auf der Karte einen Halt als neuen Start an.",
 } satisfies Record<string, Msg>;
 
 export type Key = keyof typeof de;

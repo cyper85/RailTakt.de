@@ -139,3 +139,29 @@ func TestTrackChanges(t *testing.T) {
 		t.Errorf("Gleis egal: %v von %d", ch, n)
 	}
 }
+
+// Nach einem Import heißt die Station anders („Emden Hauptbahnhof“ → „Emden Hbf“): Der Halt auf
+// beliebigem Gleis findet seine Gleise über die Station der gespeicherten Halteposition.
+func TestPlanAnyTrackStationRenamed(t *testing.T) {
+	r := Route{Steps: []Step{{1, 1}, {4, 1}, {5, 1}, {6, 1}}, Halts: []int{0, 2, 4}, AnyTrack: []int{2}}
+	plan, err := stationGraph(0).PlanFor(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := stationGraph(0)
+	for _, s := range g.Stops {
+		if s.Name == "Mitte" {
+			s.Name, s.Station = "Mitte Bf", 7
+		}
+	}
+	got, err := g.Resolve(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.AnyTrack, []int{2}) || !slices.Equal(got.Halts, []int{0, 2, 4}) {
+		t.Errorf("Route %+v", got)
+	}
+	if _, err := g.ResolveLoose(plan); err != nil {
+		t.Errorf("ResolveLoose: %v", err)
+	}
+}

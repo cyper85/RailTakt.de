@@ -3,6 +3,7 @@ package topology
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -245,19 +246,27 @@ func (b *builder) stopStationNames() map[int64][]string {
 	return out
 }
 
-// sameStation: Gehören die Namen zu einer Station? Gleich oder einer beginnt mit dem anderen
-// („München Hbf“ / „München Hbf Gl. 27-36“), Groß-/Kleinschreibung egal.
+// sameStation: Gehören die Namen zu einer Station? Gleich, oder der längere ist der kürzere mit einem
+// Zusatz für Gleise oder Ebene („München Hbf Gl. 27-36“, „Berlin Hauptbahnhof (tief)“, „Herne
+// Bahnhof“); Groß-/Kleinschreibung egal. Ein anderer Zusatz ist eine eigene Station: „Norddeich Mole“
+// ist nicht „Norddeich“, „Bad Nauheim Nord“ nicht „Bad Nauheim“.
 func sameStation(names []string) bool {
 	for i := range names {
 		for j := i + 1; j < len(names); j++ {
 			a, c := strings.ToLower(names[i]), strings.ToLower(names[j])
-			if !strings.HasPrefix(a, c) && !strings.HasPrefix(c, a) {
+			if len(a) < len(c) {
+				a, c = c, a
+			}
+			if a != c && !(strings.HasPrefix(a, c) && stationSuffix.MatchString(a[len(c):])) {
 				return false
 			}
 		}
 	}
 	return true
 }
+
+// stationSuffix: Namenszusätze, die keine eigene Station bezeichnen (kleingeschrieben).
+var stationSuffix = regexp.MustCompile(`^\s*(\([^()]*\)|(bahnhof|bf|hbf)(\s*\([^()]*\))?|(gl\.|gleis|gleise|bahnsteig)(\s.*)?)$`)
 
 // walkChain läuft von Weiche s über Pfad-Ende pe, bis eine Weiche oder ein Gleisende kommt.
 func (b *builder) walkChain(s int64, pe PathEnd) chain {

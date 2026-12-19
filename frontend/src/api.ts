@@ -49,6 +49,8 @@ const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POS
 export interface HaltRef {
   name?: string;
   track_ref?: string;
+  lon?: number;
+  lat?: number;
 }
 
 export interface RouteData {
@@ -74,6 +76,7 @@ export interface SavedRoute {
   created_at: string;
   schedules?: { id: number; name: string }[]; // Umläufe, in denen der Zuglauf steckt
   notes?: string[]; // Hinweise zum Fahrweg (Schnellfahrstrecke, nur mit ETCS)
+  start_node?: number; // Starthalt, wenn der Fahrweg fehlt (nach einem Neuimport) – zum Neuanlegen
 }
 
 export const listRoutes = () => request<SavedRoute[]>('/api/routes');

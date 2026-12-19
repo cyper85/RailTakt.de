@@ -12,8 +12,10 @@ import (
 // geändert haben), setzt ResolveLoose den Weg aus den gespeicherten Wegpunkten neu zusammen – Halte,
 // gewählte Weichenrichtungen, Ausfahrten, Wendepunkte und Betriebshalte, in Fahrtreihenfolge. Zwischen
 // zwei Wegpunkten nimmt er den kürzesten Weg, ohne Rücksicht auf Bahnhofsbereiche. Die Zahl der Halte
-// bleibt dieselbe, damit Fahrpläne und Umläufe weiter passen. Das Ergebnis ist ein Vorschlag: Der
-// Aufrufer vergleicht die Länge mit dem Plan.
+// bleibt dieselbe, damit Fahrpläne und Umläufe weiter passen. Halte sind Pflicht; Weichenrichtungen,
+// Ausfahrten und Wendepunkte nur Hinweise auf den Weg: Ist einer nicht mehr erreichbar, lässt der
+// Nachbau ihn aus, statt aufzugeben. Das Ergebnis ist ein Vorschlag: Der Aufrufer vergleicht die Länge
+// mit dem Plan – ein Umweg fällt dort auf.
 
 // looseLegMinCost / looseLegFactor begrenzen die Suche je Abschnitt: höchstens so viel Weg wie
 // das Vielfache der Luftlinie plus ein Sockel – sonst durchsucht ein unerreichbares Ziel das ganze Netz.
@@ -21,6 +23,10 @@ const (
 	looseLegMinCost = 20000.0
 	looseLegFactor  = 4.0
 	looseLegMaxSeen = 400000
+
+	// looseStopRadius: Ist die gespeicherte Halteposition verschwunden (in OSM ersetzt oder verschoben),
+	// kommen die gleichnamigen Haltepositionen im Umkreis in Frage; welche passt, entscheidet der Weg.
+	looseStopRadius = 300.0
 )
 
 type looseWaypoint struct {
@@ -77,6 +83,19 @@ func (g *Graph) ResolveLoose(plan Plan) (Route, error) {
 		return Route{}, err
 	}
 	return best, nil
+}
+
+// PlanStart: Halteposition, an der der Plan beginnt, im aktuellen Netz – damit ein Zuglauf, den kein
+// Nachbau mehr findet, im Planer von dort neu angelegt werden kann.
+func (g *Graph) PlanStart(plan Plan) (int64, bool) {
+	if plan.Version != planVersion || len(plan.Items) == 0 || plan.Items[0].Kind != "halt" || plan.Items[0].Halt == nil {
+		return 0, false
+	}
+	nodes, err := g.looseStopNodes(*plan.Items[0].Halt, true)
+	if err != nil {
+		return 0, false
+	}
+	return nodes[0], true
 }
 
 // looseWaypoints zerlegt den Plan (ohne Start) in Wegpunkte.
@@ -140,15 +159,26 @@ func (g *Graph) looseWaypoints(plan Plan) ([]looseWaypoint, error) {
 	return out, nil
 }
 
-// looseStopNodes: Haltepositionen zu einem Halt – bei „Gleis egal“ alle gleichnamigen in der Nähe.
+// looseStopNodes: Haltepositionen zu einem Halt – bei „Gleis egal“ alle gleichnamigen in der Nähe, ebenso,
+// wenn die gespeicherte nicht mehr da ist (looseStopRadius).
 func (g *Graph) looseStopNodes(h HaltRef, anyTrack bool) ([]int64, error) {
 	var out []int64
-	if node, ok := g.findStop(h); ok {
+	node, found := g.findStop(h)
+	if found {
 		out = append(out, node)
 	}
-	if anyTrack && h.Name != "" {
+	if !found && h.Name != "" {
 		for _, s := range g.Stops {
-			if s.Name == h.Name && !slices.Contains(out, s.Node) && dist(s.Lon, s.Lat, h.Lon, h.Lat) <= 1000 {
+			if s.Name == h.Name && dist(s.Lon, s.Lat, h.Lon, h.Lat) <= looseStopRadius {
+				out = append(out, s.Node)
+			}
+		}
+	}
+	if anyTrack {
+		station := g.haltStation(h)
+		for _, s := range g.Stops {
+			if (s.Name == h.Name && h.Name != "" || station != 0 && s.Station == station) &&
+				!slices.Contains(out, s.Node) && dist(s.Lon, s.Lat, h.Lon, h.Lat) <= 1000 {
 				out = append(out, s.Node)
 			}
 		}
@@ -157,6 +187,30 @@ func (g *Graph) looseStopNodes(h HaltRef, anyTrack bool) ([]int64, error) {
 		return nil, msg.New("net.haltTrackGone", "name", h.Name, "track", h.TrackRef)
 	}
 	return out, nil
+}
+
+// passesPoint: Fährt der Schritt über den Gleispunkt (nicht an seinem Anfang)?
+func (g *Graph) passesPoint(s Step, ref PointRef) bool {
+	p := g.Paths[s.Path]
+	if p == nil || len(p.NodeIDs) < 2 {
+		return false
+	}
+	from, to := 1, len(p.NodeIDs) // ohne den Anfang in Fahrtrichtung
+	if s.Dir < 0 {
+		from, to = 0, len(p.NodeIDs)-1
+	}
+	for i := from; i < to; i++ {
+		if ref.ID != 0 && p.NodeIDs[i] > 0 {
+			if p.NodeIDs[i] == ref.ID {
+				return true
+			}
+			continue
+		}
+		if dist(p.Coords[i][0], p.Coords[i][1], ref.Lon, ref.Lat) <= pointMatchRadius {
+			return true
+		}
+	}
+	return false
 }
 
 // nodesNear: Knoten zu einer Referenz (über die OSM-ID, sonst in der Nähe der Koordinate).
@@ -213,13 +267,15 @@ func (g *Graph) looseFrom(start int64, dir *PointRef, wps []looseWaypoint) (Rout
 func (g *Graph) looseSeq(st *looseState, wps []looseWaypoint) error {
 	for i, wp := range wps {
 		if wp.kind != "halt" || len(wp.nodes) < 2 || i+1 == len(wps) {
-			if err := g.looseNext(st, wp); err != nil {
+			if err := g.looseHint(st, wp); err != nil {
 				return err
 			}
 			continue
 		}
-		var best *looseState
-		bestLen := math.Inf(1)
+		// Bahnsteige, von denen der nächste Wegpunkt erreichbar ist, zuerst; ist er ein Hinweis und von
+		// keinem erreichbar, der mit dem kürzesten Weg bis hier (looseHint lässt ihn dann aus).
+		var best, bestNoHint *looseState
+		bestLen, bestNoHintLen := math.Inf(1), math.Inf(1)
 		var firstErr error
 		for _, n := range wp.nodes {
 			one := wp
@@ -232,16 +288,36 @@ func (g *Graph) looseSeq(st *looseState, wps []looseWaypoint) error {
 			ahead := cand.clone()
 			if err := g.looseNext(&ahead, wps[i+1]); err != nil {
 				firstErr = cmp.Or(firstErr, err)
+				if l := g.Length(cand.r); wps[i+1].hint() && l < bestNoHintLen {
+					bestNoHint, bestNoHintLen = &cand, l
+				}
 				continue
 			}
 			if l := g.Length(ahead.r); l < bestLen {
 				best, bestLen = &cand, l
 			}
 		}
+		best = cmp.Or(best, bestNoHint)
 		if best == nil {
 			return firstErr
 		}
 		*st = *best
+	}
+	return nil
+}
+
+// hint: Wegpunkt, der nur den Weg beschreibt (Weichenrichtung, Ausfahrt, Wendepunkt) – kein Halt.
+func (wp looseWaypoint) hint() bool { return wp.kind == "step" || wp.kind == "reverse" }
+
+// looseHint: wie looseNext, lässt aber einen unerreichbaren Hinweis aus (Bahnhofsbereiche und Gleise
+// ändern sich beim Neuimport; der Weg zum nächsten Halt findet sich dann ohne ihn).
+func (g *Graph) looseHint(st *looseState, wp looseWaypoint) error {
+	if !wp.hint() {
+		return g.looseNext(st, wp)
+	}
+	saved := st.clone()
+	if err := g.looseNext(st, wp); err != nil {
+		*st = saved
 	}
 	return nil
 }
@@ -261,7 +337,9 @@ func (g *Graph) looseNext(st *looseState, wp looseWaypoint) error {
 	var tLon, tLat float64
 	switch wp.kind {
 	case "step":
-		goal = func(s Step) bool { return g.pointMatches(wp.ref, g.firstPoint(s)) }
+		// Der Punkt muss nicht mehr am Anfang eines Gleisstücks liegen: Verschieben sich beim Neuimport
+		// Bereichsgrenzen, endet dort womöglich kein Gleisstück mehr (Norddeich, Dez. 2026).
+		goal = func(s Step) bool { return g.pointMatches(wp.ref, g.firstPoint(s)) || g.passesPoint(s, wp.ref) }
 		tLon, tLat = wp.ref.Lon, wp.ref.Lat
 	default:
 		goal = func(s Step) bool { return slices.Contains(wp.nodes, g.Exit(s)) }

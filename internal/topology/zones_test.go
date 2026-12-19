@@ -54,6 +54,12 @@ func TestSameStation(t *testing.T) {
 		{nil, true},
 		{[]string{"Frankenstraße", "Frankenstraße"}, true},
 		{[]string{"München Hbf", "München Hbf Gl. 27-36"}, true},
+		{[]string{"Berlin Hauptbahnhof (tief)", "Berlin Hauptbahnhof"}, true},
+		{[]string{"Herne", "Herne Bahnhof"}, true},
+		{[]string{"Bad Dürkheim", "Bad Dürkheim Bahnhof (RHB)"}, true},
+		{[]string{"Norddeich", "Norddeich Mole"}, false},
+		{[]string{"Bad Nauheim Nord", "Bad Nauheim"}, false},
+		{[]string{"Falkenau", "Falkenau (Sachs) Süd"}, false},
 		{[]string{"Frankenstraße", "Hasenbuck"}, false},
 		{[]string{"Halle Nietleben", "Halle-Neustadt"}, false},
 	} {

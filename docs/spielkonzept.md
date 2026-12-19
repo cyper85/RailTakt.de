@@ -105,7 +105,10 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   der Weiche, also vor dem Grenzzeichen (vorher 10 m – zur Anzeige; der Betrieb rechnet selbst, s. §10).
 - ✅ **Bahnhofsbereiche (Vorfeld-Zonen)** aus der Weichendichte: Weichen < 300 m auseinander,
   Bahnsteiggleise bis 1 500 m; Rangier-/Anschlussgleise trennen Zonen, ein Gleis mit Halt verbindet
-  immer.
+  immer. Ein Bahnsteiggleis legt nur Weichen derselben Station zusammen: gleicher Name oder ein
+  Zusatz für Gleise oder Ebene („Gl. 27-36“, „(tief)“, „Bahnhof“). Andere Zusätze sind eigene
+  Stationen – „Norddeich Mole“ ist nicht „Norddeich“ (Dez. 2026: der bloße Namensanfang hatte beide
+  in eine Zone gelegt, mit nur einem Halt pro Zone).
 - ✅ Zwei Datenschichten: abgeleitete OSM-Daten (bei jedem Import neu) und eigene Ergänzungen/
   Korrekturen (`custom`) bzw. Spielstand (`game`), die Neuimporte überleben.
   **In der OSM-Datenbank selbst wird nichts geändert.**
@@ -199,7 +202,20 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   erkennbar; die hervorgehobene Option liegt ganz oben.
 - ✅ **Stabile Speicherung:** gespeichert werden nur die Absichten (Weiche X Richtung Y, Zone: Halt +
   Ausfahrt), verankert an OSM-Nodes. Nach einem Neuimport wird der Zuglauf nachgebaut; klappt das
-  nicht, wird er mit Begründung als „prüfen“ markiert.
+  nicht, wird er mit Begründung als „prüfen“ markiert. Der Ersatz-Nachbau über die Wegpunkte
+  (`ResolveLoose`) findet eine gespeicherte Ausfahrt auch mitten in einem Gleisstück – verschieben
+  sich Bereichsgrenzen, endet dort womöglich keins mehr (Norddeich, Dez. 2026). Halte sind dabei
+  Pflicht, Weichenrichtungen, Ausfahrten und Wendepunkte nur Hinweise: Ein unerreichbarer Hinweis wird
+  ausgelassen, statt den Zuglauf aufzugeben – ob der Weg derselbe blieb, entscheidet der
+  Längenvergleich (±5 %). Ist eine gespeicherte Halteposition verschwunden (in OSM ersetzt), kommen die
+  gleichnamigen im Umkreis von 300 m in Frage; welche, entscheidet der Weg. Halte „beliebiges
+  Gleis“ finden ihre Gleise über den Namen und über die Station der gespeicherten Halteposition –
+  Namen ändern sich bei einem Import (Emden Hauptbahnhof → Emden Hbf). Findet auch er keinen
+  Weg, legt ⤳ den Fahrweg im Planer ab dem bisherigen Starthalt neu an (`start_node` in der
+  Zuglauf-Liste, die bisherigen Halte als Vorlage); im Umlauf mit gleich vielen Halten. Gibt es den
+  Starthalt nicht mehr, springt die Karte zu seiner alten Lage und der Spieler klickt einen neuen an –
+  bearbeitbar ist jeder Zuglauf auf „prüfen“. Der Umlauf steht still, bis der Spieler korrigiert hat
+  (bewusst: kein Weiterfahren auf einem Vorschlag, Entscheidung Dez. 2026).
 - ✅ **Bearbeiten** (✎ in der Zugläufe-Liste, Seitenfenster): Name ändern und Halte auf dem
   bestehenden Fahrweg ein- und ausschalten – das Fenster listet alle Haltestellen auf dem Weg mit
   km ab Start, Start und Ziel bleiben fest. Der Server baut Plan und Zuglauf neu

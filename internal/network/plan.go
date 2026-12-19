@@ -535,8 +535,9 @@ func (rb *routeBuilder) haltTargets(z *Zone, it Item) ([]int64, error) {
 	g := rb.g
 	if it.AnyTrack {
 		var out []int64
+		station := g.haltStation(*it.Halt)
 		for _, s := range g.Stops {
-			if z.Nodes[s.Node] && s.Name == it.Halt.Name {
+			if z.Nodes[s.Node] && (s.Name == it.Halt.Name || station != 0 && s.Station == station) {
 				out = append(out, s.Node)
 			}
 		}
@@ -550,6 +551,18 @@ func (rb *routeBuilder) haltTargets(z *Zone, it Item) ([]int64, error) {
 		return nil, msg.New("net.haltTrackGone", "name", it.Halt.Name, "track", it.Halt.TrackRef)
 	}
 	return []int64{node}, nil
+}
+
+// haltStation: Station der gespeicherten Halteposition (0, wenn sie nicht mehr da ist). Halte „beliebiges
+// Gleis“ finden ihre Gleise über den Namen und – falls die Station nach einem Import anders heißt
+// („Emden Hauptbahnhof“ → „Emden Hbf“) – über diese Station.
+func (g *Graph) haltStation(h HaltRef) int {
+	if node, ok := g.findStop(h); ok {
+		if s := g.StopAt(node); s != nil {
+			return s.Station
+		}
+	}
+	return 0
 }
 
 // ── Wiederfinden über OSM-Referenzen ─────────────────────────────────────────
