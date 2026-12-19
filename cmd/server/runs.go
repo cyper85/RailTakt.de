@@ -13,6 +13,8 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"trainsimulator/internal/msg"
@@ -80,12 +82,26 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 	}))
 
 	// Alle laufenden Fahrten aller Spieler – für die Live-Karte.
+	// ?ids=1,2,3: nur diese Fahrten (die Live-Karte lädt neue und neu geplante einzeln nach – alle
+	// Fahrten samt Fahrkurve sind mehrere MB, das Einlesen ließ die Animation ruckeln).
 	mux.HandleFunc("GET /api/runs", func(w http.ResponseWriter, r *http.Request) {
 		if err := store.SettleRuns(r.Context(), pool); err != nil {
 			serverError(w, err)
 			return
 		}
-		runs, err := store.ListActiveRuns(r.Context(), pool)
+		var runs []*store.Run
+		var err error
+		if q := r.URL.Query().Get("ids"); q != "" {
+			var ids []int
+			for _, s := range strings.Split(q, ",") {
+				if id, e := strconv.Atoi(s); e == nil && len(ids) < 500 {
+					ids = append(ids, id)
+				}
+			}
+			runs, err = store.ListActiveRunsByID(r.Context(), pool, ids)
+		} else {
+			runs, err = store.ListActiveRuns(r.Context(), pool)
+		}
 		if err != nil {
 			serverError(w, err)
 			return

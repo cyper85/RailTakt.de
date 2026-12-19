@@ -507,7 +507,16 @@ Promise.all([loadNetworkData(), basemapReady, catalogReady])
       updateCountdowns();
       flushPendingRender();
     }, 1000);
-    setInterval(() => void poll(), 10000);
+    // Alle 10 s Kontostand und Güterkunden, alle 5 min alle Fahrten zum Abgleich; neue und neu geplante
+    // Fahrten lädt pollStatus einzeln nach.
+    let slowRound = 0;
+    setInterval(() => {
+      if (++slowRound % 30 === 0) void poll();
+      else {
+        void refreshMe().catch(() => {});
+        void refreshFreight();
+      }
+    }, 10000);
     setInterval(() => void pollStatus(), 2000);
     // Nur im Entwicklungsmodus: Zugriff für Browser-Konsole und automatische Tests.
     if (import.meta.env.DEV) Object.assign(window, { __dev: { map, graph, planner, live, placeUnits, catalog, overlay } });
@@ -723,17 +732,28 @@ async function onTutorial(action: 'done' | 'skip' | 'restart' | 'hints_reset') {
   render();
 }
 
-async function refreshRuns() {
-  const [res, waiting, freight] = await Promise.all([
-    api.loadRuns(),
-    api.loadWaiting().catch(() => null),
-    api.loadFreightCustomers().catch(() => null),
-  ]);
+/** Fahrten laden – alle (ids leer) oder nur die genannten (neu gestartete, neu geplante). Alle Fahrten samt
+ *  Fahrkurve sind mehrere MB: Sie bei jeder Änderung irgendwo im Netz neu einzulesen, ließ die Animation
+ *  ruckeln. Daher vollständig nur beim Start, nach eigenen Aktionen und selten zum Abgleich. */
+async function refreshRuns(ids?: number[]) {
+  if (ids && !ids.length) return;
+  const [res, waiting] = await Promise.all([api.loadRuns(ids), ids ? null : api.loadWaiting().catch(() => null)]);
   // Gleisstücke und Geometrie der fahrenden Züge vorher laden (der Zug fährt die echte Linie, nicht die Gerade)
   await graph.ensurePaths(res.runs.flatMap((r) => r.route.steps.map((s) => s.path)));
   await graph.ensureGeometry(res.runs.flatMap((r) => r.route.steps));
   // Die Uhr misst mit den Zeiten der Anfrage selbst – das Nachladen der Geometrie oben zählt nicht mit.
-  live.update(res.runs, res.server_time, res.game_speed, res.sent, res.received);
+  if (ids) live.merge(res.runs, ids, res.server_time, res.game_speed, res.sent, res.received);
+  else live.update(res.runs, res.server_time, res.game_speed, res.sent, res.received);
+  if (!ids) void refreshFreight();
+  if (waiting && overlay) {
+    overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
+    map.triggerRepaint();
+  }
+}
+
+/** Güterkunden (Karte und Warenfilter) – eigener, langsamer Takt (refreshSlow). */
+async function refreshFreight() {
+  const freight = await api.loadFreightCustomers().catch(() => null);
   if (freight && overlay) {
     setFreightList(freight);
     setData(
@@ -744,10 +764,6 @@ async function refreshRuns() {
             .filter((c) => c.kind)
             .map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { kind: c.kind } })),
     );
-  }
-  if (waiting && overlay) {
-    overlay.waiting = waiting.map((w) => ({ coord: [w.lon, w.lat] as LngLat, n: w.n }));
-    map.triggerRepaint();
   }
 }
 
@@ -762,7 +778,9 @@ async function pollStatus() {
   try {
     const brokenBefore = ownBroken().length;
     const status = await api.loadRunStatus();
-    if (live.patch(status)) await poll();
+    const ownBefore = ownRunIds(); // vor patch: beendete eigene Fahrten fallen dort schon weg
+    const change = live.patch(status);
+    if (change.fetch.length || change.ended) await poll(change.fetch, ownBefore);
     checkNewBreakdowns();
     renderStatus();
     updateHint();
@@ -794,15 +812,17 @@ function fillLoadDetails() {
   });
 }
 
-/** Regelmäßig: Fahrten aller Spieler und eigener Stand (Ankünfte). */
-async function poll() {
+/** Eigene laufende Fahrten. Nur sie zählen beim Neuaufbau: Panel und Detailfenster zeigen keine fremden,
+ *  und deren Starts und Ankünfte (ständig, irgendwo im Netz) sollen das offene Fenster nicht neu aufbauen. */
+const ownRunIds = () => new Set(live.runs.filter((r) => r.player_id === me?.player.id).map((r) => r.id));
+
+/** Fahrten aller Spieler und eigener Stand (Ankünfte). ids: nur diese Fahrten nachladen (pollStatus);
+ *  ohne: alle (Abgleich). */
+async function poll(ids?: number[], ownBefore?: Set<number>) {
   try {
-    // Nur eigene Fahrten zählen: Panel und Detailfenster zeigen keine fremden, und deren Starts und
-    // Ankünfte (ständig, irgendwo im Netz) sollen das offene Fenster nicht neu aufbauen.
-    const own = () => new Set(live.runs.filter((r) => r.player_id === me?.player.id).map((r) => r.id));
-    const before = own();
-    await refreshRuns();
-    const after = own();
+    const before = ownBefore ?? ownRunIds();
+    await refreshRuns(ids);
+    const after = ownRunIds();
     const changed = before.size !== after.size || [...before].some((id) => !after.has(id));
     if (me) {
       // Einnahmen kommen Halt für Halt – Kontostand daher immer auffrischen.

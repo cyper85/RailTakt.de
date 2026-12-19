@@ -42,6 +42,9 @@ export interface TrainPosition {
 
 export class LiveTrains {
   private prepared = new Map<number, Prepared>();
+  // Fahrten, die der Server nicht liefert (älterer Netzstand) oder die sich nicht zeichnen lassen – sonst
+  // fragte jede Statusmeldung sie erneut an.
+  private skipped = new Set<number>();
   private clock = new ServerClock(); // Abstand zur Serveruhr (clock.ts)
   // Zeitpunkt des aktuellen Bildes: Kamera und Zeichnen rechnen mit derselben Zeit, sonst
   // stünde der Zug je nach Reihenfolge ein Bild vor oder hinter der Kamera.
@@ -56,37 +59,50 @@ export class LiveTrains {
     this.clock.add(Date.parse(serverTime), sent, received);
     this.gameSpeed = gameSpeed;
     const next = new Map<number, Prepared>();
-    for (const run of runs) {
-      const old = this.prepared.get(run.id);
-      if (old) {
-        // Geometrie behalten (hängt nur am Zuglauf), aber neue Daten übernehmen: Besetzung,
-        // Störung und – nach einer Neuplanung – der Fahrtverlauf.
-        old.run = run;
-        old.departed = Date.parse(run.departed_at);
-        next.set(run.id, old);
-        continue;
-      }
-      try {
-        const line = this.graph.line(run.route.steps);
-        const cum = cumulative(line);
-        next.set(run.id, { run, line, cum, departed: Date.parse(run.departed_at), legs: this.buildLegs(run.route.steps) });
-      } catch {
-        /* Pfade aus einem anderen Import – nicht darstellbar */
-      }
-    }
+    for (const run of runs) this.prepare(run, next);
     this.prepared = next;
   }
 
+  /** Einzeln nachgeladene Fahrten (ids: angefragt) übernehmen; was nicht kam, gilt als nicht darstellbar. */
+  merge(runs: Run[], ids: number[], serverTime: string, gameSpeed: number, sent: number, received: number) {
+    this.clock.add(Date.parse(serverTime), sent, received);
+    this.gameSpeed = gameSpeed;
+    for (const run of runs) this.prepare(run, this.prepared);
+    for (const id of ids) if (!this.prepared.has(id)) this.skipped.add(id);
+  }
+
+  private prepare(run: Run, into: Map<number, Prepared>) {
+    const old = this.prepared.get(run.id);
+    if (old) {
+      // Geometrie behalten (hängt nur am Zuglauf), aber neue Daten übernehmen: Besetzung,
+      // Störung und – nach einer Neuplanung – der Fahrtverlauf.
+      old.run = run;
+      old.departed = Date.parse(run.departed_at);
+      into.set(run.id, old);
+      return;
+    }
+    try {
+      const line = this.graph.line(run.route.steps);
+      const cum = cumulative(line);
+      into.set(run.id, { run, line, cum, departed: Date.parse(run.departed_at), legs: this.buildLegs(run.route.steps) });
+    } catch {
+      this.skipped.add(run.id); // Pfade aus einem anderen Import – nicht darstellbar
+    }
+  }
+
   /**
-   * Schnelle Statusmeldung übernehmen (Besetzung, Einnahmen, Störung). Liefert true, wenn ein
-   * voller Abruf nötig ist: neue oder beendete Fahrt, oder ein neu geplanter Fahrtverlauf.
+   * Schnelle Statusmeldung übernehmen (Besetzung, Einnahmen, Störung). Beendete Fahrten fallen weg.
+   * fetch: nachzuladende Fahrten – neue und neu geplante (andere Ankunft); nur sie, nicht alle (alle
+   * Fahrten samt Fahrkurve sind mehrere MB). ended: Es ist eine Fahrt weggefallen.
    */
-  patch(status: RunStatus[]): boolean {
-    let reload = status.length !== this.prepared.size;
+  patch(status: RunStatus[]): { fetch: number[]; ended: boolean } {
+    const fetch: number[] = [];
+    const current = new Set<number>();
     for (const s of status) {
+      current.add(s.id);
       const p = this.prepared.get(s.id);
       if (!p) {
-        reload = true;
+        if (!this.skipped.has(s.id)) fetch.push(s.id);
         continue;
       }
       p.run.on_board = s.on_board;
@@ -94,9 +110,17 @@ export class LiveTrains {
       p.run.revenue = s.revenue;
       p.run.broken_since = s.broken_since;
       p.run.fix_price = s.fix_price;
-      if (s.arrives_at !== p.run.arrives_at) reload = true;
+      if (s.arrives_at !== p.run.arrives_at) fetch.push(s.id);
     }
-    return reload;
+    let ended = false;
+    for (const id of [...this.prepared.keys()]) {
+      if (!current.has(id)) {
+        this.prepared.delete(id);
+        ended = true;
+      }
+    }
+    for (const id of [...this.skipped]) if (!current.has(id)) this.skipped.delete(id);
+    return { fetch, ended };
   }
 
   /** Zerlegt den Zuglauf an Richtungswechseln und verlängert jeden Abschnitt um das Gleis davor und dahinter. */

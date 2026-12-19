@@ -317,10 +317,12 @@ export const rebuildTrain = (id: number, units: string[]) =>
 export const sellVehicle = (id: number) => request<void>(`/api/vehicles/${id}`, { method: 'DELETE' });
 export const dispatch = (vehicleId: number, routeId: number, attach: number[] = []) =>
   post<Run>('/api/runs', { vehicle_id: vehicleId, route_id: routeId, attach });
-/** Laufende Fahrten; sent/received (Browserzeit) für den Abgleich mit der Serveruhr (clock.ts). */
-export async function loadRuns() {
+/** Laufende Fahrten (ids: nur diese); sent/received (Browserzeit) für den Abgleich mit der Serveruhr (clock.ts). */
+export async function loadRuns(ids?: number[]) {
   const sent = Date.now();
-  const res = await request<{ runs: Run[]; server_time: string; game_speed: number; game_time: number }>('/api/runs');
+  const res = await request<{ runs: Run[]; server_time: string; game_speed: number; game_time: number }>(
+    ids ? `/api/runs?ids=${ids.join(',')}` : '/api/runs',
+  );
   return { ...res, sent, received: Date.now() };
 }
 export const devGrant = (euro: number) => post<void>('/api/dev/grant', { euro });

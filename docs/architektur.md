@@ -235,7 +235,7 @@ TypeScript ohne Framework, Karte mit MapLibre GL, gebaut mit Vite nach `web/play
 | `api.ts` | alle Aufrufe der Server-API |
 | `graph.ts`, `planner.ts`, `route-edit.ts` | Netz im Browser (gleiche Logik wie `internal/network`), Zuglauf planen und bearbeiten |
 | `basemap.ts`, `map-layers.ts`, `colors.ts`, `popups.ts` | Hintergrundkarte, Kartenebenen, Farben, Popups |
-| `live.ts`, `overlay.ts`, `clock.ts` | fahrende Züge auf eigener Zeichenfläche, Abgleich mit der Serveruhr |
+| `live.ts`, `overlay.ts`, `clock.ts` | fahrende Züge auf eigener Zeichenfläche, Abgleich mit der Serveruhr. Alle 2 s kommt der schlanke Stand aller Fahrten (`/api/runs/status`); vollständige Fahrten mit Profil lädt `live.ts` nur für neue oder neu geplante nach (`/api/runs?ids=…`, höchstens 500). Fahrten, die der Server nicht liefert (älterer Netzstand), merkt es sich und fragt sie nicht erneut an. Konto und Ladestellen alle 10 s, voller Abgleich aller Fahrten alle 5 min |
 | `catalog-ui.ts`, `parts.ts` | Fahrzeugkatalog, Umbau von Gelenkfahrzeugen |
 | `timetable.ts`, `fluegel.ts`, `passenger-flow.ts` | Bildfahrplan, Flügelzüge, Fahrgastfluss |
 | `freight-ui.ts`, `infra.ts`, `stats.ts` | Güterverkehr, Infrastrukturkasse und Nachrichten, Statistik |
