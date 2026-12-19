@@ -1,10 +1,10 @@
 // Kartenebenen: Gleisnetz (Vektorkacheln vom Server), Planungs- und Zuglauf-Ebenen, Güterkunden,
 // Warenfilter und Güterströme. Nur Quellen und Darstellung – die Ereignisse bindet main.ts.
 import type maplibregl from 'maplibre-gl';
-import { FREIGHT, INK, OWN, RAILWAY_COLORS, STOP_RED } from './colors';
+import { FREIGHT, INK, MAIN_TRACK_OPACITY, MAIN_TRACK_WIDTH, OWN, RAILWAY_COLORS, STOP_RED } from './colors';
 
 /** Deckkraft der Netzebenen ohne Filter (setPowerFilter blendet davon ab). */
-const NET_OPACITY: Record<string, number> = { 'net-service': 0.35, 'net-main': 0.8, 'net-construction': 0.8 };
+const NET_OPACITY: Record<string, number> = { 'net-service': 0.35, 'net-main': MAIN_TRACK_OPACITY, 'net-construction': MAIN_TRACK_OPACITY };
 
 /**
  * Filter „Stromversorgung“ beim Planen: Gleise ohne die gewählte Versorgung (Fahrdraht, Stromschiene)
@@ -46,7 +46,7 @@ export function addLayers(map: maplibregl.Map, version: string) {
   map.addLayer({
     id: 'net-main', type: 'line', source: 'network', 'source-layer': 'paths',
     filter: ['all', ['==', ['get', 'service'], ''], ['!=', ['get', 'railway'], 'funicular'], ['!', ['to-boolean', ['get', 'construction']]]],
-    paint: { 'line-color': railColor, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1, 16, 3] },
+    paint: { 'line-color': railColor, 'line-opacity': MAIN_TRACK_OPACITY, 'line-width': ['interpolate', ['linear'], ['zoom'], ...MAIN_TRACK_WIDTH.flat()] as any },
   });
   // Baustellengleis: befahrbar mit Langsamfahrstelle – gestrichelt (Strichmuster lässt sich in MapLibre
   // nicht je Objekt setzen, daher eine eigene Ebene).

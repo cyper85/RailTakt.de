@@ -272,7 +272,7 @@ export interface UnitPlacement {
   rear: LngLat;
   widthM: number;
   lengthM: number;
-  beam?: LngLat[]; // Schwebebahn: Träger über dem Fahrzeug (entlang des Gleises, etwas länger)
+  beam?: LngLat[]; // Schwebebahn: Träger über dem Fahrzeug (entlang des Gleises)
 }
 
 const COUPLING_GAP = 0.6; // m zwischen zwei Fahrzeugen (Teile eines Gelenkwagens: kein Abstand)
@@ -345,9 +345,10 @@ export function facesRear(list: (UnitType | undefined)[], i: number): boolean {
   return i > 0 && i >= list.length / 2;
 }
 
-/** Punkte des Schwebebahn-Trägers über einem Fahrzeug: entlang des Gleises, je Seite 2 m länger. */
+/** Punkte des Schwebebahn-Trägers über einem Fahrzeug: entlang des Gleises, so lang wie das Fahrzeug –
+ *  davor und dahinter ist das Netzgleis selbst zu sehen (übereinander gezeichnet sähe es dunkler aus). */
 function beamAt(line: LngLat[], cum: number[], center: number, length: number): LngLat[] {
-  const half = length / 2 + 2;
+  const half = length / 2;
   const n = Math.max(2, Math.ceil((2 * half) / 3));
   return Array.from({ length: n + 1 }, (_, i) => pointAt(line, cum, center - half + (2 * half * i) / n));
 }

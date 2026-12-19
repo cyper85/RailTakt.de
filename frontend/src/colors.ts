@@ -11,6 +11,16 @@ export const RAILWAY_COLORS: Record<string, string> = {
   funicular: '#0f766e', // Standseilbahn (gestrichelt, nicht befahrbar)
 };
 
+/** Hauptgleise im Netz: Deckkraft und Breite je Zoomstufe (linear von 1 px bei Zoom 8 bis 3 px bei 16) –
+ *  auch für den Schwebebahn-Träger über den Fahrzeugen, damit er aussieht wie das Gleis darunter. */
+export const MAIN_TRACK_OPACITY = 0.8;
+export const MAIN_TRACK_WIDTH: [number, number][] = [[8, 1], [16, 3]];
+export function mainTrackWidth(zoom: number): number {
+  const [[z0, w0], [z1, w1]] = MAIN_TRACK_WIDTH;
+  const f = Math.min(1, Math.max(0, (zoom - z0) / (z1 - z0)));
+  return w0 + f * (w1 - w0);
+}
+
 /** Eigene Züge bzw. eigene Auswahl (Haltepunkte, Basen). */
 export const OWN = '#1d4ed8';
 export const OTHER = '#6b7280';

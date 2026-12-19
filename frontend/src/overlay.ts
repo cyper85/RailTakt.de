@@ -2,7 +2,7 @@ import type maplibregl from 'maplibre-gl';
 import type { UnitType } from './api';
 import type { LngLat } from './graph';
 import { placeUnits, type LiveTrains } from './live';
-import { FREIGHT, OTHER, OWN, RAILWAY_COLORS } from './colors';
+import { FREIGHT, MAIN_TRACK_OPACITY, OTHER, OWN, RAILWAY_COLORS, mainTrackWidth } from './colors';
 import { t } from './i18n';
 
 // Fahrende Züge werden auf einer eigenen Zeichenfläche über der Karte gezeichnet – in jedem
@@ -135,7 +135,7 @@ export class TrainOverlay {
     }
 
     // Draufsicht: jedes Fahrzeug als Bild zwischen seinen beiden Enden
-    const beams: { pts: LngLat[]; width: number }[] = [];
+    const beams: LngLat[][] = [];
     for (const u of placeUnits(this.live, this.catalog, own)) {
       const a = px(u.rear);
       const b = px(u.front);
@@ -166,23 +166,26 @@ export class TrainOverlay {
       }
       ctx.restore();
       this.hits.push({ runId: u.runId, x1: a.x, y1: a.y, x2: b.x, y2: b.y, r: height / 2 + 3 });
-      if (u.beam) beams.push({ pts: u.beam, width: Math.max(3, height * 0.3) });
+      if (u.beam) beams.push(u.beam);
     }
     // Schwebebahn: Die Fahrzeuge hängen unter dem Träger – ihn über sie zeichnen (nur über
-    // Schwebebahnfahrzeugen, die Gleise auf der Karte liegen sonst unter allen Zügen).
-    ctx.lineCap = 'round';
+    // Schwebebahnfahrzeugen, die Gleise auf der Karte liegen sonst unter allen Zügen). Farbe, Deckkraft
+    // und Breite wie das Gleis im Netz (net-main), damit er dessen Fortsetzung über dem Fahrzeug ist.
+    ctx.lineCap = 'butt';
     ctx.lineJoin = 'round';
-    for (const bm of beams) {
+    ctx.globalAlpha = MAIN_TRACK_OPACITY;
+    for (const pts of beams) {
       ctx.beginPath();
-      bm.pts.forEach((c, i) => {
+      pts.forEach((c, i) => {
         const s = px(c);
         if (i === 0) ctx.moveTo(s.x, s.y);
         else ctx.lineTo(s.x, s.y);
       });
       ctx.strokeStyle = RAILWAY_COLORS.monorail;
-      ctx.lineWidth = bm.width;
+      ctx.lineWidth = mainTrackWidth(this.map.getZoom());
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
     occupancy();
   }
 
