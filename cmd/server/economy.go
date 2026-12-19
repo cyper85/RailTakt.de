@@ -38,6 +38,10 @@ type economy struct {
 const (
 	tickInterval = 2 * time.Second
 	saveInterval = time.Minute
+	// houseInterval: Wartung, Infrastruktur, Sonderzüge, Aufräumen – nach der Uhr, nicht nach
+	// Durchläufen: Ein langsamer Takt (z. B. nach einem Netz-Update) streckte „jeder 15. Durchlauf“
+	// auf viele Minuten, defekte Züge standen so lange an der Basis.
+	houseInterval = 30 * time.Second
 )
 
 func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*economy, error) {
@@ -103,7 +107,7 @@ func (e *economy) run(ctx context.Context) {
 	tick := time.NewTicker(tickInterval)
 	defer tick.Stop()
 	lastSave := time.Now()
-	rounds := 0
+	lastHouse := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -122,7 +126,8 @@ func (e *economy) run(ctx context.Context) {
 		if err := slowLog("Takt", func() error { return e.runSchedules(ctx) }); err != nil && ctx.Err() == nil {
 			log.Printf("Takt: %v", err)
 		}
-		if rounds++; rounds%15 == 0 {
+		if time.Since(lastHouse) >= houseInterval {
+			lastHouse = time.Now()
 			t0 := time.Now()
 			if err := refreshETCS(ctx, e.pool); err != nil && ctx.Err() == nil {
 				log.Printf("ETCS: %v", err)

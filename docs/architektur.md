@@ -123,7 +123,7 @@ Alle 2 Sekunden (`tickInterval`):
    Der Takt hält `bookMu`; Spieleraktionen, die buchen, warten so lange (Entstören höchstens 20 s,
    `fixLockWait`, dann Abbruchmeldung).
 
-Jede 15. Runde (≈ 30 s): ETCS-Freischaltungen nachladen, automatische Wartung (`maintenance.go`),
+Alle 30 s nach der Uhr (`houseInterval`; nicht nach Runden – ein langsamer Takt streckte sonst die Abstände): ETCS-Freischaltungen nachladen, automatische Wartung (`maintenance.go`),
 Infrastrukturkasse (`infra.go`), Sonderzug-Aufträge (`charters.go`), ruhende Umläufe (`suspend.go`),
 abgelaufene Sitzungen und alte Fahrten löschen, Kontoauszug verdichten.
 

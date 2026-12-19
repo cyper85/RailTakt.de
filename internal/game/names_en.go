@@ -43,11 +43,10 @@ var unitNamesEn = map[string]string{
 	"autowagen":                 "Car transporter wagon",
 	"br479":                     "DR class 479.2 (Oberweißbach flat section)",
 	"t57":                       "Gotha T57 (two-axle car)",
-	"wsw_gtw15":                 "Wuppertal Suspension Railway Generation 15",
-	"wsw_gtw72":                 "Wuppertal Suspension Railway GTW 72",
-	"wsw_kaiserwagen":           "Kaiserwagen (cars 5 + 22)",
+	"wsw_kaiserwagen":           "Kaiserwagen – motor car 5",
+	"wsw_kaiserwagen22":         "Kaiserwagen – trailer 22",
 	"hbahn_dortmund":            "H-Bahn Dortmund (cabin)",
-	"skytrain_dus":              "SkyTrain Düsseldorf (2 cabins)",
+	"skytrain_dus":              "SkyTrain Düsseldorf (cabin)",
 	"dvb_schwebebahn":           "Dresden Suspension Railway (cable-hauled)",
 	"b57":                       "Gotha B57 (trailer)",
 	"t4_62":                     "Gotha T4-62 (large-capacity car)",
@@ -100,8 +99,6 @@ var presetNamesEn = map[string]string{
 	"t57":                  "Gotha T57 (beginner)",
 	"t57_b57":              "Gotha T57 with trailer",
 	"t57_zug":              "Gotha T57 + 2 B57 + T57 (reversible)",
-	"wsw_gtw15":            "Wuppertal Suspension Railway Generation 15",
-	"wsw_gtw72":            "Wuppertal Suspension Railway GTW 72",
 	"wsw_kaiserwagen":      "Kaiserwagen (cars 5 + 22)",
 	"hbahn_dortmund":       "H-Bahn Dortmund (cabin)",
 	"skytrain_dus":         "SkyTrain Düsseldorf (2 cabins)",
@@ -133,6 +130,8 @@ var familyNamesEn = map[string]string{
 	"gt8_2s":       "Karlsruhe dual-system car GT8-100D/2S-M",
 	"bvg_j":        "U-Bahn Berlin J (large profile)",
 	"bvg_jk":       "U-Bahn Berlin JK (small profile)",
+	"wsw_gtw15":    "Wuppertal Suspension Railway Generation 15",
+	"wsw_gtw72":    "Wuppertal Suspension Railway GTW 72",
 }
 
 // legacyNamesEn: Namen der Standardvorlagen (LegacyName) mit deutschem Namensteil.

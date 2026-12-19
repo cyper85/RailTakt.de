@@ -233,29 +233,25 @@ var baseUnits = []UnitType{
 
 	// ── Schwebebahn (Freischaltung „Schwebebahn“) ── Werte nach Wikipedia (Stehplätze Generation 15:
 	// höchster der dort genannten Werte; H-Bahn: je Kabine). Jedes Fahrzeug fährt nur auf seinem System.
-	// Wuppertal, Baureihe 14 „Generation 15“ (Vossloh Kiepe, 2015–2020, 31 Züge): dreiteiliger
-	// Gelenktriebwagen, Führerstände an beiden Enden, 4 × 75 kW, 65 km/h (Strecke 60), ETCS.
-	{ID: "wsw_gtw15", Name: "Schwebebahn Wuppertal Generation 15", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangWuppertal,
-		Signal: SignalETCS, PowerKW: 300, MassT: 23.4, LengthM: 24, WidthM: 2.2, VmaxKmh: 65, Seats: 45, Standing: 130,
-		Price: 30000, Railways: hangways, Image: "wsw_gtw15"},
-	// Baureihe 72 (MAN/Siemens/Kiepe, 1972–1974, 28 Züge, bis 2019 im Einsatz): dreiteilig, 4 × 50 kW.
-	{ID: "wsw_gtw72", Name: "Schwebebahn Wuppertal GTW 72", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangWuppertal,
-		Signal: SignalETCS, PowerKW: 200, MassT: 22.2, LengthM: 24.06, WidthM: 2.2, VmaxKmh: 60, Seats: 48, Standing: 156,
-		Price: 14000, Railways: hangways, Image: "wsw_gtw72"},
+	// Wuppertal Generation 15 und GTW 72: dreiteilige Gelenktriebwagen im Baukasten (modules.go).
 	// Kaiserwagen (Baureihe 00, Wagen 5 + 22, Van der Zypen & Charlier 1900): Kaiser Wilhelm II. fuhr
-	// 1900 die Probefahrt. Ein Paar aus Hauptwagen (mit Führerstand) und Nebenwagen – im Spiel eine
-	// Einheit, Führerstand nur vorn (wendet in den Schleifen Vohwinkel und Oberbarmen). Heute Kaffeefahrten.
-	{ID: "wsw_kaiserwagen", Name: "Kaiserwagen (Wagen 5 + 22)", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangWuppertal,
-		Signal: SignalETCS, CabEnds: CabFront, PowerKW: 100, MassT: 27.7, LengthM: 23.8, WidthM: 2.1, VmaxKmh: 60, Seats: 61, Standing: 16,
-		Price: 25000, Railways: hangways, Image: "wsw_kaiserwagen"},
+	// 1900 die Probefahrt. Triebwagen 5 (Führerstand nur vorn – wendet in den Schleifen Vohwinkel und
+	// Oberbarmen) und Beiwagen 22, gekuppelt (Vorlage „Kaiserwagen“). Heute Kaffeefahrten.
+	{ID: "wsw_kaiserwagen", Name: "Kaiserwagen – Triebwagen 5", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangWuppertal,
+		Coupling: "kaiserwagen", Signal: SignalETCS, CabEnds: CabFront, PowerKW: 100, MassT: 14.2, LengthM: 11.7, WidthM: 2.1, VmaxKmh: 60,
+		Seats: 30, Standing: 8, Price: 15000, Railways: hangways, Image: "wsw_kaiserwagen"},
+	{ID: "wsw_kaiserwagen22", Name: "Kaiserwagen – Beiwagen 22", Kind: KindCar, Mode: ModeMonorail, Hanging: network.HangWuppertal,
+		Coupling: "kaiserwagen", MassT: 13.5, LengthM: 12.1, WidthM: 2.1, VmaxKmh: 60, Seats: 31, Standing: 8,
+		Price: 10000, Railways: hangways, Image: "wsw_kaiserwagen22"},
 	// H-Bahn (Siemens SIPEM): Kabine 9,2 m, 2,24 m breit, 4 × 31 kW, 50 km/h; Dortmund 16 Sitz- und 29
-	// Stehplätze. Düsseldorf (SkyTrain): zwei fest gekuppelte Kabinen mit je 15 + 32 Plätzen.
+	// Stehplätze. Düsseldorf (SkyTrain): Kabine mit 15 Sitz- und 32 Stehplätzen, gefahren je zwei
+	// gekuppelt (Vorlage „2 Kabinen“).
 	{ID: "hbahn_dortmund", Name: "H-Bahn Dortmund (Kabine)", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangHBahn,
 		PowerKW: 124, MassT: 8.5, LengthM: 9.2, WidthM: 2.24, VmaxKmh: 50, Seats: 16, Standing: 29,
 		Price: 9000, Railways: hangways, Image: "hbahn_dortmund"},
-	{ID: "skytrain_dus", Name: "SkyTrain Düsseldorf (2 Kabinen)", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangHBahn,
-		PowerKW: 248, MassT: 17, LengthM: 18.4, WidthM: 2.24, VmaxKmh: 50, Seats: 30, Standing: 64,
-		Price: 16000, Railways: hangways, Image: "skytrain_dus"},
+	{ID: "skytrain_dus", Name: "SkyTrain Düsseldorf (Kabine)", Kind: KindMU, Mode: ModeMonorail, Traction: "electric", Hanging: network.HangHBahn,
+		PowerKW: 124, MassT: 8.5, LengthM: 9.2, WidthM: 2.24, VmaxKmh: 50, Seats: 15, Standing: 32,
+		Price: 8000, Railways: hangways, Image: "skytrain_dus"},
 	// Bergschwebebahn Dresden-Loschwitz (System Langen, 1901): zwei Abteilwagen am Seil, heutige
 	// Wagen seit 1991. Ohne eigenen Antrieb – im Spiel ein Triebwagen mit der Leistung der Seilwinde,
 	// 9 km/h wie auf der Strecke. Plätze geschätzt (fünf Abteile).
@@ -450,11 +446,9 @@ var basePresets = []Preset{
 	{ID: "t57_b57", Name: "Gotha T57 mit Beiwagen", Mode: ModeTram, Units: []string{"t57", "b57"}},
 	{ID: "t57_zug", Name: "Gotha T57 + 2 B57 + T57 (wendefähig)", Mode: ModeTram, Shop: true, Units: []string{"t57", "b57", "b57", "t57"}},
 	// Schwebebahn: je Fahrzeug eine Vorlage (die Basis zeigt nur, was auf ihr System passt)
-	{ID: "wsw_gtw15", Name: "Schwebebahn Wuppertal Generation 15", Mode: ModeMonorail, Shop: true, Units: []string{"wsw_gtw15"}},
-	{ID: "wsw_gtw72", Name: "Schwebebahn Wuppertal GTW 72", Mode: ModeMonorail, Shop: true, Units: []string{"wsw_gtw72"}},
-	{ID: "wsw_kaiserwagen", Name: "Kaiserwagen (Wagen 5 + 22)", Mode: ModeMonorail, Shop: true, Units: []string{"wsw_kaiserwagen"}},
+	{ID: "wsw_kaiserwagen", Name: "Kaiserwagen (Wagen 5 + 22)", Mode: ModeMonorail, Shop: true, Units: []string{"wsw_kaiserwagen", "wsw_kaiserwagen22"}},
 	{ID: "hbahn_dortmund", Name: "H-Bahn Dortmund (Kabine)", Mode: ModeMonorail, Shop: true, Units: []string{"hbahn_dortmund"}},
-	{ID: "skytrain_dus", Name: "SkyTrain Düsseldorf (2 Kabinen)", Mode: ModeMonorail, Shop: true, Units: []string{"skytrain_dus"}},
+	{ID: "skytrain_dus", Name: "SkyTrain Düsseldorf (2 Kabinen)", Mode: ModeMonorail, Shop: true, Units: []string{"skytrain_dus", "skytrain_dus"}},
 	{ID: "dvb_schwebebahn", Name: "Schwebebahn Dresden (Seilzug)", Mode: ModeMonorail, Shop: true, Units: []string{"dvb_schwebebahn"}},
 	{ID: "t4_62", Name: "Gotha T4-62 mit Beiwagen", Mode: ModeTram, Units: []string{"t4_62", "b4_62"}},
 	{ID: "t4d_zug", Name: "Tatra T4D + T4D + B4D (Großzug)", Mode: ModeTram, Units: []string{"t4d", "t4d", "b4d"}},

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"trainsimulator/internal/msg"
+	"trainsimulator/internal/network"
 )
 
 // Gelenkfahrzeuge aus Modulen: Kopfteil (Führerstand vorn), Mittelteile, Endteil – ohne
@@ -71,6 +72,7 @@ type artFamily struct {
 	// Plätze; die Mittelteile sind Wagen mit allen Plätzen.
 	PowerEnds bool
 	Signal    string // Zugsicherung an Bord (UnitType.Signal)
+	Hanging   string // Schwebebahn-System (UnitType.Hanging)
 }
 
 var artFamilies = []artFamily{
@@ -310,6 +312,21 @@ var artFamilies = []artFamily{
 		Sections: []int{3}, Head: 22.4, Mid: 21.2, Tails: tailCab, DefaultCab: true, Ref: 3,
 		Seats: 192, Standing: 300, MassT: 120, PowerKW: 2350, Price: 60000, VmaxKmh: 140, WidthM: 2.9, MaxVeh: 3,
 		Image: "m_br490", Legacy: "br490", LegacyName: "S-Bahn Hamburg BR 490"},
+	// ── Schwebebahn Wuppertal (Freischaltung „Schwebebahn“) ──
+	// Baureihe 14 „Generation 15“ (Vossloh Kiepe, 2015–2020, 31 Züge): dreiteiliger Gelenktriebwagen,
+	// 24 m, Führerstände an beiden Enden, 4 × 75 kW, 65 km/h (Strecke 60), ETCS. Teillängen geschätzt.
+	{ID: "wsw_gtw15", Signal: SignalETCS, Hanging: network.HangWuppertal, Name: "Schwebebahn Wuppertal Generation 15",
+		Mode: ModeMonorail, Traction: "electric", Railways: hangways, Unlock: UnlockMonorail,
+		Sections: []int{3}, Head: 8.25, Mid: 7.5, Tails: tailCab, DefaultCab: true, Ref: 3,
+		Seats: 45, Standing: 130, MassT: 23.4, PowerKW: 300, Price: 30000, VmaxKmh: 65, WidthM: 2.2, MaxVeh: 1,
+		Image: "m_wsw_gtw15", Legacy: "wsw_gtw15", LegacyName: "Schwebebahn Wuppertal Generation 15"},
+	// Baureihe 72 (MAN/Siemens/Kiepe, 1972–1974, 28 Züge, bis 2019 im Einsatz): dreiteilig, 24,06 m,
+	// 4 × 50 kW. Nostalgiefahrzeug (historic.go).
+	{ID: "wsw_gtw72", Signal: SignalETCS, Hanging: network.HangWuppertal, Name: "Schwebebahn Wuppertal GTW 72",
+		Mode: ModeMonorail, Traction: "electric", Railways: hangways, Unlock: UnlockMonorail,
+		Sections: []int{3}, Head: 8.28, Mid: 7.5, Tails: tailCab, DefaultCab: true, Ref: 3,
+		Seats: 48, Standing: 156, MassT: 22.2, PowerKW: 200, Price: 14000, VmaxKmh: 60, WidthM: 2.2, MaxVeh: 1,
+		Image: "m_wsw_gtw72", Legacy: "wsw_gtw72", LegacyName: "Schwebebahn Wuppertal GTW 72"},
 	// ── U-Bahn (Freischaltung „U-Bahn“) ──
 	// Jeder Zug fährt überall, wo Spurweite, Stromschiene und Lichtraumprofil (Breite) passen.
 	// Siemens C2 (München): 6 Wagen durchgängig, 115 m, 2,90 m breit, Stromschiene 750 V seitlich
@@ -356,7 +373,8 @@ var artFamilies = []artFamily{
 }
 
 // Standardausführungen, die direkt in der Kaufauswahl der Basen stehen.
-var shopFamilies = map[string]bool{"kt4d": true, "vt_regio": true, "et_regio": true, "dt5": true, "bvg_j": true, "svt_goerlitz": true}
+var shopFamilies = map[string]bool{"kt4d": true, "vt_regio": true, "et_regio": true, "dt5": true, "bvg_j": true, "svt_goerlitz": true,
+	"wsw_gtw15": true, "wsw_gtw72": true}
 
 // Bisherige IDs der G4-65-Hälften bleiben (Bestandsfahrzeuge, Verschleiß, Grafiken).
 var partIDs = map[string]map[string]string{
@@ -404,7 +422,7 @@ func (f artFamily) module(part string, cab bool) UnitType {
 		WidthM: f.WidthM, VmaxKmh: f.VmaxKmh, Seats: int(math.Round(float64(f.Seats) * share)),
 		Standing: int(math.Round(float64(f.Standing) * share)), Price: int(math.Round(float64(f.Price)*share/100)) * 100,
 		Railways: f.Railways, Gauge: f.Gauge, Unlock: f.Unlock, Systems: f.Systems, BatteryKm: f.BatteryKm,
-		Signal: f.Signal,
+		Signal: f.Signal, Hanging: f.Hanging,
 	}
 	switch {
 	case part == PartHead:

@@ -1,6 +1,7 @@
 package game
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,7 +53,7 @@ func TestMonorailSystems(t *testing.T) {
 	if _, err := train(t, "t57").Check(wuppertal, routeAC); err == nil {
 		t.Errorf("T57 auf der Schwebebahn zugelassen")
 	}
-	if fit := UnitTrackFit(mustUnit(t, "wsw_gtw15"), hbahn.Paths[1]); fit == nil || fit.Code != "fit.hanging" {
+	if fit := UnitTrackFit(mustUnit(t, "wsw_gtw15_kopf"), hbahn.Paths[1]); fit == nil || fit.Code != "fit.hanging" {
 		t.Errorf("Katalog: Generation 15 an der H-Bahn: %v", fit)
 	}
 	if !train(t, "wsw_kaiserwagen").Historic() || !train(t, "wsw_kaiserwagen").Museum() {
@@ -91,4 +92,19 @@ func mustUnit(t *testing.T, id string) UnitType {
 		t.Fatalf("Fahrzeug %q fehlt", id)
 	}
 	return u
+}
+
+// Generation 15 und GTW 72 kamen früher als ein Fahrzeug: Bestandszüge werden zu Kopf-, Mittel- und
+// Endteil (Baukasten), der Kaiserwagen bleibt Triebwagen 5 (Beiwagen 22 per Umbau).
+func TestWuppertalLegacyExpands(t *testing.T) {
+	for _, id := range []string{"wsw_gtw15", "wsw_gtw72"} {
+		got := ExpandLegacy([]string{id})
+		want := []string{id + "_kopf", id + "_mitte", id + "_ende_fs"}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s → %v, erwartet %v", id, got, want)
+		}
+		if _, err := NewTrain(got, ""); err != nil {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
 }

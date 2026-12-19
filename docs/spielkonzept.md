@@ -326,7 +326,14 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   | Alstom Flexity Classic (Dresden D8DD / D12DD) | 3 / 5 | 30 / 45 m | wählbar |
   | Alstom Coradia LINT 41 (BR 648, bis 3-fach) | 2 | 41,8 m | mit Führerstand |
   | Stadler FLIRT (bis 2-fach) | 3–6 | 58,6–106,9 m | mit Führerstand |
+  | Schwebebahn Wuppertal Generation 15 / GTW 72 | 3 | 24 m | mit Führerstand |
 
+  - **Regel für neue Fahrzeuge** (Dez. 2026): Ein Gelenkfahrzeug – Teile auf einem Gelenk oder
+    Jakobs-Drehgestell, im Betrieb nicht trennbar (Gelenkstraßenbahn, Gelenktriebwagen der Schwebebahn,
+    Triebzug) – kommt immer als Familie in den Baukasten, auch bei nur einer realen Länge. Einzelne
+    Wagen, die gekuppelt fahren (Trieb- mit Beiwagen, Doppelkabine), sind je ein eigenes Fahrzeug mit
+    einer Vorlage für den Verband. Nie mehrere Wagen oder Teile als ein Fahrzeug mit einem Bild: Die
+    Karte zeichnet jedes Teil einzeln, nur so knickt der Zug in Kurven und sieht echt aus.
   - Plätze, Masse, Leistung und Preis je Meter aus einer Referenzausführung verteilt.
   - **Endteil mit Führerstand** (Zweirichtung): −6 Sitz-, +3 Stehplätze, +20 % Preis, +0,5 t.
     Türseiten/Bahnsteigseite bilden wir bewusst nicht ab.
@@ -2173,9 +2180,11 @@ nicht auf jeder Einschienenbahn. Dazu die übrigen hängenden Bahnen Deutschland
   Ohne erkennbares System fährt dort nichts (anders als „unbekannt = erlaubt“ sonst) – Auffälligkeit
   `monorail_system_unknown` im Inspektor, übernommene Systeme als `monorail_system_inferred`.
 - *Fahrzeuge* (`UnitType.Hanging`, Daten nach Wikipedia): Wuppertal Generation 15 (24 m, 45 + 130,
-  65 km/h, ETCS), GTW 72 (Nostalgie, 48 + 156), Kaiserwagen 5 + 22 (Museum, eine Einheit, Führerstand
-  nur vorn, braucht „Historische Züge“); H-Bahn Dortmund (Kabine 9,2 m, 16 + 29) und SkyTrain Düsseldorf
-  (2 Kabinen, 30 + 64); Bergschwebebahn Dresden (Seilzug, als Triebwagen mit 9 km/h, Plätze geschätzt).
+  65 km/h, ETCS), GTW 72 (Nostalgie, 48 + 156) – beide dreiteilige Gelenktriebwagen aus dem
+  Baukasten (Kopf-, Mittel-, Endteil mit Führerstand); Kaiserwagen (Museum, braucht „Historische Züge“): Triebwagen 5 mit Führerstand nur vorn
+  und Beiwagen 22, zwei gekuppelte Fahrzeuge (Vorlage „Kaiserwagen“); H-Bahn Dortmund (Kabine 9,2 m,
+  16 + 29) und SkyTrain Düsseldorf (Kabine 15 + 32, zwei gekuppelt als Vorlage „2 Kabinen“);
+  Bergschwebebahn Dresden (Seilzug, als Triebwagen mit 9 km/h, Plätze geschätzt).
   Strom und ETCS gehören zum System: Auf Schwebebahngleisen prüft das Spiel nur das System.
 - *Regeln:* Freischaltung „Schwebebahn“ (30.000 €, setzt Elektrozüge voraus), keine erste Basis.
   Gebühren, Nachfrage (Einzugsgebiet 500 m, Klassenschwellen und Wege wie Straßenbahn), Instandhaltung

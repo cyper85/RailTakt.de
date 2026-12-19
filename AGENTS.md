@@ -55,6 +55,11 @@ Das Spiel gibt es auf Deutsch (Quellsprache) und Englisch (UK); Konzept und Glos
 - **Zeilenenden LF** (`.gitattributes`): Skripte laufen in Linux-Containern, CRLF bricht sie.
 - **Lokale Datenbank** ist eine Kopie der Produktion mit echten Spielerdaten: nur lokal verwenden,
   nichts davon nach außen geben.
+- **Neue Fahrzeuge:** Gelenkfahrzeuge (Teile auf Gelenk oder Jakobs-Drehgestell, nicht trennbar –
+  Gelenkstraßenbahn, Gelenktriebwagen, Triebzug) immer als Familie im Baukasten
+  (`internal/game/modules.go`, Grafiken mit `go run ./cmd/unitsvg`); gekuppelte Einzelwagen je als
+  eigenes Fahrzeug mit Vorlage für den Verband. Nie mehrere Wagen als ein Fahrzeug mit einem Bild
+  ([docs/spielkonzept.md](docs/spielkonzept.md), Gelenkfahrzeuge aus Teilen).
 - **Neues Spielgebiet** (Import über Thüringen und Deutschland hinaus):
   - Kuratierte Listen um seine Orte ergänzen – Kreuzfahrtterminals und Fernfähren ins Ausland in
     `internal/network/ships.go` (OSM erfasst die Terminals kaum).

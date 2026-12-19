@@ -402,6 +402,8 @@ var couplingRules = map[string]struct {
 	"vt209":   {MaxPowered: 2},
 	"br641":   {MaxPowered: 3},
 	"br479":   {MaxPowered: 2}, // Flachstrecke Oberweißbach: einzeln oder als Zweierverband
+	// Kaiserwagen der Wuppertaler Schwebebahn: das historische Paar aus Triebwagen 5 und Beiwagen 22
+	"kaiserwagen": {MaxPowered: 1, MaxCars: 1},
 }
 
 // checkCoupling: Fahrzeuge einer Kupplungsfamilie passen nur untereinander zusammen.

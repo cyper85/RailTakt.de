@@ -26,14 +26,14 @@ var historicUnits = map[string]bool{
 	// international
 	"cpr_selkirk": true, "heavyweight_coach": true, "sbb_krokodil": true, "sbb_leichtstahl": true,
 	"lner_a3": true, "gresley_teak": true, "drgw_k36": true,
-	"wsw_kaiserwagen": true, // Kaiserwagen der Wuppertaler Schwebebahn (1900)
+	"wsw_kaiserwagen": true, "wsw_kaiserwagen22": true, // Kaiserwagen der Wuppertaler Schwebebahn (1900)
 }
 
 // nostalgiaUnits: Nostalgiefahrzeuge – historisch, aber ohne Betriebszuschlag.
 var nostalgiaUnits = map[string]bool{
 	"ferkeltaxi": true, "t57": true, "b57": true, "t4_62": true, "b4_62": true,
 	"t4d": true, "b4d": true, "t6a2": true, "b6a2": true,
-	"wsw_gtw72": true, // Wuppertaler Schwebebahn bis 2019
+	"wsw_gtw72_kopf": true, "wsw_gtw72_mitte": true, "wsw_gtw72_ende_fs": true, // Wuppertaler Schwebebahn bis 2019
 }
 
 func isHistoricUnit(id string) bool { return historicUnits[id] || nostalgiaUnits[id] }

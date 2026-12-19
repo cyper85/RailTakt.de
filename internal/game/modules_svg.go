@@ -58,6 +58,8 @@ var familyStyles = map[string]svgStyle{
 	"bvg_jk":           {Body: "#facc15", Stripe: "#1f2937", Stroke: "#a16207", Rail: true},
 	"dt5":              {Body: "#e5e7eb", Stripe: "#c8102e", Stroke: "#6b7280", Rail: true},
 	"mf19":             {Body: "#f8fafc", Stripe: "#00a88f", Stroke: "#6b7280", Rail: true},
+	"wsw_gtw15":        {Body: "#5bb5e5", Stripe: "#ffffff", Stroke: "#1e4f73"},
+	"wsw_gtw72":        {Body: "#ea7a24", Stripe: "#e5e7eb", Stroke: "#7c2d12"},
 }
 
 // ModuleSVGs liefert Dateiname → Inhalt für alle Teile mit eigener Grafik.
@@ -143,7 +145,7 @@ func moduleSVG(f artFamily, st svgStyle, u UnitType) string {
 		case hasPantograph(f):
 			fmt.Fprintf(&b, `  <g stroke="#374151" stroke-width="1.4" fill="none"><rect x="%.1f" y="6" width="12" height="%.1f"/><line x1="%.1f" y1="4" x2="%.1f" y2="%.1f"/></g>`+"\n",
 				c-6, h-12, c, c, h-4)
-		case cabFront && !thirdRailOnly(f):
+		case cabFront && !thirdRailOnly(f) && f.Mode != ModeMonorail:
 			fmt.Fprintf(&b, `  <g stroke="#374151" stroke-width="1.4" fill="none"><path d="M%.0f %.0f L%.0f %.0f L%.0f %.0f"/></g>`+"\n",
 				c-5, h/2-6, c+5, h/2, c-5, h/2+6)
 		}
@@ -168,6 +170,9 @@ func thirdRailOnly(f artFamily) bool {
 // hasPantograph: Nimmt die Familie Strom aus dem Fahrdraht ab (elektrisch, Akku, Zweikraft – außer
 // reinen Stromschienen-Fahrzeugen und Wagenzügen, deren Lok das übernimmt)?
 func hasPantograph(f artFamily) bool {
+	if f.Mode == ModeMonorail {
+		return false // Schwebebahn: Strom aus der Stromschiene am Träger
+	}
 	switch f.Traction {
 	case "electric", "battery", "dual":
 		return !f.Hauled && !thirdRailOnly(f)

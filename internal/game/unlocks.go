@@ -90,8 +90,8 @@ var unitUnlock = map[string]string{
 	"silowagen": UnlockFreight, "rungenwagen": UnlockFreight, "schiebewandwagen": UnlockFreight, "autowagen": UnlockFreight,
 	"schmalspur_gwagen": UnlockFreight, "schmalspur_owagen": UnlockFreight, "schmalspur_rungenwagen": UnlockFreight,
 	"schmalspur_kesselwagen": UnlockFreight,
-	"wsw_gtw15":              UnlockMonorail, "wsw_gtw72": UnlockMonorail, "hbahn_dortmund": UnlockMonorail, "skytrain_dus": UnlockMonorail,
-	"dvb_schwebebahn": UnlockMonorail, "wsw_kaiserwagen": UnlockHistoric, // Basis braucht ohnehin „Schwebebahn“
+	"hbahn_dortmund":         UnlockMonorail, "skytrain_dus": UnlockMonorail,
+	"dvb_schwebebahn": UnlockMonorail, "wsw_kaiserwagen": UnlockHistoric, "wsw_kaiserwagen22": UnlockHistoric, // Basis braucht ohnehin „Schwebebahn“
 }
 
 // UnitUnlock liefert die nötige Freischaltung eines Fahrzeugs ("" = keine).
