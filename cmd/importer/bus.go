@@ -14,8 +14,9 @@ import (
 )
 
 // updateBus berechnet die Bus-Zubringer aller Stationen neu (net.station_bus): GTFS, wo der
-// Fahrplan die Station abdeckt, sonst OSM-Buslinien. Fehlt eine Quelle, wird sie übersprungen.
-func updateBus(ctx context.Context, pool *pgxpool.Pool, osmPath, gtfsDir, day string) error {
+// Fahrplan die Station abdeckt, sonst OSM-Buslinien und -Fährlinien. Fehlt eine Quelle, wird sie
+// übersprungen.
+func updateBus(ctx context.Context, pool *pgxpool.Pool, osmPath, gtfsDir, day, ferryPath string) error {
 	rows, err := pool.Query(ctx, `SELECT id, ST_X(geom), ST_Y(geom) FROM net.station WHERE kind <> 'freight'`)
 	if err != nil {
 		return err
@@ -29,17 +30,23 @@ func updateBus(ctx context.Context, pool *pgxpool.Pool, osmPath, gtfsDir, day st
 		return err
 	}
 
+	fe, err := ferryFeeders(ctx, pool, ferryPath)
+	if err != nil {
+		return fmt.Errorf("Fähren: %w", err)
+	}
 	var osm, gtfs map[int]busfeed.Result
-	if _, err := os.Stat(osmPath); err == nil {
-		if osm, err = busfeed.FromOSM(osmPath, points); err != nil {
+	if _, err := os.Stat(osmPath); err != nil {
+		log.Printf("Bus: keine OSM-Buslinien (%s, siehe scripts/prepare-bus.sh)", osmPath)
+		osmPath = ""
+	}
+	if osmPath != "" || len(fe.Lines) > 0 {
+		if osm, err = busfeed.FromOSM(osmPath, fe, points); err != nil {
 			return fmt.Errorf("OSM-Buslinien: %w", err)
 		}
-	} else {
-		log.Printf("Bus: keine OSM-Buslinien (%s, siehe scripts/prepare-bus.sh)", osmPath)
 	}
 	if _, err := os.Stat(gtfsDir); err == nil {
 		var used string
-		if gtfs, used, err = busfeed.FromGTFS(gtfsDir, day, points); err != nil {
+		if gtfs, used, err = busfeed.FromGTFS(gtfsDir, day, fe, points); err != nil {
 			return fmt.Errorf("GTFS: %w", err)
 		}
 		perLine, n := busfeed.Calibrate(osm, gtfs)

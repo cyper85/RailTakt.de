@@ -1067,8 +1067,10 @@ wie Bebra). Entschieden: **nur OSM**, damit es auch außerhalb Deutschlands funk
   | Messe | ~2 von 3 Wochen ein Block von 2–4 Tagen, 9–18 Uhr | 8–13 Uhr | 13–18 Uhr |
   | Halle (Konzert …) | ~1,6 Abende/Woche, meist Do–Sa, 19–23 Uhr | 17–19 Uhr | 21–23 Uhr |
   | Stadion | jedes 2. Wochenende, Sa oder So 15 Uhr | 12–14 Uhr | 17–18 Uhr |
+  | Kreuzfahrtterminal (kuratiert, 11h) | Anläufe je Woche nach Liste, gleich verteilt, 7–18 Uhr | 11–16 Uhr (neue Gäste) | 7–12 Uhr (alte Gäste) |
+  | Fernfähre (kuratiert, 11h) | Fahrtage je Woche nach Liste (meist täglich), feste Zeiten | 2 und 1 h vor jeder Abfahrt | Stunde der Ankunft und die folgende |
 
-  Ein Viertel der Besucher kommt mit Bahn/Straßenbahn; verteilt auf die Herkunftsstationen wie im
+  Ein Viertel der Besucher kommt mit Bahn/Straßenbahn (Kreuzfahrt: 15 %, Fernfähre: 5 %); verteilt auf die Herkunftsstationen wie im
   Gravitationsmodell (Einwohner × Entfernungsfaktor). Fahrgäste entstehen nur auf verbundenen
   Relationen – wer zur Messe fährt, braucht einen passenden Takt (Betriebszeiten/-tage).
 - **DB-Preisklasse** (`railway:station_category`) nur zum Kalibrieren, nicht in der Formel – sie
@@ -2065,6 +2067,9 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Wartung, Wartungsfenster | servicing, servicing window |
 | Schwebebahn, Träger | suspended railway, girder |
 | Kaiserwagen (Eigenname) | Kaiserwagen |
+| Fährhafen, Fähre, Insel | ferry port, ferry, island |
+| Kreuzfahrtschiff, Kreuzfahrtterminal | cruise ship, cruise terminal |
+| Fernfähre (ins Ausland), Abfahrt je Schiff | international ferry, sailing |
 | Flügelzug, Flügeln/Vereinigen | portion working, dividing/joining |
 | Freischaltung | unlock |
 | Fahrzeug, Zug | vehicle, train |
@@ -2164,6 +2169,58 @@ nicht auf jeder Einschienenbahn. Dazu die übrigen hängenden Bahnen Deutschland
   Gleisen).
 - *Offen:* Einbahngleise (`oneway=yes` in Wuppertal) wertet das Routing nicht aus; der Spieler wählt das
   Richtungsgleis selbst.
+
+## 11h. Fährhäfen und Kreuzfahrt ✅ (19. 12. 2026)
+
+Wunsch: Bahnhöfe am Schiff – Norddeich Mole, Emden Außenhafen, Warnemünde – haben viel mehr Fahrgäste,
+als ihr Ort hergibt. Abgestimmt: Inselfähren automatisch aus OSM, Binnenfähren wie Busse, Kreuzfahrt als
+kuratierte Liste, keine Saison, Fernfähren ins Ausland vorerst nicht.
+
+- *Daten:* `scripts/prepare-bus.sh osm` schreibt zusätzlich `data/ferry-<REGION>.geojsonseq`:
+  Fährlinien (`route=ferry` als Way), Inseln (`place=island` als Fläche) und Orte
+  (`place=city/town/village/hamlet`). Paket `internal/ferry`.
+- *Fährhafen* (Importer, nach den Bahnhofsgrößen): Jede bewohnte Insel sucht über das Netz der Fährlinien
+  (bis 120 km je Linie, Anleger auf 300 m zusammengefasst) den nächsten Punkt am Festland mit einem
+  Bahnhof (Verkehrsart Bahn) höchstens **800 m** entfernt – auch über andere Inseln (Amrum über Föhr).
+  Gemessen wird der Seeweg mit Zuschlägen: **10 km je Abschnitt** (OSM-Way; im Wattenmeer verbinden die
+  Fahrwasser fast alles, die durchgehende Linie Emden–Borkum soll gegen den gestückelten Weg nach
+  Norddeich gewinnen) und **50 km je Umstieg** auf einer anderen Insel, zusammen höchstens 120 km.
+  Fährlinien enden oft im Hafenbecken außerhalb der Inselfläche: Anleger bis 300 m vor der Küste
+  gehören zur Insel. Punkte am Festland ohne Bahnhof sind Knicke der Route auf See oder Anleger ohne
+  Bahn (Bensersiel) – Langeoog bekommt so keinen Fährhafen, dorthin fährt der Bus; Helgoland und
+  Hiddensee auch nicht (Büsum, Cuxhaven, Stralsund: Bahnhof 1–2 km vom Anleger). Inseln mit einem
+  Bahnhof im selben Gleisnetz wie das Festland (Rügen, Sylt, Fehmarn) zählen wie Festland; eine eigene
+  Inselbahn (Borkum, Wangerooge) nicht. Unter **3 km** Seeweg (Reichenau – Allensbach) ist es eine
+  Binnenfähre (Zubringer wie ein Bus).
+- *Ergebnis (Daten Dez. 2026):* Norddeich Mole (Norderney, Juist), Dagebüll Mole (Föhr, Amrum, Hooge),
+  Emden Außenhafen (Borkum), Wismar (Poel).
+- *Größe:* Einwohner der Insel aus ihren Orten (`population`, sonst Stadt 50.000, Kleinstadt 4.000,
+  Dorf 400 – Inselorte sind klein, Föhr kommt so auf etwa 8.000). Der Fährhafen bekommt **Einwohner + 0,5 × Inselbewohner** (der Weg über die Fähre kostet,
+  nicht jede Fahrt geht mit der Bahn weiter) und **Freizeit + 4 Gäste je Einwohner × 0,4** (Gäste im
+  Jahresmittel, Tagesumschlag aus An- und Abreise und Tagesgästen) – Norderney (6.000 Einwohner):
+  +3.000 Einwohner, +9.600 Freizeit. Daraus ergeben sich Fahrten in beide Richtungen wie bei jedem
+  Bahnhof: Inselbewohner fahren aufs Festland, Gäste kommen und fahren heim. Spalte `net.station.ferry`
+  (Inselnamen), Anzeige „Fährhafen“ im Stationsfenster.
+- *Binnenfähren* (Hamburger Hafenfähren, Bodensee, Flussfähren) zählen als **Zubringer wie Busse**
+  (`internal/busfeed`): GTFS-Fahrten mit `route_type` 4 bzw. 1000–1299, sonst die OSM-Fährlinien. Weil
+  eine Fähre selten mehr als zwei Anleger hat, genügt ihr ein abseitiger Anleger (Bus: zwei Halte).
+  Fähren zu Inseln mit Fährhafen zählen dort nicht – deren Fahrgäste zählt der Fährhafen.
+- *Kreuzfahrt* (`internal/network/ships.go`, kuratiert, weil OSM die Terminals kaum erfasst): Warnemünde,
+  Kiel Ostseekai, Hamburg Altona/HafenCity/Steinwerder, Bremerhaven – je Terminal der Bahnhof, zu dem die
+  Gäste fahren (Fernbahnhof), Gäste je Schiff (2.500–4.000) und Anläufe je Woche (1–4). Der Server hängt
+  sie beim Laden als Veranstaltungsort `kreuzfahrt` an den Bahnhof, ohne neuen Import. Am Anlauftag
+  wechseln die Gäste: Abreise 7–12 Uhr, Anreise 11–16 Uhr; **15 %** davon mit der Bahn
+  (`traffic.CruiseShare`). Neue Spielgebiete brauchen ihre Terminals in dieser Liste (AGENTS.md).
+- *Keine Saison:* Gäste und Anläufe sind Jahresmittel, das Fahrgastmodell kennt keine Jahreszeiten.
+- *Fernfähren ins Ausland* (Nachtrag 19. 12. 2026, ebenfalls `ships.go`): je Linie Zielhafen, Bahnhof am
+  Terminal, Fahrgäste je Schiff (300–2.000), volle Stunden der Abfahrten und Ankünfte, Fahrtage je Woche.
+  Kiel (Oslo, Göteborg), Lübeck-Travemünde Skandinavienkai (Trelleborg, Malmö, Helsinki), Sassnitz
+  Fährhafen (Rønne). Die meisten reisen mit Auto oder Lkw: **5 %** mit der Bahn (`traffic.FerryShare`),
+  Kiel–Oslo also 100 je Schiff. Anreise 2 und 1 Stunde vor der Abfahrt (1 : 2), Weiterfahrt in der
+  Stunde der Ankunft und der folgenden (2 : 1). Weil sie jeden Tag fahren, stehen sie nicht im
+  Veranstaltungskalender und nicht in den Neuigkeiten, sondern als feste Zeile im Stationsfenster.
+  Nicht dabei: Rostock Überseehafen (Gedser, Trelleborg; nächster Bahnhof 2,5 km jenseits der Warnow)
+  und Puttgarden (Rødby; Bahnhof stillgelegt).
 
 ## 12. Fahrplan der Entwicklung
 

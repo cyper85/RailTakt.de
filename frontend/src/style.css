@@ -331,6 +331,8 @@ table.stat-table td .muted { display: inline-block; max-width: 170px; white-spac
 .charter-list li.charter { padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .charter-list li.charter .row { margin-top: 4px; }
 .popup .handover { margin: 4px 0; padding: 3px 6px; border-radius: 6px; background: #f3e8ff; color: #4c1d95; font-size: 12.5px; }
+.popup .ferries { margin: 4px 0; font-size: 12.5px; }
+.popup .ferry { margin: 4px 0; padding: 3px 6px; border-radius: 6px; background: #e0f2fe; color: #0c4a6e; font-size: 12.5px; }
 .popup .excursion { margin: 4px 0; padding: 3px 6px; border-radius: 6px; background: #fdf4e7; color: #7c2d12; font-size: 12.5px; }
 .sat-part { display: grid; grid-template-columns: 92px 1fr 26px; gap: 6px; align-items: center; font-size: 12.5px; }
 .sat-part .muted { grid-column: 1 / -1; font-size: 11px; margin: -2px 0 2px; }

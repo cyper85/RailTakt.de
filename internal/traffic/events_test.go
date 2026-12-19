@@ -75,3 +75,63 @@ func TestEventDemand(t *testing.T) {
 		t.Errorf("Vorschau %+v", ev)
 	}
 }
+
+// Kreuzfahrt: Anläufe je Woche wie eingetragen, Bahnanteil CruiseShare, Abreise vor Anreise.
+func TestCruiseCalendar(t *testing.T) {
+	const days = 728
+	total := 0
+	for i := range 20 {
+		v := Venue{Key: fmt.Sprintf("cruise/%d", i), Kind: "kreuzfahrt", PerWeek: 3}
+		for d := range days {
+			if EventOn(v, d) {
+				total++
+			}
+		}
+	}
+	if perWeek := float64(total) / 20 / (days / 7); perWeek < 2.7 || perWeek > 3.3 {
+		t.Errorf("%.2f Anläufe/Woche, erwartet 3", perWeek)
+	}
+	v := Venue{Key: "cruise/1", Name: "Terminal", Kind: "kreuzfahrt", Visitors: 3000, PerWeek: 7}
+	ev := UpcomingEvents([]Venue{v}, 0, 1)
+	if len(ev) != 1 || ev[0].Visitors != 450 {
+		t.Fatalf("Anlauf heute mit 450 Bahnreisenden erwartet: %+v", ev)
+	}
+	k := eventKinds["kreuzfahrt"]
+	first := func(h [24]float64) int {
+		for i, x := range h {
+			if x > 0 {
+				return i
+			}
+		}
+		return -1
+	}
+	if first(k.depart) >= first(k.arrive) {
+		t.Error("die alten Gäste reisen ab, bevor die neuen kommen")
+	}
+}
+
+// Fernfähre: täglich, Anreise vor der Abfahrt, Weiterfahrt nach der Ankunft, nicht im Kalender.
+func TestFerryEvents(t *testing.T) {
+	v := Venue{Key: "ferry/1", Name: "Oslo", Kind: "faehre", Visitors: 2000, PerWeek: 7, Departs: []int{14}, Arrives: []int{10}}
+	k, ok := kindOf(v)
+	if !ok || k.arrive[12] != 1.0/3 || k.arrive[13] != 2.0/3 || k.depart[10] != 2.0/3 || k.depart[11] != 1.0/3 {
+		t.Fatalf("Tagesgang: an %v, ab %v", k.arrive, k.depart)
+	}
+	for d := range 14 {
+		if !EventOn(v, d) {
+			t.Fatalf("Tag %d ohne Fähre", d)
+		}
+	}
+	if ev := UpcomingEvents([]Venue{v}, 0, 7); len(ev) != 0 {
+		t.Errorf("Fähre im Veranstaltungskalender: %+v", ev)
+	}
+	f := Ferries([]Venue{v})
+	if len(f) != 1 || f[0].Passengers != 100 || f[0].Dest != "Oslo" {
+		t.Errorf("Anzeige: %+v", f)
+	}
+	// Nachtfähre: Anreise vor 1 Uhr liegt am Vortag
+	k, _ = kindOf(Venue{Kind: "faehre", Departs: []int{1}})
+	if k.arrive[23] == 0 || k.arrive[0] == 0 {
+		t.Errorf("Anreise vor 1 Uhr: %v", k.arrive)
+	}
+}

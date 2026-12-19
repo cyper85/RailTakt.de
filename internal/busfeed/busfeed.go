@@ -12,6 +12,10 @@
 //     Zubringer-Linien werden mit OSMBusesPerLine in Busse je Tag umgerechnet.
 //
 // Wo der GTFS-Feed eine Station abdeckt, gilt sein Wert, sonst der aus OSM.
+//
+// Fähren zählen wie Busse (GTFS: Fährfahrten, OSM: Fährlinien aus internal/ferry). Weil sie selten
+// mehr als zwei Anleger haben, reicht ihnen ein abseitiger Anleger. Ausgenommen sind die Fähren zu
+// Inseln mit Fährhafen – deren Fahrgäste zählt der Fährhafen selbst (Ferries.Skip).
 package busfeed
 
 import (
@@ -45,10 +49,20 @@ type Result struct {
 	Covered     bool    // GTFS: Station liegt im Gebiet des Feeds
 }
 
+// Ferries: Fähren als Zubringer. Lines: Anleger je OSM-Fährlinie; Skip: Anleger, deren Fähren nicht
+// zählen (Inseln mit Fährhafen, siehe internal/ferry). Beides darf leer sein.
+type Ferries struct {
+	Lines [][]geo.Point
+	Skip  func(geo.Point) bool
+}
+
+func (f Ferries) skip(p geo.Point) bool { return f.Skip != nil && f.Skip(p) }
+
 // trip ist eine Busfahrt (GTFS) bzw. eine Linienvariante (OSM) als Folge von Haltestellen.
 type trip struct {
 	line  string
 	stops []int
+	ferry bool // Fähre: ein abseitiger Anleger genügt
 }
 
 type stop struct {
@@ -139,7 +153,7 @@ func (ix *index) analyse() map[int]Result {
 					n++
 				}
 			}
-			if n >= 2 {
+			if n >= 2 || (t.ferry && n >= 1) {
 				r.Feeders++
 				feeders[t.line] = true
 			}

@@ -61,10 +61,11 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 	}
 	for _, s := range net.Stations {
 		w.add(`INSERT INTO net.station (id, osm_type, osm_id, name, mode, db_category, residents, jobs, leisure,
-		       top_leisure, size_score, size_class, kind, freight_cat, freight_area_ha, handover, yard_km, geom)
-		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, ST_GeomFromText($18, 4326))`,
+		       top_leisure, size_score, size_class, kind, freight_cat, freight_area_ha, handover, yard_km, ferry, geom)
+		       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, ST_GeomFromText($19, 4326))`,
 			s.ID, null(s.OSMType), nullID(s.OSMID), null(s.Name), s.Mode, nullID(int64(s.Category)),
-			s.Residents, s.Jobs, s.Leisure, null(s.TopLeisure), s.SizeScore, nullID(int64(s.SizeClass)), stationKind(s.Kind), null(s.FreightCat), s.FreightAreaHa, null(s.Handover), nullFloat(s.YardKm), pointWKT(s.Point))
+			s.Residents, s.Jobs, s.Leisure, null(s.TopLeisure), s.SizeScore, nullID(int64(s.SizeClass)), stationKind(s.Kind), null(s.FreightCat), s.FreightAreaHa, null(s.Handover), nullFloat(s.YardKm),
+			null(topology.JoinFerry(s.Ferry)), pointWKT(s.Point))
 	}
 	if err := w.flush(); err != nil {
 		return err

@@ -186,6 +186,18 @@ type Station struct {
 	// YardKm: Rangiergleise (km) außerhalb von Werksflächen, die diesem Personenbahnhof zugeordnet
 	// sind (yards.go) – der Server macht große Rangierbahnhöfe zu Umschlagplätzen.
 	YardKm float64
+	// Ferry: Inseln, deren Fährgäste hier umsteigen (Fährhafen, internal/ferry), die größte zuerst.
+	Ferry []string
+}
+
+// JoinFerry und SplitFerry: Inseln eines Fährhafens als eine Spalte (net.station.ferry).
+func JoinFerry(islands []string) string { return strings.Join(islands, "|") }
+
+func SplitFerry(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "|")
 }
 
 // Quellen einer Halteposition – entspricht der Fallback-Kette.

@@ -46,6 +46,17 @@ func registerStationAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCach
 		if st.IsHandover() {
 			out["handover"] = st.Handover
 		}
+		if len(st.Ferry) > 0 {
+			out["ferry"] = st.Ferry
+		}
+		var venues []traffic.Venue
+		for _, v := range st.Venues {
+			venues = append(venues, traffic.Venue{Name: v.Name, Kind: v.Kind, Visitors: v.Visitors, PerWeek: v.PerWeek,
+				Departs: v.Departs, Arrives: v.Arrives})
+		}
+		if f := traffic.Ferries(venues); len(f) > 0 {
+			out["ferries"] = f
+		}
 		if info, ok := econ.cargo.InfoAt(st.Key, gameNow()); ok { // Übergabepunkt bzw. Umschlagplatz
 			out["freight"] = info
 		}

@@ -77,14 +77,21 @@ Ablauf (`main.go`):
    Gebäuden (`buildings-<region>.osm.pbf`) und Umgebung (`context-<region>.geojsonseq`), Korrekturen
    der Freizeitziele aus `custom.leisure_override` (`leisure.go`). Bei einer Spielwelt dazu das
    Einzugsgebiet der Übergabebahnhöfe aus den Orten jenseits der Grenze (`handover.go`,
-   `places-<region>.osm.pbf`).
+   `places-<region>.osm.pbf`). Danach die Fährhäfen (`ferry.go`, `internal/ferry`,
+   `ferry-<region>.geojsonseq`): Inselbewohner und -gäste zählen beim Bahnhof am Anleger der Inselfähre
+   (`net.station.ferry`), Gleisnetz-Teile je Station gegen Inseln mit Gleisverbindung.
 4. **Schreiben** (`internal/store`): Knoten, Pfade, Übergänge, Stationen, Haltepositionen, Signale,
    Zonen, Auffälligkeiten (`net.issue`), Kennzahlen (`net.import_meta`).
 5. **Bus-Zubringer** (`bus.go`, `internal/busfeed`): je Station Busse je Tag aus GTFS bzw. OSM-Buslinien
-   (`net.station_bus`). Allein neu berechnen: `-bus-only`.
+   (`net.station_bus`), Binnenfähren eingeschlossen (GTFS-Fährfahrten, sonst OSM-Fährlinien aus
+   `ferry-<region>.geojsonseq`; ohne die Fähren zu Inseln mit Fährhafen). Allein neu berechnen: `-bus-only`.
 
 Wichtige Schalter: `-region thueringen|germany` (setzt alle Dateinamen und das Rechteck), `-core` und
-`-margin` (Spielwelt mit Kerngebiet und Rand), `-dry-run`, `-bus-only`, `-places`.
+`-margin` (Spielwelt mit Kerngebiet und Rand), `-dry-run`, `-bus-only`, `-places`, `-ferry`.
+
+Kreuzfahrtterminals und Fernfähren ins Ausland kommen nicht aus dem Import: Die kuratierten Listen in
+`internal/network/ships.go` hängt der Server beim Laden des Netzes als Veranstaltungsorte an ihre
+Bahnhöfe.
 
 Der laufende Server merkt den neuen Import an `net.import_meta` und lädt Graph und Modelle neu – ohne
 Neustart. Dabei bekommen Basen (`game.base.station_name`) und dort stehende Züge den aktuellen
@@ -176,7 +183,8 @@ Hilfe `web/en/help.html` hat dieselben Anker wie `web/hilfe.html`; `TestHelpTran
 | `uf` | Union-Find für Zusammenhangskomponenten |
 | `topology` | aus rohen OSM-Gleisen ein befahrbares Netz bauen (nur Importer) |
 | `demand` | Bahnhofsgröße: Einwohner, Arbeitsplätze, Freizeit, Größenklasse (nur Importer) |
-| `busfeed` | Bus-Zubringer aus GTFS und OSM (nur Importer) |
+| `busfeed` | Bus-Zubringer aus GTFS und OSM, Binnenfähren eingeschlossen (nur Importer) |
+| `ferry` | Fährhäfen: Fährlinien, Inseln und ihre Einwohner, Zuordnung Insel → Bahnhof am Anleger (nur Importer) |
 | `store` | alle Datenbankzugriffe: Netz schreiben, Spielstand lesen/schreiben, Schemata (`schema.sql`, `game.sql`) |
 | `network` | das Netz als Graph im Server: Fortsetzungen, Prüfung und Verankerung von Zugläufen, Blöcke, Güternetze, Strom, Profile |
 | `game` | Spielregeln: Fahrzeugkatalog und Zugbildung (`units.go`, `modules.go`, `historic.go`), Fahrzeitrechnung (`timing.go`), Signale und Blöcke, Ausfälle, Wartung, Wirtschaft, Freischaltungen, Zufriedenheit |
@@ -186,7 +194,7 @@ Hilfe `web/en/help.html` hat dieselben Anker wie `web/hilfe.html`; `TestHelpTran
 | `release` | Spielversion und Neuigkeiten (`notes.go`, Versionen JJJJ.MM.N) |
 | `msg` | Meldungen an Spieler als Code mit Parametern (Abschnitt 4.3) |
 
-Abhängigkeiten grob: `cmd/importer` → `topology`, `demand`, `busfeed`, `store`; `cmd/server` →
+Abhängigkeiten grob: `cmd/importer` → `topology`, `demand`, `ferry`, `busfeed`, `store`; `cmd/server` →
 `network`, `game`, `traffic`, `freight`, `world`, `store`. `traffic` und `freight` kennen weder
 Datenbank noch HTTP – der Server übersetzt Stationen und Fahrten in ihre Eingaben.
 
@@ -195,7 +203,7 @@ Datenbank noch HTTP – der Server übersetzt Stationen und Fahrten in ihre Eing
 PostgreSQL 17 mit PostGIS, drei Schemata:
 
 - **`net`** – vom Importer, bei jedem Import ersetzt: `node`, `path` (Gleisstücke mit Geometrie und
-  Eigenschaften), `transition` (erlaubte Übergänge an Knoten), `station` (mit Größe, Art, Übergabe, Rangiergleisen `yard_km`),
+  Eigenschaften), `transition` (erlaubte Übergänge an Knoten), `station` (mit Größe, Art, Übergabe, Rangiergleisen `yard_km`, Fährhafen `ferry`),
   `stop_position`, `signal`, `zone` (+ `zone_node`, `zone_path`, `zone_port`), `station_bus`,
   `station_venue`, `issue`, `import_meta`.
 - **`custom`** – eigene Korrekturen, überleben Importe: `stop_position_override`, `freight_override`,
@@ -268,7 +276,7 @@ Alle Skripte lesen `REGION` (`thueringen` Standard, `germany` Spielwelt Deutschl
 | `prepare-data.sh` | `rail-<region>.osm.pbf`; Spielwelt: `core-<region>.geojson`, `places-<region>.osm.pbf` | Bahnobjekte filtern und ausschneiden; Spielwelt: Grenzpolygon, Nachbarauszüge (zwischengespeichert in `data/raw/neighbors/`) zusammenführen, Orte jenseits der Grenze |
 | `prepare-context.sh` | `buildings-<region>.osm.pbf`, `context-<region>.geojsonseq` | Gebäude mit Koordinaten, Flächennutzung, Orte, Freizeitziele für die Bahnhofsgröße |
 | `prepare-freight.sh` | `freight-<region>.geojsonseq` | Flächen möglicher Güterkunden |
-| `prepare-bus.sh osm` / `gtfs` | `bus-<region>.osm.pbf`, `gtfs-<region>.zip` | Buslinien aus OSM, GTFS-Fahrplan herunterladen |
+| `prepare-bus.sh osm` / `gtfs` | `bus-<region>.osm.pbf`, `ferry-<region>.geojsonseq`, `gtfs-<region>.zip` | Buslinien aus OSM; Fährlinien, Inseln und Orte; GTFS-Fahrplan herunterladen |
 | `icons.sh` | PNG-Icons in `web/` und `frontend/public/` | Logografiken aus den SVG-Quellen |
 
 Reihenfolge für einen vollständigen Import: `prepare-data` → `prepare-context` → `prepare-freight` →
@@ -412,8 +420,10 @@ flowchart LR
     osmdata["internal/osmdata<br/>PBF laden"] --> topology["internal/topology<br/>Netz bauen, Spielwelt"]
     topology --> demand["internal/demand<br/>Bahnhofsgröße"]
     demand --> handover["cmd/importer/handover.go<br/>Einzugsgebiet Übergabebahnhöfe"]
-    handover --> store["internal/store<br/>net schreiben"]
-    store --> busfeed["internal/busfeed<br/>Bus-Zubringer"]
+    handover --> ferry["internal/ferry<br/>Fährhäfen"]
+    ferry --> store["internal/store<br/>net schreiben"]
+    store --> busfeed["internal/busfeed<br/>Bus- und Fähr-Zubringer"]
+    ferry -.-> busfeed
     geo["internal/geo, internal/uf"] -.-> topology
     geo -.-> demand
 ```

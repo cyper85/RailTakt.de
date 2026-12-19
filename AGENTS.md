@@ -55,5 +55,11 @@ Das Spiel gibt es auf Deutsch (Quellsprache) und Englisch (UK); Konzept und Glos
 - **Zeilenenden LF** (`.gitattributes`): Skripte laufen in Linux-Containern, CRLF bricht sie.
 - **Lokale Datenbank** ist eine Kopie der Produktion mit echten Spielerdaten: nur lokal verwenden,
   nichts davon nach außen geben.
+- **Neues Spielgebiet** (Import über Thüringen und Deutschland hinaus):
+  - Kuratierte Listen um seine Orte ergänzen – Kreuzfahrtterminals und Fernfähren ins Ausland in
+    `internal/network/ships.go` (OSM erfasst die Terminals kaum).
+  - Eine GTFS-Quelle für das Gebiet finden und in `scripts/region.sh` eintragen (`GTFS_URL`). Der
+    deutsche Feed (DELFI) deckt nur Deutschland ab; ohne Fahrplan fallen Bus- und Fähr-Zubringer auf
+    die lückenhaften OSM-Linien zurück und werden ungenauer.
 - **Commits** nur auf Anweisung des Nutzers; `.idea/claudeCodeEditorTabs.xml` nicht mitcommitten.
 - Sprache in Code-Kommentaren, Doku und Oberfläche: Deutsch.

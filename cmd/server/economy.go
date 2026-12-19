@@ -280,7 +280,8 @@ func trafficStations(g *network.Graph) []traffic.Station {
 		}
 		var venues []traffic.Venue
 		for _, v := range s.Venues {
-			venues = append(venues, traffic.Venue{Key: v.Key, Name: v.Name, Kind: v.Kind, Visitors: v.Visitors})
+			venues = append(venues, traffic.Venue{Key: v.Key, Name: v.Name, Kind: v.Kind, Visitors: v.Visitors, PerWeek: v.PerWeek,
+				Departs: v.Departs, Arrives: v.Arrives})
 		}
 		excursion, leisure := traffic.ExcursionStation(s.Name, s.Mode, s.Lon, s.Lat, s.Residents, s.Jobs, s.Leisure)
 		out = append(out, traffic.Station{Key: s.Key, Name: s.Name, Mode: s.Mode, Lon: s.Lon, Lat: s.Lat,

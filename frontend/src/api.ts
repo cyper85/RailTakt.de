@@ -351,6 +351,15 @@ export interface LedgerEntry {
 }
 export const loadLedger = () => request<LedgerEntry[]>('/api/ledger');
 
+/** Fernfähre ins Ausland: Zielhafen, volle Stunden der Abfahrten und Ankünfte, Bahnreisende je Schiff. */
+export interface FerryLine {
+  dest: string;
+  departs: number[];
+  arrives: number[];
+  per_week: number;
+  passengers: number;
+}
+
 export interface StationInfo {
   name: string;
   freight?: FreightInfo; // Ladestelle (dann fehlt der Rest) bzw. Übergabepunkt/Umschlagplatz am Bahnhof
@@ -363,6 +372,8 @@ export interface StationInfo {
   bus: { feeders: number; lines: number; source: string; bonus: number };
   has_base?: boolean;
   handover?: 'passengers' | 'all'; // Übergabebahnhof am Rand des Spielgebiets
+  ferry?: string[]; // Fährhafen: Inseln, deren Fährgäste hier umsteigen
+  ferries?: FerryLine[]; // Fernfähren ins Ausland ab dem Hafen am Bahnhof
   free_start?: boolean;
   first_base?: boolean;
   departures?: Departure[]; // nächste Abfahrten (alle Betreiber)

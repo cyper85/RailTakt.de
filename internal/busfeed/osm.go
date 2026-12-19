@@ -2,6 +2,7 @@ package busfeed
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"trainsimulator/internal/geo"
@@ -9,12 +10,15 @@ import (
 )
 
 // FromOSM wertet OSM-Buslinien aus (route=bus/trolleybus mit ihren Haltestellen, vorgefiltert
-// mit scripts/prepare-bus.sh). Jede Linienvariante zählt wie eine Fahrt; Feeders bleibt leer,
-// maßgeblich ist FeederLines.
-func FromOSM(path string, stations []Station) (map[int]Result, error) {
-	d, err := osmdata.Load(path)
-	if err != nil {
-		return nil, err
+// mit scripts/prepare-bus.sh) und die Fährlinien aus fe. Jede Linienvariante zählt wie eine Fahrt;
+// Feeders bleibt leer, maßgeblich ist FeederLines. path leer: nur Fähren.
+func FromOSM(path string, fe Ferries, stations []Station) (map[int]Result, error) {
+	d := &osmdata.Data{}
+	if path != "" {
+		var err error
+		if d, err = osmdata.Load(path); err != nil {
+			return nil, err
+		}
 	}
 	ix := newIndex(stations)
 	point := func(m osmdata.Member) (geo.Point, bool) {
@@ -70,6 +74,13 @@ func FromOSM(path string, stations []Station) (map[int]Result, error) {
 			if p, ok := point(m); ok {
 				t.stops = append(t.stops, stopOf(p))
 			}
+		}
+		trips = append(trips, t)
+	}
+	for i, l := range fe.Lines {
+		t := &trip{line: "ferry|" + strconv.Itoa(i), ferry: true}
+		for _, p := range l {
+			t.stops = append(t.stops, stopOf(p))
 		}
 		trips = append(trips, t)
 	}

@@ -1485,4 +1485,14 @@ export const en: Record<Key, Msg> = {
   'err.firstBaseMonorail': "Your first depot must be at a station or a tram stop – suspended railway depots come later.",
   'ul.monorail': "Suspended railway",
   'ul.monorail.desc': "Depots at suspended railway stations and their vehicles: Wuppertal (Generation 15, GTW 72; Kaiserwagen with “Heritage trains”), H-Bahn Dortmund and SkyTrain Düsseldorf, and the Dresden Suspension Railway. Each vehicle runs only on its own suspended railway.",
+
+  // Fährhäfen und Kreuzfahrt
+  'pop.ferry': "⛴ <b>Ferry port</b> – ferry to {islands}. Island residents and visitors change to the train here.",
+  'venue.kreuzfahrt': "Cruise ship",
+
+  // Fernfähren
+  'pop.intlFerry': "Ferry to {dest} {days}: departs {dep}, arrives {arr}",
+  'pop.intlFerryPax': "· up to {n} rail passengers per sailing",
+  'pop.ferryDaily': "daily",
+  'pop.ferryPerWeek': "on {n} days a week",
 };

@@ -238,7 +238,7 @@ curl -fL -o /srv/railtakt/data/gtfs-germany.zip https://download.gtfs.de/germany
 $OSM sh scripts/prepare-data.sh       # → data/rail-germany.osm.pbf
 $OSM sh scripts/prepare-context.sh    # → data/buildings-germany.osm.pbf, data/context-germany.geojsonseq
 $OSM sh scripts/prepare-freight.sh    # → data/freight-germany.geojsonseq
-$OSM sh scripts/prepare-bus.sh osm    # → data/bus-germany.osm.pbf
+$OSM sh scripts/prepare-bus.sh osm    # → data/bus-germany.osm.pbf, data/ferry-germany.geojsonseq
 
 # 3. Sicherung (Abschnitt 8), dann importieren – schreibt nur net, liest custom
 cd /srv/railtakt

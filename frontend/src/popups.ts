@@ -7,7 +7,7 @@ import { app } from './app';
 import { MODE_LABEL } from './catalog-ui';
 import { bindFlowButton, freightPopupHTML } from './freight-ui';
 import { dec, esc, eur, num, pct, WEEKDAYS } from './format';
-import { t } from './i18n';
+import { hasKey, locale, t } from './i18n';
 
 /**
  * Popup öffnen. actions: Knopf [data-popup-<name>] → Aktion (das Popup schließt vorher). Der Knopf
@@ -150,16 +150,34 @@ function eventsHTML(events: api.EventInfo[], gameNow: number): string {
   if (!events.length) return '';
   const today = Math.floor(gameNow / 86400);
   const dayName = (d: number) => (d === today ? t('pop.today') : d === today + 1 ? t('pop.tomorrow') : WEEKDAYS[((d % 7) + 7) % 7]);
-  const icon: Record<string, string> = { messe: '🏛', halle: '🎤', stadion: '⚽' };
+  const icon: Record<string, string> = { messe: '🏛', halle: '🎤', stadion: '⚽', kreuzfahrt: '🚢' };
+  const label = (e: api.EventInfo) => {
+    const key = `venue.${e.kind}`;
+    return hasKey(key) ? t(key) : e.label;
+  };
   const rows = events
     .slice(0, 6)
     .map(
       (e) =>
-        `<div class="${e.day === today ? '' : 'muted'}">${icon[e.kind] ?? '★'} <b>${dayName(e.day)}</b> ${t('pop.eventTime', { from: e.from, to: e.to })}: ${esc(e.label)} ${esc(e.name)}
+        `<div class="${e.day === today ? '' : 'muted'}">${icon[e.kind] ?? '★'} <b>${dayName(e.day)}</b> ${t('pop.eventTime', { from: e.from, to: e.to })}: ${esc(label(e))} ${esc(e.name)}
           <span class="muted">${t('pop.eventVisitors', { n: num(e.visitors) })}</span></div>`,
     )
     .join('');
   return `<div class="events">${rows}<div class="muted">${t('pop.eventsNote')}</div></div>`;
+}
+
+/** Fernfähren ins Ausland: Ziel, Abfahrt und Ankunft, Bahnreisende je Schiff. */
+function ferriesHTML(lines: api.FerryLine[] | undefined): string {
+  if (!lines?.length) return '';
+  const hours = (hs: number[]) => hs.map((h) => `${String(h).padStart(2, '0')}:00`).join(', ');
+  const rows = lines
+    .map((f) => {
+      const days = f.per_week >= 7 ? t('pop.ferryDaily') : t('pop.ferryPerWeek', { n: num(f.per_week) });
+      return `<div>⛴ ${t('pop.intlFerry', { dest: esc(f.dest), dep: hours(f.departs), arr: hours(f.arrives), days })}
+        <span class="muted">${t('pop.intlFerryPax', { n: num(f.passengers) })}</span></div>`;
+    })
+    .join('');
+  return `<div class="ferries">${rows}</div>`;
 }
 
 /** Nächste Abfahrten: Uhrzeit, Ziel; eigene Züge mit Zuglauf und Verweis auf den Umlauf. */
@@ -223,12 +241,16 @@ export function stationPopupHTML(info: StationInfo, o: StationContext): string {
        ${(w.excursionists ?? 0) >= 0.5
          ? `<div class="muted">${t('pop.excursionists', { n: num(Math.round(w.excursionists!)) })}</div>`
          : ''}
+       ${info.ferry?.length
+         ? `<div class="ferry">${t('pop.ferry', { islands: esc(new Intl.ListFormat(locale(), { type: 'conjunction' }).format(info.ferry)) })}</div>`
+         : ''}
        ${info.handover
          ? `<div class="handover">${t('pop.handover')} ${info.handover === 'all' ? t('pop.handoverAll') : t('pop.handoverPax')}</div>`
          : ''}
        ${departuresHTML(info.departures, o.gameNow, o.money !== null)}
        ${demandHTML(w, info.bus, info.mode)}
        ${eventsHTML(w.events ?? [], o.gameNow)}
+       ${ferriesHTML(info.ferries)}
        ${o.night ? `<div class="muted">🌙 ${esc(o.night)}</div>` : ''}
        ${dests.length
          ? destListHTML(dests, w.total, 'waiting')

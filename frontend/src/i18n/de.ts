@@ -1490,6 +1490,16 @@ export const de = {
   'err.firstBaseMonorail': "Die erste Basis muss an einem Bahnhof oder einer Straßenbahnhaltestelle liegen – Schwebebahn-Basen kommen später dazu.",
   'ul.monorail': "Schwebebahn",
   'ul.monorail.desc': "Basen an Schwebebahnhöfen und ihre Fahrzeuge: Wuppertal (Generation 15, GTW 72; Kaiserwagen mit „Historische Züge“), H-Bahn Dortmund und SkyTrain Düsseldorf sowie die Bergschwebebahn Dresden. Jedes Fahrzeug fährt nur auf seiner eigenen Schwebebahn.",
+
+  // Fährhäfen und Kreuzfahrt
+  'pop.ferry': "⛴ <b>Fährhafen</b> – Fähre nach {islands}. Einwohner und Gäste der Inseln steigen hier in den Zug um.",
+  'venue.kreuzfahrt': "Kreuzfahrtschiff",
+
+  // Fernfähren
+  'pop.intlFerry': "Fähre nach {dest} {days}: ab {dep}, an {arr}",
+  'pop.intlFerryPax': "· je Schiff bis {n} Bahnreisende",
+  'pop.ferryDaily': "täglich",
+  'pop.ferryPerWeek': "an {n} Tagen je Woche",
 } satisfies Record<string, Msg>;
 
 export type Key = keyof typeof de;

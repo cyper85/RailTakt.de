@@ -15,21 +15,32 @@ import (
 	"trainsimulator/internal/geo"
 )
 
-// FromGTFS wertet einen GTFS-Fahrplan aus (Verzeichnis oder ZIP-Datei): alle Busfahrten (route_type 3 bzw. 700–799) am
-// Stichtag day (JJJJMMTT). Leer = der Dienstag mit den meisten Busfahrten in den ersten acht
-// Wochen der Gültigkeit (ein Schultag ohne Ferien; manche Unternehmen liefern nur wenige Monate).
-// Liefert auch den verwendeten Stichtag.
-func FromGTFS(dir, day string, stations []Station) (map[int]Result, string, error) {
-	lineOf := map[string]string{}
+// FromGTFS wertet einen GTFS-Fahrplan aus (Verzeichnis oder ZIP-Datei): alle Busfahrten (route_type 3 bzw. 700–799)
+// und Fährfahrten (4 bzw. 1000–1299, ohne die nach fe.Skip) am Stichtag day (JJJJMMTT). Leer = der
+// Dienstag mit den meisten Busfahrten in den ersten acht Wochen der Gültigkeit (ein Schultag ohne
+// Ferien; manche Unternehmen liefern nur wenige Monate). Liefert auch den verwendeten Stichtag.
+func FromGTFS(dir, day string, fe Ferries, stations []Station) (map[int]Result, string, error) {
+	type lineInfo struct {
+		name  string
+		ferry bool
+	}
+	lineOf := map[string]lineInfo{}
 	if err := readCSV(dir, "routes.txt", func(get func(string) string) {
 		rt, _ := strconv.Atoi(get("route_type"))
-		if rt == 3 || (rt >= 700 && rt < 800) {
-			lineOf[get("route_id")] = get("agency_id") + "|" + get("route_short_name")
+		name := get("agency_id") + "|" + get("route_short_name")
+		switch {
+		case rt == 3 || (rt >= 700 && rt < 800):
+			lineOf[get("route_id")] = lineInfo{name, false}
+		case rt == 4 || (rt >= 1000 && rt < 1300):
+			lineOf[get("route_id")] = lineInfo{name, true}
 		}
 	}); err != nil {
 		return nil, "", err
 	}
-	type tripInfo struct{ line, service string }
+	type tripInfo struct {
+		line    lineInfo
+		service string
+	}
 	tripsOf := map[string]tripInfo{}
 	perService := map[string]int{}
 	if err := readCSV(dir, "trips.txt", func(get func(string) string) {
@@ -54,7 +65,7 @@ func FromGTFS(dir, day string, stations []Station) (map[int]Result, string, erro
 	if err != nil {
 		return nil, "", err
 	}
-	tripLine := map[string]string{}
+	tripLine := map[string]lineInfo{}
 	for id, t := range tripsOf {
 		if active[t.service] {
 			tripLine[id] = t.line
@@ -63,17 +74,24 @@ func FromGTFS(dir, day string, stations []Station) (map[int]Result, string, erro
 
 	ix := newIndex(stations)
 	stopIdx := map[string]int{}
+	skipStop := map[int]bool{} // Anleger einer Insel mit Fährhafen
 	if err := readCSV(dir, "stops.txt", func(get func(string) string) {
 		lat, err1 := strconv.ParseFloat(get("stop_lat"), 64)
 		lon, err2 := strconv.ParseFloat(get("stop_lon"), 64)
 		if err1 == nil && err2 == nil {
-			stopIdx[get("stop_id")] = ix.addStop(geo.Point{Lon: lon, Lat: lat})
+			p := geo.Point{Lon: lon, Lat: lat}
+			i := ix.addStop(p)
+			stopIdx[get("stop_id")] = i
+			if fe.skip(p) {
+				skipStop[i] = true
+			}
 		}
 	}); err != nil {
 		return nil, "", err
 	}
 	byID := map[string]*trip{}
 	var trips []*trip
+	dropped := map[*trip]bool{}
 	if err := readCSV(dir, "stop_times.txt", func(get func(string) string) {
 		id := get("trip_id")
 		l, ok := tripLine[id]
@@ -86,13 +104,25 @@ func FromGTFS(dir, day string, stations []Station) (map[int]Result, string, erro
 		}
 		t := byID[id]
 		if t == nil {
-			t = &trip{line: l}
+			t = &trip{line: l.name, ferry: l.ferry}
 			byID[id] = t
 			trips = append(trips, t)
+		}
+		if t.ferry && skipStop[si] {
+			dropped[t] = true
 		}
 		t.stops = append(t.stops, si)
 	}); err != nil {
 		return nil, "", err
+	}
+	if len(dropped) > 0 {
+		kept := trips[:0]
+		for _, t := range trips {
+			if !dropped[t] {
+				kept = append(kept, t)
+			}
+		}
+		trips = kept
 	}
 	ix.finish(trips)
 	return ix.analyse(), day, nil

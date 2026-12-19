@@ -38,6 +38,7 @@ func main() {
 	busGTFS := flag.String("gtfs", "data/gtfs-thueringen.zip", "GTFS-Fahrplan (ZIP oder Verzeichnis) für die Bus-Zubringer (optional, scripts/prepare-bus.sh)")
 	gtfsDay := flag.String("gtfs-day", "", "Stichtag JJJJMMTT (leer: Dienstag mit den meisten Busfahrten)")
 	places := flag.String("places", "", "Orte jenseits der Grenze (scripts/prepare-data.sh): Einzugsgebiet der Übergabebahnhöfe")
+	ferryData := flag.String("ferry", "data/ferry-thueringen.geojsonseq", "Fährlinien, Inseln und Orte (scripts/prepare-bus.sh osm): Fährhäfen und Fähren als Zubringer")
 	busOnly := flag.Bool("bus-only", false, "nur die Bus-Zubringer neu berechnen (Netz bleibt)")
 	core := flag.String("core", "", "Kerngebiet einer Spielwelt (GeoJSON oder .poly): nur Bahnhöfe darin spielbar, Übergabebahnhöfe an der Grenze "+
 		"(leer: Rechteck -bbox; -region germany: data/core-germany.geojson von scripts/prepare-data.sh)")
@@ -47,6 +48,7 @@ func main() {
 	flag.Parse()
 	if err := applyRegion(*region, map[string]*string{
 		"in": in, "bbox": bbox, "core": core, "places": places, "buildings": buildings, "context": contextData, "freight": freightData, "bus": busOSM, "gtfs": busGTFS,
+		"ferry": ferryData,
 	}); err != nil {
 		log.Fatalf("-region: %v", err)
 	}
@@ -78,7 +80,7 @@ func main() {
 		if pool == nil {
 			log.Fatal("DATABASE_URL fehlt")
 		}
-		if err := updateBus(ctx, pool, *busOSM, *busGTFS, *gtfsDay); err != nil {
+		if err := updateBus(ctx, pool, *busOSM, *busGTFS, *gtfsDay, *ferryData); err != nil {
 			log.Fatalf("Bus: %v", err)
 		}
 		log.Print("Server neu starten, damit er die Werte übernimmt.")
@@ -118,7 +120,19 @@ func main() {
 		}
 	}
 
+	portLines, err := ferryPorts(net, *ferryData)
+	if err != nil {
+		log.Printf("Fährhäfen übersprungen: %v", err)
+	}
+
 	printStats(net.Stats)
+	if len(portLines) > 0 {
+		fmt.Println("── Fährhäfen (Inseln mit Einwohnern) ──────")
+		for _, l := range portLines {
+			fmt.Println("  " + l)
+		}
+		fmt.Println()
+	}
 	printProtection(net)
 	if opts.Core != nil {
 		fmt.Println("── Übergabebahnhöfe ───────────────────────")
@@ -144,7 +158,7 @@ func main() {
 	if err := store.WriteNetwork(ctx, pool, net); err != nil {
 		log.Fatalf("Schreiben: %v", err)
 	}
-	if err := updateBus(ctx, pool, *busOSM, *busGTFS, *gtfsDay); err != nil {
+	if err := updateBus(ctx, pool, *busOSM, *busGTFS, *gtfsDay, *ferryData); err != nil {
 		log.Printf("Bus-Zubringer übersprungen: %v", err)
 	}
 	log.Printf("in Datenbank geschrieben (%s), gesamt %s",
@@ -313,6 +327,7 @@ func applyRegion(region string, flags map[string]*string) error {
 		"freight":   "data/freight-" + region + ".geojsonseq",
 		"bus":       "data/bus-" + region + ".osm.pbf",
 		"gtfs":      "data/gtfs-" + region + ".zip",
+		"ferry":     "data/ferry-" + region + ".geojsonseq",
 		"places":    "data/places-" + region + ".osm.pbf",
 	}
 	for name, v := range flags {

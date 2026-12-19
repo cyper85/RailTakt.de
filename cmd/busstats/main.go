@@ -59,14 +59,14 @@ func main() {
 		log.Fatal(err)
 	}
 
-	osm, err := busfeed.FromOSM(*osmPath, points)
+	osm, err := busfeed.FromOSM(*osmPath, busfeed.Ferries{}, points)
 	if err != nil {
 		log.Fatal(err)
 	}
 	var gtfs map[int]busfeed.Result
 	if *gtfsDir != "" {
 		var used string
-		gtfs, used, err = busfeed.FromGTFS(*gtfsDir, *day, points)
+		gtfs, used, err = busfeed.FromGTFS(*gtfsDir, *day, busfeed.Ferries{}, points)
 		if err != nil {
 			log.Fatal(err)
 		}

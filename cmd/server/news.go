@@ -100,7 +100,8 @@ func (e *economy) dailyNews(ctx context.Context, now time.Time) error {
 func venueNews(ctx context.Context, db store.Querier, st *network.Station, playerID int, gt float64, today int) error {
 	venues := make([]traffic.Venue, 0, len(st.Venues))
 	for _, v := range st.Venues {
-		venues = append(venues, traffic.Venue{Key: v.Key, Name: v.Name, Kind: v.Kind, Visitors: v.Visitors})
+		venues = append(venues, traffic.Venue{Key: v.Key, Name: v.Name, Kind: v.Kind, Visitors: v.Visitors, PerWeek: v.PerWeek,
+			Departs: v.Departs, Arrives: v.Arrives})
 	}
 	for _, ev := range traffic.UpcomingEvents(venues, gt, 2) {
 		title := msg.New("news.venue", "day", dayName(ev.Day, today), "from", ev.From, "to", ev.To,

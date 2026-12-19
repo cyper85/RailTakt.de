@@ -64,6 +64,7 @@ CREATE TABLE net.station (
     freight_cat text,                        -- Kundenart (siehe internal/freight)
     freight_area_ha double precision,        -- Fläche des Kunden
     yard_km     double precision,            -- Rangiergleise im Umkreis (km, ohne Werksflächen) → Umschlagplätze
+    ferry       text,                        -- Fährhafen: Inseln, deren Fährgäste hier umsteigen (getrennt durch |)
     geom     geometry(Point, 4326) NOT NULL
 );
 

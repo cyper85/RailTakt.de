@@ -58,7 +58,8 @@ Tests Frontend (Vitest, Graph und Planer): `docker compose run --rm --no-deps fr
 | `internal/topology`  | Import: Knoten, Pfade, Übergänge, Stationen/Haltepositionen, Signale |
 | `internal/network`   | Netz zur Laufzeit: Fortsetzungen, Zuglauf prüfen, stabil verankern und nachbauen |
 | `internal/freight`   | Güterverkehr: Kundenerkennung (Flächen an Anschlussgleisen), Waren, Gütermodell |
-| `internal/busfeed`   | Bus-Zubringer je Station aus GTFS-Fahrplan bzw. OSM-Buslinien (Nachfragebonus) |
+| `internal/busfeed`   | Bus-Zubringer je Station aus GTFS-Fahrplan bzw. OSM-Buslinien, Binnenfähren eingeschlossen (Nachfragebonus) |
+| `internal/ferry`     | Fährhäfen: Inselbewohner und -gäste beim Bahnhof am Anleger der Inselfähre |
 | `internal/store`     | Datenbankschemata (`net`, `custom`, `game`) und Zugriff |
 | `frontend/`          | Spiel und Netz-Inspektor (TypeScript + Vite + MapLibre), Build nach `web/play/` (Inspektor: `web/play/inspector/`) |
 | `web/`               | Startseite, Impressum, Datenschutz; `web/play/` = gebautes Frontend |
