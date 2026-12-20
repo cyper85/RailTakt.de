@@ -141,6 +141,9 @@ Kundenzufriedenheit (`satisfaction.go`), Veranstaltungen, Zustand sichern. Einma
 Nachrichten und Zufallsereignisse (`news.go`).
 
 Langsame Abschnitte meldet `slowLog`; `querystats.go` zählt Datenbankabfragen je Abschnitt.
+Kommt die Neuplanung (`replanRuns`) in 6 Durchläufen nicht zur Ruhe, nennt die Logzeile die
+Änderungen je Durchlauf und die Fahrten, die sich jedes Mal änderten – mit Zuwachs an Wartezeit und
+auf wen sie neu warten (`replanLog` über den Haken `replanTrace`, `operations.go`).
 
 ### 4.3 HTTP-API
 
@@ -309,6 +312,13 @@ Analysewerkzeuge zum Abstimmen, nicht Teil des Spiels. Aufruf jeweils mit
 | `buildingstats` | Gebäude und Wohnflächen im Umkreis einzelner Punkte (Kalibrierung der Bahnhofsgröße) | `-in`, `-r` |
 | `busstats` | Busanbindung der Stationen: Stichproben, Verteilung je Größenklasse, Abgleich OSM ↔ GTFS | `-in`, `-gtfs`, `-day`, `-probe` |
 | `unitsvg` | schreibt die Draufsichten der Gelenkfahrzeug-Teile nach `frontend/public/units` | – |
+
+Messung der Neuplanung an der lokalen Datenbank (schreibt nichts): `TestReplanTrace`
+(`cmd/server/replantrace_test.go`) plant die laufenden Fahrten wie die volle Neuplanung, bis zu fünfmal
+hintereinander, und zeigt je Durchlauf die geänderten Fahrten, ihre Wartehalte und Paare, die
+gegenseitig aufeinander warten. Aufruf:
+`docker compose run --rm -e REPLAN_TRACE=1 go go test ./cmd/server -run TestReplanTrace -v -count=1`
+(sinnvoll bei laufendem Server, sonst sind die Fahrten veraltet).
 
 ### 8.3 Docker-Compose-Dienste (Entwicklung, `docker-compose.yaml`)
 

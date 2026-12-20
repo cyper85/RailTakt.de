@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -266,6 +267,19 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 		return
 	}
 	nowGame := game.GameTime(now)
+	reserved := e.reservedFor(ctx, g, active)
+	var trace replanLog
+	replanTrace = trace.add
+	failed, ok := replanRuns(g, active, nowGame, reserved, seeds)
+	replanTrace = nil
+	if !ok {
+		log.Printf("Neuplanung: nach 6 Durchläufen noch nicht ganz konfliktfrei – %s", trace.summary())
+	}
+	e.resolveBlocked(ctx, g, active, now, failed)
+}
+
+// reservedFor: je laufender Fahrt die Belegungen der Takttrassen, gegen die sie neu geplant wird.
+func (e *economy) reservedFor(ctx context.Context, g *network.Graph, active []*activeRun) map[int][]game.Occupation {
 	// Reservierte Takttrassen gelten als belegt (sie wurden vorher gebucht) – außer denen der eigenen
 	// Taktfahrt (weitere Zugläufe desselben Zuges).
 	reservations, err := openWithProfiles(ctx, e.pool, g)
@@ -314,11 +328,98 @@ func (e *economy) replanAll(ctx context.Context, g *network.Graph, active []*act
 		}
 		reserved[a.run.ID] = list
 	}
-	failed, ok := replanRuns(g, active, nowGame, reserved, seeds)
-	if !ok {
-		log.Print("Neuplanung: nach 6 Durchläufen noch nicht ganz konfliktfrei")
+	return reserved
+}
+
+// replanTrace: Messhaken – je Fahrt, die in einem Durchlauf von replanRuns Wartezeit dazubekommt, mit
+// den Wartehalten vorher und nachher. replanAll setzt ihn (unter bookMu) für die Logzeile, wenn die
+// Neuplanung nicht zur Ruhe kommt; replantrace_test.go misst damit an der lokalen Datenbank.
+var replanTrace func(pass int, a *activeRun, before, after []game.Wait)
+
+// replanLog sammelt die Änderungen einer Neuplanung für die Logzeile.
+type replanLog struct {
+	perPass []int
+	runs    map[int]*replanRunLog
+	order   []int
+}
+
+type replanRunLog struct {
+	name   string
+	passes int
+	added  float64
+	by     map[int]bool
+}
+
+func (l *replanLog) add(pass int, a *activeRun, before, after []game.Wait) {
+	for len(l.perPass) <= pass {
+		l.perPass = append(l.perPass, 0)
 	}
-	e.resolveBlocked(ctx, g, active, now, failed)
+	l.perPass[pass]++
+	if l.runs == nil {
+		l.runs = map[int]*replanRunLog{}
+	}
+	r := l.runs[a.run.ID]
+	if r == nil {
+		r = &replanRunLog{name: a.run.VehicleName, by: map[int]bool{}}
+		l.runs[a.run.ID] = r
+		l.order = append(l.order, a.run.ID)
+	}
+	r.passes++
+	had := map[int]bool{}
+	for _, w := range before {
+		r.added -= w.Seconds
+		had[w.By] = true
+	}
+	for _, w := range after {
+		r.added += w.Seconds
+		if !had[w.By] {
+			r.by[w.By] = true
+		}
+	}
+}
+
+// summary: Änderungen je Durchlauf und die Fahrten, die sich in jedem Durchlauf änderten – mit
+// Zuwachs an Wartezeit und auf wen sie neu warten (negativ: Takttrasse; „später“: nach ihr gebucht,
+// also liegengeblieben oder schon im Abschnitt).
+func (l *replanLog) summary() string {
+	var b strings.Builder
+	b.WriteString("je Durchlauf geändert ")
+	for i, n := range l.perPass {
+		if i > 0 {
+			b.WriteByte('/')
+		}
+		fmt.Fprint(&b, n)
+	}
+	shown := 0
+	for _, id := range l.order {
+		r := l.runs[id]
+		if r.passes < len(l.perPass) {
+			continue
+		}
+		if shown == 8 {
+			b.WriteString("; …")
+			break
+		}
+		by := make([]int, 0, len(r.by))
+		for x := range r.by {
+			by = append(by, x)
+		}
+		sort.Ints(by)
+		parts := make([]string, len(by))
+		for i, x := range by {
+			parts[i] = fmt.Sprint(x)
+			if x > id {
+				parts[i] += " später"
+			}
+		}
+		sep := "; dauernd: "
+		if shown > 0 {
+			sep = "; "
+		}
+		fmt.Fprintf(&b, "%sFahrt %d (%s) +%.0f s, wartet neu auf %s", sep, id, r.name, r.added, strings.Join(parts, ", "))
+		shown++
+	}
+	return b.String()
 }
 
 // replanRuns plant die laufenden Fahrten (nach Buchung sortiert) gegeneinander und gegen die
@@ -405,6 +506,9 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 			}
 			if err != nil || !added {
 				continue
+			}
+			if replanTrace != nil {
+				replanTrace(pass, a, a.run.Waits, b.Waits)
 			}
 			a.run.Waits, a.prof, a.dirty = b.Waits, b.Profile, true
 			occ[a.run.ID] = b.Occupied
