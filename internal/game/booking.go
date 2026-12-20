@@ -564,6 +564,16 @@ func tramSightLength(g *network.Graph, block int) float64 {
 	return l / n
 }
 
+// Shareable: Dürfen sich zwei Belegungen desselben Blocks überlappen, weil sie in gleicher Richtung
+// fahren und Unter- bzw. Sichtabschnitte den Abstand sichern (wie in shift)? Dann steht keiner dem
+// anderen auf diesem Block im Weg – nur auf den Abschnitten.
+func Shareable(a, b Occupation) bool {
+	if a.Res != b.Res || a.Res.Node != 0 || a.Res.Sub != 0 || a.Dir != b.Dir {
+		return false
+	}
+	return a.Split && b.Split && a.Tram == b.Tram || a.Tram && b.Tram
+}
+
 // Conflict: Vertragen sich zwei Belegungen derselben Ressource nicht (keine darf so fahren,
 // ohne dass die andere warten müsste)? Für die Konfliktanzeige im Bildfahrplan.
 func Conflict(a, b Occupation) bool {

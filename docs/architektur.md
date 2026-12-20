@@ -322,6 +322,10 @@ gegenseitig aufeinander warten. Aufruf:
 paar Sekunden neu, bis ein Zustand ohne Ruhe auftritt, und zeigt dann für Paare, die aufeinander warten,
 wer wo schon im Weg des anderen steht; `REPLAN_TRACE=relax` nimmt vorher die Wartehalte zurück wie nach
 dem Serverstart.
+`TestStandoffOrigin` (`cmd/server/standoff_test.go`, `STANDOFF_WATCH=15m`) liest bei laufendem Server
+alle paar Sekunden den Betrieb, merkt sich je Fahrt Position, Wartehalte und wem sie im Weg steht, und
+gibt bei einem neuen Gegenüber (beide im Weg des anderen, beide warten aufeinander) den Verlauf beider
+Fahrten aus.
 
 ### 8.3 Docker-Compose-Dienste (Entwicklung, `docker-compose.yaml`)
 

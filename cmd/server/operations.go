@@ -559,23 +559,30 @@ func precedes(b, a *activeRun, occ map[int][]game.Occupation, nowGame float64) b
 	return b.run.ID < a.run.ID
 }
 
-// holds: Belegt x schon (begonnen, nicht beendet) einen Abschnitt, den y noch braucht?
+// holds: Belegt x schon (begonnen, nicht beendet) einen Abschnitt, den y noch braucht? Blöcke, die
+// sich beide in gleicher Richtung teilen dürfen (game.Shareable), zählen nicht – sonst stünden sich zwei
+// Straßenbahnen, die auf Sicht hintereinander fahren, gegenseitig im Weg.
 func holds(x, y []game.Occupation, nowGame float64) bool {
-	var now map[game.Resource]bool
+	var now map[game.Resource][]game.Occupation
 	for _, o := range x {
 		if o.From <= nowGame && o.To > nowGame {
 			if now == nil {
-				now = map[game.Resource]bool{}
+				now = map[game.Resource][]game.Occupation{}
 			}
-			now[o.Res] = true
+			now[o.Res] = append(now[o.Res], o)
 		}
 	}
 	if now == nil {
 		return false
 	}
-	for _, o := range y {
-		if o.To > nowGame && now[o.Res] {
-			return true
+	for _, q := range y {
+		if q.To <= nowGame {
+			continue
+		}
+		for _, o := range now[q.Res] {
+			if !game.Shareable(o, q) {
+				return true
+			}
 		}
 	}
 	return false

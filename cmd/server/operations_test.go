@@ -301,3 +301,45 @@ func TestWithoutReservationsBehindStart(t *testing.T) {
 		t.Errorf("übrig: %v – erwartet ohne Folgezug (−6), mit Gegenzug (−7) und laufender Fahrt (3)", ids)
 	}
 }
+
+// holds: Zwei Straßenbahnen in gleicher Richtung im selben Block (auf Sicht hintereinander) stehen sich
+// nicht im Weg; eine Gegenbahn oder ein gemeinsamer Sichtabschnitt schon.
+func TestHoldsSharedBlock(t *testing.T) {
+	block := game.Resource{Block: 7}
+	ahead := []game.Occupation{{Res: block, Dir: 1, From: 0, To: 100, Tram: true, Split: true}}
+	behind := []game.Occupation{{Res: block, Dir: 1, From: 20, To: 120, Tram: true, Split: true}}
+	opposite := []game.Occupation{{Res: block, Dir: -1, From: 200, To: 300, Tram: true, Split: true}}
+	if holds(ahead, behind, 50) || holds(behind, ahead, 50) {
+		t.Error("Straßenbahnen auf Sicht hintereinander stehen sich im Weg")
+	}
+	if !holds(ahead, opposite, 50) {
+		t.Error("Gegenbahn: Block nicht als belegt erkannt")
+	}
+	sight := game.Resource{Block: 7, Sub: 2}
+	if !holds([]game.Occupation{{Res: sight, Dir: 1, From: 0, To: 100, Tram: true, Split: true}},
+		[]game.Occupation{{Res: sight, Dir: 1, From: 80, To: 160, Tram: true, Split: true}}, 50) {
+		t.Error("gemeinsamer Sichtabschnitt nicht als belegt erkannt")
+	}
+}
+
+// Zwei Züge stehen hintereinander am selben Startbahnsteig (beide warten noch auf die Abfahrt) und
+// fahren in dieselbe Richtung: Der vordere fährt einfach los – er wartet nicht darauf, dass der
+// hintere den Abschnitt räumt, in dem beide stehen.
+func TestReplanRunsLeaderIgnoresFollower(t *testing.T) {
+	g := lineNet(true)
+	for _, leaderID := range []int{1, 2} {
+		leader := testRun(t, g, leaderID, routeWE, 0, []game.Wait{{D: 0, Seconds: 300}})
+		follower := testRun(t, g, 3-leaderID, routeWE, 0, []game.Wait{{D: 0, Seconds: 600}})
+		active := []*activeRun{leader, follower}
+		if leaderID == 2 {
+			active = []*activeRun{follower, leader}
+		}
+		failed, ok := replanRuns(g, active, 10, nil, nil)
+		if !ok || len(failed) != 0 {
+			t.Errorf("vorderer Zug %d: nicht zur Ruhe gekommen (ok=%v, ohne Lösung %d)", leaderID, ok, len(failed))
+		}
+		if s := waitSum(leader.run.Waits); s > 300.5 {
+			t.Errorf("vorderer Zug %d wartet auf den hinteren: %+v", leaderID, leader.run.Waits)
+		}
+	}
+}

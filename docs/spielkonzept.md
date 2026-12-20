@@ -1355,6 +1355,13 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
     KISS Leipzig–Stendal, je 87–111 s pro Durchlauf, durch Takttrassen aufgeschaukelt bis Stunden), bis
     einer abgeschleppt wurde. Stehen beide schon im Weg des anderen, bleibt es beim Vorrang nach Buchung –
     das ist ein echtes Gegenüber (unten).
+    „Im Weg“ heißt: Der eine belegt schon einen Abschnitt, den der andere noch braucht – außer Blöcken,
+    die sich beide in gleicher Richtung teilen dürfen (Unterblöcke der Eisenbahn, Sichtabschnitte der
+    Straßenbahn; `game.Shareable`). Ohne diese Ausnahme standen sich zwei hintereinander fahrende Züge
+    scheinbar gegenseitig im Weg, es galt wieder der Vorrang nach Buchung, und das Zuschieben begann
+    von vorn; daraus entstanden auch echte Gegenüber auf eingleisiger Strecke (beobachtet mit
+    `TestStandoffOrigin`). Lokal gemessen: vorher 7–9 Neuplanungen ohne Ruhe und 1–4 Blockaden je
+    10 Minuten, danach in 23 Minuten keine.
   - **Blockade:** Findet sie für Züge trotzdem keine Lösung (auch ohne Rücksicht auf Takttrassen), wird
     der später gebuchte abgeschleppt – unbeschädigt an seine Basis, Meldung im Protokoll des Umlaufs,
     danach wird der Rest neu geplant.
