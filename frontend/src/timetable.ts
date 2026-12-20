@@ -2,8 +2,8 @@
 // Zuglaufs, senkrecht die Zeit (nach unten). Jede Fahrt ist eine Linie; senkrecht = Aufenthalt.
 // An Halten des eigenen Umlaufs (Vorschau) lässt sich die planmäßige Wartezeit ziehen.
 import * as api from './api';
-import { esc, eur, hoursMinutes, WEEKDAYS } from './format';
-import { locale, t } from './i18n';
+import { esc, eur, gameClockAt, hoursMinutes, WEEKDAYS } from './format';
+import { t } from './i18n';
 
 /** Taktplaner Plus: Züge eines Umlaufs (je Zugteil) und was ein weiterer kostet. */
 export interface PlannerTrains {
@@ -192,7 +192,7 @@ function render(): void {
       <div class="tt-mode">
         <button data-tt-mode="plan" class="${st.plan ? 'on' : ''}" title="${t('tt.modePlanTip')}">${t('tt.modePlan')}</button>
         <button data-tt-mode="live" class="${st.plan ? '' : 'on'}" title="${t('tt.modeLiveTip')}">${t('tt.modeLive')}</button>
-        ${st.plan && d ? `<span class="muted">${t('tt.planFrom', { time: clock(d.from, true) })}</span> <button data-tt-refresh title="${t('tt.refreshTip')}">↻</button> <span class="muted">${t('tt.asOf', { time: new Date(st.asOf).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })}</span>` : ''}
+        ${st.plan && d ? `<span class="muted">${t('tt.planFrom', { time: clock(d.from, true) })}</span> <button data-tt-refresh title="${t('tt.refreshTip')}">↻</button> <span class="muted">${t('tt.asOf', { time: gameClockAt(st.asOf) })}</span>` : ''}
       </div>
       <div class="tt-nav">
         ${st.plan ? `<button data-tt-shift="-24">◀ ${t('tt.day')}</button>` : ''}

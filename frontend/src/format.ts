@@ -67,6 +67,20 @@ export function clockAt(t: number): string {
   return `${WEEKDAYS[((day % 7) + 7) % 7]} ${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
 }
 
+/** Spieluhr: Spielzeit und Browserzeit eines Messpunkts (main.ts setzt sie mit jedem /api/me). Die
+ *  Spielzeit ist eine feste Umrechnung der echten Zeit (game.GameTime: GameSpeed-mal so schnell). */
+let gameAnchor = { game: 0, real: 0, speed: 4 };
+export function setGameAnchor(game: number, real: number, speed: number) {
+  gameAnchor = { game, real, speed };
+}
+
+/** Spielzeit (Spielsekunden) zu einem echten Zeitpunkt (ms seit 1970). */
+export const gameTimeAt = (ms: number) => gameAnchor.game + ((ms - gameAnchor.real) / 1000) * gameAnchor.speed;
+
+/** Echter Zeitpunkt (Zeitstempel vom Server oder ms) als Spieluhr „Mo 07:30“. Absolute Zeitangaben
+ *  zeigt das Spiel immer in Spielzeit (docs/spielkonzept.md, Spielzeit). */
+export const gameClockAt = (at: string | number) => clockAt(gameTimeAt(typeof at === 'string' ? Date.parse(at) : at));
+
 /** Dezimalzahl mit fester Zahl Nachkommastellen in der Schreibweise der Sprache: „1,5“ (en: „1.5“). */
 export const dec = (n: number, digits: number) =>
   n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });

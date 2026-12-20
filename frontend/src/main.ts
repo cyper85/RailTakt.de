@@ -14,7 +14,7 @@ import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats
 import { flowHTML, setFlowHours, setFlowRedraw, setFlowTarget } from './passenger-flow';
 import { openTimetable, refreshTimetable, setPlannerHooks } from './timetable';
 import { infraHTML, newsHTML } from './infra';
-import { clockAt, dialogHead, duration, esc, eur, hoursMinutes, km, num, pct as fmtPct, WEEKDAYS } from './format';
+import { clockAt, dialogHead, duration, esc, eur, gameClockAt, setGameAnchor, hoursMinutes, km, num, pct as fmtPct, WEEKDAYS } from './format';
 import { LANGS, lang, locale, hasKey, offeredLangs, pageURL, rememberLang, t, type Key, type Lang } from './i18n';
 import { OWN } from './colors';
 import { delegate, on, onEvent, stopAt } from './actions';
@@ -110,7 +110,6 @@ const ALL_DAYS = 0x7f; // Wochentage als Bitmaske, Bit 0 = Montag
 let draftRoutes: number[] = []; // Umlauf in Arbeit
 let schedView: number | 'new' | null = null; // Umlauf im Seitenfenster (oder Neuanlage)
 let renderPending = false; // Neuzeichnen aufgeschoben, weil ein Eingabefeld den Fokus hat (renderSoon)
-let schedFormError: string | null = null; // Fehler beim Speichern des Umlaufs – im Formular, nicht im Panel
 let routeNameTyped: string | null = null; // selbst eingetippter Name eines neuen Zuglaufs (null: Vorschlag)
 /** Fehler beim Speichern des Zuglaufs – steht über dem Speichern-Knopf (oben im Panel war er oft
  *  weggescrollt), solange der Plan unverändert ist. */
@@ -228,7 +227,6 @@ async function updateCycleHint() {
 
 function resetDraft() {
   qa('#schedule')[0]?.remove(); // altes Formular nicht beim nächsten Zeichnen wieder einlesen
-  schedFormError = null;
   draft = {
     id: null, name: '', nameAuto: true, interval: 60, offset: 0, vehicles: [], hourFrom: 0, hourTo: 24, days: ALL_DAYS,
     parts: 1, rowParts: [], vehicleParts: {},
@@ -650,6 +648,7 @@ async function refreshMe(pending?: ReturnType<typeof api.loadMe>) {
   syncLang();
   setPriceFactor(me.price_factor);
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
+  setGameAnchor(clock.game, clock.real, clock.speed);
   if (!welcomeShown && (me.release?.unseen.length || me.suspended?.length)) {
     welcomeShown = true; // einmal je Besuch – geschlossen bleibt geschlossen
     welcomeOpen = true;
@@ -1205,6 +1204,7 @@ async function onSave(name: string, asVariant = false) {
     saveError = null;
   } catch (err) {
     saveError = { text: t('act.saveFailed', { err: (err as Error).message }), plan: planKey() };
+    message = { text: saveError.text, error: true };
   }
   render();
 }
@@ -1254,11 +1254,12 @@ function render() {
   const hint = hintNow();
   shownHint = hint?.key ?? '';
   content.innerHTML = me
-    ? `${headerHTML()}${tutorialHTML(shownTutStep, !me.tutorial?.rewarded)}${hintHTML(hint)}${messageHTML()}${tabHTML()}`
+    ? `${headerHTML()}${tutorialHTML(shownTutStep, !me.tutorial?.rewarded)}${hintHTML(hint)}${tabHTML()}`
     : loginHTML();
   if (!me) newsBox.hidden = true;
   renderDialog();
   renderStatus();
+  renderToast();
   bindPanel();
   highlightTarget(document, shownTutStep);
   loadMissingTiles();
@@ -1470,7 +1471,6 @@ function loadText(run: api.Run): string {
 function loginHTML(): string {
   if (signupPending)
     return `
-    ${messageHTML()}
     <p>${t('login.signupIntro', { provider: esc(signupPending.label) })}</p>
     <form id="signup" class="row">
       <input name="name" placeholder="${t('login.playerName')}" required maxlength="40" autofocus>
@@ -1478,7 +1478,6 @@ function loginHTML(): string {
     </form>`;
   const list = authList ?? [];
   return `
-    ${messageHTML()}
     <p>${t('login.intro')}</p>
     <div class="login-providers">${
       list.length
@@ -1607,7 +1606,7 @@ function accountHTML(): string {
   }
   const rows = ledger
     .map(
-      (e) => `<tr><td class="muted">${new Date(e.at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+      (e) => `<tr><td class="muted" title="${esc(new Date(e.at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}">${gameClockAt(e.at)}</td>
         <td>${esc(e.msg ?? e.text ?? "")}<br><span class="muted">${esc(LEDGER_KIND[e.kind] ?? e.kind)}</span></td>
         <td class="amount ${e.amount < 0 ? 'neg' : 'pos'}">${eur(e.amount)}</td></tr>`,
     )
@@ -1840,7 +1839,6 @@ function scheduleFormHTML(s?: api.Schedule): string {
       <div data-cycle-hint></div>
       <div class="sched-vehicles">${free.length ? free.map((v) => `<label class="check inline-row"><input type="checkbox" name="vehicle" value="${v.id}" ${draft.vehicles.includes(v.id) ? 'checked' : ''}> ${esc(v.name)} <span class="muted">${esc(v.location_name ?? t('sched.onTheMove'))}</span>${unfit?.[v.id] ? ` <span class="warn" title="${esc(unfit[v.id])}">${t('sched.unfit')}</span>` : ''}${partSelect(v)}${dup(v)}</label>`).join('') : `<span class="muted">${t('sched.noFree')}</span>`}</div>
       ${hidden ? `<p class="muted">${t('sched.hidden', { n: hidden })}</p>` : ''}
-      ${schedFormError ? `<p class="error" role="alert">${esc(schedFormError)}</p>` : ''}
       <div class="row">
         <button type="submit" ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'}>${isEdit ? t('sched.saveChanges') : t('sched.create')}</button>
         ${unlocked('planner_plus') && unlocked('timetable') ? `<button type="submit" data-then-graph ${draftRoutes.length && (isEdit || !atLimit) ? '' : 'disabled'} title="${t('sched.saveGraphTip')}">${esc(t('sched.saveGraph'))}</button>` : ''}
@@ -2214,7 +2212,7 @@ function vehicleDetailHTML(v: Vehicle): string {
   const state = v.broken
     ? `<div class="error">${v.at_base ? t('veh.brokenHere') : t('veh.brokenAway')}</div>`
     : inRepair
-      ? `<div class="warn">${t('veh.inWorkshop', { time: new Date(v.repair_until!).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })}</div>`
+      ? `<div class="warn">${t('veh.inWorkshop', { time: gameClockAt(v.repair_until!) })}</div>`
       : '';
   const canGo = !v.broken && !inRepair && !v.schedule;
   return `${head}${stripHTML(v.composition)}${specHTML(v.composition)}
@@ -3235,7 +3233,7 @@ function registerActions() {
       ...(fluegel() ? { parts: draft.rowParts, vehicle_parts: draftVehicleParts() } : {}),
     };
     const id = draft.id;
-    // Wie act(), aber ein Fehler erscheint im Formular (dort, wo man ihn behebt), nicht im Panel.
+    // Wie act(); das Formular bleibt bei einem Fehler offen (Meldung in der Leiste).
     void (async () => {
       try {
         const saved = id === null ? await api.createSchedule(req) : await api.updateSchedule(id, req);
@@ -3254,8 +3252,7 @@ function registerActions() {
           openTimetable(saved.id);
         }
       } catch (err) {
-        schedFormError = (err as Error).message;
-        message = null;
+        message = { text: (err as Error).message, error: true };
       }
       if (me) await refreshMe().catch(() => {});
       render();
@@ -3534,10 +3531,47 @@ function fitTo(coords: LngLat[]) {
   map.fitBounds(b, { padding: { top: 40, bottom: 40, left: 360, right: 40 }, maxZoom: 15 });
 }
 
-function messageHTML(): string {
-  if (!message) return '';
-  return `<p class="${message.error ? 'error' : 'ok'}">${esc(message.text)}</p>`;
+// ── Meldungsleiste ──────────────────────────────────────────────────────────
+// Ergebnis der letzten Aktion (message) – nicht im Panel, sondern in einer festen Leiste (#toast) über
+// allem: Oben im Panel lag sie bei langen Listen außer Sicht, und Knöpfe in Fenstern (Entstören) oder
+// am Ende langer Formulare (Umlauf speichern) zeigten scheinbar keine Wirkung. Jede Aktion meldet sich
+// darum über message; Fehler bleiben, bis man sie schließt oder etwas anderes tut, Erfolge
+// verschwinden nach TOAST_OK_MS.
+
+const TOAST_OK_MS = 6000;
+const toastEl = document.getElementById('toast')!;
+let toastShown: { text: string; error?: boolean } | null = null;
+let toastTimer = 0;
+
+function renderToast() {
+  if (message === toastShown) return; // dieselbe Meldung: nicht neu einblenden
+  toastShown = message;
+  clearTimeout(toastTimer);
+  if (!message) {
+    toastEl.hidden = true;
+    toastEl.innerHTML = '';
+    return;
+  }
+  const m = message;
+  toastEl.className = m.error ? 'error' : 'ok';
+  toastEl.setAttribute('role', m.error ? 'alert' : 'status');
+  toastEl.innerHTML = `<span>${esc(m.text)}</span><button class="icon" data-toast-close title="${t('fmt.close')}">✕</button>`;
+  toastEl.hidden = false;
+  void toastEl.offsetWidth; // Einblenden auch, wenn schon eine Meldung stand (neue Meldung erkennbar)
+  toastEl.classList.add('pop');
+  if (!m.error) {
+    toastTimer = window.setTimeout(() => {
+      if (message === m) message = null;
+      renderToast();
+    }, TOAST_OK_MS);
+  }
 }
+
+toastEl.addEventListener('click', (e) => {
+  if (!(e.target as HTMLElement).closest('[data-toast-close]')) return;
+  message = null;
+  renderToast();
+});
 
 const unique = <T,>(a: T[]) => [...new Set(a)];
 

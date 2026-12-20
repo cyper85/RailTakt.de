@@ -634,6 +634,20 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Ausnahme: Straßenbahn-Zugläufe mit Richtungswechsel (Zweirichter am Stumpfgleis) halten weiter
   mittig – dort wechselt das erste Fahrzeug.
 - ✅ **Spielzeit läuft 4× so schnell** wie echte Zeit, für alle gleich.
+  - **Uhrzeiten immer in Spielzeit** (Dez. 2026): Jede absolute Zeitangabe zeigt die Spieluhr
+    („Mo 07:30“) – Abfahrten, Werkstattende, Kontoauszug, „Stand“ im Bildfahrplan. Kommt vom Server ein
+    echter Zeitstempel, rechnet das Frontend ihn um (`gameClockAt` in `format.ts`; die Spielzeit ist eine
+    feste Umrechnung der echten Zeit). Der Kontoauszug zeigt die echte Zeit zusätzlich als Tooltip.
+    Ausnahmen: Kalenderdaten außerhalb des Spiels (Datum einer Auslieferung, „Spielt seit“). Restzeiten
+    bis zu etwas, worauf der Spieler wartet (Ankunft in …, Abschleppen in …, noch … min Werkstatt),
+    laufen weiter in echter Zeit – so lange wartet er wirklich.
+- ✅ **Meldungsleiste** (Dez. 2026): Das Ergebnis einer Aktion (Fehler, Bestätigung) steht in einer festen
+  Leiste über allem – unten mittig über der Karte, auf dem Handy oben –, nicht oben im Spielfenster: Dort
+  lag es bei langen Listen außer Sicht, und Knöpfe in Fenstern oder am Ende langer Formulare (Entstören,
+  Umlauf speichern) schienen nichts zu tun. Gilt für jede Aktion: Ergebnis über `message` melden
+  (`act()` tut das schon), nie als eigener Absatz irgendwo im Formular. Fehler bleiben bis ✕ oder zur
+  nächsten Meldung, Bestätigungen verschwinden nach 6 s. Zusätzlich darf ein Hinweis an Ort und Stelle
+  stehen, wenn er dort zum Beheben hilft (z. B. „Speichern fehlgeschlagen“ im Planer).
 - ✅ Live-Karte mit den Zügen aller Spieler, **Verfolgen-Kamera**, eigene Basen orange markiert.
 - ✅ **Fahrtzustand** (Nov. 2026) in der Detailansicht eines fahrenden Zuges und im Zug-Popup der Karte,
   sekündlich aktualisiert: aktuelle Geschwindigkeit (km/h in der Spielwelt, aus dem Fahrtverlauf) und
@@ -2131,6 +2145,8 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Sonderzug, Pauschale | special train, flat fee |
 | Kundenzufriedenheit | customer satisfaction |
 | Entstören | clear the fault |
+| Meldungsleiste | message bar |
+| Spielzeit, Spieluhr, echte Zeit | game time, game clock, real time |
 | Übergabebahnhof / Übergabepunkt (Güter) | exchange station / exchange point |
 | Umschlagplatz, Umladestelle | transhipment point, transfer point |
 | Gleisanschluss | siding |

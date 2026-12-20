@@ -258,7 +258,13 @@ Wahl im Browser (`localStorage` `trainsim.lang`), sonst die erste angebotene Bro
 `/api/me` gilt die am Konto gespeicherte (`player.lang`, abweichend: merken und neu laden); hat das Konto
 noch keine, speichert das Spiel die aktuelle. Ein Wechsel lädt die Seite neu, weil die Oberfläche aus
 Template-Strings gebaut wird, auch in Konstanten. Beide Wörterbücher sind fest eingebunden (klein, kein
-Nachladen). `format.ts` formatiert Geld, Zahlen, Dezimalzahlen (`dec`) und Wochentage nach der Sprache.
+Nachladen). `format.ts` formatiert Geld, Zahlen, Dezimalzahlen (`dec`) und Wochentage nach der Sprache,
+dazu Spielzeit: `clockAt` (Spielsekunden) und `gameClockAt` (echter Zeitstempel → Spieluhr; Bezugspunkt
+`setGameAnchor` aus `/api/me`).
+
+**Meldungen:** Das Ergebnis einer Aktion steht in `message` (`main.ts`); `renderToast` zeigt es in
+`#toast`, einer festen Leiste außerhalb von Panel und Fenstern (Fehler bis ✕, Erfolge 6 s). Aktionen
+melden sich über `act()` oder setzen `message` selbst – keine eigenen Fehlerabsätze in Formularen.
 Meldungen des Servers (Abschnitt 4.3) übersetzt `api.ts` schon beim Einlesen: `JSON.parse` mit
 `msgReviver` ersetzt jedes Objekt `{code, params}` durch den Text in der Spielersprache (`msgText`), die
 Oberfläche bekommt also Zeichenketten. Unbekannte Codes bleiben als Code stehen, alter Klartext wie er

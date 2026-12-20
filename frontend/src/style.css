@@ -26,6 +26,24 @@ h1.brand b { color: #f97316; font-weight: 800; margin-left: -7px; }
 p { margin: 6px 0; }
 .muted { color: var(--muted); font-size: 12.5px; }
 .warn { color: var(--warn); font-size: 12.5px; }
+/* Meldungsleiste: Ergebnis der letzten Aktion (Fehler, Erfolg) – fest über Karte, Panel und Fenstern,
+   damit sie auch bei langen Listen oder Knöpfen in einem Fenster im Blick ist (main.ts, renderToast). */
+#toast {
+  position: fixed; left: calc(50% + 175px); bottom: 24px; transform: translateX(-50%); z-index: 20;
+  max-width: min(460px, calc(100% - 380px)); display: flex; gap: 10px; align-items: flex-start;
+  padding: 8px 8px 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .22);
+}
+#toast.error { border-color: var(--error); background: #fef2f2; color: var(--error); }
+#toast.ok { border-color: var(--ok); background: #f0fdf4; color: var(--ok); }
+#toast span { flex: 1; padding-top: 2px; }
+#toast.pop { animation: toast-pop .25s ease-out; }
+@keyframes toast-pop { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-width: 640px) {
+  #toast { left: 10px; right: 10px; top: 52px; bottom: auto; transform: none; max-width: none; }
+  @keyframes toast-pop { from { opacity: 0; } to { opacity: 1; } }
+}
+@media (prefers-reduced-motion: reduce) { #toast.pop { animation: none; } }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
 a { color: var(--accent); }

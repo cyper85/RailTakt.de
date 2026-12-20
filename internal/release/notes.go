@@ -3,6 +3,16 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.12",
+		Date:    "2026-12-20",
+		Title:   "Meldungen immer im Blick, Uhrzeiten in Spielzeit",
+		TitleEn: "Messages always in view, clock times in game time",
+		Items: []Item{
+			{Changed, "Fehler und Bestätigungen nach einem Klick erscheinen jetzt in einer Leiste unten in der Mitte über der Karte (auf dem Handy oben) statt oben im Spielfenster. Bisher lag die Meldung bei langen Listen außer Sicht – etwa beim Entstören oder beim Speichern eines Umlaufs sah es so aus, als passiere nichts. Fehler bleiben stehen, bis du sie schließt; Bestätigungen verschwinden nach ein paar Sekunden.", "Errors and confirmations after a click now appear in a bar at the bottom centre above the map (at the top on a phone) instead of at the top of the game panel. Until now the message was out of sight with long lists – when clearing a fault or saving a diagram, for example, it looked as if nothing happened. Errors stay until you close them; confirmations disappear after a few seconds."},
+			{Fixed, "Werkstatt: Das Ende der Reparatur stand in echter Uhrzeit statt in Spielzeit. Jetzt zeigt es die Spieluhr, ebenso der Kontoauszug (die echte Zeit steht im Tooltip) und „Stand“ im Bildfahrplan.", "Workshop: the end of the repair was shown in real clock time instead of game time. It now shows the game clock, as do the statement (real time in the tooltip) and “as of” in the time-distance graph."},
+		},
+	},
+	{
 		Version: "2026.12.11",
 		Date:    "2026-12-18",
 		Title:   "RailTakt auf Englisch",
