@@ -69,6 +69,42 @@ func TestPickTracks(t *testing.T) {
 	}
 }
 
+// fakeBooking: Ergebnis mit Konfliktstellen (wie game.Booking).
+type fakeBooking struct{ at []float64 }
+
+func (f fakeBooking) ConflictPositions() []float64 { return f.at }
+
+// Gleiswechsel nur dort, wo ein Konflikt im geänderten Bereich liegt: Mitte (Gleis 1 statt 2) ändert
+// den Weg zwischen 5000 und 5600 m. Ein Konflikt bei 9000 m (auf der Strecke nach Ostdorf) – der
+// Bahnsteig in Mitte wird gar nicht erst probiert; einer an der Einfahrt nach Mitte schon.
+func TestPickTracksOnlyNearConflicts(t *testing.T) {
+	g := lineNet(true)
+	r := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 4, Dir: 1}, {Path: 5, Dir: 1}, {Path: 6, Dir: 1}}, Halts: []int{0, 2, 4},
+		AnyTrack: []int{2}}
+	if from, to := changedRange(g, r, network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}, {Path: 3, Dir: 1}, {Path: 6, Dir: 1}}}); from != 5000 || to != 5600 {
+		t.Errorf("geänderter Bereich %v–%v m, erwartet 5000–5600", from, to)
+	}
+	for _, c := range []struct {
+		at    float64
+		tries bool
+	}{{9000, false}, {4900, true}, {5300, true}} {
+		tried := false
+		_, _, err := pickTracks(g, r, switchOpts{}, func(v network.Route) (fakeBooking, float64, float64, error) {
+			if v.Steps[1].Path == 2 {
+				tried = true
+				return fakeBooking{}, 900, 0, nil
+			}
+			return fakeBooking{at: []float64{c.at}}, 1000, 300, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tried != c.tries {
+			t.Errorf("Konflikt bei %.0f m: probiert %v, erwartet %v", c.at, tried, c.tries)
+		}
+	}
+}
+
 // Takttrasse: Kreuzung in Mitte. Der Gegenzug belegt Gleis 1 (fest geplant) – statt zu warten, bis er
 // auch die Strecke nach Westdorf geräumt hat, kreuzt der Zug auf Gleis 2.
 func TestPlanSlotSwitchesTrack(t *testing.T) {

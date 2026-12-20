@@ -124,7 +124,9 @@ Alle 2 Sekunden (`tickInterval`):
    `fixLockWait`, dann Abbruchmeldung).
    Rechenzeit: Die Trassenbuchung (`game.book`) rechnet einen Zuglauf mit immer neuen Wartehalten
    durch; den wartehalt-unabhängigen Teil der Fahrzeitrechnung (Zellen mit Geschwindigkeitsgrenzen,
-   Geschwindigkeiten je Abschnitt zwischen zwei Stopps) hält `profileBase` (`timing.go`) je Buchung.
+   Geschwindigkeiten je Abschnitt zwischen zwei Stopps) hält `profileBase` (`timing.go`) je Buchung;
+   sie rechnet ab dem ersten geänderten Stopp weiter (Stand bei jeder Ankunft gemerkt). Der Gleiswechsel
+   (`trackswitch.go`) probiert nur Bereiche, in denen ein Konflikt der Buchung liegt (`Booking.Conflicts`).
    Die Gebührenfaktoren je Abfahrt (`playerFeeFactors`, `infra.go`) lesen nur die Zusammensetzungen
    der Fahrzeuge; ihr Verkaufswert ist je Zusammensetzung zwischengespeichert (`vehicleResale`).
    In der Produktion `GOGC=200` und `GOMEMLIMIT` unter `mem_limit` (`docker-compose.prod.yaml`): Das

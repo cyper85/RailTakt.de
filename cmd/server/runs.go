@@ -915,6 +915,9 @@ func offWireJSON(km float64) float64 {
 	return km
 }
 
+// ConflictPositions: wo die Buchung auf andere Züge wartet (pickTracks probiert nur dort).
+func (t tracked) ConflictPositions() []float64 { return t.booking.Conflicts }
+
 // runStatus: schlanker Stand einer laufenden Fahrt; bei einer Störung mit Preis fürs Entstören.
 type runStatus struct {
 	store.RunStatus

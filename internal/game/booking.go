@@ -2,6 +2,7 @@ package game
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"trainsimulator/internal/msg"
 
@@ -229,7 +230,16 @@ type Booking struct {
 	DelayBy  int     // Fahrt, wegen der die Abfahrt später ist
 	Waits    []Wait
 	Occupied []Occupation
+	// Conflicts: Stellen (m ab Start, Zugspitze), an denen eine belegte Ressource beginnt, auf die die
+	// Buchung gestoßen ist – aufsteigend. Auch die, deren Wartehalt später gestrichen wurde: Steht der Zug
+	// wegen eines Konflikts im Bahnhof auf der eingleisigen Strecke davor, verschiebt sich die Abfahrt, und
+	// der Bahnhof bleibt die Ursache. Der Gleiswechsel probiert nur Bereiche, in denen einer davon liegt
+	// (cmd/server/trackswitch.go).
+	Conflicts []float64
 }
+
+// ConflictPositions: Booking.Conflicts (für den Gleiswechsel, cmd/server/trackswitch.go).
+func (b Booking) ConflictPositions() []float64 { return b.Conflicts }
 
 // TotalWait: gesamte Wartezeit (Abfahrt später + unterwegs) in Spielsekunden.
 func (b Booking) TotalWait() float64 {
@@ -410,6 +420,7 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 	}
 	waits := map[float64]float64{} // neu hinzugekommene Wartehalte
 	waitBy := map[float64]int{}    // … und auf wen sie warten
+	var conflictsAt []float64      // Booking.Conflicts
 	var delay float64
 	var delayBy int
 	for range maxBookSteps {
@@ -493,7 +504,9 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		}
 		if conflict == nil {
 			prof.DelayBy = delayBy
-			return Booking{Profile: prof, Delay: delay, DelayBy: delayBy, Waits: ws, Occupied: occ}, nil
+			slices.Sort(conflictsAt)
+			return Booking{Profile: prof, Delay: delay, DelayBy: delayBy, Waits: ws, Occupied: occ,
+				Conflicts: slices.Compact(conflictsAt)}, nil
 		}
 		need = math.Ceil(need + 1)
 		// Wartehalte zwischen dem neuen Wartepunkt und dem belegten Abschnitt werden dorthin
@@ -506,6 +519,7 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		// obendrauf. (Fehler bis Nov. 2026: beide wurden addiert – doppelte Wartezeit.)
 		entry := conflict.D - half // ab hier (Zugmitte) zählt die Belegung
 		before, inside := 0.0, 0.0
+		conflictsAt = append(conflictsAt, conflict.D)
 		for c, s := range waits {
 			if c > best && c < conflict.D {
 				if c < entry {

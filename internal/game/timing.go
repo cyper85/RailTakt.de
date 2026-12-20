@@ -187,7 +187,11 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 // Trassenbuchung rechnet einen Zuglauf mit immer neuen Wartehalten durch (bis zu maxBookSteps Mal);
 // vorher entstanden dabei jedes Mal alle Zellen neu (bei Fernzügen Zehntausende, Dez. 2026 der
 // größte Teil von Rechenzeit und Speicherbereinigung beim Reservieren der Takttrassen).
-// Nicht nebenläufig benutzen (speeds wird gefüllt).
+// Außerdem merkt sie sich den letzten Durchlauf (last): Ein neuer Wartehalt ändert nur, was danach
+// kommt. compute rechnet darum ab der Ankunft am letzten unveränderten Stopp weiter – mit denselben
+// Rechenschritten in derselben Reihenfolge, also bitgenau wie eine Rechnung von vorn. Ändert sich
+// nichts (die Buchung verschiebt nur die Abfahrt), liefert es das letzte Ergebnis.
+// Nicht nebenläufig benutzen (speeds und last werden gefüllt).
 type profileBase struct {
 	r         network.Route
 	t         Train
@@ -198,6 +202,25 @@ type profileBase struct {
 	bound     []float64 // Strecke an den Zellgrenzen
 	isStepEnd []bool    // Zellgrenze am Anfang bzw. Ende eines Schritts
 	speeds    map[[2]int][]float64
+	stops0    map[int]stopInfo // Halte, planmäßige Wartezeiten und Richtungswechsel (ohne Wartehalte)
+	last      *profileTrace
+}
+
+// profileTrace: ein Durchlauf von compute – Stopps, der Verlauf in Rechenkoordinaten (vor dem
+// Verschieben um off), der Stand bei der Ankunft an jedem Stopp und das fertige Ergebnis.
+type profileTrace struct {
+	idx   []int
+	stops []stopInfo // je idx
+	raw   Profile
+	marks []traceMark // je idx: Stand bei der Ankunft
+	out   Profile
+}
+
+// traceMark: Stand von compute bei der Ankunft an einem Stopp, bevor dessen Aufenthalt zählt.
+type traceMark struct {
+	time, dist                          float64
+	points, halts, waits, revs, arounds int
+	lastHalt                            HaltTime
 }
 
 func newProfileBase(g *network.Graph, r network.Route, t Train, revs []Reversal) *profileBase {
@@ -259,8 +282,47 @@ func newProfileBase(g *network.Graph, r network.Route, t Train, revs []Reversal)
 		bound[i+1] = bound[i] + c.dx
 	}
 	lengthLimits(cells, bound, t.Length(), off)
-	return &profileBase{r: r, t: t, revs: revs, off: off, cells: cells, stepStart: stepStart, bound: bound,
-		isStepEnd: isStepEnd, speeds: map[[2]int][]float64{}}
+	b := &profileBase{r: r, t: t, revs: revs, off: off, cells: cells, stepStart: stepStart, bound: bound,
+		isStepEnd: isStepEnd, speeds: map[[2]int][]float64{}, stops0: map[int]stopInfo{}}
+	// Stopps ohne Wartehalte: Halte, planmäßige Wartezeiten, Richtungswechsel
+	for _, h := range r.Halts {
+		ci := b.haltCell(h)
+		s := b.stops0[ci]
+		s.halt, s.haltPos = true, h
+		s.op = slices.Contains(r.OpHalts, h) // Betriebshalt: anhalten, aber keine Haltezeit
+		b.stops0[ci] = s
+	}
+	for _, h := range r.Holds { // planmäßige Wartezeit (nicht am Start und Ziel)
+		if h.K > 0 && h.K < len(r.Halts)-1 && h.S > 0 {
+			ci := b.haltCell(r.Halts[h.K])
+			s := b.stops0[ci]
+			s.hold += h.S
+			b.stops0[ci] = s
+		}
+	}
+	for i := range revs {
+		ci := stepStart[revs[i].Pos]
+		s := b.stops0[ci]
+		s.rev = &revs[i]
+		b.stops0[ci] = s
+	}
+	return b
+}
+
+// haltCell: Zellgrenze, an der der Zug für den Halt an Position h steht. Am Betriebshalt liegt der
+// Knoten meist an der Ausfahrweiche (Überholgleis ohne Zwischenknoten): Dort hält der Zug davor, die
+// Spitze opHaltClear vor dem Knoten – so bleibt die Weiche frei (höchstens bis zum Anfang des Gleises).
+func (b *profileBase) haltCell(h int) int {
+	ci := b.stepStart[h]
+	if h == 0 || !slices.Contains(b.r.OpHalts, h) {
+		return ci
+	}
+	x := b.bound[ci] - opHaltClear - b.t.Length()/2 + b.off
+	k := sort.SearchFloat64s(b.bound, x)
+	if k > 0 && (k >= len(b.bound) || b.bound[k] > x) {
+		k-- // abrunden: lieber etwas weiter vor der Weiche
+	}
+	return max(b.stepStart[h-1], 1, min(ci, k))
 }
 
 // speed: Geschwindigkeiten an den Zellgrenzen zwischen den Stopps an from und to (speedProfile),
@@ -277,44 +339,12 @@ func (b *profileBase) speed(from, to int) []float64 {
 
 // compute: Fahrtverlauf mit den Wartehalten waits (wie ComputeWithWaits).
 func (b *profileBase) compute(waits []Wait) Profile {
-	r, t, revs, off := b.r, b.t, b.revs, b.off
-	cells, stepStart, bound, isStepEnd := b.cells, b.stepStart, b.bound, b.isStepEnd
+	off, cells, bound := b.off, b.cells, b.bound
 
 	// Stopps: Halte, Richtungswechsel und Wartehalte – an allen steht der Zug.
-	stops := map[int]*stopInfo{}
-	at := func(ci int) *stopInfo {
-		if stops[ci] == nil {
-			stops[ci] = &stopInfo{}
-		}
-		return stops[ci]
-	}
-	// haltCell: Zellgrenze, an der der Zug für den Halt an Position h steht. Am Betriebshalt liegt der
-	// Knoten meist an der Ausfahrweiche (Überholgleis ohne Zwischenknoten): Dort hält der Zug davor, die
-	// Spitze opHaltClear vor dem Knoten – so bleibt die Weiche frei (höchstens bis zum Anfang des Gleises).
-	haltCell := func(h int) int {
-		ci := stepStart[h]
-		if h == 0 || !slices.Contains(r.OpHalts, h) {
-			return ci
-		}
-		x := bound[ci] - opHaltClear - t.Length()/2 + off
-		k := sort.SearchFloat64s(bound, x)
-		if k > 0 && (k >= len(bound) || bound[k] > x) {
-			k-- // abrunden: lieber etwas weiter vor der Weiche
-		}
-		return max(stepStart[h-1], 1, min(ci, k))
-	}
-	for _, h := range r.Halts {
-		s := at(haltCell(h))
-		s.halt, s.haltPos = true, h
-		s.op = slices.Contains(r.OpHalts, h) // Betriebshalt: anhalten, aber keine Haltezeit
-	}
-	for _, h := range r.Holds { // planmäßige Wartezeit (nicht am Start und Ziel)
-		if h.K > 0 && h.K < len(r.Halts)-1 && h.S > 0 {
-			at(haltCell(r.Halts[h.K])).hold += h.S
-		}
-	}
-	for i := range revs {
-		at(stepStart[revs[i].Pos]).rev = &revs[i]
+	stops := make(map[int]stopInfo, len(b.stops0)+len(waits))
+	for ci, s := range b.stops0 {
+		stops[ci] = s
 	}
 	for _, w := range waits {
 		wd := w.D + off // Wartehalte kommen in Zugmitte-Koordinaten
@@ -324,32 +354,100 @@ func (b *profileBase) compute(waits []Wait) Profile {
 		}
 		ci = max(1, min(len(cells)-1, ci)) // nicht am Start oder Ziel
 		if ci > 0 {
-			at(ci).wait += w.Seconds
+			s := stops[ci]
+			s.wait += w.Seconds
 			if w.By != 0 {
-				at(ci).by = w.By
+				s.by = w.By
 			}
+			stops[ci] = s
 		}
 	}
 	idx := make([]int, 0, len(stops)+2)
 	for ci := range stops {
 		idx = append(idx, ci)
 	}
-	if stops[0] == nil {
+	if _, ok := stops[0]; !ok {
 		idx = append(idx, 0)
 	}
-	if stops[len(cells)] == nil {
+	if _, ok := stops[len(cells)]; !ok {
 		idx = append(idx, len(cells))
 	}
 	slices.Sort(idx)
+	tr := &profileTrace{idx: idx, stops: make([]stopInfo, len(idx)), marks: make([]traceMark, len(idx))}
+	for k, ci := range idx {
+		tr.stops[k] = stops[ci]
+	}
 
-	points := make([]Point, 1, len(cells)/5+len(r.Steps)+2*len(idx)+1) // Stützpunkte etwa alle 50 m
-	prof := Profile{Points: points, Halts: []HaltTime{{Pos: r.Halts[0]}}, PushStart: t.PushStart && !t.CabBothEnds(),
-		FlipStart: t.Flipped && t.CabBothEnds()}
-	time, dist := 0.0, 0.0
-	for k := 0; k+1 < len(idx); k++ {
+	// Wie weit gleicht dieser Durchlauf dem letzten? Bis zur Ankunft am letzten gleichen Stopp ist
+	// alles schon gerechnet.
+	resume := 0
+	if l := b.last; l != nil {
+		m := 0
+		for m < len(idx) && m < len(l.idx) && idx[m] == l.idx[m] && tr.stops[m] == l.stops[m] {
+			m++
+		}
+		if m == len(idx) && m == len(l.idx) {
+			return l.out // nichts geändert
+		}
+		resume = max(0, m-1)
+	}
+	if resume > 0 {
+		l := b.last
+		mk := l.marks[resume]
+		copy(tr.marks, l.marks[:resume+1])
+		r0 := l.raw
+		tr.raw = r0
+		// eigene Listen: die des letzten Durchlaufs bleiben, wie sie sind
+		tr.raw.Points = append(make([]Point, 0, cap(r0.Points)), r0.Points[:mk.points]...)
+		tr.raw.Halts = append([]HaltTime(nil), r0.Halts[:mk.halts]...)
+		tr.raw.Halts[mk.halts-1] = mk.lastHalt
+		tr.raw.Waits = append([]WaitTime(nil), r0.Waits[:mk.waits]...)
+		tr.raw.Reversals = append([]float64(nil), r0.Reversals[:mk.revs]...)
+		tr.raw.Arounds = append([]float64(nil), r0.Arounds[:mk.arounds]...)
+		b.run(tr, resume, mk.time, mk.dist)
+	} else {
+		t := b.t
+		tr.raw = Profile{Points: make([]Point, 1, len(cells)/5+len(b.r.Steps)+2*len(idx)+1), // Stützpunkte etwa alle 50 m
+			Halts: []HaltTime{{Pos: b.r.Halts[0]}}, PushStart: t.PushStart && !t.CabBothEnds(), FlipStart: t.Flipped && t.CabBothEnds()}
+		tr.marks[0] = traceMark{points: 1, halts: 1, lastHalt: tr.raw.Halts[0]}
+		b.run(tr, 0, 0, 0)
+	}
+
+	// Ergebnis: um off verschoben, in eigenen Listen
+	raw := tr.raw
+	prof := raw
+	prof.Points = slices.Clone(raw.Points)
+	prof.Halts = slices.Clone(raw.Halts)
+	prof.Waits = slices.Clone(raw.Waits)
+	prof.Reversals = slices.Clone(raw.Reversals)
+	prof.Arounds = slices.Clone(raw.Arounds)
+	if off > 0 {
+		prof.Offset = round1(off)
+		for i := range prof.Points {
+			prof.Points[i].D = round1(prof.Points[i].D - off)
+		}
+		for i := range prof.Halts {
+			prof.Halts[i].D = round1(prof.Halts[i].D - off)
+		}
+		for i := range prof.Waits {
+			prof.Waits[i].D = round1(prof.Waits[i].D - off)
+		}
+	}
+	tr.out = prof
+	b.last = tr
+	return prof
+}
+
+// run rechnet den Verlauf ab der Ankunft am Stopp from (Zeit time, Strecke dist) bis zum Ziel und
+// merkt sich die Ankunft an jedem Stopp.
+func (b *profileBase) run(tr *profileTrace, from int, time, dist float64) {
+	t, cells, isStepEnd := b.t, b.cells, b.isStepEnd
+	prof := &tr.raw
+	idx := tr.idx
+	for k := from; k+1 < len(idx); k++ {
 		if k > 0 {
 			// Aufenthalt am Stopp: Haltezeit, Wenden, Warten
-			s := stops[idx[k]]
+			s := tr.stops[k]
 			wait := 0.0
 			if s.halt && !s.op {
 				wait += t.Dwell()
@@ -376,35 +474,25 @@ func (b *profileBase) compute(waits []Wait) Profile {
 			time += wait
 			prof.Points = append(prof.Points, Point{round1(dist), round1(time)})
 		}
-		from, to := idx[k], idx[k+1]
-		v := b.speed(from, to)
-		for i, c := range cells[from:to] {
+		c0, c1 := idx[k], idx[k+1]
+		v := b.speed(c0, c1)
+		for i, c := range cells[c0:c1] {
 			time += cellTime(c.dx, v[i], v[i+1], t)
 			dist += c.dx
 			// Stützpunkte etwa alle 50 m und am Ende jedes Schritts
-			if (from+i+1)%5 == 0 || isStepEnd[from+i+1] || from+i+1 == to {
+			if (c0+i+1)%5 == 0 || isStepEnd[c0+i+1] || c0+i+1 == c1 {
 				prof.Points = append(prof.Points, Point{round1(dist), round1(time)})
 			}
 		}
-		if s := stops[to]; s != nil && s.halt {
+		if s := tr.stops[k+1]; s.halt {
 			prof.Halts = append(prof.Halts, HaltTime{Pos: s.haltPos, D: round1(dist), Arr: round1(time), Dep: round1(time)})
 		}
+		tr.marks[k+1] = traceMark{time: time, dist: dist, points: len(prof.Points), halts: len(prof.Halts),
+			waits: len(prof.Waits), revs: len(prof.Reversals), arounds: len(prof.Arounds),
+			lastHalt: prof.Halts[len(prof.Halts)-1]}
 	}
 	prof.Length = round1(dist)
 	prof.Duration = round1(time)
-	if off > 0 {
-		prof.Offset = round1(off)
-		for i := range prof.Points {
-			prof.Points[i].D = round1(prof.Points[i].D - off)
-		}
-		for i := range prof.Halts {
-			prof.Halts[i].D = round1(prof.Halts[i].D - off)
-		}
-		for i := range prof.Waits {
-			prof.Waits[i].D = round1(prof.Waits[i].D - off)
-		}
-	}
-	return prof
 }
 
 // speedProfile liefert die Geschwindigkeit an den Zellgrenzen (len(cells)+1 Werte),

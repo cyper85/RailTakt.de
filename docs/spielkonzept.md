@@ -780,6 +780,10 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
       schon reservierten an). Dazu rechnet die Buchung die Zellen eines Zuglaufs nur noch einmal statt
       bei jedem Wartehalt-Schritt: ein Gleiswechsel-Durchgang über 1 267 Abschnitte von 71 s auf unter
       1 s, der Takt von Minuten auf etwa 3 s (lokal mit Kopie der Produktionsdaten gemessen).
+      Zweite Stufe: Die Fahrzeitrechnung rechnet ab dem ersten geänderten Stopp weiter statt von vorn
+      (bitgenau gleich, `profileBase.last`), und der Gleiswechsel probiert nur Bereiche mit Konflikt.
+      Alle offenen Takttrassen neu reservieren (lokal, je 4 min): Reservierzeit zusammen 116 s → 17 s,
+      längster Takt 44 s → 6 s.
     - **Bildfahrplan:** reservierte Fahrten dünn durchgezogen („reserviert“), Vorschau gestrichelt.
       Fremde Takte sind zu sehen, ändern kann man nur eigene.
     - **Im Betrieb geprüft (28. 11. 2026):** 334 Takttrassen verbraucht, 71 verfallen (meist „kein Zug
@@ -1630,6 +1634,12 @@ Getreidewagen über 44 km brachte 174 € (so viel wie vier Fahrgäste), der Zug
     Ziel jedes Zuglaufs bleiben, wie der Umlaufplan sie gewählt hat (daran hängen Wende, Umsetzen und der
     nächste Zuglauf). Damit das Zeitbudget je Takt reicht, wird nur probiert, wo die geplante Variante
     wartet. Die Takttrasse speichert den gewählten Weg; die Fahrt fährt genau ihn.
+  - **Nur wo der Konflikt liegt (20. 12. 2026):** Probiert wird eine Stelle nur, wenn ein Konflikt, auf
+    den die Buchung gestoßen ist (`Booking.Conflicts`, auch einer, dessen Wartehalt später in eine spätere
+    Abfahrt aufging), im geänderten Weg der Stelle liegt – bis `switchConflictMargin` = 150 m davor oder
+    dahinter. Vorher wurde jede Stelle probiert, sobald der Zug irgendwo wartete: Ein Fernzug mit
+    1 267 Abschnitten buchte 77 Stellen durch (71 s). Ausnahme Einzelfahrt von Hand (`freeAlways`): dort
+    zählt auch Gewinn ohne Wartezeit (Wunschbahnsteig, kürzerer Weg), alle Stellen wie bisher.
   - **Anzeige:** Am fahrenden Zug „nächster Halt Mitte (Gl. 3 statt 2)“ (`run.halt_tracks`).
 - ✅ Störungen (7b) blockieren ihren Abschnitt; die übrigen Fahrten werden dann neu geplant.
 
