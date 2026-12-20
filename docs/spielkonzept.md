@@ -1378,6 +1378,12 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
   - **Nach dem Serverstart** werden Wartehalte einmal zurückgenommen und neu geplant (räumt Gestapeltes
     auf). Mehrere Wartehalte an derselben Stelle zählen dabei nacheinander (vorher galten sie fälschlich
     alle als schon abgewartet).
+  - **Abschleppen und Entstören gezielt** (20. 12. 2026): Zurückgenommen werden nur die Wartehalte, die
+    auf den abgeschleppten bzw. entstörten Zug warten, und über die Kette die auf diese Wartenden
+    (`relaxStale`, entstörte Züge über `economy.freed`); der entstörte Zug selbst wird gegen die anderen
+    nachgeplant. Vorher nahmen beide die Wartehalte aller Fahrten zurück (Entstören dazu eine Neuplanung
+    aller): im Betrieb 50–70 neu geplante Fahrten und 3–6 s unter `bookMu` je Abschleppen. Gestapelte
+    Wartehalte ohne Bezug räumt weiter der Serverstart auf.
 - ✅ **Wartegrund sichtbar:** Jeder Wartehalt merkt sich die Fahrt, auf die er wartet (`Wait.By`,
   im Profil `waits[].by`, bei späterer Abfahrt `delay_by`). Am Zug steht dann „wartet auf freie Strecke –
   wartet auf „Zug X““, „– hinter liegengebliebenem Zug „X““ oder bei einer Kette wartender Züge

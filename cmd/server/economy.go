@@ -31,6 +31,9 @@ type economy struct {
 	mu      sync.Mutex      // ein Durchlauf zur Zeit
 	version string          // Importstand, dessen Stationen das Modell kennt
 	relaxed bool            // Wartehalte nach dem Start einmal bereinigt (siehe operations)
+	// freed: entstörte Fahrten seit dem letzten Betriebstakt – wer auf sie wartete, wird dort neu geplant
+	// (fixRun, operations; beide unter bookMu)
+	freed map[int]bool
 	// lastFullReplan: letzte Neuplanung aller laufenden Fahrten (siehe fullReplanEvery)
 	lastFullReplan time.Time
 }

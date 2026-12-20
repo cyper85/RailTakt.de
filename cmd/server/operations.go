@@ -161,8 +161,18 @@ func (e *economy) operations(ctx context.Context) error {
 		relaxWaits(g, active, now)
 		replan, e.relaxed, full = true, true, true
 	}
-	// Wartehalte, deren Grund weg ist (die Fahrt, auf die gewartet wird, ist angekommen oder
-	// abgeschleppt; die Takttrasse ist verbraucht oder verfallen): diesen Zug neu planen.
+	// Wartehalte, deren Grund weg ist (die Fahrt, auf die gewartet wird, ist angekommen, abgeschleppt
+	// oder entstört; die Takttrasse ist verbraucht oder verfallen): diesen Zug neu planen – und in einer
+	// Kette die, die auf ihn warten (relaxStale). Bis Dez. 2026 nahmen Abschleppen und Entstören die
+	// Wartehalte aller Fahrten zurück und planten Dutzende Züge neu (3–6 s unter bookMu).
+	freed := e.freed
+	e.freed = nil
+	for _, a := range active {
+		if freed[a.run.ID] {
+			a.dirty = true // entstört: fährt jetzt früher – gegen die anderen neu planen
+			replan = true
+		}
+	}
 	if open, err := store.OpenReservations(ctx, e.pool, 0); err == nil {
 		running, reserved := map[int]bool{}, map[int]bool{}
 		for _, a := range active {
@@ -171,7 +181,7 @@ func (e *economy) operations(ctx context.Context) error {
 		for _, r := range open {
 			reserved[r.ID] = true
 		}
-		gone := func(by int) bool { return (by > 0 && !running[by]) || (by < 0 && !reserved[-by]) }
+		gone := func(by int) bool { return (by > 0 && (!running[by] || freed[by])) || (by < 0 && !reserved[-by]) }
 		if relaxStale(g, active, now, gone) {
 			replan = true
 		}
@@ -210,9 +220,8 @@ func (e *economy) operations(ctx context.Context) error {
 		replan = true
 	}
 	if towed {
-		// Die Strecke ist frei: Wartezeiten der anderen, die nur wegen des liegengebliebenen Zuges
-		// nötig waren, zurücknehmen (die Neuplanung setzt sie wieder, wo noch etwas im Weg ist).
-		relaxWaits(g, active, now)
+		// Die Strecke ist frei: Wer auf den abgeschleppten Zug wartete, ist schon oben zurückgenommen
+		// (relaxStale – er fährt nicht mehr); die Neuplanung setzt Wartehalte wieder, wo noch etwas im Weg ist.
 		replan = true
 	}
 	if replan {
@@ -522,8 +531,8 @@ func (e *economy) saveDirty(ctx context.Context, active []*activeRun) error {
 }
 
 // fixRun entstört einen liegengebliebenen Zug: Er fährt sofort weiter (Störungshalt endet jetzt).
-// Die übrigen Fahrten plant der nächste Betriebstakt nach – Wartehalte zurücknehmen und neu planen
-// wie nach dem Start (der Zug selbst wartet dann, falls inzwischen andere in seinem Weg gebucht sind).
+// Der nächste Betriebstakt plant ihn gegen die anderen nach (er wartet, falls inzwischen andere in
+// seinem Weg gebucht sind) und nimmt die Wartehalte derer zurück, die auf ihn warteten (e.freed).
 // Der Aufrufer hält bookMu.
 func (e *economy) fixRun(ctx context.Context, db store.Querier, g *network.Graph, run *store.Run) error {
 	active := loadActive(g, []*store.Run{run})
@@ -546,7 +555,10 @@ func (e *economy) fixRun(ctx context.Context, db store.Querier, g *network.Graph
 	if err := store.UpdateRunPlan(ctx, db, run.ID, a.prof, run.Waits, arrives); err != nil {
 		return err
 	}
-	e.relaxed = false // nächster Betriebstakt: Wartehalte zurücknehmen, alle nachplanen
+	if e.freed == nil {
+		e.freed = map[int]bool{}
+	}
+	e.freed[run.ID] = true
 	return nil
 }
 

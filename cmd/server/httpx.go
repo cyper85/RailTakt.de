@@ -32,10 +32,10 @@ func clientError(w http.ResponseWriter, m *msg.Msg) {
 }
 
 func serverError(w http.ResponseWriter, err error) {
-	log.Printf("Fehler: %v", err)
 	if errors.Is(err, context.Canceled) {
-		return
+		return // Browser hat die Anfrage abgebrochen (z. B. Kartenkacheln beim Verschieben) – kein Fehler
 	}
+	log.Printf("Fehler: %v", err)
 	writeJSON(w, http.StatusInternalServerError, map[string]any{"error": msg.New("err.internal")})
 }
 
