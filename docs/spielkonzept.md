@@ -778,6 +778,38 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
       manuellen Fahrten.
     - **Verfall:** Ist der Zug mehr als **5 Spielminuten** zu spät, verfällt die Reservierung ohne
       Erstattung (Protokoll); er fährt dann ohne Vorrang. Fällt eine Taktfahrt aus, werden ihre Trassen frei.
+    - ✅ **Trassenkonflikte** (20. 12. 2026, `cmd/server/conflicts.go`, Tabelle
+      `game.schedule_conflict`): Spieler merkten Konflikte nur, wenn sie den Bildfahrplan hatten und
+      hineinsahen; dabei kosten wiederkehrende Konflikte bei jeder Taktfahrt Rechenzeit (Buchung mit
+      Wartehalten und Gleiswechsel-Versuchen, Neuplanungen bei Verspätung).
+      - **Was zählt:** Wartezeit, die die Trassenbuchung einem Zuglauf beim Reservieren wegen der Takttrasse
+        eines **anderen Umlaufs** gibt (auch eine verschobene Abfahrt), ab **5 Spielminuten** je Zuglauf.
+        Nicht: planmäßige Wartezeiten aus dem Bildfahrplan (Teil des Fahrplans, nötig in Netzen mit vielen
+        eingleisigen Strecken), Wartezeit hinter laufenden Fahrten (Störungen, spontane Fahrten). Ein Zug,
+        der zu lang für das Kreuzungsgleis ist, zeigt sich genauso (die Buchung kann dort nicht kreuzen).
+      - **Wer lösen muss:** der jüngere der beiden Umläufe, gemessen an der **letzten Änderung** durch den
+        Spieler (`schedule.changed_at`: Bearbeiten, Wartezeit, Startminute, Symmetrieminute, Fortsetzen;
+        sonst Anlegen) – egal, welcher wartet. Wer zuerst plant, hat Vorrang; wer umbaut, ist Verursacher.
+      - **Ablauf:** Hinweis beim Besuch (Begrüßung), ⚠ am Reiter Takt, Markierung und Erklärung am Umlauf.
+        Die **Frist** beginnt mit der ersten Anzeige (`/api/me`), nicht mit dem Auftreten – wer selten
+        spielt, verliert nichts unbemerkt. Nach **24 h** (echte Zeit) ungelöst: **Konfliktzuschlag**, die
+        Takttrassen des Umlaufs kosten das Dreifache (Zuschlag 2 × Reservierungsgebühr, im Kontoauszug als
+        eigene Zeile, in die Infrastrukturkasse). Nach weiteren **24 h**: Der Umlauf **ruht** (Grund
+        `conflict`, Takttrassen erstattet, Nachricht). Aufwecken wie sonst; tritt der Konflikt wieder auf,
+        beginnt eine neue Frist.
+      - **Gelöst:** 2 h (echte Zeit) lang bei keiner Reservierung mehr gesehen. Eine Änderung am Umlauf
+        setzt die Frist nicht zurück (sonst ließe sie sich durch Bearbeiten aufschieben); bis der Konflikt
+        nach der Änderung wieder auftritt, wird nicht bestraft („wird geprüft“).
+      - **Startminute per Klick:** Der Server probiert Verschiebungen um 1, −1, 2, −2 … Minuten bis zu
+        einem **halben Takt** (Vorgabe Nutzer) und rechnet die Taktfahrten im Vorlauf wie das Reservieren
+        gegen laufende Fahrten und fremde Takttrassen (höchstens 4 s). Vorgeschlagen wird nur eine
+        Verschiebung, mit der **kein** Zuglauf 5 min oder länger wartet. Übernehmen geht nur mit dem
+        zuletzt vorgeschlagenen Wert (10 min gültig) – sonst wäre es das Ziehen der Startminute, eine
+        Freischaltung.
+      - **Wen es trifft:** mit Bildfahrplan immer; ohne nur, wenn es eine solche Verschiebung gibt (in
+        verwickelten Netzen braucht es Wartezeiten mitten im Zuglauf – das geht nur im Bildfahrplan). Ohne
+        Lösung: kein Zuschlag, nach einem Tag erneut prüfen. Konflikte zwischen eigenen Umläufen: nur
+        Hinweis.
     - **Storno mit Erstattung:** Bearbeiten, Wartezeit, Startminute, Anhalten oder Löschen storniert die
       offenen Reservierungen des Umlaufs und erstattet die Gebühr – Planen wird nicht bestraft; beim
       nächsten Takt reserviert der Betrieb neu.
@@ -2167,6 +2199,8 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Kundenzufriedenheit | customer satisfaction |
 | Entstören | clear the fault |
 | Meldungsleiste | message bar |
+| Trassenkonflikt, Konfliktzuschlag, Frist | path conflict, conflict surcharge, deadline |
+| Startminute | start minute |
 | Spielzeit, Spieluhr, echte Zeit | game time, game clock, real time |
 | Übergabebahnhof / Übergabepunkt (Güter) | exchange station / exchange point |
 | Umschlagplatz, Umladestelle | transhipment point, transfer point |

@@ -321,7 +321,70 @@ function openAccount(open: boolean) {
 const SUSPEND_REASON: Record<string, string> = {
   inactive: t('welcome.inactive'),
   network: t('welcome.network'),
+  conflict: t('welcome.conflict'),
 };
+
+/** Echte Restzeit grob: „5 h“, „40 min“. */
+const realLeft = (s: number) => (s >= 3600 ? `${Math.ceil(s / 3600)} h` : `${Math.max(1, Math.ceil(s / 60))} min`);
+
+/** Trassenkonflikte des Spielers je Umlauf. */
+const conflictsOf = (id: number) => (me?.conflicts ?? []).filter((c) => c.schedule_id === id);
+
+/** Vorschlag für die Startminute je Umlauf (undefined = noch nicht gefragt, 'loading' = wird gerechnet). */
+const shiftSuggestion = new Map<number, number | null | 'loading'>();
+
+/** Ein Trassenkonflikt in Worten: wer wartet, wie lange, wer Vorrang hat, was droht. */
+function conflictText(c: api.ScheduleConflict): string {
+  const other = c.own ? t('conflict.ownOther', { name: esc(c.other_name) }) : t('conflict.other', { name: esc(c.other_name), player: esc(c.other_player) });
+  const p = { route: esc(c.route), time: clockAt(c.game_time), n: Math.round(c.wait_s / 60), other };
+  let text = c.waiting ? t('conflict.youWait', p) : t('conflict.theyWait', p);
+  if (c.own) text += ` ${t('conflict.own')}`;
+  else if (c.checking) text += ` ${t('conflict.checking')}`;
+  else if (c.exempt) text += ` ${t('conflict.exempt')}`;
+  else if (c.stage === 'surcharge') text += ` ${t('conflict.surcharge', { left: realLeft(c.next_in ?? 0) })}`;
+  else text += ` ${t('conflict.deadline', { left: realLeft(c.next_in ?? 0) })}`;
+  return text;
+}
+
+/** Vorschlag für die Startminute holen; der Server sucht im Hintergrund – so lange alle 3 s nachfragen
+ * (höchstens 2 Minuten). */
+async function askShift(id: number, tries = 0) {
+  try {
+    const r = await api.conflictShift(id);
+    if (!r.ready && tries < 40) {
+      setTimeout(() => void askShift(id, tries + 1), 3000);
+      return;
+    }
+    shiftSuggestion.set(id, r.ready ? (r.minutes ?? null) : null);
+  } catch {
+    shiftSuggestion.set(id, null);
+  }
+  renderSoon();
+}
+
+/** Konflikte im Umlauf: Erklärung, Bildfahrplan oder Vorschlag für die Startminute. */
+function conflictBoxHTML(s: api.Schedule, m: Me): string {
+  const list = conflictsOf(s.id);
+  if (!list.length) return '';
+  const checking = list.every((c) => c.checking);
+  let sug = shiftSuggestion.get(s.id);
+  if (sug === undefined && !checking) {
+    shiftSuggestion.set(s.id, 'loading');
+    sug = 'loading';
+    void askShift(s.id);
+  }
+  const timetable = m.progress.unlocked.includes('timetable');
+  const fix = checking
+    ? ''
+    : sug === 'loading'
+      ? `<p class="muted">${t('conflict.searching')}</p>`
+      : typeof sug === 'number'
+        ? `<div class="row"><button data-conflict-shift="${s.id}:${sug}">${t('conflict.shift', { n: sug > 0 ? `+${sug}` : String(sug) })}</button></div>`
+        : `<p class="muted">${timetable ? t('conflict.noShift') : t('conflict.noShiftNoGraph')}</p>`;
+  return `<div class="conflict-box"><h2>⚠ ${t('conflict.title')}</h2>
+    ${list.map((c) => `<p>${conflictText(c)}</p>`).join('')}
+    <p class="muted">${t('conflict.why')}</p>${fix}</div>`;
+}
 
 /** Beim Besuch: ruhende Umläufe (mit „alle aktivieren“) und Neuigkeiten seit dem letzten Besuch. */
 function welcomeHTML(m: api.Me): string {
@@ -335,8 +398,15 @@ function welcomeHTML(m: api.Me): string {
       <ul>${sus.map((x) => `<li><b>${esc(x.name)}</b><br><span class="muted">${esc(x.note || SUSPEND_REASON[x.reason] || '')}</span></li>`).join('')}</ul>
       <div class="row"><button data-resume-all>${t('welcome.resumeAll')}</button></div>`;
   }
+  const fresh = (m.conflicts ?? []).filter((c) => c.new);
+  if (fresh.length) {
+    html += `<h2>⚠ ${t('welcome.conflicts')}</h2>
+      <p class="muted">${t('conflict.why')}</p>
+      <ul>${fresh.map((c) => `<li><b>${esc(c.name)}</b><br><span class="muted">${conflictText(c)}</span></li>`).join('')}</ul>
+      <p class="muted">${t('welcome.conflictsHow')}</p>`;
+  }
   if (notes.length) {
-    if (sus.length) html += `<h2>${t('welcome.news')}</h2>`;
+    if (sus.length || fresh.length) html += `<h2>${t('welcome.news')}</h2>`;
     html += notes.map(releaseNoteHTML).join('');
   }
   return `${html}<div class="row"><button data-welcome-close>${t('common.ok')}</button>
@@ -649,7 +719,7 @@ async function refreshMe(pending?: ReturnType<typeof api.loadMe>) {
   setPriceFactor(me.price_factor);
   clock = { game: me.game_time, real: Date.now(), speed: me.game_speed };
   setGameAnchor(clock.game, clock.real, clock.speed);
-  if (!welcomeShown && (me.release?.unseen.length || me.suspended?.length)) {
+  if (!welcomeShown && (me.release?.unseen.length || me.suspended?.length || me.conflicts?.some((c) => c.new))) {
     welcomeShown = true; // einmal je Besuch – geschlossen bleibt geschlossen
     welcomeOpen = true;
   }
@@ -1585,7 +1655,8 @@ function headerHTML(): string {
   return `<nav class="tabs">
       ${(['fleet', 'bases', 'routes', 'takt', 'stats', 'account'] as Tab[])
         .map(
-          (k) => `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${t(`tab.${k}`)}</button>`,
+          (k) =>
+            `<button data-tab="${k}" class="${tab === k ? 'active' : ''}">${t(`tab.${k}`)}${k === 'takt' && me?.conflicts?.length ? ` <span class="warn" title="${t('conflict.title')}">⚠</span>` : ''}</button>`,
         )
         .join('')}
     </nav>`;
@@ -1671,8 +1742,11 @@ function taktHTML(): string {
     .sort(byName)
     .map((s) => {
       const last = s.log[0];
+      const conflicts = conflictsOf(s.id);
       const badge = s.suspended
         ? `<span class="badge warn" title="${esc(s.suspended_note || SUSPEND_REASON[s.suspended])}">${t('takt.dormant')}</span>`
+        : conflicts.length
+        ? `<span class="badge warn" title="${esc(conflicts.map(conflictText).join(' ').replace(/<[^>]*>/g, ''))}">${t('conflict.badge')}</span>`
         : !s.active
         ? `<span class="badge">${t('takt.paused')}</span>`
         : last && !last.ok
@@ -1740,6 +1814,7 @@ function scheduleDialogHTML(): string {
     <div>${s.active ? t('sched.nextDep', { time: s.next >= 0 ? clockAt(s.next) : '–' }) : s.suspended ? `<span class="warn">${t('takt.dormant')}</span>` : `<span class="warn">${t('takt.paused')}</span>`}</div>
     ${s.suspended ? `<p class="muted">${t('sched.dormantWhy', { reason: esc(SUSPEND_REASON[s.suspended]), note: s.suspended_note ? ` (${esc(s.suspended_note)})` : '' })}
       ${t('sched.dormantFree')}${s.suspended === 'network' ? t('sched.dormantFix') : ''}</p>` : ''}
+    ${conflictBoxHTML(s, m)}
     <div class="row">
       ${unlocked('timetable') ? `<button data-sched-graph="${s.id}" title="${t('sched.graphTip')}">${t('sched.graph')}</button>` : ''}
       <button data-sched-edit="${s.id}">${t('sched.edit')}</button>
@@ -3197,6 +3272,14 @@ function registerActions() {
     schedView = 'new';
     schedEditing = false;
     render();
+  });
+  on('[data-conflict-shift]', (el) => {
+    const [id, minutes] = el.dataset.conflictShift!.split(':').map(Number);
+    void act(async () => {
+      await api.applyConflictShift(id, minutes);
+      shiftSuggestion.delete(id);
+      schedules = null;
+    }, t('conflict.shifted', { n: minutes > 0 ? `+${minutes}` : String(minutes) }));
   });
   on('[data-sched-toggle]', (el) => {
     const [id, active] = el.dataset.schedToggle!.split(':').map(Number);

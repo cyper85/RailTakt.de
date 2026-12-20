@@ -53,10 +53,10 @@ func TestReserveOneSavepoint(t *testing.T) {
 		return &store.Reservation{ScheduleID: s.ID, PlayerID: pid, Slot: slot, RouteID: rid, RouteName: "Testlauf",
 			Dep: float64(slot) * 3600, Profile: []byte(`{}`), NetworkVersion: "v", Fee: 100}
 	}
-	if err := reserveOne(ctx, tx, res(1), pid, 0, msg.New("lg.reservation", "route", "Testlauf", "time", msg.Clock(3600))); err != nil {
+	if err := reserveOne(ctx, tx, res(1), pid, 0, msg.New("lg.reservation", "route", "Testlauf", "time", msg.Clock(3600)), 0); err != nil {
 		t.Fatalf("erste Trasse: %v", err)
 	}
-	if err := reserveOne(ctx, tx, res(2), pid, 0, msg.New("lg.reservation", "route", "Testlauf", "time", msg.Clock(7200))); err == nil {
+	if err := reserveOne(ctx, tx, res(2), pid, 0, msg.New("lg.reservation", "route", "Testlauf", "time", msg.Clock(7200)), 0); err == nil {
 		t.Fatal("zweite Trasse ohne Geld reserviert")
 	}
 	// Transaktion ist nach dem Fehler weiter benutzbar, die erste Trasse steht

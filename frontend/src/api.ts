@@ -221,7 +221,34 @@ export interface Me {
   release?: { current: string; unseen: ReleaseNote[] };
   /** Umläufe, die das Spiel ruhen lässt (Spieler länger weg oder Zuglauf passt nicht zum Netz) */
   suspended?: SuspendedSchedule[];
+  /** Trassenkonflikte, die der Spieler lösen muss (Frist ab der ersten Anzeige) */
+  conflicts?: ScheduleConflict[];
 }
+
+/** Trassenkonflikt: Ein Zuglauf wartet beim Reservieren der Takttrassen mindestens 5 Spielminuten. */
+export interface ScheduleConflict {
+  schedule_id: number;
+  name: string;
+  other_id: number;
+  other_name: string;
+  other_player: string;
+  own: boolean; // beide Umläufe gehören dir: keine Strafe
+  waiting: boolean; // dein Umlauf wartet (sonst der andere)
+  route: string; // Zuglauf, der wartet
+  wait_s: number; // Spielsekunden
+  game_time: number; // Abfahrt der Taktfahrt
+  new?: boolean; // eben zum ersten Mal gezeigt
+  stage: 'notice' | 'surcharge';
+  next_in?: number; // Sekunden (Echtzeit) bis zur nächsten Stufe
+  exempt?: boolean; // ohne Bildfahrplan nicht lösbar: keine Strafe
+  checking?: boolean; // Umlauf seit dem Konflikt geändert: wird beim nächsten Reservieren geprüft
+}
+/** Vorschlag: Startminute um so viele Minuten verschieben (null = keine Verschiebung löst den Konflikt);
+ * ready = false: wird noch gesucht, später wieder fragen. */
+export const conflictShift = (id: number) =>
+  request<{ ready: boolean; minutes?: number | null }>(`/api/schedules/${id}/conflict-shift`);
+export const applyConflictShift = (id: number, minutes: number) =>
+  post<{ offset_min: number }>(`/api/schedules/${id}/conflict-shift`, { minutes });
 
 export interface ReleaseNote {
   version: string;
@@ -233,7 +260,7 @@ export interface ReleaseNote {
 export interface SuspendedSchedule {
   id: number;
   name: string;
-  reason: 'inactive' | 'network';
+  reason: 'inactive' | 'network' | 'conflict';
   note?: string;
 }
 /** Neuigkeiten gesehen (seen_release = aktuelle Version). */
@@ -486,7 +513,7 @@ export interface Schedule {
   offset_min: number;
   active: boolean;
   /** vom Spiel deaktiviert (ruhender Umlauf): Grund und Erklärung */
-  suspended?: 'inactive' | 'network';
+  suspended?: 'inactive' | 'network' | 'conflict';
   suspended_note?: string;
   hour_from: number;
   hour_to: number;

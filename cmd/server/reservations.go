@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -176,9 +177,22 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 	if err != nil {
 		return err
 	}
+	// Trassenkonflikte: Umlauf je Takttrasse und je ID, Umläufe mit Konfliktzuschlag
+	schedOf := map[int]int{}
+	byID := make(map[int]*store.Schedule, len(schedules))
+	for _, s := range schedules {
+		byID[s.ID] = s
+	}
+	surcharged, err := store.SurchargedSchedules(ctx, e.pool)
+	if err != nil {
+		return err
+	}
 	// Neuer Import: Takttrassen vom alten Stand stornieren (erstattet) und neu reservieren – alle
 	// Stornierungen in einer Transaktion
 	if open, err := store.OpenReservations(ctx, e.pool, 0); err == nil {
+		for _, r := range open {
+			schedOf[r.ID] = r.ScheduleID
+		}
 		var stale []int
 		seen := map[int]bool{}
 		for _, r := range open {
@@ -200,7 +214,8 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 			}
 		}
 	}
-	rs := &reserveState{g: g, now: now, existing: map[resKey]existingRes{}, deadline: start.Add(reserveBudget)}
+	rs := &reserveState{g: g, now: now, existing: map[resKey]existingRes{}, deadline: start.Add(reserveBudget),
+		schedOf: schedOf, byID: byID, surcharged: surcharged}
 	// Bestehende Takttrassen der letzten zwei Spieltage und der Zukunft (ältere spielen für die nächsten
 	// Takte keine Rolle) – nur Schlüssel, Status und Ankunft, nicht Fahrweg und Profil.
 	all, err := store.ReservationSlots(ctx, e.pool, now-2*86400)
@@ -231,6 +246,10 @@ type reserveState struct {
 	booked   []game.Occupation // laufende Fahrten und offene Reservierungen (erst bei Bedarf geladen)
 	loaded   bool
 	deadline time.Time // Ende des Zeitbudgets (reserveBudget)
+	// Trassenkonflikte (conflicts.go): Umlauf je Takttrasse, Umläufe je ID, mit Konfliktzuschlag
+	schedOf    map[int]int
+	byID       map[int]*store.Schedule
+	surcharged map[int]bool
 }
 
 // reserveSchedule reserviert die fälligen Taktfahrten eines Umlaufs – alle in einer Transaktion,
@@ -283,6 +302,7 @@ func (e *economy) reserveSchedule(ctx context.Context, rs *reserveState, s *stor
 	routeFee := map[int]int64{}
 	routeName := map[int]string{}
 	var added []resKey
+	var conflicts []store.Conflict
 
 	interval := float64(s.IntervalMin) * 60
 	cycle := chainEnd(chain)
@@ -325,17 +345,23 @@ slots:
 				Tram: tr.Mode() == game.ModeTram, NetworkVersion: g.Version,
 				Fee: int64(math.Round(float64(fee.Total) * reservationShare))}
 			text := msg.New("lg.reservation", "route", it.rec.Name, "time", msg.Clock(res.Dep))
+			var surcharge int64
+			if rs.surcharged[s.ID] {
+				surcharge = conflictSurcharge * res.Fee
+			}
 			if tx == nil {
 				if tx, err = e.pool.Begin(ctx); err != nil {
 					return err
 				}
 			}
-			if err := reserveOne(ctx, tx, res, p.ID, hour, text); err != nil {
+			if err := reserveOne(ctx, tx, res, p.ID, hour, text, surcharge); err != nil {
 				resLog(ctx, e.pool, s.ID, msg.New("slog.notReserved", "what", text, "reason", err))
 				break slots
 			}
-			schedFee += res.Fee
-			routeFee[it.rec.ID] += res.Fee
+			rs.schedOf[res.ID] = s.ID
+			conflicts = append(conflicts, observedConflicts(s, b, it.rec.Name, res.Dep, rs.schedOf, rs.byID)...)
+			schedFee += res.Fee + surcharge
+			routeFee[it.rec.ID] += res.Fee + surcharge
 			routeName[it.rec.ID] = it.rec.Name
 			added = append(added, key)
 			rs.existing[key] = existingRes{end: res.Dep + b.Profile.Duration}
@@ -367,13 +393,20 @@ slots:
 			delete(rs.existing, k)
 		}
 		rs.loaded = false
+		return nil
+	}
+	for _, c := range conflicts {
+		if err := store.ObserveConflict(ctx, e.pool, c); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // reserveOne legt eine Takttrasse in einem Savepoint an und bucht die Gebühr (Konto und
-// Infrastrukturkasse). Schlägt etwas fehl, ist nur diese Trasse zurückgerollt.
-func reserveOne(ctx context.Context, tx pgx.Tx, res *store.Reservation, playerID int, hour int64, text *msg.Msg) error {
+// Infrastrukturkasse), bei einem ungelösten Trassenkonflikt dazu den Konfliktzuschlag. Schlägt etwas
+// fehl, ist nur diese Trasse zurückgerollt.
+func reserveOne(ctx context.Context, tx pgx.Tx, res *store.Reservation, playerID int, hour int64, text *msg.Msg, surcharge int64) error {
 	sp, err := tx.Begin(ctx) // Savepoint
 	if err != nil {
 		return err
@@ -387,6 +420,15 @@ func reserveOne(ctx context.Context, tx pgx.Tx, res *store.Reservation, playerID
 	}
 	if err := store.InfraBook(ctx, sp, hour, res.Fee, "fees", &playerID, msg.JSON(text)); err != nil {
 		return err
+	}
+	if surcharge > 0 {
+		st := msg.New("lg.conflictSurcharge", "route", res.RouteName, "time", msg.Clock(res.Dep))
+		if err := charge(ctx, sp, playerID, surcharge, "reservation", st, nil); err != nil {
+			return err
+		}
+		if err := store.InfraBook(ctx, sp, hour, surcharge, "fees", &playerID, msg.JSON(st)); err != nil {
+			return err
+		}
 	}
 	return sp.Commit(ctx)
 }
@@ -420,6 +462,19 @@ func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game
 // ersten unter den bestehenden Reservierungen und schließt an sie an).
 func planSlotUntil(g *network.Graph, chain []chainItem, t, now float64, booked []game.Occupation,
 	existing map[int]existingRes, deadline time.Time) (plans []slotPlan, failed int, err error) {
+	return planSlotWith(g, chain, t, now, booked, existing, deadline, slotOpts{})
+}
+
+// slotOpts: Prüfrechnung statt Reservieren (Startminute ohne Konflikt suchen, conflicts.go).
+type slotOpts struct {
+	noSwitch bool    // kein Gleiswechsel: der Weg aus dem Umlaufplan (viel schneller, etwas strenger)
+	maxWait  float64 // > 0: abbrechen (errWaitTooLong), sobald ein Zuglauf so lange wartet
+}
+
+var errWaitTooLong = errors.New("Zuglauf wartet zu lange")
+
+func planSlotWith(g *network.Graph, chain []chainItem, t, now float64, booked []game.Occupation,
+	existing map[int]existingRes, deadline time.Time, opts slotOpts) (plans []slotPlan, failed int, err error) {
 	booked = slices.Clone(booked)
 	ends := map[int]float64{} // reserviertes Ende der Zuglaufs dieser Taktfahrt
 	for i, it := range chain {
@@ -453,17 +508,27 @@ func planSlotUntil(g *network.Graph, chain []chainItem, t, now float64, booked [
 		if len(it.route.Halts) > 0 {
 			last = it.route.Halts[len(it.route.Halts)-1]
 		}
-		route, b, err := pickTracks(g, it.route, switchOpts{skip: func(sp network.SwitchPos) bool { return sp.Halt && sp.Pos == last }},
-			func(r network.Route) (game.Booking, float64, float64, error) {
-				revs, err := tr.Check(g, r)
-				if err != nil {
-					return game.Booking{}, 0, 0, err
-				}
-				b, err := game.Book(g, r, tr, revs, dep, booked)
-				return b, b.Delay + b.Profile.Duration, b.TotalWait(), err
-			})
+		try := func(r network.Route) (game.Booking, float64, float64, error) {
+			revs, err := tr.Check(g, r)
+			if err != nil {
+				return game.Booking{}, 0, 0, err
+			}
+			b, err := game.Book(g, r, tr, revs, dep, booked)
+			return b, b.Delay + b.Profile.Duration, b.TotalWait(), err
+		}
+		var route network.Route
+		var b game.Booking
+		if opts.noSwitch {
+			route = it.route
+			b, _, _, err = try(route)
+		} else {
+			route, b, err = pickTracks(g, it.route, switchOpts{skip: func(sp network.SwitchPos) bool { return sp.Halt && sp.Pos == last }}, try)
+		}
 		if err != nil {
 			return plans, i, err
+		}
+		if opts.maxWait > 0 && b.TotalWait() >= opts.maxWait {
+			return plans, i, errWaitTooLong
 		}
 		plans = append(plans, slotPlan{idx: i, dep: dep, booking: b, train: tr, route: route})
 		booked = append(booked, game.Occupy(g, route, b.Profile, it.length, dep+b.Delay, tr.Mode() == game.ModeTram, 0)...)

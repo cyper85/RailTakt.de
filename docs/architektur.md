@@ -141,6 +141,12 @@ Kundenzufriedenheit (`satisfaction.go`), Veranstaltungen, Zustand sichern. Einma
 Nachrichten und Zufallsereignisse (`news.go`).
 
 Langsame Abschnitte meldet `slowLog`; `querystats.go` zählt Datenbankabfragen je Abschnitt.
+Trassenkonflikte (`conflicts.go`): Das Reservieren merkt sich je Zuglauf, wie lange er wegen fremder
+Takttrassen wartet (`observedConflicts` → `game.schedule_conflict`) und berechnet bei ungelösten Konflikten
+den Konfliktzuschlag (`reserveOne`). Im 30-s-Takt trägt `enforceConflicts` gelöste Konflikte aus und
+setzt Fristen durch (Zuschlag, dann ruhend über `suspend`); `/api/me` liefert die Konflikte des Spielers
+und startet damit die Frist. `GET/POST /api/schedules/{id}/conflict-shift` schlägt eine andere
+Startminute vor (`shiftSuggestion`, gerechnet wie das Reservieren) bzw. übernimmt sie.
 Kommt die Neuplanung (`replanRuns`) in 6 Durchläufen nicht zur Ruhe, nennt die Logzeile die
 Änderungen je Durchlauf und die Fahrten, die sich jedes Mal änderten – mit Zuwachs an Wartezeit und
 auf wen sie neu warten (`replanLog` über den Haken `replanTrace`, `operations.go`).
@@ -222,7 +228,7 @@ PostgreSQL 17 mit PostGIS, drei Schemata:
 - **`custom`** – eigene Korrekturen, überleben Importe: `stop_position_override`, `freight_override`,
   `leisure_override`.
 - **`game`** – Spielstand: `player`, `identity`, `session`, `auth_pending`, `base`, `vehicle`,
-  `route` (Zugläufe), `schedule`, `schedule_vehicle`, `schedule_log` (Umläufe), `run` (Fahrten),
+  `route` (Zugläufe), `schedule`, `schedule_vehicle`, `schedule_log`, `schedule_conflict` (Umläufe, Trassenkonflikte), `run` (Fahrten),
   `reservation` (Takttrassen), `ledger`, `player_totals` (Konto), `unlock`, `player_preset`,
   `stat_route`, `stat_station`, `stat_schedule`, `stat_halt` (Statistik), `infra`, `infra_ledger`,
   `infra_path_use`, `infra_station_use` (Infrastrukturkasse), `news`, `demand_event`, `charter`,

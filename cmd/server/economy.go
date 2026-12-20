@@ -34,6 +34,8 @@ type economy struct {
 	// freed: entstörte Fahrten seit dem letzten Betriebstakt – wer auf sie wartete, wird dort neu geplant
 	// (fixRun, operations; beide unter bookMu)
 	freed map[int]bool
+	// shifts: Umläufe, für die shiftWorker eine Startminute ohne Trassenkonflikt suchen soll
+	shifts chan int
 	// lastFullReplan: letzte Neuplanung aller laufenden Fahrten (siehe fullReplanEvery)
 	lastFullReplan time.Time
 }
@@ -48,7 +50,7 @@ const (
 )
 
 func newEconomy(ctx context.Context, pool *pgxpool.Pool, cache *graphCache) (*economy, error) {
-	e := &economy{pool: pool, cache: cache, engine: traffic.NewEngine(), cargo: freight.NewEngine()}
+	e := &economy{pool: pool, cache: cache, engine: traffic.NewEngine(), cargo: freight.NewEngine(), shifts: make(chan int, 256)}
 	if err := refreshETCS(ctx, pool); err != nil {
 		return nil, err
 	}
@@ -107,6 +109,7 @@ func slowLog(name string, fn func() error) error {
 
 // run läuft bis ctx endet.
 func (e *economy) run(ctx context.Context) {
+	go e.shiftWorker(ctx)
 	tick := time.NewTicker(tickInterval)
 	defer tick.Stop()
 	lastSave := time.Now()
@@ -146,6 +149,9 @@ func (e *economy) run(ctx context.Context) {
 			}
 			if err := e.suspendSchedules(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("Ruhende Umläufe: %v", err)
+			}
+			if err := e.enforceConflicts(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("Trassenkonflikte: %v", err)
 			}
 			if err := store.PurgeAuth(ctx, e.pool); err != nil && ctx.Err() == nil {
 				log.Printf("Abgelaufene Sitzungen löschen: %v", err)

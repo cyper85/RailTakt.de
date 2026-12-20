@@ -545,3 +545,27 @@ ALTER TABLE game.player ALTER COLUMN lang SET DEFAULT '';
 -- internal/msg): neue Einträge speichern die Meldung als JSON, alte behalten ihren Text (Rückfall).
 ALTER TABLE game.ledger ADD COLUMN IF NOT EXISTS msg jsonb;
 ALTER TABLE game.schedule_log ADD COLUMN IF NOT EXISTS msg jsonb;
+-- Trassenkonflikte (Dez. 2026, docs/spielkonzept.md „Trassenkonflikte“): changed_at = letzte Änderung des
+-- Umlaufs durch den Spieler (NULL: seit dem Anlegen unverändert) – der jüngere zweier Umläufe muss einen
+-- Konflikt lösen. schedule_conflict: je Paar (schedule_id muss lösen, other_id hat Vorrang) der zuletzt
+-- beim Reservieren gesehene Konflikt; shown_at = dem Spieler zuerst gezeigt (Beginn der Frist),
+-- surcharge_at = Konfliktzuschlag seit, checked_at = ohne Bildfahrplan und ohne Lösung per Startminute
+-- zuletzt geprüft (dann keine Strafe), suggest_min = zuletzt vorgeschlagene Verschiebung der Startminute.
+ALTER TABLE game.schedule ADD COLUMN IF NOT EXISTS changed_at timestamptz;
+CREATE TABLE IF NOT EXISTS game.schedule_conflict (
+    schedule_id  int NOT NULL REFERENCES game.schedule ON DELETE CASCADE,
+    other_id     int NOT NULL REFERENCES game.schedule ON DELETE CASCADE,
+    waiting_id   int NOT NULL,
+    route_name   text NOT NULL,
+    wait_s       double precision NOT NULL,
+    game_time    double precision NOT NULL,
+    seen         int NOT NULL DEFAULT 1,
+    first_seen   timestamptz NOT NULL DEFAULT now(),
+    last_seen    timestamptz NOT NULL DEFAULT now(),
+    shown_at     timestamptz,
+    surcharge_at timestamptz,
+    checked_at   timestamptz,
+    suggest_min  int,
+    suggest_at   timestamptz,
+    PRIMARY KEY (schedule_id, other_id)
+);

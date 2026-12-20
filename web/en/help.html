@@ -265,7 +265,7 @@
   </ul>
 
   <h2 id="takt">Intervals and diagrams</h2>
-  <!-- de:takt:6bef5f9850 -->
+  <!-- de:takt:e9cfa70995 -->
   <p>A <b>diagram</b> chains routes until the train is back at its start (e.g. outward and return
     journey) and repeats this at a fixed <b>interval</b>. Operations then send the trains off by
     themselves.</p>
@@ -340,6 +340,19 @@
     and its routes don't attract any passengers. With “Reactivate” in the Intervals tab it runs again;
     the game first checks that all routes fit. If someone else has taken the path in the meantime, move
     the interval or replan.</p>
+  <p id="trassenkonflikt"><b>Path conflicts.</b> If a route has to wait at least 5 game minutes when its
+    interval paths are reserved because of another diagram's interval path, that is a path conflict –
+    for example because two intervals meet on a single-track line or a train is too long for the crossing
+    loop. Waiting times you plan yourself in the time-distance graph and delays in operation don't count.
+    It has to be resolved by whoever <b>changed their diagram most recently</b>. The game shows it when
+    you visit, in the Intervals tab (⚠) and under the diagram; from then on you have <b>24 hours</b> (real
+    time). After that the interval paths of this diagram cost three times as much (<b>conflict
+    surcharge</b>), and after another 24 hours it is suspended. You can resolve it in the time-distance
+    graph (waiting time at a crossing stop, start minute) – or, if the game finds a start minute up to
+    half an interval earlier or later with which everything runs without conflicts, with one click on
+    <b>Move start minute</b> (even without the time-distance graph). If a conflict can only be resolved in
+    the time-distance graph and you don't have it, there is no penalty. Conflicts between two of your own
+    diagrams are only shown. A conflict counts as resolved once it hasn't occurred for 2 hours.</p>
 
   <h2 id="fahrgaeste">Passengers and satisfaction</h2>
   <!-- de:fahrgaeste:05a5914305 -->

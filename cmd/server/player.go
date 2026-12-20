@@ -149,6 +149,11 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 				outVehicles[i].Schedule, outVehicles[i].ScheduleID = s.Name, s.ID
 			}
 		}
+		conflicts, err := playerConflicts(r.Context(), pool, p.ID) // markiert sie als gezeigt: Beginn der Frist
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 		sat, _ := playerSatisfaction(r.Context(), pool, p, time.Now(), false)
 		tut, err := store.LoadTutorial(r.Context(), pool, p.ID)
 		if err != nil {
@@ -164,6 +169,7 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			"tutorial":     tut,
 			"release":      map[string]any{"current": release.Current(), "unseen": release.Since(seen)},
 			"suspended":    suspended,
+			"conflicts":    conflicts,
 		})
 	}))
 

@@ -80,10 +80,13 @@ type Schedule struct {
 	LastSlot  *int64 `json:"-"`
 	// Suspended: vom Spiel deaktiviert (ruhender Umlauf, siehe SuspendSchedule) – SuspendInactive oder
 	// SuspendNetwork, leer = nicht; SuspendedNote: Grund für den Spieler.
-	Suspended     string             `json:"suspended,omitempty"`
-	SuspendedNote *msg.Msg           `json:"suspended_note,omitempty"`
-	Vehicles      []ScheduleVehicle  `json:"vehicles"`
-	Log           []ScheduleLogEntry `json:"log"`
+	Suspended     string   `json:"suspended,omitempty"`
+	SuspendedNote *msg.Msg `json:"suspended_note,omitempty"`
+	// ChangedAt: letzte Änderung durch den Spieler (sonst Anlegen) – bei einem Trassenkonflikt muss der
+	// jüngere Umlauf weichen (cmd/server/conflicts.go)
+	ChangedAt time.Time          `json:"-"`
+	Vehicles  []ScheduleVehicle  `json:"vehicles"`
+	Log       []ScheduleLogEntry `json:"log"`
 }
 
 type ScheduleVehicle struct {
@@ -123,7 +126,7 @@ func InsertSchedule(ctx context.Context, db Querier, s *Schedule) error {
 func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, error) {
 	rows, err := db.Query(ctx, `
 		SELECT id, player_id, name, routes, interval_min, offset_min, active, last_slot, hour_from, hour_to, days, holds, parts, sym_minute,
-		       coalesce(suspended, ''), coalesce(suspended_note, '')
+		       coalesce(suspended, ''), coalesce(suspended_note, ''), coalesce(changed_at, created_at)
 		FROM game.schedule WHERE ($1 = 0 AND active) OR player_id = $1 ORDER BY id`, playerID)
 	if err != nil {
 		return nil, err
@@ -134,7 +137,7 @@ func ListSchedules(ctx context.Context, db Querier, playerID int) ([]*Schedule, 
 		s := &Schedule{Vehicles: []ScheduleVehicle{}, Log: []ScheduleLogEntry{}}
 		var routes, holds, parts []byte
 		var note string
-		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts, &s.SymMinute, &s.Suspended, &note); err != nil {
+		if err := rows.Scan(&s.ID, &s.PlayerID, &s.Name, &routes, &s.IntervalMin, &s.OffsetMin, &s.Active, &s.LastSlot, &s.HourFrom, &s.HourTo, &s.Days, &holds, &parts, &s.SymMinute, &s.Suspended, &note, &s.ChangedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -207,6 +210,7 @@ func SetScheduleSlot(ctx context.Context, db Querier, id int, slot int64) error 
 func SetScheduleActive(ctx context.Context, db Querier, id, playerID int, active bool, slot *int64) (bool, error) {
 	tag, err := db.Exec(ctx, `
 		UPDATE game.schedule SET active = $3, last_slot = coalesce($4, last_slot),
+		       changed_at = CASE WHEN $3 THEN now() ELSE changed_at END,
 		       suspended = CASE WHEN $3 THEN NULL ELSE suspended END,
 		       suspended_at = CASE WHEN $3 THEN NULL ELSE suspended_at END,
 		       suspended_note = CASE WHEN $3 THEN NULL ELSE suspended_note END
@@ -219,6 +223,7 @@ func SetScheduleActive(ctx context.Context, db Querier, id, playerID int, active
 const (
 	SuspendInactive = "inactive" // Spieler länger nicht im Spiel
 	SuspendNetwork  = "network"  // ein Zuglauf lässt sich im aktuellen Netz nicht fahren
+	SuspendConflict = "conflict" // Trassenkonflikt nicht gelöst (cmd/server/conflicts.go)
 )
 
 // InactiveDays: So lange ohne Besuch, dann ruhen die Umläufe eines Spielers.
@@ -333,7 +338,7 @@ func LogSchedule(ctx context.Context, db Querier, scheduleID int, m *msg.Msg, ok
 func UpdateSchedule(ctx context.Context, db Querier, s *Schedule) (bool, error) {
 	routes, _ := json.Marshal(s.Routes)
 	tag, err := db.Exec(ctx, `
-		UPDATE game.schedule SET name = $3, routes = $4, interval_min = $5, offset_min = $6, last_slot = $7,
+		UPDATE game.schedule SET changed_at = now(), name = $3, routes = $4, interval_min = $5, offset_min = $6, last_slot = $7,
 		       hour_from = $8, hour_to = $9, days = $10, parts = $11
 		WHERE id = $1 AND player_id = $2`,
 		s.ID, s.PlayerID, s.Name, routes, s.IntervalMin, s.OffsetMin, s.LastSlot, s.HourFrom, s.HourTo, s.Days, partsJSON(s.Parts))
@@ -375,7 +380,7 @@ func SetPlayerSymMinute(ctx context.Context, db Querier, playerID, minute int) e
 
 // SetScheduleSymMinute: eigene Symmetrieminute eines Umlaufs (nil = die des Netzes).
 func SetScheduleSymMinute(ctx context.Context, db Querier, id, playerID int, minute *int) error {
-	_, err := db.Exec(ctx, `UPDATE game.schedule SET sym_minute = $3 WHERE id = $1 AND player_id = $2`, id, playerID, minute)
+	_, err := db.Exec(ctx, `UPDATE game.schedule SET sym_minute = $3, changed_at = now() WHERE id = $1 AND player_id = $2`, id, playerID, minute)
 	return err
 }
 
@@ -437,13 +442,13 @@ func (s *Schedule) HoldsFor(idx int) (start float64, holds []network.Hold) {
 
 func SetScheduleHolds(ctx context.Context, db Querier, id, playerID int, holds []ScheduleHold) (bool, error) {
 	raw, _ := json.Marshal(nonNil(holds))
-	tag, err := db.Exec(ctx, `UPDATE game.schedule SET holds = $3 WHERE id = $1 AND player_id = $2`, id, playerID, raw)
+	tag, err := db.Exec(ctx, `UPDATE game.schedule SET holds = $3, changed_at = now() WHERE id = $1 AND player_id = $2`, id, playerID, raw)
 	return tag.RowsAffected() > 0, err
 }
 
 // SetScheduleOffset verschiebt die Startminute; lastSlot zählt die Abfahrten neu (nichts nachholen).
 func SetScheduleOffset(ctx context.Context, db Querier, id, playerID, offset int, lastSlot int64) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE game.schedule SET offset_min = $3, last_slot = $4 WHERE id = $1 AND player_id = $2`,
+	tag, err := db.Exec(ctx, `UPDATE game.schedule SET offset_min = $3, last_slot = $4, changed_at = now() WHERE id = $1 AND player_id = $2`,
 		id, playerID, offset, lastSlot)
 	return tag.RowsAffected() > 0, err
 }

@@ -142,6 +142,7 @@ func main() {
 	registerNetTileAPI(mux, pool)
 	registerFleetAPI(mux, pool, cache, econ)
 	registerScheduleAPI(mux, pool, cache, econ)
+	registerConflicts(mux, econ)
 	registerTimetableAPI(mux, pool, cache)
 	registerSymmetryAPI(mux, pool)
 	registerTileAPI(mux, pool, cache)

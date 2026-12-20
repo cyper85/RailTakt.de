@@ -3,6 +3,16 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.13",
+		Date:    "2026-12-20",
+		Title:   "Trassenkonflikte: Hinweis, Frist und Startminute per Klick",
+		TitleEn: "Path conflicts: notice, deadline and start minute in one click",
+		Items: []Item{
+			{New, "Muss ein Zuglauf beim Reservieren wegen der Takttrasse eines anderen Umlaufs mindestens 5 Spielminuten warten, zeigt das Spiel jetzt einen Trassenkonflikt an: beim Besuch, im Reiter Takt und beim Umlauf. Lösen muss ihn, wer seinen Umlauf zuletzt geändert hat. Ab der ersten Anzeige hast du 24 Stunden, danach kosten die Takttrassen des Umlaufs das Dreifache, und nach weiteren 24 Stunden ruht er. Konflikte zwischen eigenen Umläufen werden nur angezeigt.", "If a route has to wait at least 5 game minutes when its interval paths are reserved because of another diagram's interval path, the game now shows a path conflict: when you visit, in the Intervals tab and under the diagram. It has to be resolved by whoever changed their diagram most recently. From the first notice you have 24 hours; after that the diagram's interval paths cost three times as much, and after another 24 hours it is suspended. Conflicts between your own diagrams are only shown."},
+			{New, "Startminute verschieben per Klick, auch ohne Bildfahrplan: Findet das Spiel eine Startminute bis zu einem halben Takt früher oder später, mit der der Umlauf ohne Konflikt fährt, schlägt es sie vor. Lässt sich ein Konflikt nur im Bildfahrplan lösen und du hast ihn nicht freigeschaltet, gibt es keine Strafe.", "Move the start minute in one click, even without the time-distance graph: if the game finds a start minute up to half an interval earlier or later with which the diagram runs without conflicts, it suggests it. If a conflict can only be resolved in the time-distance graph and you haven't unlocked it, there is no penalty."},
+		},
+	},
+	{
 		Version: "2026.12.12",
 		Date:    "2026-12-20",
 		Title:   "Meldungen immer im Blick, Uhrzeiten in Spielzeit",
