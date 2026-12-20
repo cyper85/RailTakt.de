@@ -272,6 +272,63 @@ func holdSeconds(s *store.Schedule, r, k int) int {
 	return 0
 }
 
+// axisStations: Stationen der Achse aus den Besuchen des Achsen-Zuglaufs, bis eine Station ein zweites Mal
+// kommt (Ring, Pendel hin und zurück). Zusammengefasst werden gleichnamige Haltepunkte dicht hintereinander
+// (je Richtung einer) und ein Bahnhof, den der Zug nach kurzer Fahrt nur über Weichenbereiche gleich wieder
+// erreicht (zweiter Bahnsteig, Halt vor und hinter der Weiche) – sonst endete die Achse nach wenigen Metern.
+// axisOf ordnet jeden Ort (Station oder Weichenbereich) seiner Station auf der Achse zu.
+func axisStations(visits []stationVisit, major func(stationVisit) bool) ([]ttStation, []stationVisit, map[string]int) {
+	const near = 2000 // m
+	axisOf := map[string]int{}
+	var stations []ttStation
+	var axisVisits []stationVisit // je Station der Besuch des Achsen-Zuglaufs
+	lastDB := 0.0
+	merge := func(j int, v stationVisit) {
+		axisVisits[j].PB, axisVisits[j].DB = v.PB, v.DB
+		if axisVisits[j].Zone == nil {
+			axisVisits[j].Zone = v.Zone
+		}
+		stations[j].Pass = stations[j].Pass || v.Pass
+		stations[j].Major = stations[j].Major || major(v)
+		lastDB = v.DB
+	}
+	for _, v := range visits {
+		if j, seen := axisOf[v.Place]; seen {
+			// derselbe Bahnhof gleich wieder, dazwischen nur Weichenbereiche: alles eine Station
+			onlySwitches := v.DA-axisVisits[j].DB < near
+			for i := j + 1; i < len(stations) && onlySwitches; i++ {
+				onlySwitches = strings.HasPrefix(axisVisits[i].Place, "zone:") && axisVisits[i].K < 0
+			}
+			if !onlySwitches {
+				break
+			}
+			for _, w := range axisVisits[j+1:] {
+				merge(j, w)
+			}
+			for place, i := range axisOf {
+				if i > j {
+					axisOf[place] = j
+				}
+			}
+			stations, axisVisits = stations[:j+1], axisVisits[:j+1]
+			merge(j, v)
+			stations[j].D = math.Round((axisVisits[j].DA + axisVisits[j].DB) / 2)
+			continue
+		}
+		// gleichnamige Haltepunkte dicht hintereinander (je Richtung einer) sind eine Station
+		if n := len(stations); n > 0 && stations[n-1].Name == v.Name && v.DA-lastDB < near {
+			axisOf[v.Place] = n - 1
+			merge(n-1, v)
+			continue
+		}
+		lastDB = v.DB
+		axisOf[v.Place] = len(stations)
+		stations = append(stations, ttStation{Name: v.Name, D: math.Round((v.DA + v.DB) / 2), Pass: v.Pass, Major: major(v)})
+		axisVisits = append(axisVisits, v)
+	}
+	return stations, axisVisits, axisOf
+}
+
 // axisSegments ordnet Stationsbesuche (absolute Zeiten) der Achse zu: zusammenhängende Stücke, solange der Zug
 // keine Station außerhalb der Achse berührt (Stationen der Achse darf er auslassen, z. B. Haltepunkte am Gegengleis).
 func axisSegments(visits []ttVisit, onAxis []bool) [][]ttVisit {
@@ -291,7 +348,7 @@ func axisSegments(visits []ttVisit, onAxis []bool) [][]ttVisit {
 		if n := len(cur); n > 0 {
 			if last := &cur[n-1]; last.I == v.I { // wieder dieselbe Station (z. B. Wende in der Abstellung)
 				last.B = math.Max(last.B, v.B)
-				if v.H != nil {
+				if v.H != nil && (last.H == nil || last.H.R != 0 || last.H.K != 0) { // Startminute bleibt anfassbar
 					last.H = v.H
 				}
 				continue
@@ -347,31 +404,8 @@ func registerTimetableAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCa
 		}
 
 		// Achse: Stationen des Zuglaufs bis zur ersten Wiederholung
-		axisOf := map[string]int{}
-		var stations []ttStation
-		var axisVisits []stationVisit // je Station der Besuch des Achsen-Zuglaufs
-		lastDB := 0.0
-		for _, v := range routeVisits(g, axisRec.Route, nil) {
-			if _, seen := axisOf[v.Place]; seen {
-				break
-			}
-			// gleichnamige Haltepunkte dicht hintereinander (je Richtung einer) sind eine Station
-			if n := len(stations); n > 0 && stations[n-1].Name == v.Name && v.DA-lastDB < 2000 {
-				axisOf[v.Place], lastDB = n-1, v.DB
-				axisVisits[n-1].PB = v.PB
-				if axisVisits[n-1].Zone == nil {
-					axisVisits[n-1].Zone = v.Zone
-				}
-				stations[n-1].Pass = stations[n-1].Pass || v.Pass
-				stations[n-1].Major = stations[n-1].Major || majorVisit(g, axisRec.Route, v)
-				continue
-			}
-			lastDB = v.DB
-			axisOf[v.Place] = len(stations)
-			stations = append(stations, ttStation{Name: v.Name, D: math.Round((v.DA + v.DB) / 2), Pass: v.Pass,
-				Major: majorVisit(g, axisRec.Route, v)})
-			axisVisits = append(axisVisits, v)
-		}
+		stations, axisVisits, axisOf := axisStations(routeVisits(g, axisRec.Route, nil),
+			func(v stationVisit) bool { return majorVisit(g, axisRec.Route, v) })
 		// Zweigleisige Abschnitte zwischen benachbarten Bahnhofsbereichen (Haltepunkte dazwischen
 		// teilen das Ergebnis): double[i] gilt für den Abschnitt zwischen Station i und i+1.
 		double := make([]bool, max(0, len(stations)-1))

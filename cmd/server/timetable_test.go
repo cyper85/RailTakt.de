@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -67,6 +68,59 @@ func TestAxisSegments(t *testing.T) {
 	}
 	if got := segs[1]; len(got) != 1 || got[0].I != 2 {
 		t.Errorf("zweites Stück %+v", got)
+	}
+}
+
+// Achse: Ein Bahnhof, den der Zug über eine Weiche gleich wieder erreicht (zweiter Halt am Bahnsteig
+// dahinter), ist eine Station – die Achse läuft weiter bis zum Ziel. Erst eine echte Wiederholung beendet sie.
+func TestAxisStationsRevisit(t *testing.T) {
+	v := func(place, name string, da, db float64, k int) stationVisit {
+		return stationVisit{Place: place, Name: name, DA: da, DB: db, K: k}
+	}
+	visits := []stationVisit{
+		v("station:1", "Sendlinger Tor", 0, 0, 0),
+		v("zone:9", "Weichenbereich bei Sendlinger Tor", 20, 63, -1),
+		v("station:1", "Sendlinger Tor", 91, 91, 1),
+		v("station:2", "Odeonsplatz", 900, 900, 2),
+		v("zone:8", "Weichenbereich bei Petuelring", 5600, 5630, -1),
+		v("station:3", "Petuelring", 5747, 5747, 3),
+		v("zone:8", "Weichenbereich bei Petuelring", 5850, 5870, -1), // Wende: zurück
+		v("station:2", "Odeonsplatz", 10500, 10500, 4),
+	}
+	stations, axisVisits, axisOf := axisStations(visits, func(stationVisit) bool { return false })
+	var names []string
+	for _, s := range stations {
+		names = append(names, s.Name)
+	}
+	want := []string{"Sendlinger Tor", "Odeonsplatz", "Weichenbereich bei Petuelring", "Petuelring"}
+	if fmt.Sprint(names) != fmt.Sprint(want) {
+		t.Fatalf("Achse %v, erwartet %v", names, want)
+	}
+	if len(axisVisits) != len(stations) {
+		t.Errorf("%d Besuche für %d Stationen", len(axisVisits), len(stations))
+	}
+	if axisOf["zone:9"] != 0 || axisOf["station:1"] != 0 || axisOf["station:2"] != 1 {
+		t.Errorf("Zuordnung %v", axisOf)
+	}
+	if stations[0].D != 46 {
+		t.Errorf("Sendlinger Tor bei %v m, erwartet Mitte 46", stations[0].D)
+	}
+}
+
+// Zieht der Zug nach dem Start über eine Weiche an denselben Bahnhof, bleibt der Start-Anfasser erhalten.
+func TestAxisSegmentsKeepsStartHold(t *testing.T) {
+	visits := []ttVisit{
+		{I: 0, A: 0, B: 0, H: &ttHold{R: 0, K: 0, S: 120}},
+		{I: 0, A: 20, B: 30},
+		{I: 0, A: 40, B: 60, H: &ttHold{R: 0, K: 1}},
+		{I: 1, A: 100, B: 110},
+	}
+	segs := axisSegments(visits, []bool{true, true, true, true})
+	if len(segs) != 1 || len(segs[0]) != 2 {
+		t.Fatalf("Stücke %+v", segs)
+	}
+	if h := segs[0][0].H; h == nil || h.K != 0 || segs[0][0].B != 60 {
+		t.Errorf("erste Station %+v – erwartet Start-Anfasser, Abfahrt 60", segs[0][0])
 	}
 }
 

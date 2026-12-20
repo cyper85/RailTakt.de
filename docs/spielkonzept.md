@@ -721,7 +721,10 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   - ✅ **A – Planungshilfe** (`cmd/server/timetable.go`, `frontend/src/timetable.ts`): Knopf
     „Bildfahrplan“ am Umlauf öffnet über der Karte ein **Zeit-Weg-Diagramm**. Waagerecht die Stationen
     eines Zuglaufs des Umlaufs (wählbar; Bahnhofsbereiche und Haltepunkte, maßstäblich; gleichnamige
-    Haltepunkte dicht hintereinander zählen als eine Station), senkrecht die Zeit nach unten. Jede Fahrt
+    Haltepunkte dicht hintereinander zählen als eine Station; ebenso ein Bahnhof, den der Zug nach
+    höchstens 2 km nur über Weichenbereiche gleich wieder erreicht, etwa ein zweiter Halt hinter der
+    Weiche am Start der U-Bahn in München Sendlinger Tor – vorher endete die Achse dort nach 63 m.
+    Erst eine echte Wiederholung, also Wende oder Ring, beendet die Achse), senkrecht die Zeit nach unten. Jede Fahrt
     ist eine Linie aus Stationsbesuchen (Einfahrt bis Ausfahrt, senkrecht = Aufenthalt). Gezeigt werden
     laufende Fahrten **aller Spieler** (durchgezogen) und die **Vorschau** künftiger Taktfahrten aller
     aktiven Umläufe (gestrichelt; ohne Trassenkonflikte gerechnet, schon abgefahrene Zugläufe zeigt die
