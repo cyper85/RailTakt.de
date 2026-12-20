@@ -119,7 +119,16 @@ func (t Train) VmaxKmh() float64 {
 
 // Accel liefert die Anfahrbeschleunigung bei Geschwindigkeit v (m/s):
 // begrenzt durch Haftreibung der angetriebenen Achsen und durch Leistung/(Masse·v).
-func (t Train) Accel(v float64) float64 {
+func (t Train) Accel(v float64) float64 { return t.traction().accel(v) }
+
+// traction: die Summen über alle Fahrzeuge, die Accel braucht – einmal je Fahrprofil gerechnet.
+// speedProfile fragt die Beschleunigung für jede Zelle ab; vorher wurden Masse und Leistung dabei
+// jedes Mal neu summiert (ein Viertel der Rechenzeit beim Reservieren der Takttrassen, Dez. 2026).
+type traction struct {
+	mass, aAdh, force float64
+}
+
+func (t Train) traction() traction {
 	mass := t.MassT() * 1000
 	powered := 0.0
 	for _, u := range t.Units {
@@ -130,9 +139,13 @@ func (t Train) Accel(v float64) float64 {
 			powered += u.MassT * 1000 * 0.5 // etwa die Hälfte der Achsen angetrieben
 		}
 	}
-	aAdh := adhesion * gravity * powered / mass
-	aPow := t.PowerKW() * 1000 * tractionEff / (mass * math.Max(v, minPowerSpeed))
-	return math.Min(maxAccel, math.Min(aAdh, aPow))
+	return traction{mass: mass, aAdh: adhesion * gravity * powered / mass, force: t.PowerKW() * 1000 * tractionEff}
+}
+
+// accel: Anfahrbeschleunigung bei v (m/s) – gleiche Rechnung wie früher in Accel.
+func (c traction) accel(v float64) float64 {
+	aPow := c.force / (c.mass * math.Max(v, minPowerSpeed))
+	return math.Min(maxAccel, math.Min(c.aAdh, aPow))
 }
 
 // Decel: Betriebsbremsung – Triebzüge bremsen etwas kräftiger als lokbespannte Züge.

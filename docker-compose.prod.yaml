@@ -35,6 +35,11 @@ services:
       LISTEN_ADDR: ":8080"
       PUBLIC_URL: https://railtakt.de
       # DEV_MODE NICHT setzen (Entwicklerfunktionen, Profiler auf :6060)
+      # Speicherbereinigung seltener: Das Netz hält ~1 GB dauerhaft im Speicher, bei GOGC=100 lief die
+      # Bereinigung so oft, dass sie fast die Hälfte der Rechenzeit kostete. GOMEMLIMIT bleibt unter
+      # mem_limit, damit es vorher eng bereinigt statt abzustürzen.
+      GOGC: "200"
+      GOMEMLIMIT: 2200MiB
     ports:
       - "127.0.0.1:8080:8080"                # nur für nginx auf dem Host
     networks: [backend]

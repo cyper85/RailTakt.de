@@ -160,6 +160,9 @@ type resKey struct {
 // reserveBudget: So lange darf das Reservieren einen Takt höchstens beschäftigen; den Rest erledigen
 // die nächsten Takte (Vorlauf reserveAhead). Nach einem Neuimport werden alle Takttrassen neu
 // reserviert – ohne Budget hielt das den Takt (und mit bookMu alle Spieleraktionen) über 30 s auf.
+// Geprüft wird zwischen Umläufen, Taktfahrten und Zugläufen: Bis Dez. 2026 nur zwischen Umläufen –
+// ein Umlauf mit vielen fälligen Taktfahrten (Fernzug nach einem Neustart, volles Netz mit
+// Gleiswechsel-Versuchen) hielt den Takt so bis zu 12 Minuten auf.
 const reserveBudget = 5 * time.Second
 
 // reserveSchedules reserviert die Taktfahrten aller aktiven Umläufe im Vorlauf (unter bookMu).
@@ -197,7 +200,7 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 			}
 		}
 	}
-	rs := &reserveState{g: g, now: now, existing: map[resKey]existingRes{}}
+	rs := &reserveState{g: g, now: now, existing: map[resKey]existingRes{}, deadline: start.Add(reserveBudget)}
 	// Bestehende Takttrassen der letzten zwei Spieltage und der Zukunft (ältere spielen für die nächsten
 	// Takte keine Rolle) – nur Schlüssel, Status und Ankunft, nicht Fahrweg und Profil.
 	all, err := store.ReservationSlots(ctx, e.pool, now-2*86400)
@@ -208,7 +211,7 @@ func (e *economy) reserveSchedules(ctx context.Context, schedules []*store.Sched
 		rs.existing[resKey{r.ScheduleID, r.Slot, r.RouteIdx}] = existingRes{end: r.End, expired: r.Status == "expired"}
 	}
 	for i, s := range schedules {
-		if time.Since(start) > reserveBudget {
+		if time.Now().After(rs.deadline) {
 			log.Printf("Takttrassen: Zeitbudget %v erreicht, %d von %d Umläufen folgen im nächsten Takt",
 				reserveBudget, len(schedules)-i, len(schedules))
 			break
@@ -227,6 +230,7 @@ type reserveState struct {
 	existing map[resKey]existingRes
 	booked   []game.Occupation // laufende Fahrten und offene Reservierungen (erst bei Bedarf geladen)
 	loaded   bool
+	deadline time.Time // Ende des Zeitbudgets (reserveBudget)
 }
 
 // reserveSchedule reserviert die fälligen Taktfahrten eines Umlaufs – alle in einer Transaktion,
@@ -301,10 +305,13 @@ slots:
 		if !need {
 			continue // nichts Neues – ohne Datenbank und Buchung weiter
 		}
+		if time.Now().After(rs.deadline) {
+			break // Zeitbudget aufgebraucht: Bisheriges buchen, den Rest im nächsten Takt
+		}
 		if err := prepare(); err != nil {
 			return err
 		}
-		plans, failed, err := planSlot(g, chain, t, now, rs.booked, ex)
+		plans, failed, err := planSlotUntil(g, chain, t, now, rs.booked, ex, rs.deadline)
 		if err != nil {
 			resLog(ctx, e.pool, s.ID, msg.New("slog.pathFailed", "time", msg.Clock(t+chain[failed].off), "route", chain[failed].rec.Name, "reason", err))
 		}
@@ -405,6 +412,14 @@ type slotPlan struct {
 // (failed = Index). Ohne Datenbank – testbar.
 func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game.Occupation,
 	existing map[int]existingRes) (plans []slotPlan, failed int, err error) {
+	return planSlotUntil(g, chain, t, now, booked, existing, time.Time{})
+}
+
+// planSlotUntil: wie planSlot, hört aber nach deadline (Nullwert: nie) vor dem nächsten Zuglauf auf.
+// Die bis dahin gebuchten werden reserviert; die übrigen holt ein späterer Takt nach (er findet die
+// ersten unter den bestehenden Reservierungen und schließt an sie an).
+func planSlotUntil(g *network.Graph, chain []chainItem, t, now float64, booked []game.Occupation,
+	existing map[int]existingRes, deadline time.Time) (plans []slotPlan, failed int, err error) {
 	booked = slices.Clone(booked)
 	ends := map[int]float64{} // reserviertes Ende der Zuglaufs dieser Taktfahrt
 	for i, it := range chain {
@@ -426,6 +441,9 @@ func planSlot(g *network.Graph, chain []chainItem, t, now float64, booked []game
 		}
 		if dep <= now+30 || dep > now+reserveAhead {
 			continue
+		}
+		if !deadline.IsZero() && len(plans) > 0 && time.Now().After(deadline) {
+			return plans, 0, nil // Zeitbudget: Rest im nächsten Takt
 		}
 		tr := it.train
 		tr.PushStart = it.push

@@ -179,11 +179,37 @@ type stopInfo struct {
 
 // ComputeWithWaits rechnet den Fahrtverlauf mit zusätzlichen Wartehalten.
 func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversal, waits []Wait) Profile {
+	return newProfileBase(g, r, t, revs).compute(waits)
+}
+
+// profileBase: der Teil der Fahrzeitrechnung, der nicht von den Wartehalten abhängt – die Zellen mit
+// ihren Geschwindigkeitsgrenzen – und die Geschwindigkeiten je Abschnitt zwischen zwei Stopps. Die
+// Trassenbuchung rechnet einen Zuglauf mit immer neuen Wartehalten durch (bis zu maxBookSteps Mal);
+// vorher entstanden dabei jedes Mal alle Zellen neu (bei Fernzügen Zehntausende, Dez. 2026 der
+// größte Teil von Rechenzeit und Speicherbereinigung beim Reservieren der Takttrassen).
+// Nicht nebenläufig benutzen (speeds wird gefüllt).
+type profileBase struct {
+	r         network.Route
+	t         Train
+	revs      []Reversal
+	off       float64
+	cells     []cell
+	stepStart []int     // Index der ersten Zelle von Schritt i
+	bound     []float64 // Strecke an den Zellgrenzen
+	isStepEnd []bool    // Zellgrenze am Anfang bzw. Ende eines Schritts
+	speeds    map[[2]int][]float64
+}
+
+func newProfileBase(g *network.Graph, r network.Route, t Train, revs []Reversal) *profileBase {
 	vmax := t.VmaxKmh() / 3.6
 	off := haltOffset(t, revs)
 
 	// Zellen je Schritt; stepStart[i] = Index der ersten Zelle von Schritt i.
-	var cells []cell
+	total := 0
+	for _, s := range r.Steps {
+		total += max(1, int(math.Ceil(g.Paths[s.Path].Length/cellLength)))
+	}
+	cells := make([]cell, 0, total)
 	stepStart := make([]int, len(r.Steps)+1)
 	pushed := t.pushedSteps(len(r.Steps), revs) // geschoben: Rangiergeschwindigkeit
 	// Weichen: Fährt der Zug in den bzw. aus dem abzweigenden Strang, gilt dort die Weichengeschwindigkeit
@@ -224,7 +250,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 		}
 	}
 	stepStart[len(r.Steps)] = len(cells)
-	isStepEnd := make(map[int]bool, len(stepStart))
+	isStepEnd := make([]bool, len(cells)+1)
 	for _, s := range stepStart {
 		isStepEnd[s] = true
 	}
@@ -233,6 +259,26 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 		bound[i+1] = bound[i] + c.dx
 	}
 	lengthLimits(cells, bound, t.Length(), off)
+	return &profileBase{r: r, t: t, revs: revs, off: off, cells: cells, stepStart: stepStart, bound: bound,
+		isStepEnd: isStepEnd, speeds: map[[2]int][]float64{}}
+}
+
+// speed: Geschwindigkeiten an den Zellgrenzen zwischen den Stopps an from und to (speedProfile),
+// einmal je Abschnitt gerechnet.
+func (b *profileBase) speed(from, to int) []float64 {
+	k := [2]int{from, to}
+	v, ok := b.speeds[k]
+	if !ok {
+		v = speedProfile(b.cells[from:to], b.t)
+		b.speeds[k] = v
+	}
+	return v
+}
+
+// compute: Fahrtverlauf mit den Wartehalten waits (wie ComputeWithWaits).
+func (b *profileBase) compute(waits []Wait) Profile {
+	r, t, revs, off := b.r, b.t, b.revs, b.off
+	cells, stepStart, bound, isStepEnd := b.cells, b.stepStart, b.bound, b.isStepEnd
 
 	// Stopps: Halte, Richtungswechsel und Wartehalte – an allen steht der Zug.
 	stops := map[int]*stopInfo{}
@@ -296,7 +342,8 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 	}
 	slices.Sort(idx)
 
-	prof := Profile{Points: []Point{{0, 0}}, Halts: []HaltTime{{Pos: r.Halts[0]}}, PushStart: t.PushStart && !t.CabBothEnds(),
+	points := make([]Point, 1, len(cells)/5+len(r.Steps)+2*len(idx)+1) // Stützpunkte etwa alle 50 m
+	prof := Profile{Points: points, Halts: []HaltTime{{Pos: r.Halts[0]}}, PushStart: t.PushStart && !t.CabBothEnds(),
 		FlipStart: t.Flipped && t.CabBothEnds()}
 	time, dist := 0.0, 0.0
 	for k := 0; k+1 < len(idx); k++ {
@@ -330,7 +377,7 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 			prof.Points = append(prof.Points, Point{round1(dist), round1(time)})
 		}
 		from, to := idx[k], idx[k+1]
-		v := speedProfile(cells[from:to], t)
+		v := b.speed(from, to)
 		for i, c := range cells[from:to] {
 			time += cellTime(c.dx, v[i], v[i+1], t)
 			dist += c.dx
@@ -365,12 +412,13 @@ func ComputeWithWaits(g *network.Graph, r network.Route, t Train, revs []Reversa
 func speedProfile(cells []cell, t Train) []float64 {
 	n := len(cells)
 	v := make([]float64, n+1)
+	acc := t.traction()      // Summen über die Fahrzeuge einmal, nicht je Zelle
 	for i := 0; i < n; i++ { // vorwärts: beschleunigen
 		lim := cells[i].vlim
 		if i+1 < n {
 			lim = math.Min(lim, cells[i+1].vlim) // an der Grenze gilt die strengere Grenze
 		}
-		v[i+1] = math.Min(lim, math.Sqrt(v[i]*v[i]+2*t.Accel(v[i])*cells[i].dx))
+		v[i+1] = math.Min(lim, math.Sqrt(v[i]*v[i]+2*acc.accel(v[i])*cells[i].dx))
 	}
 	v[n] = 0
 	decel := t.Decel()
@@ -436,16 +484,31 @@ func lengthLimits(cells []cell, bound []float64, length, off float64) {
 	for i, c := range cells {
 		orig[i] = c.vlim
 	}
-	lo := 0 // erste Zelle, die noch in das Fenster reicht
+	// Das Fenster [lo, hi) wandert nur vorwärts: gleitendes Minimum über eine Warteschlange von
+	// Zellen mit steigender Grenze (vorher je Zelle das ganze Fenster neu – bei langen Zügen und
+	// Fernzügen ein Viertel der Fahrprofil-Rechnung).
+	lo, hi := 0, 0 // erste Zelle, die noch in das Fenster reicht; erste, die nicht mehr hineinreicht
+	q := make([]int, 0, 64)
 	for i := range cells {
 		mid := (bound[i] + bound[i+1]) / 2
 		rear, front := mid-off-length/2, mid-off+length/2
 		for lo < len(cells) && bound[lo+1] <= rear {
 			lo++
 		}
+		hi = max(hi, lo)
+		for hi < len(cells) && bound[hi] < front {
+			for len(q) > 0 && orig[q[len(q)-1]] >= orig[hi] {
+				q = q[:len(q)-1]
+			}
+			q = append(q, hi)
+			hi++
+		}
+		for len(q) > 0 && q[0] < lo {
+			q = q[1:]
+		}
 		v := orig[i]
-		for j := lo; j < len(cells) && bound[j] < front; j++ {
-			v = math.Min(v, orig[j])
+		if len(q) > 0 {
+			v = math.Min(v, orig[q[0]])
 		}
 		cells[i].vlim = v
 	}

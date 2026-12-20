@@ -369,9 +369,15 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		d += g.Paths[s.Path].Length
 	}
 	// … und an den Grenzen der Unterblöcke (Blocksignale des Streckenblocks)
+	// Zellen und Geschwindigkeiten je Abschnitt einmal je Buchung – die Suche unten rechnet den Zuglauf
+	// mit immer neuen Wartehalten durch.
+	base := newProfileBase(g, r, t, revs)
 	free := p.free
+	var freeProf *Profile // Profil ohne Wartehalte (= erster Durchlauf, wenn keine festen da sind)
 	if free == nil {
-		free = freeOccupations(g, r, t, revs)
+		fp := base.compute(nil)
+		freeProf = &fp
+		free = Occupy(g, r, fp, t.Length(), 0, tram, 0)
 	}
 	for _, o := range free {
 		if o.Res.Sub > 0 && o.D-waitMargin-half > 1 {
@@ -389,9 +395,18 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		points = kept
 	}
 
+	// Nur Belegungen auf Abschnitten dieses Fahrwegs können Konflikte sein. Welche das sind, hängt
+	// nur am Fahrweg (free hat dieselben wie jedes spätere Occupy) – so wird nicht bei jeder Buchung
+	// das ganze Netz einsortiert.
+	uses := make(map[Resource]bool, len(free))
+	for _, o := range free {
+		uses[o.Res] = true
+	}
 	byRes := map[Resource][]Occupation{}
 	for _, b := range booked {
-		byRes[b.Res] = append(byRes[b.Res], b)
+		if uses[b.Res] {
+			byRes[b.Res] = append(byRes[b.Res], b)
+		}
 	}
 	waits := map[float64]float64{} // neu hinzugekommene Wartehalte
 	waitBy := map[float64]int{}    // … und auf wen sie warten
@@ -404,10 +419,13 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		}
 		sort.Slice(ws, func(i, j int) bool { return ws[i].D < ws[j].D })
 		var prof Profile
-		if len(waits) == 0 && p.cur != nil {
+		switch {
+		case len(waits) == 0 && p.cur != nil:
 			prof = *p.cur // noch nichts hinzugekommen: das bekannte Profil
-		} else {
-			prof = ComputeWithWaits(g, r, t, revs, ws)
+		case len(ws) == 0 && freeProf != nil:
+			prof = *freeProf // ohne Wartehalte: schon für free gerechnet
+		default:
+			prof = base.compute(ws)
 		}
 		occ := Occupy(g, r, prof, t.Length(), p.start+delay, tram, p.runID)
 

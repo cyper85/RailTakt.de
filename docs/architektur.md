@@ -119,9 +119,14 @@ Alle 2 Sekunden (`tickInterval`):
    Fahrgäste und Güter über Zuglaufgrenzen: `paxahead.go`, `cargoahead.go`.
 3. **Takt** (`runSchedules` in `schedules.go`, `reservations.go`): fällige Taktfahrten der Umläufe
    losschicken, Takttrassen reservieren (eine Transaktion je Umlauf, höchstens `reserveBudget` = 5 s je
-   Takt, der Rest im nächsten; bei Konflikten Gleiswechsel unterwegs über `trackswitch.go`), Flügelzüge (`fluegel.go`), Übergabebahnhöfe (60 min Auslandsumlauf).
+   Takt – geprüft zwischen Umläufen, Taktfahrten und Zugläufen –, der Rest im nächsten; bei Konflikten Gleiswechsel unterwegs über `trackswitch.go`), Flügelzüge (`fluegel.go`), Übergabebahnhöfe (60 min Auslandsumlauf).
    Der Takt hält `bookMu`; Spieleraktionen, die buchen, warten so lange (Entstören höchstens 20 s,
    `fixLockWait`, dann Abbruchmeldung).
+   Rechenzeit: Die Trassenbuchung (`game.book`) rechnet einen Zuglauf mit immer neuen Wartehalten
+   durch; den wartehalt-unabhängigen Teil der Fahrzeitrechnung (Zellen mit Geschwindigkeitsgrenzen,
+   Geschwindigkeiten je Abschnitt zwischen zwei Stopps) hält `profileBase` (`timing.go`) je Buchung.
+   In der Produktion `GOGC=200` und `GOMEMLIMIT` unter `mem_limit` (`docker-compose.prod.yaml`): Das
+   Netz liegt dauerhaft im Speicher, sonst kostete die Speicherbereinigung fast die Hälfte der CPU.
 
 Alle 30 s nach der Uhr (`houseInterval`; nicht nach Runden – ein langsamer Takt streckte sonst die Abstände): ETCS-Freischaltungen nachladen, automatische Wartung (`maintenance.go`),
 Infrastrukturkasse (`infra.go`), Sonderzug-Aufträge (`charters.go`), ruhende Umläufe (`suspend.go`),
