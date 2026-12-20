@@ -125,6 +125,8 @@ Alle 2 Sekunden (`tickInterval`):
    Rechenzeit: Die Trassenbuchung (`game.book`) rechnet einen Zuglauf mit immer neuen Wartehalten
    durch; den wartehalt-unabhängigen Teil der Fahrzeitrechnung (Zellen mit Geschwindigkeitsgrenzen,
    Geschwindigkeiten je Abschnitt zwischen zwei Stopps) hält `profileBase` (`timing.go`) je Buchung.
+   Die Gebührenfaktoren je Abfahrt (`playerFeeFactors`, `infra.go`) lesen nur die Zusammensetzungen
+   der Fahrzeuge; ihr Verkaufswert ist je Zusammensetzung zwischengespeichert (`vehicleResale`).
    In der Produktion `GOGC=200` und `GOMEMLIMIT` unter `mem_limit` (`docker-compose.prod.yaml`): Das
    Netz liegt dauerhaft im Speicher, sonst kostete die Speicherbereinigung fast die Hälfte der CPU.
 

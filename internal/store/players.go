@@ -212,6 +212,31 @@ func ListVehicles(ctx context.Context, db Querier, playerID int) ([]*Vehicle, er
 	return out, rows.Err()
 }
 
+// VehicleComposition: nur, was den Wert eines Fahrzeugs bestimmt (Typ, Spurweite, Zusammensetzung
+// als JSON wie gespeichert) – für die Gebührenfaktoren je Abfahrt ohne die übrigen Spalten.
+type VehicleComposition struct {
+	Type, Gauge string
+	Composition []byte // nil = alte Zeile ohne Zusammensetzung
+}
+
+// VehicleCompositions: Zusammensetzungen aller Fahrzeuge eines Spielers.
+func VehicleCompositions(ctx context.Context, db Querier, playerID int) ([]VehicleComposition, error) {
+	rows, err := db.Query(ctx, `SELECT type, gauge, composition FROM game.vehicle WHERE player_id = $1`, playerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VehicleComposition
+	for rows.Next() {
+		var c VehicleComposition
+		if err := rows.Scan(&c.Type, &c.Gauge, &c.Composition); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // UpdateComposition baut einen Zug um.
 func UpdateComposition(ctx context.Context, db Querier, id int, composition []string, gauge, name string) error {
 	comp, _ := json.Marshal(composition)

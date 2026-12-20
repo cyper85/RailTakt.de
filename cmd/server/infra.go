@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -72,21 +73,57 @@ func weekRevenue(ctx context.Context, db store.Querier, playerID int, now time.T
 	return cents, nil
 }
 
+// vehicleResale: Verkaufswert eines Fahrzeugs (0, wenn es keinen gültigen Zug ergibt), je
+// Zusammensetzung zwischengespeichert. playerFeeFactors läuft je Abfahrt und Takttrasse; vorher lud es
+// dafür alle Fahrzeuge vollständig und baute jeden Zug neu (Dez. 2026 fast ein Zehntel der Server-CPU).
+// Der Wert hängt nur an Typ, Spurweite und Zusammensetzung – der Zwischenspeicher veraltet nie.
+func vehicleResale(v store.VehicleComposition) int64 {
+	key := v.Type + "|" + v.Gauge + "|" + string(v.Composition)
+	resaleMu.Lock()
+	val, ok := resaleCache[key]
+	resaleMu.Unlock()
+	if ok {
+		return val
+	}
+	var ids []string
+	if v.Composition != nil {
+		if json.Unmarshal(v.Composition, &ids) != nil {
+			ids = nil
+		}
+	}
+	if len(ids) == 0 {
+		ids = game.LegacyComposition(v.Type)
+	}
+	if t, err := game.NewTrain(ids, v.Gauge); err == nil {
+		val = game.ResaleValue(t.IDs())
+	}
+	resaleMu.Lock()
+	if len(resaleCache) > 20000 {
+		clear(resaleCache)
+	}
+	resaleCache[key] = val
+	resaleMu.Unlock()
+	return val
+}
+
+var (
+	resaleMu    sync.Mutex
+	resaleCache = map[string]int64{}
+)
+
 func playerFeeFactors(ctx context.Context, db store.Querier, p *store.Player) (feeFactors, error) {
 	now := time.Now()
 	inf, err := store.GetInfra(ctx, db)
 	if err != nil {
 		return feeFactors{}, err
 	}
-	vehicles, err := store.ListVehicles(ctx, db, p.ID)
+	vehicles, err := store.VehicleCompositions(ctx, db, p.ID)
 	if err != nil {
 		return feeFactors{}, err
 	}
 	assets := p.Money
 	for _, v := range vehicles {
-		if t, err := trainOf(v); err == nil {
-			assets += game.ResaleValue(t.IDs())
-		}
+		assets += vehicleResale(v)
 	}
 	week, err := weekRevenue(ctx, db, p.ID, now)
 	if err != nil {
