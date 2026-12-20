@@ -117,15 +117,35 @@ func TestRelaxWaitsStacked(t *testing.T) {
 	}
 }
 
-// Gegenüber: Der später gebuchte Zug steht schon im eingleisigen Abschnitt Westdorf–Mitte und wartet
-// dort auf Gleis 1, das der früher gebuchte Gegenzug braucht – der braucht aber auch den Abschnitt.
-// Keine einzelne Planung scheitert, aber zusammen schieben sie sich endlos Wartezeit zu: Das muss als
-// Blockade erkannt werden – gemeldet werden nur die beiden beteiligten Züge.
+// Vorrang je Zugpaar: Der später gebuchte Zug steht schon im eingleisigen Abschnitt Westdorf–Mitte,
+// den der früher gebuchte Gegenzug noch braucht (der ist noch nicht losgefahren). Er geht vor – auch
+// über Gleis 1 in Mitte; der Gegenzug wartet. Früher ließ er dort dem früher gebuchten Vorrang, und
+// beide schoben sich in jedem Durchlauf Wartezeit zu, bis einer abgeschleppt wurde.
+func TestReplanRunsHolderGoesFirst(t *testing.T) {
+	g := lineNet(true)
+	east := testRun(t, g, 1, routeEW1, 60, nil) // früher gebucht, fährt in 60 s los
+	west := testRun(t, g, 2, routeWE, 0, nil)   // später gebucht, steht schon im Abschnitt
+	failed, ok := replanRuns(g, []*activeRun{east, west}, 0, nil, nil)
+	if !ok || len(failed) != 0 {
+		t.Fatalf("nicht zur Ruhe gekommen (ok=%v, ohne Lösung %d)", ok, len(failed))
+	}
+	if len(west.run.Waits) != 0 {
+		t.Errorf("Zug im Abschnitt wartet: %+v", west.run.Waits)
+	}
+	if len(east.run.Waits) == 0 || east.run.Waits[0].By != west.run.ID {
+		t.Errorf("Gegenzug wartet nicht auf den Zug im Abschnitt: %+v", east.run.Waits)
+	}
+}
+
+// Gegenüber: Beide Züge stehen schon im eingleisigen Abschnitt, den der andere braucht (Westdorf–Mitte
+// bzw. Mitte–Ostdorf, beide über Gleis 1). Keine einzelne Planung scheitert, aber zusammen schieben sie
+// sich endlos Wartezeit zu: Das muss als Blockade erkannt werden – gemeldet werden nur die beiden
+// beteiligten Züge.
 func TestReplanRunsDetectsStandoff(t *testing.T) {
 	g := lineNet(true)
-	east := testRun(t, g, 1, routeEW1, 60, nil) // früher gebucht
-	west := testRun(t, g, 2, routeWE, 0, nil)   // später gebucht, fährt gerade los
-	failed, ok := replanRuns(g, []*activeRun{east, west}, 0, nil, nil)
+	east := testRun(t, g, 1, routeEW1, 0, nil)
+	west := testRun(t, g, 2, routeWE, 0, nil)
+	failed, ok := replanRuns(g, []*activeRun{east, west}, 1, nil, nil)
 	if ok {
 		t.Fatal("Gegenüber nicht erkannt – Neuplanung gilt als ruhig")
 	}
@@ -161,11 +181,11 @@ func TestBlockadeVictim(t *testing.T) {
 // ein Gegenüber die Neuplanung nicht zur Ruhe kommen lässt.
 func TestReplanRunsStandoffOnlyInvolved(t *testing.T) {
 	g := lineNet(true)
-	east := testRun(t, g, 1, routeEW1, 60, nil)
+	east := testRun(t, g, 1, routeEW1, 0, nil)
 	west := testRun(t, g, 2, routeWE, 0, nil)
 	// dritter Zug, später gebucht, fährt erst 3 Stunden später – hat mit dem Gegenüber nichts zu tun
 	follower := testRun(t, g, 3, routeEW, 3*3600, nil)
-	failed, ok := replanRuns(g, []*activeRun{east, west, follower}, 0, nil, nil)
+	failed, ok := replanRuns(g, []*activeRun{east, west, follower}, 1, nil, nil)
 	if ok {
 		t.Fatal("Gegenüber nicht erkannt")
 	}

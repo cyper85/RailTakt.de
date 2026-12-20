@@ -318,7 +318,10 @@ Messung der Neuplanung an der lokalen Datenbank (schreibt nichts): `TestReplanTr
 hintereinander, und zeigt je Durchlauf die geänderten Fahrten, ihre Wartehalte und Paare, die
 gegenseitig aufeinander warten. Aufruf:
 `docker compose run --rm -e REPLAN_TRACE=1 go go test ./cmd/server -run TestReplanTrace -v -count=1`
-(sinnvoll bei laufendem Server, sonst sind die Fahrten veraltet).
+(sinnvoll bei laufendem Server, sonst sind die Fahrten veraltet). `REPLAN_WATCH=10m` lädt so lange alle
+paar Sekunden neu, bis ein Zustand ohne Ruhe auftritt, und zeigt dann für Paare, die aufeinander warten,
+wer wo schon im Weg des anderen steht; `REPLAN_TRACE=relax` nimmt vorher die Wartehalte zurück wie nach
+dem Serverstart.
 
 ### 8.3 Docker-Compose-Dienste (Entwicklung, `docker-compose.yaml`)
 

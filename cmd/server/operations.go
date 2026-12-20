@@ -483,12 +483,9 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 			res := passableReservations(occ[a.run.ID], reserved[a.run.ID], nowGame)
 			others := res
 			for _, b := range neighbors[a] {
-				// Vorrang: gewartet wird nur auf früher gebuchte Fahrten, liegengebliebene Züge und
-				// Abschnitte, in denen der andere schon steht. Spätere Fahrten richten sich nach uns –
-				// sonst warten zwei Züge im Kreis aufeinander und jeder Durchlauf legt Wartezeit nach.
-				first := b.run.ID < a.run.ID || b.run.BrokenSince != nil
+				all := precedes(b, a, occ, nowGame)
 				for _, o := range occ[b.run.ID] {
-					if uses[a][o.Res] && (first || o.From <= nowGame) {
+					if uses[a][o.Res] && (all || o.From <= nowGame) {
 						others = append(others, o)
 					}
 				}
@@ -535,6 +532,53 @@ func replanRuns(g *network.Graph, active []*activeRun, nowGame float64, reserved
 		}
 	}
 	return failed, false
+}
+
+// precedes: Hat Fahrt b Vorrang vor a – richtet sich a nach allen Belegungen von b statt nur nach
+// denen, die schon begonnen haben (dort steht b und kann nicht mehr weichen)? Entschieden je Zugpaar,
+// für beide Seiten gleich:
+//   - Ein liegengebliebener Zug geht immer vor.
+//   - Steht nur einer schon in einem Abschnitt, den der andere noch braucht, geht er vor – auf allen
+//     gemeinsamen Abschnitten. Sonst wartete der Gegenzug auf ihn, während er seinerseits weiter vorn
+//     dem früher gebuchten Gegenzug Vorrang ließe: Beide schöben sich in jedem Durchlauf Wartezeit zu
+//     (eingleisige Strecke, gemessen mit TestReplanTrace).
+//   - Sonst (keiner steht im Weg des anderen, oder beide – dann ist es festgefahren und wird als
+//     Blockade erkannt) geht der früher gebuchte vor.
+func precedes(b, a *activeRun, occ map[int][]game.Occupation, nowGame float64) bool {
+	if b.run.BrokenSince != nil {
+		return true
+	}
+	if a.run.BrokenSince != nil {
+		return false
+	}
+	bHolds := holds(occ[b.run.ID], occ[a.run.ID], nowGame)
+	aHolds := holds(occ[a.run.ID], occ[b.run.ID], nowGame)
+	if bHolds != aHolds {
+		return bHolds
+	}
+	return b.run.ID < a.run.ID
+}
+
+// holds: Belegt x schon (begonnen, nicht beendet) einen Abschnitt, den y noch braucht?
+func holds(x, y []game.Occupation, nowGame float64) bool {
+	var now map[game.Resource]bool
+	for _, o := range x {
+		if o.From <= nowGame && o.To > nowGame {
+			if now == nil {
+				now = map[game.Resource]bool{}
+			}
+			now[o.Res] = true
+		}
+	}
+	if now == nil {
+		return false
+	}
+	for _, o := range y {
+		if o.To > nowGame && now[o.Res] {
+			return true
+		}
+	}
+	return false
 }
 
 // resourcesOf: die Abschnitte (Blöcke, Unterblöcke, Konfliktpunkte) einer Belegung.

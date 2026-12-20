@@ -1347,6 +1347,14 @@ Regeln in `internal/game/failure.go`, Ablauf in `cmd/server/operations.go`.
   Züge auf eingleisiger Strecke gegenüber. Jetzt:
   - **Vorrang bei der Neuplanung:** Eine Fahrt wartet nur auf früher gebuchte Fahrten, liegengebliebene
     Züge und Abschnitte, in denen der andere schon steht; spätere richten sich nach ihr (kein Kreis).
+  - **Vorrang je Zugpaar** (20. 12. 2026): Entschieden wird einmal je Paar, nicht je Abschnitt. Steht nur
+    einer schon in einem Abschnitt, den der andere noch braucht, geht er auf allen gemeinsamen Abschnitten
+    vor – auch vor einem früher gebuchten Gegenzug. Vorher wartete der Gegenzug vor dem eingleisigen
+    Abschnitt auf ihn, während er weiter vorn dem früher gebuchten Vorrang lassen sollte: Beide bekamen in
+    jedem Durchlauf gleich viel Wartezeit dazu (gemessen mit `TestReplanTrace`: Jenaer Straßenbahnen,
+    KISS Leipzig–Stendal, je 87–111 s pro Durchlauf, durch Takttrassen aufgeschaukelt bis Stunden), bis
+    einer abgeschleppt wurde. Stehen beide schon im Weg des anderen, bleibt es beim Vorrang nach Buchung –
+    das ist ein echtes Gegenüber (unten).
   - **Blockade:** Findet sie für Züge trotzdem keine Lösung (auch ohne Rücksicht auf Takttrassen), wird
     der später gebuchte abgeschleppt – unbeschädigt an seine Basis, Meldung im Protokoll des Umlaufs,
     danach wird der Rest neu geplant.
