@@ -95,6 +95,7 @@ Die Datei liegt im Repository und wird auf dem Server unverändert verwendet. Di
 | `server` | Welt `de` (bisher: das ganze Spiel) | `127.0.0.1:8080` | `up -d` |
 | `portal` | Portal unter railtakt.de (Abschnitt 13), Profil `worlds` | `127.0.0.1:8081` | `up -d portal` |
 | `world-de2` | zweite Deutschland-Welt (Abschnitt 13), Profil `de2` | `127.0.0.1:8082` | `up -d world-de2` |
+| `world-benelux` | Welt Benelux (Abschnitt 13.5), Profil `benelux` | `127.0.0.1:8083` | `up -d world-benelux` |
 
 Portal und weitere Welten haben ein Compose-Profil: `up -d` ohne Dienstnamen startet sie nicht, ein
 genannter Dienst startet trotz Profil. Alle Welt-Dienste teilen die Einstellungen aus `x-world`:
@@ -572,16 +573,20 @@ Abschnitt 5 in `/etc/railtakt/` (Eigentümer root, Rechte `600`):
 | `docker/portal.env` | `ROLE=portal`, `PUBLIC_URL=https://railtakt.de`, `PORTAL_DEFAULT_WORLD=de` |
 | `docker/worlds/de.env` | `PUBLIC_URL=https://railtakt.de` (bis zur Umstellung), `PORTAL_URL`, `WORLD_ID=de`, Name und Gebiet, `WORLD_OPEN=1` |
 | `docker/worlds/de2.env` | `PUBLIC_URL=https://de2.railtakt.de`, `PORTAL_URL`, `WORLD_ID=de2`, „Deutschland 2“, `WORLD_OPEN=0` |
+| `docker/worlds/benelux.env` | `PUBLIC_URL=https://benelux.railtakt.de`, `WORLD_ID=benelux`, „Benelux“, `WORLD_OPEN=0`, `WORLD_START=4.90,51.40,8` (Kartenstart lon,lat,zoom; ohne Angabe Erfurt) |
 | `/etc/railtakt/portal.env` | `ACCOUNTS_DATABASE_URL=…/railtakt_accounts`, `OAUTH_<ANBIETER>_ID` **und** `_SECRET` |
 | `/etc/railtakt/server.env` | wie bisher (`DATABASE_URL=…/railtakt`, `OAUTH_*`); bei der Umstellung dazu `ACCOUNTS_DATABASE_URL` und `PUBLIC_URL=https://de.railtakt.de` |
 | `/etc/railtakt/world-de2.env` | `DATABASE_URL=…/railtakt_de2`, `ACCOUNTS_DATABASE_URL`, nur `OAUTH_<ANBIETER>_ID` (welche Knöpfe erscheinen); zum Öffnen `WORLD_OPEN=1` |
+| `/etc/railtakt/world-benelux.env` | wie `world-de2.env`, mit `DATABASE_URL=…/railtakt_benelux` |
 
 Verbindungen wie in Abschnitt 3.2: `postgres://railtakt:<passwort>@db:5432/<datenbank>?sslmode=disable`.
 Eine Welt mit Portal braucht keine OAuth-Secrets – angemeldet wird nur im Portal.
 
-**Noch eine Welt** (z. B. `benelux`): `docker/worlds/benelux.env` nach dem Muster von `de2.env`, in
-`docker-compose.prod.yaml` einen Dienst `world-benelux` wie `world-de2` mit eigenem Profil und Port
-(`8083`, …), `/etc/railtakt/world-benelux.env`, Datenbank per Skript.
+**Noch eine Welt** (z. B. `alpen`): `docker/worlds/alpen.env` nach dem Muster von `benelux.env`, in
+`docker-compose.prod.yaml` einen Dienst `world-alpen` wie `world-benelux` mit eigenem Profil und Port
+(`8084`, …), `/etc/railtakt/world-alpen.env`, Datenbank per Skript. Ein neues Gebiet braucht außerdem
+seinen Eintrag in `scripts/region.sh` und im Importer (`regionBBox`, `regionCore`) sowie die gepflegten
+Listen (AGENTS.md: Häfen, Korridore, Stationskategorien).
 
 ### 13.3 nginx
 
@@ -647,7 +652,10 @@ server {
 Zurück auf eine einzelne Welt: die beiden Zeilen aus `server.env` entfernen, nginx zurückstellen,
 `server` neu starten, Portal anhalten.
 
-### 13.5 Zweite Welt (`de2`)
+### 13.5 Weitere Welten (`de2`, `benelux`)
+
+**Zweite Deutschland-Welt `de2`:**
+
 
 1. `scripts/world-db.sh create de2` – Netz und Korrekturen der Welt de werden kopiert, der Spielstand
    beginnt leer. Für ein anderes Gebiet stattdessen `empty <welt>` und importieren wie in Abschnitt 4 mit
@@ -660,6 +668,38 @@ Zurück auf eine einzelne Welt: die beiden Zeilen aus `server.env` entfernen, ng
 
 Neuimporte des Netzes gelten je Welt: Wer de2 auf denselben Stand bringen will, ersetzt dort `net` wie in
 Abschnitt 4.1 (mit `-d railtakt_de2`) und startet `world-de2` neu.
+
+**Welt Benelux** (eigenes Netz, docs/spielkonzept.md 11i Stufe 3). Aufbereiten am besten auf dem
+Entwicklungsrechner und nur `net` übertragen (wie Abschnitt 4.1):
+
+```sh
+# Entwicklungsrechner – lädt Niederlande (≈ 1,4 GB), Belgien, Luxemburg und die Nachbarregionen in
+# Deutschland und Frankreich (zusammen ≈ 4 GB, Zwischenspeicher data/raw/neighbors/)
+docker compose run --rm -e REGION=benelux osmium sh -c \
+  "sh scripts/prepare-data.sh && sh scripts/prepare-context.sh && sh scripts/prepare-freight.sh && sh scripts/prepare-bus.sh osm"
+docker compose run --rm --no-deps -e REGION=benelux go sh scripts/prepare-bus.sh gtfs   # 3 Feeds, ≈ 400 MB
+scripts/world-db.sh empty benelux     # lokal mit COMPOSE="docker compose" DB_USER=train
+docker compose run --rm -e DATABASE_URL=postgres://train:train@db:5432/railtakt_benelux?sslmode=disable \
+  go go run ./cmd/importer -region benelux
+docker compose exec -T db pg_dump -U train -d railtakt_benelux -n net -Fc > net-benelux-$(date +%F).dump
+
+# Server
+scripts/world-db.sh empty benelux
+docker compose -f docker-compose.prod.yaml exec -T db \
+  pg_restore -U railtakt -d railtakt_benelux --no-owner -n net < import/net-benelux-<datum>.dump
+```
+
+Danach `/etc/railtakt/world-benelux.env`, DNS (`benelux.railtakt.de`), Zertifikat und nginx-Block wie bei
+de2 (Port `8083`), starten und freischalten nach 13.6. Vor dem Öffnen:
+
+- **Impressum:** Die Datenquellen von Benelux (Fahrpläne, Stationskategorien) stehen in
+  `web/impressum.html`; bei neuen Quellen dort ergänzen.
+- **Hintergrundkarte:** Der Kachelserver muss Benelux abdecken (heute auf Deutschland samt Rand
+  ausgelegt, `data/region.json` meldet die Grenzen 2,3–15,2° O, 47,2–55,2° N).
+- OVapi bittet um eine Kennung im User-Agent: `GTFS_USER_AGENT="<Projekt> (<Kontakt>)"` beim Laden setzen.
+- Die Grenze der Niederlande reicht über den Geofabrik-Auszug hinaus (Seegrenze); `prepare-data.sh` lädt
+  sie deshalb einmalig von der OSM-API (`data/raw/boundary-r47796.osm`, Kennung über `OSM_USER_AGENT`).
+  Für eine neue Grenze die Datei löschen.
 
 ### 13.6 Welt aktivieren und deaktivieren
 

@@ -9,6 +9,7 @@
 #
 #   docker compose -f docker-compose.prod.yaml up -d portal       # Portal unter railtakt.de
 #   docker compose -f docker-compose.prod.yaml up -d world-de2    # zweite Deutschland-Welt
+#   docker compose -f docker-compose.prod.yaml up -d world-benelux
 #
 # Feste Angaben je Dienst stehen in docker/worlds/<welt>.env bzw. docker/portal.env, Zugangsdaten und
 # Abweichungen in /etc/railtakt/*.env (zuletzt gelesen, gewinnt).
@@ -88,6 +89,17 @@ services:
     environment: *world-env
     ports:
       - "127.0.0.1:8082:8080"
+
+  # Welt Benelux – startet nur mit `up -d world-benelux` (Abschnitt 13.5/13.6)
+  world-benelux:
+    <<: *world
+    profiles: [benelux]
+    env_file:
+      - docker/worlds/benelux.env
+      - /etc/railtakt/world-benelux.env      # DATABASE_URL (railtakt_benelux), ACCOUNTS_DATABASE_URL, OAUTH_*_ID, WORLD_OPEN
+    environment: *world-env
+    ports:
+      - "127.0.0.1:8083:8080"
 
   # Portal unter railtakt.de – startet nur mit `up -d portal` (Abschnitt 13). Kein Netz, kein Spielbetrieb.
   portal:

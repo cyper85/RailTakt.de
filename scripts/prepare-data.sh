@@ -4,24 +4,29 @@
 # Aufruf (aus dem Projektverzeichnis):
 #   docker compose run --rm osmium sh scripts/prepare-data.sh                         # Thüringen
 #   docker compose run --rm -e REGION=germany osmium sh scripts/prepare-data.sh       # Spielwelt Deutschland
+#   docker compose run --rm -e REGION=benelux osmium sh scripts/prepare-data.sh       # Spielwelt Benelux
 #
-# Erwartet: data/raw/germany-latest.osm.pbf  (https://download.geofabrik.de/europe/germany-latest.osm.pbf)
+# Erwartet: data/raw/germany-latest.osm.pbf  (https://download.geofabrik.de/europe/germany-latest.osm.pbf);
+#           Benelux lädt seine Länderauszüge selbst (RAW_PARTS, scripts/region.sh)
 # Erzeugt:  data/rail-<REGION>.osm.pbf, bei einer Spielwelt zusätzlich data/core-<REGION>.geojson und
-#           data/places-<REGION>.osm.pbf (Orte der Nachbarn: Einzugsgebiet der Übergabebahnhöfe)
+#           data/places-<REGION>.osm.pbf (Orte der Nachbarn: Einzugsgebiet der Übergabebahnhöfe);
+#           mit CATEGORIES_URL data/categories-<REGION>.csv (Stationskategorien)
 #
 # 1. Aus ganz Deutschland nur bahnrelevante Objekte behalten (plus die Knoten, die deren Ways brauchen).
 # 2. Thüringen: davon eine Bounding-Box mit ca. 20 km Puffer ausschneiden, damit Strecken
 #    nicht an der Landesgrenze abreißen. Ways, die über den Rand ragen, bleiben vollständig
 #    erhalten (Strategie complete_ways).
-# 3. Spielwelt (Deutschland, docs/spielkonzept.md 11a-2): Kerngebiet = Grenze aus OSM (Relation
-#    $CORE_RELATION); dazu die Bahnobjekte der Nachbarregionen ($NEIGHBORS, von Geofabrik geladen und
+# 3. Spielwelt (Deutschland, Benelux; docs/spielkonzept.md 11a-2): Kerngebiet = Grenze(n) aus OSM
+#    (Relationen $CORE_RELATION; eine im Auszug unvollständige Grenze lädt das Skript einmalig von der
+#    OSM-API nach data/raw/boundary-r<id>.osm); dazu die Bahnobjekte der Nachbarregionen ($NEIGHBORS, von Geofabrik geladen und
 #    in data/raw/neighbors/ zwischengespeichert), damit Strecken über die Grenze ganz bleiben. Den 15-km-Rand
 #    und die Übergabebahnhöfe bestimmt der Importer.
 set -eu
 . scripts/region.sh
 
+ensure_raw
 IN=$RAW
-FILTERED=data/rail-de.osm.pbf
+FILTERED=data/rail-$RAW_KEY.osm.pbf
 OUT=data/rail-$REGION.osm.pbf
 
 # FILTER_SPEC: bei jeder Änderung des Filters erhöhen – dann werden vorhandene Auszüge neu gefiltert.
@@ -52,8 +57,41 @@ fi
 if [ -n "${CORE_RELATION:-}" ]; then
   if [ ! -s "$CORE" ] || [ "$IN" -nt "$CORE" ]; then
     echo "==> Kerngebiet: Grenze (Relation $CORE_RELATION) → $CORE"
-    osmium getid -r --overwrite "$IN" "r$CORE_RELATION" -o "data/boundary-$REGION.osm.pbf"
-    osmium export --overwrite --geometry-types=polygon "data/boundary-$REGION.osm.pbf" -o "$CORE"
+    ids=""
+    want=""
+    for r in $CORE_RELATION; do
+      ids="$ids r$r"
+      want="$want|$r"
+    done
+    want="\"@type\":\"relation\",\"@id\":(${want#|})[,}]"
+    seq=data/boundary-$REGION.geojsonseq
+    # Endet mit 1, wenn Mitglieder im Auszug fehlen – das prüft die Schleife unten je Relation.
+    # shellcheck disable=SC2086
+    osmium getid -r --overwrite "$IN" $ids -o "data/boundary-$REGION.osm.pbf" || [ -s "data/boundary-$REGION.osm.pbf" ]
+    # -r holt auch die Unterflächen (Länder, Gemeinden) – behalten werden nur die genannten Relationen
+    osmium export --overwrite --geometry-types=polygon --attributes=type,id -f geojsonseq \
+      --format-option print_record_separator=false "data/boundary-$REGION.osm.pbf" -o "$seq"
+    for r in $CORE_RELATION; do
+      grep -qE "\"@type\":\"relation\",\"@id\":$r[,}]" "$seq" && continue
+      # Geofabrik-Auszüge enthalten nicht alle Wege einer Grenze, die über den Auszug hinausreicht
+      # (Niederlande: Seegrenze) – dann die vollständige Relation einmalig von der OSM-API laden
+      full=data/raw/boundary-r$r.osm
+      if [ ! -s "$full" ]; then
+        echo "==> Grenze $r im Auszug unvollständig, lade sie von der OSM-API"
+        wget -q -U "${OSM_USER_AGENT:-osm-boundary-download}" -O "$full.part" \
+          "https://api.openstreetmap.org/api/0.6/relation/$r/full"
+        mv "$full.part" "$full"
+      fi
+      osmium export --overwrite --geometry-types=polygon --attributes=type,id -f geojsonseq \
+        --format-option print_record_separator=false "$full" -o "$seq.r"
+      cat "$seq.r" >>"$seq"
+      rm -f "$seq.r"
+    done
+    grep -E "$want" "$seq" >"$CORE"
+    for r in $CORE_RELATION; do
+      grep -qE "\"@type\":\"relation\",\"@id\":$r[,}]" "$CORE" || { echo "Grenze $r ohne Fläche" >&2; exit 1; }
+    done
+    rm -f "$seq"
   fi
 
   mkdir -p data/raw/neighbors
@@ -85,7 +123,7 @@ if [ -n "${CORE_RELATION:-}" ]; then
   osmium merge $places --overwrite -o data/places-merged-$REGION.osh.pbf
   osmium time-filter data/places-merged-$REGION.osh.pbf --overwrite -o "data/places-$REGION.osm.pbf"
   rm -f data/places-merged-$REGION.osh.pbf
-  echo "==> Füge Deutschland und Nachbarn zusammen, schneide $BBOX aus"
+  echo "==> Füge Kerngebiet und Nachbarn zusammen, schneide $BBOX aus"
   # Gleiche Objekte aus mehreren Auszügen in verschiedenen Versionen: merge behält jede Version –
   # das Ergebnis ist wie eine Historie; time-filter (ohne Zeit = jetzt) behält je Objekt die neueste.
   # shellcheck disable=SC2086
@@ -99,6 +137,12 @@ elif [ "$OUT" != "$FILTERED" ]; then
   echo "==> Schneide $REGION + Puffer aus ($BBOX)"
   osmium extract --bbox "$BBOX" --strategy complete_ways --set-bounds \
     "$FILTERED" --overwrite -o "$OUT"
+fi
+
+if [ -n "${CATEGORIES_URL:-}" ]; then
+  echo "==> Stationskategorien → data/categories-$REGION.csv"
+  wget -q -O "data/categories-$REGION.csv.part" "$CATEGORIES_URL"
+  mv "data/categories-$REGION.csv.part" "data/categories-$REGION.csv"
 fi
 
 osmium fileinfo -e "$OUT" | grep -E 'Number of (nodes|ways|relations)|Bounding'

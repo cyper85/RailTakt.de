@@ -166,7 +166,8 @@ type Station struct {
 	Mode    string // rail, tram, subway oder monorail
 	Point   geo.Point
 
-	// DB-Preisklasse aus OSM (railway:station_category), 0 = unbekannt – nur zum Kalibrieren.
+	// Stationskategorie 1–7, 0 = unbekannt: DB-Preisklasse aus OSM (railway:station_category), außerhalb
+	// Deutschlands ihr Gegenstück (cmd/importer/categories.go).
 	Category int
 	// Halt: reiner Haltepunkt (railway=halt) – zählt jenseits der Grenze nur als Ersatz-Übergabebahnhof.
 	Halt bool
@@ -245,6 +246,7 @@ type Issue struct {
 
 // Network ist das Ergebnis des Imports.
 type Network struct {
+	Region      string // Importgebiet (-region), steht in net.import_meta
 	Nodes       map[int64]*Node
 	Paths       []*Path
 	Transitions []Transition

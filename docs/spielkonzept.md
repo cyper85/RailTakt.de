@@ -1183,8 +1183,9 @@ auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende
   Die Spielzeit (4×) hat Wochentage: Tag 0 ist ein Montag; ein Spieltag dauert 6 echte Stunden.
 - ✅ **Entfernung:** sehr kurze Wege fährt kaum jemand mit der Bahn, lange werden seltener
   (Straßenbahn auf kürzere Wege abgestimmt).
-- ✅ **Fernverkehr** (Dez. 2026): Zwischen zwei **Fernverkehrshalten** (DB-Preisklasse 1–3, ohne
-  Preisklasse Größenklasse 1–3; Übergabebahnhöfe mit Fernverkehr) kommt zum Entfernungsfaktor ein
+- ✅ **Fernverkehr** (Dez. 2026): Zwischen zwei **Fernverkehrshalten** (DB-Preisklasse 1–3 bzw.
+  Stationskategorie außerhalb Deutschlands, 11i; ohne Kategorie Größenklasse 1–3; Übergabebahnhöfe mit
+  Fernverkehr) kommt zum Entfernungsfaktor ein
   Fernanteil `0,05 · (1 − e^(−km/40)) · e^(−km/250)` hinzu, bis 900 km – bei 150 km rund 50-mal so
   viel wie der Nahverkehrsfaktor allein (vorher fuhr praktisch niemand weiter als 100 km). Gilt auch
   für die Verteilung der Umsteiger: Wer mit Straßenbahn oder U-Bahn am Hauptbahnhof ankommt, fährt
@@ -2228,6 +2229,7 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | E-Lok, Diesellok, Zweikraftlok, Mehrsystem | electric loco, diesel loco, bi-mode loco, multi-system |
 | Meterspur, Schmalspur | metre gauge, narrow gauge |
 | Welt, Weltauswahl | world, world choice |
+| Stationskategorie | station category |
 
 Neue Fachbegriffe kommen in diese Tabelle, bevor sie übersetzt werden.
 
@@ -2414,9 +2416,44 @@ Stufe 2 (21. 12. 2026, umgesetzt): Betrieb – Portal und zweite Deutschland-Wel
 `docker-compose.prod.yaml` (beide nur auf Zuruf, `de2` vorerst deaktiviert bzw. geschlossen),
 `scripts/world-db.sh` legt Welt-Datenbanken an und kopiert das Netz, Anleitung in `docs/installation.md` 13.
 
-Offen (spätere Stufen): Spielgebiet außerhalb Deutschlands (Kartenstart aus den Netzgrenzen statt fest
-auf Thüringen, Fernfähren, Korridore, Ersatz für die DB-Preisklasse), Ranglisten, Weltauswahl auf der
-Startseite zeigen.
+Stufe 3 (21. 12. 2026, umgesetzt): erstes Spielgebiet außerhalb Deutschlands, **Benelux** (Welt
+`benelux`, vorerst geschlossen). Entscheidungen:
+
+- **Kartenstart je Welt** (`WORLD_START=lon,lat,zoom`, `GET /api/world/start`): Die Deutschland-Welten
+  bleiben bei Erfurt (Standard ohne Angabe), Benelux startet über Antwerpen/Rotterdam (Zoom 8). Gilt nur
+  beim ersten Aufruf ohne Kartenausschnitt in der Adresse.
+- **Stationskategorie statt DB-Preisklasse:** Die Regeln bleiben (Fernverkehrshalt bei 1–3, großer
+  Fernverkehrsknoten bei 1–2, Größenklasse höchstens eine unter der Kategorie); die Quelle hängt vom Land ab
+  (`internal/world/categories.go`):
+  - Deutschland: DB-Preisklasse aus OSM wie bisher (auch an deutschen Übergabebahnhöfen der Benelux-Welt).
+  - Niederlande: **NS-Stationstyp** (Liste von Rijden de Treinen, CC0): megastation 1, knooppunt
+    intercitystation 2, intercitystation 3, (knooppunt) sneltreinstation 4, knooppunt stoptreinstation 5,
+    stoptreinstation 6, facultatief 7.
+  - Belgien: **Einsteiger je Werktag** aus der Reisendenzählung der SNCB/NMBS (Oktober 2025), gepflegt für
+    die 50 größten Bahnhöfe: ab 35.000 → 1 (Brüssel Nord/Zuid/Centraal, Gent-Sint-Pieters,
+    Antwerpen-Centraal, Leuven), ab 15.000 → 2, ab 5.000 → 3, darunter 4. Kleinere Bahnhöfe fallen auf
+    die Größenklasse zurück – sie lägen ohnehin unter der Fernverkehrsschwelle.
+  - Luxemburg: von Hand, Luxembourg Gare = 1.
+  Zugeordnet wird über den Namen (zweisprachige OSM-Namen je Teil, ohne Akzente) im Umkreis von 2,5 km.
+- **Korridore** je Gebiet (`world.Corridors`): Benelux hat eigene an den deutschen und französischen
+  Übergabebahnhöfen – Emmerich (Ruhr/Köln, Betuweroute), Kaldenkirchen, Aachen, Bad Bentheim (Berlin),
+  Trier, Lille-Flandres (Paris), Lille-Europe (London), Jeumont, Thionville (Lothringen, Grenzpendler nach
+  Luxemburg), Longwy. Grobe Schätzungen wie in Deutschland.
+- **Schiffe** je Gebiet: Kreuzfahrt Zeebrugge, Rotterdam und Amsterdam. Fernfähren nach Großbritannien:
+  Hoek van Holland Haven – Harwich (Stena Line, Tag- und Nachtfahrt), Vlaardingen – Immingham, Zeebrugge –
+  Tilbury und Zeebrugge – Teesport (Frachtfähren mit wenigen Fahrgästen); Zeiten und Zahlen geschätzt.
+  Hoek van Holland Haven und Vlaardingen West sind Halte der Metrolinie B (frühere Hoekse Lijn); ohne
+  Bahnhof am Terminal bleiben IJmuiden (Newcastle) und Europoort (Hull). Inselfähren erkennt der Importer
+  wie in Deutschland selbst; mit Anleger am Bahnhof nur Harlingen Haven (Terschelling, Vlieland) – Den
+  Helder (Texel) liegt zu weit vom Bahnhof (`ferry.PortRadius`).
+- **Busse und Fähren aus GTFS:** drei Quellen – Niederlande (OVapi), Belgien (alle Betriebe, data.gtfs.be),
+  Luxemburg (data.public.lu). Je Feed eigener Stichtag; an einer Station zählen die Feeds zusammen.
+- Das Netz trägt sein Gebiet (`net.import_meta` `region`); daran hängen Korridore und Schiffe. Die
+  gepflegten Umschlagplätze (9b) gelten nur in Deutschland; in Benelux zählen die automatisch erkannten
+  großen Rangierbahnhöfe.
+- Sprache: Oberfläche weiter Deutsch und Englisch; Bahnhofsnamen aus OSM (in Brüssel zweisprachig).
+
+Offen (spätere Stufen): Ranglisten, Weltauswahl auf der Startseite zeigen.
 
 ## 12. Fahrplan der Entwicklung
 

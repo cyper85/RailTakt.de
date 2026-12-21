@@ -52,3 +52,25 @@ func TestLoadArea(t *testing.T) {
 		}
 	}
 }
+
+// Mehrere Grenzrelationen (osmium export --attributes=type,id, eine Zeile je Feature): alle zählen,
+// Ways mit Attributen nicht.
+func TestLoadAreaRelations(t *testing.T) {
+	gj := filepath.Join(t.TempDir(), "core.geojson")
+	os.WriteFile(gj, []byte(`{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]},"properties":{"@type":"relation","@id":1}}
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[1,0],[2,0],[2,1],[1,1],[1,0]],[[1.4,0.4],[1.6,0.4],[1.6,0.6],[1.4,0.4]]]},"properties":{"@type":"relation","@id":2}}
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[5,5],[9,5],[9,9],[5,9],[5,5]]]},"properties":{"@type":"way","@id":3}}
+`), 0o644)
+	a, err := LoadArea(gj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		p  Point
+		in bool
+	}{{Point{0.5, 0.5}, true}, {Point{1.8, 0.5}, true}, {Point{1.55, 0.45}, false}, {Point{7, 7}, false}} {
+		if a.Contains(c.p) != c.in {
+			t.Errorf("Contains(%v) = %v", c.p, !c.in)
+		}
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,14 +46,18 @@ func updateBus(ctx context.Context, pool *pgxpool.Pool, osmPath, gtfsDir, day, f
 			return fmt.Errorf("OSM-Buslinien: %w", err)
 		}
 	}
-	if _, err := os.Stat(gtfsDir); err == nil {
-		var used string
-		if gtfs, used, err = busfeed.FromGTFS(gtfsDir, day, fe, points); err != nil {
-			return fmt.Errorf("GTFS: %w", err)
+	if feeds := gtfsFeeds(gtfsDir); len(feeds) > 0 {
+		for _, f := range feeds {
+			g, used, err := busfeed.FromGTFS(f, day, fe, points)
+			if err != nil {
+				return fmt.Errorf("GTFS %s: %w", f, err)
+			}
+			log.Printf("Bus: GTFS %s, Stichtag %s", f, used)
+			gtfs = busfeed.Merge(gtfs, g)
 		}
 		perLine, n := busfeed.Calibrate(osm, gtfs)
-		log.Printf("Bus: GTFS %s, Stichtag %s; Abgleich an %d Stationen: %.1f Busse je OSM-Zubringer-Linie (eingestellt %.0f)",
-			gtfsDir, used, n, perLine, busfeed.OSMBusesPerLine)
+		log.Printf("Bus: Abgleich an %d Stationen: %.1f Busse je OSM-Zubringer-Linie (eingestellt %.0f)",
+			n, perLine, busfeed.OSMBusesPerLine)
 	} else {
 		log.Printf("Bus: kein GTFS-Fahrplan (%s)", gtfsDir)
 	}
@@ -89,4 +95,22 @@ func updateBus(ctx context.Context, pool *pgxpool.Pool, osmPath, gtfsDir, day, f
 	}
 	log.Printf("Bus: %d Stationen mit Busanbindung (%d aus GTFS, %d aus OSM)", len(data), src["gtfs"], src["osm"])
 	return nil
+}
+
+// gtfsFeeds: die GTFS-Feeds zu -gtfs – mehrere mit Komma getrennt; gibt es die Datei nicht, die Feeds
+// <name>-*.zip (scripts/prepare-bus.sh legt bei mehreren Quellen je eine an).
+func gtfsFeeds(arg string) []string {
+	var out []string
+	for _, p := range strings.Split(arg, ",") {
+		if p = strings.TrimSpace(p); p == "" {
+			continue
+		}
+		if _, err := os.Stat(p); err == nil {
+			out = append(out, p)
+			continue
+		}
+		more, _ := filepath.Glob(strings.TrimSuffix(p, ".zip") + "-*.zip")
+		out = append(out, more...)
+	}
+	return out
 }

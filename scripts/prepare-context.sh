@@ -12,6 +12,7 @@
 #                                                 zusammengesetzt (auch Multipolygone), eine Zeile je Objekt
 set -eu
 . scripts/region.sh
+ensure_raw
 IN=$RAW
 
 echo "==> Schneide Importgebiet aus ($BBOX) – dauert einige Minuten"

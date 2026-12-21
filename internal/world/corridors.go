@@ -60,3 +60,40 @@ var Germany = []Corridor{
 	{Name: "Seehafen Stettin", Lon: 14.4980, Lat: 53.3980, ToLon: 14.55, ToLat: 53.43, // Szczecin Gumieńce
 		Freight: 30, OutsideKm: 30},
 }
+
+// Benelux: Korridore der Spielwelt Benelux – die Übergabebahnhöfe liegen hier in Deutschland und
+// Frankreich (15-km-Rand).
+var Benelux = []Corridor{
+	{Name: "Ruhrgebiet und Köln über Emmerich", Lon: 6.2556, Lat: 51.8343, ToLon: 6.96, ToLat: 51.45, // Emmerich
+		Passengers: 6000, Freight: 120, OutsideKm: 200},
+	{Name: "Ruhrgebiet über Kaldenkirchen", Lon: 6.1964, Lat: 51.3197, ToLon: 6.78, ToLat: 51.43, // Kaldenkirchen (Venlo)
+		Passengers: 1000, Freight: 60, OutsideKm: 150},
+	{Name: "Köln und Frankfurt über Aachen", Lon: 6.0912, Lat: 50.7678, ToLon: 6.96, ToLat: 50.94, // Aachen Hbf
+		Passengers: 4000, Freight: 40, OutsideKm: 250},
+	{Name: "Hannover und Berlin", Lon: 7.1597, Lat: 52.3069, ToLon: 9.74, ToLat: 52.38, // Bad Bentheim
+		Passengers: 1500, Freight: 30, OutsideKm: 300},
+	{Name: "Trier und Koblenz", Lon: 6.6516, Lat: 49.7570, ToLon: 7.59, ToLat: 50.35, // Trier Hbf (Luxemburg)
+		Passengers: 1500, Freight: 20, OutsideKm: 150},
+	{Name: "Paris über Lille", Lon: 3.0707, Lat: 50.6366, ToLon: 2.35, ToLat: 48.85, // Lille-Flandres
+		Passengers: 8000, Freight: 40, OutsideKm: 250},
+	{Name: "London (Eurostar)", Lon: 3.0754, Lat: 50.6390, ToLon: -0.12, ToLat: 51.53, // Lille-Europe
+		Passengers: 4000, OutsideKm: 350},
+	{Name: "Champagne und Paris über Aulnoye", Lon: 4.1028, Lat: 50.2944, ToLon: 3.83, ToLat: 50.20, // Jeumont
+		Passengers: 300, Freight: 40, OutsideKm: 250},
+	{Name: "Lothringen und Elsass", Lon: 6.1695, Lat: 49.3550, ToLon: 6.18, ToLat: 49.11, // Thionville (Luxemburg)
+		Passengers: 6000, Freight: 60, OutsideKm: 300},
+	{Name: "Longwy", Lon: 5.7600, Lat: 49.5180, ToLon: 6.18, ToLat: 49.11, // Longwy (Athus, Rodange)
+		Passengers: 1500, Freight: 30, OutsideKm: 80},
+}
+
+// Corridors: Korridore eines Importgebiets (net.import_meta region) – leer, wo es keine gibt
+// (Thüringen-Rechteck ohne Übergabebahnhöfe).
+func Corridors(region string) []Corridor {
+	switch region {
+	case "germany":
+		return Germany
+	case "benelux":
+		return Benelux
+	}
+	return nil
+}

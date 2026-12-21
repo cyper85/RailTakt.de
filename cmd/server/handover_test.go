@@ -120,6 +120,7 @@ func corridorNet(cargo string) *network.Graph {
 	e := func(p, end int) network.End { return network.End{Path: p, End: end} }
 	g := network.New("t", nodes, []*network.Path{path(1, 1, 2), path(2, 2, 3)},
 		[]network.Transition{{Node: 2, A: e(1, 1), B: e(2, 0)}}, stops, nil)
+	g.Region = "germany"
 	g.Stations = map[int]*network.Station{
 		1: {ID: 1, Key: "flensburg", Name: "Flensburg", Mode: "rail", Lon: 9.3592, Lat: lats[0]},
 		2: {ID: 2, Key: "harrislee", Name: "Harrislee", Mode: "rail", Lon: 9.3592, Lat: lats[1]},

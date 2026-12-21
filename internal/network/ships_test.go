@@ -10,7 +10,7 @@ func TestCruiseTerminals(t *testing.T) {
 		3: {ID: 3, Name: "Kiel Hbf", Mode: "rail", Lon: 10.1318, Lat: 54.3149},
 		4: {ID: 4, Name: "Warnemünde", Mode: "tram", Lon: 12.0890, Lat: 54.1790},
 	}
-	addShips(stations)
+	addShips(stations, "germany")
 	if v := stations[1].Venues; len(v) != 1 || v[0].Kind != VenueCruise || v[0].Key != "cruise/1" || v[0].PerWeek != 4 {
 		t.Errorf("Warnemünde: %+v", v)
 	}
@@ -49,7 +49,7 @@ func TestFerryLines(t *testing.T) {
 	stations := map[int]*Station{
 		1: {ID: 1, Name: "Kiel Hbf", Mode: "rail", Lon: 10.1318, Lat: 54.3149},
 	}
-	addShips(stations)
+	addShips(stations, "germany")
 	var dests []string
 	for _, v := range stations[1].Venues {
 		if v.Kind == VenueFerry {

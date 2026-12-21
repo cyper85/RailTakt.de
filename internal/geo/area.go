@@ -132,8 +132,9 @@ func (a *Area) within(p Point, margin float64) bool {
 
 // LoadArea liest ein Gebiet aus GeoJSON (Polygon/MultiPolygon, auch als Feature bzw. FeatureCollection
 // oder Zeilen-GeoJSON wie von osmium export) oder aus einer .poly-Datei (Osmosis-Format, Geofabrik).
-// Mehrere Features (osmium export liefert neben der Grenzrelation u. U. geschlossene Mitglieds-Ways):
-// Es zählt das mit den meisten Ecken.
+// Mehrere Features: Tragen sie OSM-Attribute (osmium export --attributes=type,id), zählen alle
+// Relationen zusammen (Spielwelt aus mehreren Ländern, scripts/prepare-data.sh). Sonst – ältere
+// Exporte, neben der Grenzrelation u. U. geschlossene Mitglieds-Ways – zählt das mit den meisten Ecken.
 func LoadArea(path string) (*Area, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -153,6 +154,7 @@ func LoadArea(path string) (*Area, error) {
 
 func parseGeoJSONRings(raw []byte) ([][]Point, error) {
 	var features [][][]Point
+	var relations [][]Point // Ringe aller Features mit "@type": "relation"
 	var rings [][]Point
 	var walk func(v map[string]json.RawMessage) error
 	walk = func(v map[string]json.RawMessage) error {
@@ -179,6 +181,12 @@ func parseGeoJSONRings(raw []byte) ([][]Point, error) {
 				return err
 			}
 			features = append(features, rings)
+			var props struct {
+				Type string `json:"@type"`
+			}
+			if json.Unmarshal(v["properties"], &props) == nil && props.Type == "relation" {
+				relations = append(relations, rings...)
+			}
 			rings = nil
 		case "Polygon":
 			var c [][][2]float64
@@ -209,7 +217,7 @@ func parseGeoJSONRings(raw []byte) ([][]Point, error) {
 			if err := json.Unmarshal(raw, &v); err != nil {
 				return nil, err
 			}
-			features, rings = nil, nil
+			features, relations, rings = nil, nil, nil
 			if err := walk(v); err != nil {
 				return nil, err
 			}
@@ -221,6 +229,9 @@ func parseGeoJSONRings(raw []byte) ([][]Point, error) {
 	}
 	if len(rings) > 0 { // Geometrie ohne Feature
 		features = append(features, rings)
+	}
+	if len(relations) > 0 {
+		return relations, nil
 	}
 	best, bestN := [][]Point(nil), -1
 	for _, f := range features {

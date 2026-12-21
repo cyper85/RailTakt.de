@@ -4,7 +4,7 @@
 import maplibregl, { type ExpressionSpecification, type MapGeoJSONFeature } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './inspector.css';
-import { addBasemap } from './basemap';
+import { addBasemap, jumpToWorldStart } from './basemap';
 import { esc } from './format';
 
 const COLORS = {
@@ -36,6 +36,7 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
+jumpToWorldStart(map);
 
 const match = (prop: string, table: Record<string, string>, fallback: string) =>
   ['match', ['get', prop], ...Object.entries(table).flat(), fallback] as unknown as ExpressionSpecification;

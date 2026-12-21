@@ -12,6 +12,8 @@ export interface AuthProvider {
   label: string;
 }
 export const authProviders = () => request<AuthProvider[]>('/api/auth/providers');
+/** Kartenstart der Welt (WORLD_START), wenn die Adresse keinen Ausschnitt trägt. */
+export const mapStart = () => request<{ lon: number; lat: number; zoom: number }>('/api/world/start');
 /** Angefangene Erstanmeldung (Anbieter hat bestätigt, Name fehlt) – wirft, wenn keine. */
 export const authPending = () => request<AuthProvider>('/api/auth/pending');
 export const signup = (name: string) => post<Player>('/api/auth/signup', { name });

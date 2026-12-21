@@ -35,6 +35,10 @@ docker compose run --rm go go run ./cmd/importer
 # 4. Server starten → http://localhost:8080  (Netz-Inspektor: /play/inspector/, nach dem Frontend-Build)
 docker compose up server
 
+# Andere Gebiete: dieselben Schritte mit -e REGION=germany bzw. REGION=benelux und
+# `go run ./cmd/importer -region <gebiet>` (Benelux lädt seine Länderauszüge selbst;
+# Spielwelten: docs/installation.md Abschnitt 13)
+
 # 5. Zugplaner (Frontend) entwickeln → http://localhost:5173/play/ (Hot Reload)
 docker compose up frontend
 #    oder bauen und vom Go-Server ausliefern lassen → http://localhost:8080/play/

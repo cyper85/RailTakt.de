@@ -32,7 +32,7 @@ func corridorsAt(g *network.Graph) map[int][]world.Corridor {
 		return nil
 	}
 	out := map[int][]world.Corridor{}
-	for _, c := range world.Germany {
+	for _, c := range world.Corridors(g.Region) {
 		var best *network.Station
 		bestKm := world.AnchorKm
 		for _, s := range handovers {

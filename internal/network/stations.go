@@ -21,8 +21,9 @@ type Station struct {
 	Jobs      float64
 	Leisure   float64
 	Class     int // 1 (sehr groß) … 7 (sehr klein); 7, wenn unbekannt
-	// DBCategory: DB-Preisklasse aus OSM (1 … 7, 0 = unbekannt), siehe LongDistance
-	DBCategory int
+	// Category: Stationskategorie 1 … 7 (0 = unbekannt) – in Deutschland die DB-Preisklasse aus OSM,
+	// sonst ihr Gegenstück (internal/world/categories.go); siehe LongDistance
+	Category int
 
 	// Bus-Zubringer (internal/busfeed): Zubringer-Busse je Tag, Buslinien in der Nähe, Quelle.
 	BusFeeders float64
@@ -69,7 +70,7 @@ func StationKey(osmType string, osmID int64, mode, name string, lon, lat float64
 }
 
 // loadStations liest die Stationen samt Größe.
-func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, error) {
+func loadStations(ctx context.Context, pool *pgxpool.Pool, region string) (map[int]*Station, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT id, coalesce(osm_type, ''), coalesce(osm_id, 0), coalesce(name, ''), mode, ST_X(geom), ST_Y(geom),
 		       coalesce(residents, 0), coalesce(jobs, 0), coalesce(leisure, 0), coalesce(size_class, 7), coalesce(db_category, 0),
@@ -87,7 +88,7 @@ func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, er
 		var osmType, ferry string
 		var osmID int64
 		if err := rows.Scan(&s.ID, &osmType, &osmID, &s.Name, &s.Mode, &s.Lon, &s.Lat,
-			&s.Residents, &s.Jobs, &s.Leisure, &s.Class, &s.DBCategory, &s.Kind, &s.FreightCat, &s.FreightAreaHa, &s.Handover, &s.YardKm, &ferry,
+			&s.Residents, &s.Jobs, &s.Leisure, &s.Class, &s.Category, &s.Kind, &s.FreightCat, &s.FreightAreaHa, &s.Handover, &s.YardKm, &ferry,
 			&s.BusFeeders, &s.BusLines, &s.BusSource); err != nil {
 			return nil, err
 		}
@@ -103,7 +104,7 @@ func loadStations(ctx context.Context, pool *pgxpool.Pool) (map[int]*Station, er
 	if err := loadVenues(ctx, pool, out); err != nil {
 		return nil, err
 	}
-	addShips(out)
+	addShips(out, region)
 	return out, nil
 }
 
@@ -164,23 +165,23 @@ func (s *Station) Freight() bool { return s != nil && s.Kind == "freight" }
 func (s *Station) IsHandover() bool { return s != nil && s.Kind == "handover" }
 
 // LongDistance: Fernverkehrshalt für das Fahrgastmodell (internal/traffic) – nur zwischen solchen
-// Bahnhöfen gibt es Fernreisende. Maßgeblich ist die DB-Preisklasse 1–3; ohne Preisklasse (Ausland,
-// nicht erfasst) die Größenklasse 1–3. Übergabebahnhöfe zählen, wenn dort Fernverkehr übergeht.
+// Bahnhöfen gibt es Fernreisende. Maßgeblich ist die Stationskategorie 1–3 (DB-Preisklasse bzw. ihr
+// Gegenstück); ohne Kategorie die Größenklasse 1–3. Übergabebahnhöfe zählen, wenn dort Fernverkehr übergeht.
 func (s *Station) LongDistance() bool {
 	switch {
 	case s == nil || s.Mode != "rail" || s.Freight():
 		return false
 	case s.IsHandover():
 		return s.Handover == "all"
-	case s.DBCategory > 0:
-		return s.DBCategory <= 3
+	case s.Category > 0:
+		return s.Category <= 3
 	}
 	return s.Class <= 3
 }
 
-// Hub: großer Fernverkehrsknoten (DB-Preisklasse 1–2) – das Fahrgastmodell gibt ihm mehr
+// Hub: großer Fernverkehrsknoten (Stationskategorie 1–2) – das Fahrgastmodell gibt ihm mehr
 // Fernreisende (traffic.HubBoost).
-func (s *Station) Hub() bool { return s.LongDistance() && s.DBCategory > 0 && s.DBCategory <= 2 }
+func (s *Station) Hub() bool { return s.LongDistance() && s.Category > 0 && s.Category <= 2 }
 
 // isolatedMinStops: So viele Fahrgast-Haltepositionen braucht ein zusammenhängendes Gleisnetz,
 // damit es als befahrbar gilt. Kleinere Stücke sind einzeln erfasste Anschluss- oder

@@ -110,7 +110,8 @@ func WriteNetwork(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 			is.Kind, is.Message, null(is.OSMType), nullID(is.OSMID), pointWKT(is.Point))
 	}
 	stats, _ := json.Marshal(net.Stats)
-	w.add(`INSERT INTO net.import_meta (key, value) VALUES ('stats', $1), ('imported_at', to_jsonb(now()))`, stats)
+	w.add(`INSERT INTO net.import_meta (key, value) VALUES ('stats', $1), ('imported_at', to_jsonb(now())),
+		('region', to_jsonb($2::text))`, stats, net.Region)
 	if err := w.flush(); err != nil {
 		return err
 	}

@@ -52,7 +52,7 @@ CREATE TABLE net.station (
     osm_id   bigint,
     name     text,
     mode     text NOT NULL,
-    db_category int,                         -- DB-Preisklasse aus OSM (nur zum Kalibrieren)
+    db_category int,                         -- Stationskategorie 1–7: DB-Preisklasse aus OSM bzw. ihr Gegenstück (internal/world/categories.go)
     residents   double precision,            -- Einwohner im Einzugsgebiet (aus Gebäuden)
     jobs        double precision,            -- Arbeits-/Ausbildungsplätze
     leisure     double precision,            -- Freizeitwert

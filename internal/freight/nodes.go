@@ -49,7 +49,8 @@ var NoHub = []NoHubDef{
 	{Name: "Berlin-Charlottenburg", Lon: 13.3026, Lat: 52.5043, Reason: "Abstellbahnhof Grunewald: Personenverkehr"},
 }
 
-// Nodes ist die gepflegte Liste der Umschlagplätze.
+// Nodes ist die gepflegte Liste der Umschlagplätze in Deutschland (andere Gebiete: nur die automatisch
+// erkannten, cmd/server/freight.go).
 var Nodes = []NodeDef{
 	// Umschlagplätze (Rangier- und Güterbahnhöfe; der Personenbahnhof steht für den Güterbahnhof)
 	{Kind: KindHub, Station: "Arnstadt Hbf", Lon: 10.9481, Lat: 50.8421, Name: "Umschlag Arnstadt Rbf"},

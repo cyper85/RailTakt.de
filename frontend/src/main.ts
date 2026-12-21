@@ -1,4 +1,4 @@
-import { addBasemap } from './basemap';
+import { addBasemap, jumpToWorldStart } from './basemap';
 import maplibregl, { type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
@@ -536,7 +536,7 @@ function openDetail(vehicleId: number | null) {
 
 const map = new maplibregl.Map({
   container: 'map',
-  center: [11.03, 50.98],
+  center: [11.03, 50.98], // bis /api/world/start antwortet (Welten außerhalb Deutschlands: WORLD_START)
   zoom: 10,
   hash: true,
   // Hintergrundkarte kommt nach dem Laden dazu (basemap.ts), darüber die Spielebenen
@@ -545,6 +545,7 @@ const map = new maplibregl.Map({
 Object.assign(app, { map, goods, setData, fitTo, render, unlocked: (id?: string) => unlocked(id) });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
+jumpToWorldStart(map);
 
 // ── Start ────────────────────────────────────────────────────────────────────
 

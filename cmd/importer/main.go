@@ -35,7 +35,9 @@ func main() {
 	contextData := flag.String("context", "data/context-thueringen.geojsonseq", "Flächennutzung, Orte, Freizeitziele")
 	freightData := flag.String("freight", "data/freight-thueringen.geojsonseq", "Flächen möglicher Güterkunden (scripts/prepare-freight.sh)")
 	busOSM := flag.String("bus", "data/bus-thueringen.osm.pbf", "OSM-Buslinien (scripts/prepare-bus.sh)")
-	busGTFS := flag.String("gtfs", "data/gtfs-thueringen.zip", "GTFS-Fahrplan (ZIP oder Verzeichnis) für die Bus-Zubringer (optional, scripts/prepare-bus.sh)")
+	busGTFS := flag.String("gtfs", "data/gtfs-thueringen.zip", "GTFS-Fahrplan (ZIP oder Verzeichnis) für die Bus-Zubringer (optional, scripts/prepare-bus.sh); "+
+		"mehrere mit Komma, fehlt die Datei, gelten <name>-*.zip (ein Feed je Verkehrsbetrieb)")
+	categories := flag.String("categories", "", "Stationskategorien außerhalb Deutschlands: NS-Stationsliste (CSV, scripts/prepare-data.sh; optional)")
 	gtfsDay := flag.String("gtfs-day", "", "Stichtag JJJJMMTT (leer: Dienstag mit den meisten Busfahrten)")
 	places := flag.String("places", "", "Orte jenseits der Grenze (scripts/prepare-data.sh): Einzugsgebiet der Übergabebahnhöfe")
 	ferryData := flag.String("ferry", "data/ferry-thueringen.geojsonseq", "Fährlinien, Inseln und Orte (scripts/prepare-bus.sh osm): Fährhäfen und Fähren als Zubringer")
@@ -43,12 +45,12 @@ func main() {
 	core := flag.String("core", "", "Kerngebiet einer Spielwelt (GeoJSON oder .poly): nur Bahnhöfe darin spielbar, Übergabebahnhöfe an der Grenze "+
 		"(leer: Rechteck -bbox; -region germany: data/core-germany.geojson von scripts/prepare-data.sh)")
 	margin := flag.Float64("margin", 15, "Rand jenseits des Kerngebiets in km, bis zu dem Gleise bleiben")
-	region := flag.String("region", "thueringen", "Importgebiet: thueringen oder germany – setzt Dateien (data/*-<region>.*) und -bbox, "+
+	region := flag.String("region", "thueringen", "Importgebiet: thueringen, germany oder benelux – setzt Dateien (data/*-<region>.*) und -bbox, "+
 		"soweit nicht einzeln angegeben (Dateien von scripts/prepare-*.sh mit REGION=<region>)")
 	flag.Parse()
 	if err := applyRegion(*region, map[string]*string{
 		"in": in, "bbox": bbox, "core": core, "places": places, "buildings": buildings, "context": contextData, "freight": freightData, "bus": busOSM, "gtfs": busGTFS,
-		"ferry": ferryData,
+		"ferry": ferryData, "categories": categories,
 	}); err != nil {
 		log.Fatalf("-region: %v", err)
 	}
@@ -109,6 +111,11 @@ func main() {
 	log.Printf("Netz gebaut: %d Knoten, %d Pfade, %d Übergänge, %d Stationen, %d Haltepositionen, %d Signale (%s)",
 		len(net.Nodes), len(net.Paths), len(net.Transitions), len(net.Stations), len(net.Stops), len(net.Signals),
 		time.Since(t).Round(time.Millisecond))
+	net.Region = *region
+
+	if err := applyCategories(net, *region, *categories); err != nil {
+		log.Fatalf("Stationskategorien: %v", err)
+	}
 
 	if err := computeSizes(ctx, pool, net, opts, *buildings, *contextData); err != nil {
 		log.Printf("Bahnhofsgröße übersprungen: %v", err)
@@ -166,7 +173,7 @@ func main() {
 }
 
 // computeSizes schätzt die Größe aller Stationen (Einwohner, Arbeitsplätze, Freizeit) und
-// vergleicht sie zur Kalibrierung mit der DB-Preisklasse, wo diese bekannt ist.
+// vergleicht sie zur Kalibrierung mit der Stationskategorie (DB-Preisklasse bzw. Gegenstück), wo diese bekannt ist.
 func computeSizes(ctx context.Context, pool *pgxpool.Pool, net *topology.Network, opts topology.Options, buildingsPath, contextPath string) error {
 	for _, p := range []string{buildingsPath, contextPath} {
 		if _, err := os.Stat(p); err != nil {
@@ -219,7 +226,7 @@ func computeSizes(ctx context.Context, pool *pgxpool.Pool, net *topology.Network
 		st.TopLeisure, st.SizeClass = r.TopLeisure, r.Class
 		st.Venues = r.Venues
 		net.Stats[fmt.Sprintf("size.class_%d", r.Class)]++
-		// Kalibrierung: Abweichung von der DB-Preisklasse
+		// Kalibrierung: Abweichung von der Stationskategorie
 		if st.Category > 0 {
 			diff := r.Class - st.Category
 			switch {
@@ -304,31 +311,36 @@ func printStats(stats map[string]int) {
 var regionBBox = map[string]string{
 	"thueringen": "9.59,50.02,12.94,51.83", // Thüringen + ca. 20 km Puffer
 	"germany":    "5.5,47.0,15.5,55.2",
+	"benelux":    "2.3,49.25,7.45,53.75", // Belgien, Niederlande, Luxemburg samt Rand
 }
 
 // regionCore: Kerngebiet je Gebiet (leer: nur das Rechteck).
-var regionCore = map[string]string{"germany": "data/core-germany.geojson"}
+var regionCore = map[string]string{"germany": "data/core-germany.geojson", "benelux": "data/core-benelux.geojson"}
+
+// regionCategories: Stationsliste für die Kategorien je Gebiet (leer: OSM allein).
+var regionCategories = map[string]string{"benelux": "data/categories-benelux.csv"}
 
 // applyRegion setzt die Standarddateien und das Rechteck eines Gebiets – nur für Flags, die nicht
 // ausdrücklich angegeben wurden.
 func applyRegion(region string, flags map[string]*string) error {
 	bb, ok := regionBBox[region]
 	if !ok {
-		return fmt.Errorf("unbekanntes Gebiet %q (thueringen oder germany)", region)
+		return fmt.Errorf("unbekanntes Gebiet %q (thueringen, germany oder benelux)", region)
 	}
 	set := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	defaults := map[string]string{
-		"in":        "data/rail-" + region + ".osm.pbf",
-		"bbox":      bb,
-		"core":      regionCore[region],
-		"buildings": "data/buildings-" + region + ".osm.pbf",
-		"context":   "data/context-" + region + ".geojsonseq",
-		"freight":   "data/freight-" + region + ".geojsonseq",
-		"bus":       "data/bus-" + region + ".osm.pbf",
-		"gtfs":      "data/gtfs-" + region + ".zip",
-		"ferry":     "data/ferry-" + region + ".geojsonseq",
-		"places":    "data/places-" + region + ".osm.pbf",
+		"in":         "data/rail-" + region + ".osm.pbf",
+		"bbox":       bb,
+		"core":       regionCore[region],
+		"buildings":  "data/buildings-" + region + ".osm.pbf",
+		"context":    "data/context-" + region + ".geojsonseq",
+		"freight":    "data/freight-" + region + ".geojsonseq",
+		"bus":        "data/bus-" + region + ".osm.pbf",
+		"gtfs":       "data/gtfs-" + region + ".zip",
+		"ferry":      "data/ferry-" + region + ".geojsonseq",
+		"places":     "data/places-" + region + ".osm.pbf",
+		"categories": regionCategories[region],
 	}
 	for name, v := range flags {
 		if !set[name] {

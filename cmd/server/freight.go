@@ -152,10 +152,15 @@ type freightNode struct {
 
 // freightNodes: Umschlagplätze – die gepflegte Liste (Bahnhof mit diesem Namen im Umkreis von 3 km)
 // und die automatisch erkannten großen Rangierbahnhöfe (hubs.go).
-// Nicht gefundene werden gemeldet und übergangen.
+// Nicht gefundene werden gemeldet und übergangen. Die Liste gilt für Deutschland; andere Gebiete
+// (Benelux) haben nur die automatisch erkannten.
 func freightNodes(g *network.Graph) []freightNode {
 	var out []freightNode
-	for _, def := range freight.Nodes {
+	nodes := freight.Nodes
+	if g.Region != "" && g.Region != "germany" && g.Region != "thueringen" { // leer: Testnetz
+		nodes = nil
+	}
+	for _, def := range nodes {
 		var best *network.Station
 		bestKm := 3.0
 		for _, st := range g.Stations {

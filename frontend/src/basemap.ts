@@ -5,6 +5,7 @@
 // Zugriff nur für freigegebene Seiten (Referer-Prüfung im nginx vor dem Kachelserver).
 // Auch der Netz-Inspektor (inspector.ts) nutzt diese Grundkarte.
 import maplibregl from 'maplibre-gl';
+import { mapStart } from './api';
 import { t } from './i18n';
 
 const STYLE_URL = 'https://vtile.stadtplan-ilmenau.de/styles/osm-bright/style.json';
@@ -103,4 +104,18 @@ export async function addBasemap(map: maplibregl.Map): Promise<void> {
     map.addSource('osm', { type: 'raster', tiles: RASTER_TILES, tileSize: 256, maxzoom: 19, attribution: ATTRIBUTION });
     map.addLayer({ id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -1, 'raster-opacity': 0.45 } });
   }
+}
+
+/** Beim ersten Aufruf (ohne Ausschnitt in der Adresse) zum Kartenstart der Welt springen. */
+export function jumpToWorldStart(map: maplibregl.Map) {
+  if (location.hash) return; // Ausschnitt aus der Adresse (Lesezeichen, Neuladen) hat Vorrang
+  let moved = false; // hat der Spieler die Karte inzwischen selbst bewegt?
+  map.once('movestart', (e) => {
+    if ((e as { originalEvent?: Event }).originalEvent) moved = true;
+  });
+  mapStart()
+    .then((s) => {
+      if (!moved) map.jumpTo({ center: [s.lon, s.lat], zoom: s.zoom });
+    })
+    .catch(() => {}); // ohne Antwort bleibt die Karte, wo sie ist
 }

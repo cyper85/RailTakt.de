@@ -73,25 +73,33 @@ Ablauf (`main.go`):
    Pfade zwischen Knoten → Profile (Strom, Spur, Geschwindigkeit) → isolierte Güterkunden →
    Rangiergleise je Bahnhof (`yards.go`: Gleisgruppen mit `service=yard` ohne Werksflächen →
    `Station.YardKm`, im Protokoll „Rangierbahnhöfe“) → erlaubte Übergänge an Weichen → Signale und Blöcke → Bahnhofsbereiche (Zonen) → Statistik.
-3. **Bahnhofsgröße** (`internal/demand`): Einwohner, Arbeitsplätze, Freizeitwert je Station aus
+3. **Stationskategorie** (`categories.go`, `internal/world/categories.go`): außerhalb Deutschlands das
+   Gegenstück zur DB-Preisklasse aus OSM – NS-Stationstypen aus `data/categories-<region>.csv`
+   (`-categories`) und gepflegte Bahnhöfe des Gebiets (Belgien nach Einsteigern, Luxembourg Gare von
+   Hand), zugeordnet über den Namen im Umkreis von 2,5 km; im Protokoll `category.matched/missing`.
+4. **Bahnhofsgröße** (`internal/demand`): Einwohner, Arbeitsplätze, Freizeitwert je Station aus
    Gebäuden (`buildings-<region>.osm.pbf`) und Umgebung (`context-<region>.geojsonseq`), Korrekturen
    der Freizeitziele aus `custom.leisure_override` (`leisure.go`). Bei einer Spielwelt dazu das
    Einzugsgebiet der Übergabebahnhöfe aus den Orten jenseits der Grenze (`handover.go`,
    `places-<region>.osm.pbf`). Danach die Fährhäfen (`ferry.go`, `internal/ferry`,
    `ferry-<region>.geojsonseq`): Inselbewohner und -gäste zählen beim Bahnhof am Anleger der Inselfähre
    (`net.station.ferry`), Gleisnetz-Teile je Station gegen Inseln mit Gleisverbindung.
-4. **Schreiben** (`internal/store`): Knoten, Pfade, Übergänge, Stationen, Haltepositionen, Signale,
-   Zonen, Auffälligkeiten (`net.issue`), Kennzahlen (`net.import_meta`).
-5. **Bus-Zubringer** (`bus.go`, `internal/busfeed`): je Station Busse je Tag aus GTFS bzw. OSM-Buslinien
+5. **Schreiben** (`internal/store`): Knoten, Pfade, Übergänge, Stationen, Haltepositionen, Signale,
+   Zonen, Auffälligkeiten (`net.issue`), Kennzahlen und Importgebiet (`net.import_meta`: `stats`,
+   `imported_at`, `region`).
+6. **Bus-Zubringer** (`bus.go`, `internal/busfeed`): je Station Busse je Tag aus GTFS bzw. OSM-Buslinien
    (`net.station_bus`), Binnenfähren eingeschlossen (GTFS-Fährfahrten, sonst OSM-Fährlinien aus
-   `ferry-<region>.geojsonseq`; ohne die Fähren zu Inseln mit Fährhafen). Allein neu berechnen: `-bus-only`.
+   `ferry-<region>.geojsonseq`; ohne die Fähren zu Inseln mit Fährhafen). Mehrere GTFS-Feeds (je
+   Verkehrsbetrieb oder Land, `gtfs-<region>-1.zip` …) wertet er einzeln aus und zählt sie je Station
+   zusammen (`busfeed.Merge`). Allein neu berechnen: `-bus-only`.
 
-Wichtige Schalter: `-region thueringen|germany` (setzt alle Dateinamen und das Rechteck), `-core` und
+Wichtige Schalter: `-region thueringen|germany|benelux` (setzt alle Dateinamen und das Rechteck), `-core` und
 `-margin` (Spielwelt mit Kerngebiet und Rand), `-dry-run`, `-bus-only`, `-places`, `-ferry`.
 
 Kreuzfahrtterminals und Fernfähren ins Ausland kommen nicht aus dem Import: Die kuratierten Listen in
 `internal/network/ships.go` hängt der Server beim Laden des Netzes als Veranstaltungsorte an ihre
-Bahnhöfe.
+Bahnhöfe – nur die Einträge des Importgebiets (`Graph.Region` aus `net.import_meta`; Importe ohne
+Angabe gelten als `germany`). Ebenso wählt er die Korridore (`world.Corridors`).
 
 Der laufende Server merkt den neuen Import an `net.import_meta` und lädt Graph und Modelle neu – ohne
 Neustart. Dabei bekommen Basen (`game.base.station_name`) und dort stehende Züge den aktuellen
@@ -168,7 +176,7 @@ Go-Standardrouter (`http.ServeMux` mit Methoden und Platzhaltern), gzip, Same-Or
 | `fleet.go`, `bases.go`, `vehicles.go`, `runs.go`, `presets.go` | Spieler, Basen, Fahrzeuge (Kauf, Umbau, Werkstatt), Fahrten, Zug-Editor; `trackswitch.go`: Gleiswahl bei Konflikten (Losschicken und Takttrassen) |
 | `schedules.go`, `umlaufplan.go`, `fluegel.go`, `timetable.go`, `symmetry.go` | Umläufe, Taktplanung, Bildfahrplan, Symmetrieminute |
 | `stations.go`, `departures.go`, `passengerflow.go` | Bahnhofsinfo, Abfahrten, Fahrgastfluss |
-| `freight.go`, `hubs.go`, `corridors.go` | Güterkunden; Umschlagplätze (gepflegte Liste plus große Rangierbahnhöfe); Übergabebahnhöfe als Fahrgast- und Güterquelle (Korridore) |
+| `freight.go`, `hubs.go`, `corridors.go` | Güterkunden; Umschlagplätze (gepflegte Liste für Deutschland plus große Rangierbahnhöfe); Übergabebahnhöfe als Fahrgast- und Güterquelle (Korridore) |
 | `player.go`, `stats.go`, `infra.go`, `news.go`, `charters.go` | Konto und Kontoauszug, Statistik, Infrastrukturkasse, Nachrichten, Sonderzüge |
 | `events.go` | Push-Kanal `GET /api/events` (Server-Sent Events): eigene Schleife alle 2 s, einmal für alle Verbindungen – Stand der Fahrten und Wartenden nur als Änderungen (`set`/`del`, beim Verbinden `reset`), an Spieler nur Hinweise (`me`, `news`) ohne Daten; Lebenszeichen alle 15 s, höchstens 2.000 Verbindungen, wer nicht nachkommt, wird getrennt |
 | `auth.go`, `account.go`, `tutorial.go`, `releases.go` | OAuth-Anmeldung (bzw. Übergabe vom Portal, Abschnitt 4.4), Nutzerkonto (mit Spielersprache `PUT /api/account/lang`), Tutorial und Hinweise, Neuigkeiten |
@@ -217,6 +225,9 @@ Konzept: `docs/spielkonzept.md` 11i.
   Einlösen), an eine Welt gebunden; `login` 2 min, `link`/`linked` (Anbieter verknüpfen über das Portal)
   10 min.
 - Ohne `ACCOUNTS_DATABASE_URL` bleibt alles wie zuvor: eine Welt mit eigener Anmeldung (`registerAuthAPI`).
+- **Kartenstart** (`mapstart.go`, unabhängig vom Portal): `WORLD_START=lon,lat,zoom` (Standard Erfurt),
+  öffentlich unter `GET /api/world/start`; Spiel und Netz-Inspektor springen beim ersten Aufruf ohne
+  Ausschnitt in der Adresse dorthin (`jumpToWorldStart` in `frontend/src/basemap.ts`).
 
 ## 5. Bibliotheken (`internal/`)
 
@@ -234,7 +245,7 @@ Konzept: `docs/spielkonzept.md` 11i.
 | `game` | Spielregeln: Fahrzeugkatalog und Zugbildung (`units.go`, `modules.go`, `historic.go`), Fahrzeitrechnung (`timing.go`), Signale und Blöcke, Ausfälle, Wartung, Wirtschaft, Freischaltungen, Zufriedenheit |
 | `traffic` | Fahrgastmodell: Nachfrage (Gravitationsmodell), Wartende, Ein-/Aus-/Umsteigen, Takt, Ausflüge, Veranstaltungen, Korridore |
 | `freight` | Gütermodell: Kunden, Waren, Chargen zu festen Zielen, Umschlag, Übergabepunkte |
-| `world` | gepflegte Angaben je Spielwelt (Korridore an Übergabebahnhöfen) |
+| `world` | gepflegte Angaben je Spielwelt: Korridore an Übergabebahnhöfen, Stationskategorien außerhalb Deutschlands |
 | `release` | Spielversion und Neuigkeiten (`notes.go`, Versionen JJJJ.MM.N) |
 | `msg` | Meldungen an Spieler als Code mit Parametern (Abschnitt 4.3) |
 
@@ -321,16 +332,19 @@ Tests mit Vitest (`*.test.ts`, kleines Testnetz in `testnet.ts`).
 
 ### 8.1 Datenaufbereitung (`scripts/`, im Container `osmium` bzw. `go`)
 
-Alle Skripte lesen `REGION` (`thueringen` Standard, `germany` Spielwelt Deutschland) über
-`scripts/region.sh` und erwarten den Deutschland-Auszug in `data/raw/germany-latest.osm.pbf`.
+Alle Skripte lesen `REGION` (`thueringen` Standard, `germany` Spielwelt Deutschland, `benelux`) über
+`scripts/region.sh`. Deutschland und Thüringen erwarten den Deutschland-Auszug in
+`data/raw/germany-latest.osm.pbf`; Benelux lädt die Länderauszüge selbst und führt sie zusammen
+(`RAW_PARTS`, `ensure_raw`, Zwischenspeicher `data/raw/neighbors/`). Das Kerngebiet darf aus mehreren
+Grenzrelationen bestehen (`CORE_RELATION`), `GTFS_URL` mehrere Adressen haben.
 
 | Skript | Erzeugt | Zweck |
 |---|---|---|
-| `region.sh` | – (wird eingebunden) | setzt Rohdatei, Ausschnitt, GTFS-Quelle; bei einer Spielwelt Kerngebiet und Nachbarauszüge |
-| `prepare-data.sh` | `rail-<region>.osm.pbf`; Spielwelt: `core-<region>.geojson`, `places-<region>.osm.pbf` | Bahnobjekte filtern und ausschneiden; Spielwelt: Grenzpolygon, Nachbarauszüge (zwischengespeichert in `data/raw/neighbors/`) zusammenführen, Orte jenseits der Grenze |
+| `region.sh` | – (wird eingebunden) | setzt Rohdatei, Ausschnitt, GTFS-Quellen, Stationsliste; bei einer Spielwelt Kerngebiet und Nachbarauszüge; `ensure_raw` führt Länderauszüge zum Rohauszug zusammen |
+| `prepare-data.sh` | `rail-<region>.osm.pbf`; Spielwelt: `core-<region>.geojson`, `places-<region>.osm.pbf`; Benelux: `categories-<region>.csv` | Bahnobjekte filtern und ausschneiden; Spielwelt: Grenzpolygon (nur die genannten Relationen; eine im Auszug unvollständige Grenze wie die niederländische Seegrenze einmalig von der OSM-API nach `data/raw/boundary-r<id>.osm`, `OSM_USER_AGENT`), Nachbarauszüge (zwischengespeichert in `data/raw/neighbors/`) zusammenführen, Orte jenseits der Grenze; NS-Stationsliste laden |
 | `prepare-context.sh` | `buildings-<region>.osm.pbf`, `context-<region>.geojsonseq` | Gebäude mit Koordinaten, Flächennutzung, Orte, Freizeitziele für die Bahnhofsgröße |
 | `prepare-freight.sh` | `freight-<region>.geojsonseq` | Flächen möglicher Güterkunden |
-| `prepare-bus.sh osm` / `gtfs` | `bus-<region>.osm.pbf`, `ferry-<region>.geojsonseq`, `gtfs-<region>.zip` | Buslinien aus OSM; Fährlinien, Inseln und Orte; GTFS-Fahrplan herunterladen |
+| `prepare-bus.sh osm` / `gtfs` | `bus-<region>.osm.pbf`, `ferry-<region>.geojsonseq`, `gtfs-<region>.zip` bzw. `gtfs-<region>-<n>.zip` | Buslinien aus OSM; Fährlinien, Inseln und Orte; GTFS-Fahrpläne herunterladen (Adressen `…/api/1/datasets/…` von data.public.lu stehen für die neueste Datei; `GTFS_USER_AGENT` für Anbieter, die eine Kennung wünschen) |
 | `icons.sh` | PNG-Icons in `web/` und `frontend/public/` | Logografiken aus den SVG-Quellen |
 
 Reihenfolge für einen vollständigen Import: `prepare-data` → `prepare-context` → `prepare-freight` →

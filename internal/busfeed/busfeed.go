@@ -183,6 +183,24 @@ func Combine(osm, gtfs map[int]Result) map[int]Combined {
 	return out
 }
 
+// Merge: Ergebnisse mehrerer GTFS-Feeds zusammen (je Verkehrsbetrieb einer, z. B. in Belgien) – Linien
+// und Fahrten an einer Station zählen zusammen, abgedeckt ist sie, wenn ein Feed sie abdeckt.
+func Merge(a, b map[int]Result) map[int]Result {
+	if a == nil {
+		return b
+	}
+	for id, r := range b {
+		m := a[id]
+		m.Lines += r.Lines
+		m.FeederLines += r.FeederLines
+		m.Buses += r.Buses
+		m.Feeders += r.Feeders
+		m.Covered = m.Covered || r.Covered
+		a[id] = m
+	}
+	return a
+}
+
 type Combined struct {
 	Feeders float64
 	Lines   int

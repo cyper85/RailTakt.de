@@ -78,6 +78,7 @@ type Transition struct {
 // Graph ist das Netz einer bestimmten Importversion.
 type Graph struct {
 	Version     string
+	Region      string // Importgebiet (net.import_meta region): germany, benelux, thueringen
 	Nodes       map[int64]*Node
 	Paths       map[int]*Path
 	Stops       []*Stop
@@ -135,6 +136,20 @@ func New(version string, nodes []*Node, paths []*Path, transitions []Transition,
 		g.stopsByNode[s.Node] = s
 	}
 	return g
+}
+
+// LoadRegion: Importgebiet des Netzes. Importe vor Dez. 2026 tragen es nicht – sie stammen alle aus
+// der Spielwelt Deutschland bzw. Thüringen (gleiche gepflegte Listen).
+func LoadRegion(ctx context.Context, pool *pgxpool.Pool) (string, error) {
+	var region string
+	err := pool.QueryRow(ctx, `SELECT coalesce((SELECT value #>> '{}' FROM net.import_meta WHERE key = 'region'), '')`).Scan(&region)
+	if err != nil {
+		return "", fmt.Errorf("Importgebiet: %w", err)
+	}
+	if region == "" {
+		region = "germany"
+	}
+	return region, nil
 }
 
 // Load liest das Netz aus der Datenbank.
@@ -272,11 +287,16 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (*Graph, error) {
 		zoneList = append(zoneList, z)
 	}
 
-	stations, err := loadStations(ctx, pool)
+	region, err := LoadRegion(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	stations, err := loadStations(ctx, pool, region)
 	if err != nil {
 		return nil, fmt.Errorf("Stationen: %w", err)
 	}
 	g := New(version, nodes, paths, transitions, stops, zoneList)
+	g.Region = region
 	g.Stations = stations
 	g.markIsolated()
 	return g, nil

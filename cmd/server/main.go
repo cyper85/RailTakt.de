@@ -164,6 +164,7 @@ func main() {
 	registerNewsAPI(mux, pool)
 	registerCharterAPI(mux, pool)
 	registerAuthAPI(mux, pool)
+	registerMapStartAPI(mux)
 	hub := newEventHub(pool, cache, econ)
 	mux.HandleFunc("GET /api/events", hub.serve)
 
