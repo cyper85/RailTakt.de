@@ -141,7 +141,11 @@ data_assets:
 
   Spielstand:
     id: game-state
-    description: Zugläufe, Umläufe, Basen, Fahrzeuge, Fahrten, Kontoauszug, Statistik, Freischaltungen (Schema game).
+    description: >
+      Zugläufe, Umläufe, Basen, Fahrzeuge, Fahrten, Kontoauszug, Statistik, Freischaltungen (Schema game).
+      Öffentlich, auch für Zuschauer ohne Anmeldung, sind nur laufende Fahrten (Spielername, Zuglauf,
+      Auslastung, ohne Einnahmen und Gebühren), Wartende und die Rangliste (Spielernamen und
+      Verkehrsleistung, kein Geld); alles Übrige nur für den angemeldeten Spieler.
     usage: business
     tags: [postgres]
     origin: Spieler und Spielbetrieb
@@ -312,7 +316,7 @@ technical_assets:
 
   Browser:
     id: browser
-    description: Browser des Spielers mit dem Spiel-Frontend (TypeScript, MapLibre).
+    description: Browser des Spielers (oder eines Zuschauers ohne Anmeldung) mit dem Spiel-Frontend (TypeScript, MapLibre).
     type: external-entity
     usage: business
     used_as_client_by_human: true
@@ -354,9 +358,10 @@ technical_assets:
       Push-Kanal:
         target: nginx
         description: >
-          Server-Sent Events GET /api/events (HTTPS, nur vom Server zum Browser): Stand der Fahrten und
-          Wartenden für alle; an angemeldete Spieler nur Hinweise zum Nachladen ohne Daten (Sitzung beim
-          Verbindungsaufbau geprüft). Höchstens 2.000 Verbindungen.
+          Server-Sent Events GET /api/events (HTTPS, nur vom Server zum Browser): Stand der Fahrten (ohne
+          Einnahmen) und Wartenden für alle; an angemeldete Spieler Hinweise zum Nachladen ohne Daten und
+          die Einnahmen ihrer eigenen Fahrten (Sitzung beim Verbindungsaufbau geprüft). Höchstens 2.000
+          Verbindungen, davon 50 ohne Anmeldung (Zuschauer) – gegen Überlastung durch anonyme Verbindungen.
         protocol: https
         authentication: session-id
         authorization: enduser-identity-propagation

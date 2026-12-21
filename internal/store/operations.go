@@ -75,9 +75,10 @@ func Repair(ctx context.Context, db Querier, vehicleID int, until time.Time) err
 // RunStatus ist der schnell veränderliche Teil einer Fahrt (für die Live-Karte).
 type RunStatus struct {
 	ID          int        `json:"id"`
+	PlayerID    int        `json:"-"`
 	OnBoard     float64    `json:"on_board"`
-	Wagons      int        `json:"wagons"` // beladene Güterwagen
-	Revenue     int64      `json:"revenue"`
+	Wagons      int        `json:"wagons"`            // beladene Güterwagen
+	Revenue     int64      `json:"revenue,omitempty"` // nur für den Besitzer (cmd/server/runs.go ownStatus)
 	BrokenSince *time.Time `json:"broken_since,omitempty"`
 	ArrivesAt   time.Time  `json:"arrives_at"`
 	Composition []string   `json:"-"`
@@ -86,7 +87,7 @@ type RunStatus struct {
 // ListRunStatus: Besetzung, Einnahmen, Störung und Ankunft aller laufenden Fahrten.
 func ListRunStatus(ctx context.Context, db Querier) ([]RunStatus, error) {
 	rows, err := db.Query(ctx, `
-		SELECT r.id, coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0),
+		SELECT r.id, r.player_id, coalesce((SELECT sum((g->>'n')::float8) FROM jsonb_array_elements(r.load) g), 0),
 		       coalesce((SELECT sum((g->>'n')::int) FROM jsonb_array_elements(r.cargo) g), 0),
 		       r.revenue, r.broken_since, r.arrives_at, coalesce(r.composition, v.composition)
 		FROM game.run r JOIN game.vehicle v ON v.id = r.vehicle_id
@@ -99,7 +100,7 @@ func ListRunStatus(ctx context.Context, db Querier) ([]RunStatus, error) {
 	for rows.Next() {
 		var s RunStatus
 		var comp []byte
-		if err := rows.Scan(&s.ID, &s.OnBoard, &s.Wagons, &s.Revenue, &s.BrokenSince, &s.ArrivesAt, &comp); err != nil {
+		if err := rows.Scan(&s.ID, &s.PlayerID, &s.OnBoard, &s.Wagons, &s.Revenue, &s.BrokenSince, &s.ArrivesAt, &comp); err != nil {
 			return nil, err
 		}
 		if comp != nil {

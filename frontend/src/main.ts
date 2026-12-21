@@ -11,6 +11,7 @@ import { LiveTrains, placeUnits } from './live';
 import { TrainOverlay } from './overlay';
 import { Planner, type HaltChoice, type LineChoice, type View } from './planner';
 import { satLevel, statsDialogHTML, statsPanelHTML as statsPanel } from './stats';
+import { rankingHTML } from './ranking';
 import { flowHTML, setFlowHours, setFlowRedraw, setFlowTarget } from './passenger-flow';
 import { openTimetable, refreshTimetable, setPlannerHooks } from './timetable';
 import { infraHTML, newsHTML } from './infra';
@@ -850,6 +851,10 @@ let nextStatus: RunStatus[] | null = null;
 const serverEvents = new ServerEvents({
   runs: (status) => onRunStatus(status),
   waiting: (list) => showWaiting(list),
+  revenue: (byRun) => {
+    for (const r of live.runs) if (byRun[r.id] !== undefined) r.revenue = byRun[r.id];
+    updateCountdowns();
+  },
   me: () => void refreshMeSoon(),
   news: () => void pollNews(),
 });
@@ -872,8 +877,11 @@ function refreshMeSoon() {
 
 /** Alle 2 s, wenn der Push-Kanal nicht steht: Besetzung und Störungen; alle 4 s die Wartenden,
  *  alle 30 s die Nachrichten. */
+let guestRound = 0;
 async function pollStatus() {
   if (serverEvents.connected || statusBusy) return;
+  // Zuschauer ohne Push-Kanal (Server voll, cmd/server/events.go eventMaxGuests): nur alle 20 s
+  if (!me && guestRound++ % 10 !== 0) return;
   try {
     const status = await api.loadRunStatus();
     if (statusRound % 15 === 0) void pollNews();
@@ -1080,7 +1088,7 @@ async function showStationPopup(node: number, at: maplibregl.LngLat) {
   }
   const html = stationPopupHTML(info, {
     money: me ? me.player.money : null,
-    offerBase: pickingBase || !me?.bases.length,
+    offerBase: !!me && (pickingBase || !me.bases.length),
     gameNow: clock.game + ((Date.now() - clock.real) / 1000) * clock.speed,
     night: isNight() ? NIGHT_HINT : null,
   });
@@ -1535,7 +1543,7 @@ function loadText(run: api.Run): string {
   const parts: string[] = [];
   if (run.capacity > 0) parts.push(t('load.pax', { n: Math.round(run.on_board), cap: run.capacity }));
   if (cargoTotal(run)) parts.push(t('load.wagons', { n: run.wagons, total: cargoTotal(run) }));
-  parts.push(t('load.revenue', { revenue: eur(run.revenue), fee: eur(run.fee) }));
+  if (run.player_id === me?.player.id) parts.push(t('load.revenue', { revenue: eur(run.revenue), fee: eur(run.fee) }));
   return parts.join(' · ');
 }
 
@@ -1550,7 +1558,12 @@ function loginHTML(): string {
       <button type="submit">${t('login.createAccount')}</button>
     </form>`;
   const list = authList ?? [];
+  ensureRanking();
   return `
+    <h2>${t('watch.heading')}</h2>
+    <p>${t('watch.intro', { camera: CAMERA })}</p>
+    ${rankingHTML(ranking)}
+    <h2>${t('watch.join')}</h2>
     <p>${t('login.intro')}</p>
     <div class="login-providers">${
       list.length
@@ -3754,9 +3767,35 @@ function ensureStats(force = false) {
 
 function statsPanelHTML(): string {
   ensureStats();
+  ensureRanking();
   const panel = statsPanel(stats?.range === statsRange ? stats : null, statsRange);
-  return statsDialogOpen ? panel : panel + `<button data-stats-open>${t('stats.openDialog')}</button>`;
+  return (statsDialogOpen ? panel : panel + `<button data-stats-open>${t('stats.openDialog')}</button>`) + rankingHTML(ranking);
 }
+
+// ── Rangliste (Zuschauer-Panel und Reiter Statistik) ─────────────────────────
+let ranking: api.Ranking | null = null;
+let rankingAt = 0;
+let rankingLoading = false;
+
+/** Rangliste laden, höchstens einmal je Minute (der Server rechnet sie auch nur so oft neu) – auch nach
+ *  einem Fehler erst wieder in einer Minute. */
+function ensureRanking() {
+  if (rankingLoading || Date.now() - rankingAt < 60000) return;
+  rankingLoading = true;
+  rankingAt = Date.now();
+  void api
+    .loadRanking()
+    .then((r) => {
+      ranking = r;
+      if (!me || tab === 'stats') renderSoon();
+    })
+    .catch(() => undefined)
+    .finally(() => (rankingLoading = false));
+}
+// Sichtbare Rangliste jede Minute auffrischen (Zuschauer-Panel, Reiter Statistik).
+window.setInterval(() => {
+  if (!me || tab === 'stats') ensureRanking();
+}, 60000);
 
 /** Kundenzufriedenheit in der Statusleiste (Klick: Statistik). */
 function satChipHTML(): string {

@@ -107,7 +107,7 @@ export class LiveTrains {
       }
       p.run.on_board = s.on_board;
       p.run.wagons = s.wagons;
-      p.run.revenue = s.revenue;
+      if (s.revenue !== undefined) p.run.revenue = s.revenue; // nur bei eigenen Fahrten
       p.run.broken_since = s.broken_since;
       p.run.fix_price = s.fix_price;
       if (s.arrives_at !== p.run.arrives_at) fetch.push(s.id);

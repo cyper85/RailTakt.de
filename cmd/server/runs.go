@@ -113,8 +113,13 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 		}
 		// Fahrten aus einem älteren Import lassen sich nicht mehr zeichnen (Pfad-IDs
 		// stimmen nicht) – sie laufen weiter, erscheinen aber nicht auf der Karte.
+		// Einnahmen und Trassengebühr sieht nur der Besitzer (Mitspieler und Zuschauer nicht).
+		viewer := viewerID(r, pool)
 		out := []*store.Run{}
 		for _, run := range runs {
+			if run.PlayerID != viewer {
+				run.Revenue, run.Fee = 0, 0
+			}
 			if len(run.Composition) == 0 { // Zug aus der Zeit vor der Zugbildung
 				run.Composition = game.LegacyComposition(run.VehicleType)
 			}
@@ -139,7 +144,7 @@ func registerRunAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache, e
 			serverError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		writeJSON(w, http.StatusOK, ownStatus(res, viewerID(r, pool)))
 	})
 
 	// Entstören: Der liegengebliebene Zug fährt gegen Bezahlung sofort weiter.
@@ -924,7 +929,26 @@ type runStatus struct {
 	FixPrice int64 `json:"fix_price,omitempty"`
 }
 
-// runStatusList: Stand aller laufenden Fahrten – für /api/runs/status und den Push-Kanal (events.go).
+// viewerID: angemeldeter Spieler der Anfrage, 0 für Zuschauer.
+func viewerID(r *http.Request, pool *pgxpool.Pool) int {
+	if p, err := currentPlayer(r, pool); err == nil {
+		return p.ID
+	}
+	return 0
+}
+
+// ownStatus: Einnahmen nur bei den Fahrten des Betrachters (0: bei keiner). Ändert list.
+func ownStatus(list []runStatus, viewer int) []runStatus {
+	for i := range list {
+		if list[i].PlayerID != viewer || viewer == 0 {
+			list[i].Revenue = 0
+		}
+	}
+	return list
+}
+
+// runStatusList: Stand aller laufenden Fahrten samt Einnahmen – für /api/runs/status und den
+// Push-Kanal (events.go), die beide die fremden Einnahmen entfernen (ownStatus).
 func runStatusList(ctx context.Context, db store.Querier) ([]runStatus, error) {
 	list, err := store.ListRunStatus(ctx, db)
 	if err != nil {

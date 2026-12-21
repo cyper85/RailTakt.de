@@ -582,6 +582,17 @@ export const en: Record<Key, Msg> = {
   'login.with': "Sign in with {provider}",
   'login.none': "Signing in is not possible right now (no provider set up).",
   'login.privacy': "We only learn an identifier from the provider – no name, no e-mail.",
+  'watch.heading': "Watching",
+  'watch.intro': "You are watching this world: every player's trains run live on the map. Click a train to see its player, route and load; ‘{camera} follow’ keeps it in view. Stations show who is waiting and the departures.",
+  'watch.join': "Join in",
+  'rank.heading': "Leaderboard",
+  'rank.span': "Passengers over the last {days} game days",
+  'rank.player': "Player",
+  'rank.pax': "Passengers",
+  'rank.pkm': "Passenger-km",
+  'rank.wagons': "Wagons",
+  'rank.loading': "Loading the leaderboard …",
+  'rank.empty': "Nobody is on the move yet.",
 
   // Spiel (main.ts): Statusleiste, Reiter, Finanzen, Freischaltungen, Takt
   'status.brokenTip': "{train}: breakdown before {near} ({route})",

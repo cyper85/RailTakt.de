@@ -411,3 +411,37 @@ func DayProfile(ctx context.Context, db Querier, playerID int, from int64) ([]Ho
 	}
 	return out, rows.Err()
 }
+
+// RankRow: ein Spieler in der Rangliste der Welt – Verkehrsleistung, kein Geld (Einnahmen sieht nur
+// der Spieler selbst).
+type RankRow struct {
+	PlayerID int     `json:"-"`
+	Name     string  `json:"name"`
+	Boarded  float64 `json:"boarded"` // Fahrgäste
+	PKM      float64 `json:"pkm"`     // Personenkilometer
+	Wagons   int64   `json:"wagons"`  // beladene Güterwagen
+}
+
+// Ranking: Spieler mit Verkehr ab der Spielstunde fromHour, nach Fahrgästen, dann Güterwagen.
+func Ranking(ctx context.Context, db Querier, fromHour int64) ([]RankRow, error) {
+	rows, err := db.Query(ctx, `
+		SELECT p.id, p.name, sum(s.boarded), sum(s.pkm), sum(s.wagons)
+		FROM game.stat_route s JOIN game.player p ON p.id = s.player_id
+		WHERE s.hour >= $1
+		GROUP BY p.id, p.name
+		HAVING sum(s.boarded) >= 1 OR sum(s.wagons) > 0
+		ORDER BY sum(s.boarded) DESC, sum(s.wagons) DESC, p.name`, fromHour)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RankRow{}
+	for rows.Next() {
+		var r RankRow
+		if err := rows.Scan(&r.PlayerID, &r.Name, &r.Boarded, &r.PKM, &r.Wagons); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

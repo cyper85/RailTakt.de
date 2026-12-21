@@ -5,13 +5,16 @@
 // nur Änderungen:
 //
 //	runs     {reset?, set: [Stand je Fahrt], del: [Fahrt-Nummern]} – an alle; reset: vollständiger Stand
+//	         (ohne Einnahmen – die sieht nur der Besitzer)
 //	waiting  {reset?, set: [Wartende je Station], del: [Stations-IDs]} – an alle, ebenso nur Änderungen
+//	revenue  {Fahrt-Nummer: Einnahmen in Cent} – an den Spieler: geänderte Einnahmen seiner Fahrten
 //	me       {} – an den Spieler: Kontostand geändert, /api/me neu laden
 //	news     {} – an den Spieler (globale Nachrichten an alle Angemeldeten): /api/news neu laden
 //
 // Spieler-Ereignisse tragen keine Daten, nur den Hinweis zum Nachladen; was der Spieler sehen darf,
 // prüfen weiter die gewohnten Endpunkte mit der Sitzung. Ohne Verbindung fragt der Browser wie früher
-// selbst ab (frontend/src/events.ts).
+// selbst ab (frontend/src/events.ts). Zuschauer (nicht angemeldet) bekommen höchstens eventMaxGuests
+// Verbindungen; wer darüber liegt, fragt selten selbst ab.
 package main
 
 import (
@@ -31,6 +34,7 @@ const (
 	eventInterval   = 2 * time.Second
 	eventPing       = 15 * time.Second // Lebenszeichen, unter nginx proxy_read_timeout (30 s)
 	eventMaxClients = 2000
+	eventMaxGuests  = 50 // Zuschauer je Welt
 	eventQueue      = 32 // Ereignisse je Verbindung im Puffer; wer nicht nachkommt, wird getrennt
 	waitingEvery    = 2  // Wartende jeden 2. Durchgang (wie früher alle 4 s)
 )
@@ -44,6 +48,7 @@ type eventHub struct {
 	pool    *pgxpool.Pool
 	runs    func(ctx context.Context) ([]runStatus, error)
 	waiting func(ctx context.Context) ([]waitingStation, error)
+	changes func(ctx context.Context, players []int) (money, news map[int]bool, err error) // nil: playerChanges
 
 	mu      sync.Mutex
 	clients map[*sseClient]struct{}
@@ -54,6 +59,7 @@ type eventHub struct {
 	runState     diffState[int] // je Fahrt
 	waitingState diffState[int] // je Station
 	money        map[int]int64
+	revenue      map[int]map[int]int64 // je Spieler mit Verbindung: zuletzt geschickte Einnahmen je Fahrt
 	newsID       int
 	round        int
 }
@@ -66,6 +72,7 @@ func newEventHub(pool *pgxpool.Pool, cache *graphCache, econ *economy) *eventHub
 		clients: map[*sseClient]struct{}{},
 		wake:    make(chan struct{}, 1),
 		money:   map[int]int64{},
+		revenue: map[int]map[int]int64{},
 	}
 }
 
@@ -77,7 +84,7 @@ func frame(event string, data []byte) []byte {
 func (h *eventHub) add(player int) (*sseClient, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed || len(h.clients) >= eventMaxClients {
+	if h.closed || len(h.clients) >= eventMaxClients || player == 0 && h.guests() >= eventMaxGuests {
 		return nil, false
 	}
 	c := &sseClient{player: player, ch: make(chan []byte, eventQueue)}
@@ -89,11 +96,30 @@ func (h *eventHub) add(player int) (*sseClient, bool) {
 	if h.waitingState.last != nil {
 		c.ch <- frame("waiting", h.waitingState.full())
 	}
+	if rev := h.revenue[player]; player != 0 && len(rev) > 0 {
+		c.ch <- revenueFrame(rev)
+	}
 	select {
 	case h.wake <- struct{}{}:
 	default:
 	}
 	return c, true
+}
+
+// guests: Verbindungen ohne Anmeldung. Nur unter mu aufrufen.
+func (h *eventHub) guests() int {
+	n := 0
+	for c := range h.clients {
+		if c.player == 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func revenueFrame(rev map[int]int64) []byte {
+	b, _ := json.Marshal(rev)
+	return frame("revenue", b)
 }
 
 func (h *eventHub) remove(c *sseClient) {
@@ -163,7 +189,7 @@ func (h *eventHub) publish(ctx context.Context) error {
 	players, open := h.players()
 	if !open {
 		h.mu.Lock()
-		h.runState.last, h.waitingState.last, h.money = nil, nil, map[int]int64{}
+		h.runState.last, h.waitingState.last, h.money, h.revenue = nil, nil, map[int]int64{}, map[int]map[int]int64{}
 		h.mu.Unlock()
 		return nil
 	}
@@ -174,7 +200,16 @@ func (h *eventHub) publish(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("Fahrten: %w", err)
 	}
-	now, err := keyed(runs, func(r runStatus) int { return r.ID })
+	revenue := map[int]map[int]int64{} // je Spieler, vor dem Entfernen aus dem öffentlichen Stand
+	for _, p := range players {
+		revenue[p] = map[int]int64{}
+	}
+	for _, r := range runs {
+		if own := revenue[r.PlayerID]; own != nil {
+			own[r.ID] = r.Revenue
+		}
+	}
+	now, err := keyed(ownStatus(runs, 0), func(r runStatus) int { return r.ID })
 	if err != nil {
 		return err
 	}
@@ -189,7 +224,11 @@ func (h *eventHub) publish(ctx context.Context) error {
 		}
 	}
 	h.round++
-	money, news, err := h.playerChanges(ctx, players)
+	changes := h.changes
+	if changes == nil {
+		changes = h.playerChanges
+	}
+	money, news, err := changes(ctx, players)
 	if err != nil {
 		return err
 	}
@@ -205,6 +244,19 @@ func (h *eventHub) publish(ctx context.Context) error {
 			all = append(all, frame("waiting", ev))
 		}
 	}
+	revFrames := map[int][]byte{} // nur geänderte Einnahmen
+	for p, cur := range revenue {
+		changed := map[int]int64{}
+		for id, v := range cur {
+			if old, ok := h.revenue[p][id]; !ok || old != v {
+				changed[id] = v
+			}
+		}
+		if len(changed) > 0 {
+			revFrames[p] = revenueFrame(changed)
+		}
+	}
+	h.revenue = revenue // nicht mehr verbundene Spieler und beendete Fahrten fallen heraus
 	meFrame, newsFrame := frame("me", []byte("{}")), frame("news", []byte("{}"))
 	for c := range h.clients {
 		for _, b := range all {
@@ -212,6 +264,9 @@ func (h *eventHub) publish(ctx context.Context) error {
 		}
 		if c.player == 0 {
 			continue
+		}
+		if b := revFrames[c.player]; b != nil {
+			h.send(c, b)
 		}
 		if money[c.player] {
 			h.send(c, meFrame)

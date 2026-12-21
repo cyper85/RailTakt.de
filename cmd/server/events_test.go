@@ -88,7 +88,7 @@ func TestEventHubSendsChanges(t *testing.T) {
 
 	time.Sleep(300 * time.Millisecond) // länger als ReadTimeout
 	mu.Lock()
-	status = []runStatus{{RunStatus: store.RunStatus{ID: 2, Revenue: 5}}, {RunStatus: store.RunStatus{ID: 3}}}
+	status = []runStatus{{RunStatus: store.RunStatus{ID: 2, OnBoard: 5}}, {RunStatus: store.RunStatus{ID: 3}}}
 	mu.Unlock()
 	if err := h.publish(ctx); err != nil {
 		t.Fatal(err)
@@ -116,5 +116,63 @@ func TestEventHubSendsChanges(t *testing.T) {
 		if strings.HasPrefix(sc.Text(), "event: runs") {
 			t.Fatal("unveränderter Stand wurde erneut geschickt")
 		}
+	}
+}
+
+// Zuschauer: höchstens eventMaxGuests Verbindungen, Spieler zählen nicht mit.
+func TestEventHubGuestLimit(t *testing.T) {
+	h := &eventHub{clients: map[*sseClient]struct{}{}, wake: make(chan struct{}, 1)}
+	for i := 0; i < eventMaxGuests; i++ {
+		if _, ok := h.add(0); !ok {
+			t.Fatalf("Zuschauer %d abgewiesen", i+1)
+		}
+	}
+	if _, ok := h.add(0); ok {
+		t.Error("Zuschauer über der Grenze angenommen")
+	}
+	if _, ok := h.add(7); !ok {
+		t.Error("Spieler wegen der Zuschauergrenze abgewiesen")
+	}
+}
+
+// Einnahmen: nicht im öffentlichen Stand, nur als revenue-Ereignis an den Besitzer – und nur Änderungen.
+func TestEventHubRevenueToOwner(t *testing.T) {
+	status := []runStatus{{RunStatus: store.RunStatus{ID: 1, PlayerID: 7, Revenue: 300}}, {RunStatus: store.RunStatus{ID: 2, PlayerID: 8, Revenue: 900}}}
+	h := &eventHub{
+		runs:    func(context.Context) ([]runStatus, error) { return append([]runStatus(nil), status...), nil },
+		waiting: func(context.Context) ([]waitingStation, error) { return nil, nil },
+		clients: map[*sseClient]struct{}{},
+		wake:    make(chan struct{}, 1),
+		money:   map[int]int64{},
+	}
+	h.changes = func(context.Context, []int) (map[int]bool, map[int]bool, error) { return nil, nil, nil }
+	owner, _ := h.add(7)
+	guest, _ := h.add(0)
+	if err := h.publish(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	drain := func(c *sseClient) string {
+		var all string
+		for {
+			select {
+			case b := <-c.ch:
+				all += string(b)
+			default:
+				return all
+			}
+		}
+	}
+	got, seen := drain(owner), drain(guest)
+	if strings.Contains(seen, "revenue") || strings.Contains(got, "900") {
+		t.Errorf("fremde Einnahmen verschickt: Zuschauer %q, Spieler %q", seen, got)
+	}
+	if !strings.Contains(got, "event: revenue\ndata: {\"1\":300}") {
+		t.Errorf("eigene Einnahmen fehlen: %q", got)
+	}
+	if err := h.publish(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := drain(owner); strings.Contains(got, "revenue") {
+		t.Errorf("unveränderte Einnahmen erneut geschickt: %q", got)
 	}
 }

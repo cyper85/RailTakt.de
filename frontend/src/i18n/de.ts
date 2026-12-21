@@ -587,6 +587,17 @@ export const de = {
   'login.with': "Mit {provider} anmelden",
   'login.none': "Gerade ist keine Anmeldung möglich (kein Anbieter eingerichtet).",
   'login.privacy': "Wir erfahren vom Anbieter nur eine Kennung – keinen Namen, keine E-Mail.",
+  'watch.heading': "Zuschauen",
+  'watch.intro': "Du schaust dieser Welt zu: Die Züge aller Spieler fahren live auf der Karte. Ein Klick auf einen Zug zeigt Spieler, Zuglauf und Auslastung, „{camera} verfolgen“ behält ihn im Bild. Bahnhöfe zeigen Wartende und Abfahrten.",
+  'watch.join': "Mitspielen",
+  'rank.heading': "Rangliste",
+  'rank.span': "Fahrgäste der letzten {days} Spieltage",
+  'rank.player': "Spieler",
+  'rank.pax': "Fahrgäste",
+  'rank.pkm': "Personen-km",
+  'rank.wagons': "Güterwagen",
+  'rank.loading': "Rangliste wird geladen …",
+  'rank.empty': "Noch ist niemand unterwegs.",
 
   // Spiel (main.ts): Statusleiste, Reiter, Finanzen, Freischaltungen, Takt
   'status.brokenTip': "{train}: Störung vor {near} ({route})",

@@ -583,12 +583,28 @@ export interface RunStatus {
   id: number;
   on_board: number;
   wagons: number;
-  revenue: number;
+  revenue?: number; // nur bei eigenen Fahrten
   broken_since?: string;
   fix_price?: number;
   arrives_at: string;
 }
 export const loadRunStatus = () => request<RunStatus[]>('/api/runs/status');
+
+/** Rangliste der Welt (cmd/server/ranking.go): die ersten zehn, dazu der eigene Platz. */
+export interface RankEntry {
+  rank: number;
+  name: string;
+  boarded: number;
+  pkm: number;
+  wagons: number;
+  me?: boolean;
+}
+export interface Ranking {
+  days: number;
+  players: number;
+  rows: RankEntry[];
+}
+export const loadRanking = () => request<Ranking>('/api/ranking');
 export const updateSchedule = (id: number, s: ScheduleRequest) =>
   request<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(s) });
 // ── Bildfahrplan ─────────────────────────────────────────────────────────────

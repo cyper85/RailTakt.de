@@ -2230,6 +2230,9 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Meterspur, Schmalspur | metre gauge, narrow gauge |
 | Welt, Weltauswahl | world, world choice |
 | Stationskategorie | station category |
+| Zuschauer, zuschauen | spectator, watch |
+| Rangliste | leaderboard |
+| Personenkilometer | passenger-kilometres |
 
 Neue Fachbegriffe kommen in diese Tabelle, bevor sie übersetzt werden.
 
@@ -2453,7 +2456,29 @@ Stufe 3 (21. 12. 2026, umgesetzt): erstes Spielgebiet außerhalb Deutschlands, *
   großen Rangierbahnhöfe.
 - Sprache: Oberfläche weiter Deutsch und Englisch; Bahnhofsnamen aus OSM (in Brüssel zweisprachig).
 
-Offen (spätere Stufen): Ranglisten, Weltauswahl auf der Startseite zeigen.
+Offen (spätere Stufen): Ranglisten über alle Welten.
+
+## 11j. Zuschauen und Rangliste (21. 12. 2026, umgesetzt)
+
+Wunsch: als Zuschauer in die Welten gehen, ohne Konto. Entscheidungen (mit dem Nutzer abgestimmt):
+
+- **Einstieg:** Karte „Zuschauen“ auf der Startseite; mit Portal eine Karte je Welt (`web/watch.js` über
+  `/api/portal/worlds`), auch für geschlossene Welten (deaktivierte stehen nicht im Verzeichnis). Ohne
+  Portal führt sie auf `/play/`. Zuschauen heißt: die Spielseite einer Welt ohne Anmeldung.
+- **Was Zuschauer sehen – wie Mitspieler:** Karte, Live-Züge (Spieler, Zuglauf, Auslastung), Verfolgen,
+  Bahnhöfe mit Wartenden und Abfahrten, die Rangliste. Statt des Anmeldefelds steht ein Zuschauer-Panel
+  (Erklärung, Rangliste, darunter „Mitspielen“ mit den Anmeldeknöpfen). Basis gründen wird nicht angeboten;
+  alle schreibenden Schnittstellen verlangten schon vorher eine Sitzung.
+- **Einnahmen privat:** Einnahmen und Trassengebühr einer Fahrt sieht nur der Besitzer – auch Mitspieler
+  nicht mehr (vorher lieferten `/api/runs` und der Push-Kanal sie an alle). Der öffentliche Stand der
+  Fahrten trägt keine Einnahmen; der Besitzer bekommt sie als eigenes Ereignis `revenue`.
+- **Last:** höchstens **50 Zuschauer-Verbindungen** zum Push-Kanal je Welt (`eventMaxGuests`). Wer darüber
+  liegt, bekommt die Karte trotzdem; die Züge fragt sein Browser dann nur alle 20 s ab.
+- **Rangliste** (`/api/ranking`, öffentlich): Spieler nach **Fahrgästen der letzten sieben Spieltage**
+  (`game.stat_route`), dazu Personenkilometer und beladene Güterwagen – **kein Geld**, passend zu den
+  privaten Einnahmen. Die ersten zehn plus der eigene Platz; der Server rechnet sie höchstens einmal je
+  Minute (Abfrage ≈ 0,3 s). Für Spieler im Reiter Statistik unter den Kacheln.
+- Nicht umgesetzt: Neuigkeiten für Zuschauer, Rangliste über alle Welten.
 
 ## 12. Fahrplan der Entwicklung
 

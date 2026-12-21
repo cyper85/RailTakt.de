@@ -3,6 +3,17 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.15",
+		Date:    "2026-12-21",
+		Title:   "Zuschauen ohne Anmeldung, Rangliste",
+		TitleEn: "Watch without signing in, leaderboard",
+		Items: []Item{
+			{New, "Zuschauen: Jede Welt lässt sich jetzt ohne Anmeldung ansehen – über „Zuschauen“ auf der Startseite. Zuschauer sehen die Züge aller Spieler live, können sie anklicken und verfolgen und die Bahnhöfe ansehen. Planen und Kaufen gehen weiter nur mit Konto.", "Watching: you can now look at any world without signing in – via ‘Watch’ on the home page. Spectators see every player's trains live, can click on them and follow them, and look at the stations. Planning and buying still need an account."},
+			{New, "Rangliste: Im Reiter Statistik und für Zuschauer steht jetzt die Rangliste der Welt – Spieler nach Fahrgästen der letzten sieben Spieltage, dazu Personenkilometer und beladene Güterwagen. Geld zählt nicht.", "Leaderboard: the Statistics tab and the spectator view now show the world's leaderboard – players by passengers over the last seven game days, along with passenger-kilometres and loaded wagons. Money doesn't count."},
+			{Changed, "Einnahmen und Trassengebühr eines Zuges sieht jetzt nur noch sein Besitzer. Bisher ließen sie sich auch für fremde Züge abrufen.", "Only a train's owner now sees its income and track access charge. Until now they could also be retrieved for other players' trains."},
+		},
+	},
+	{
 		Version: "2026.12.14",
 		Date:    "2026-12-21",
 		Title:   "Kürzere Abstände an Halten, Vorbereitung für mehrere Welten",

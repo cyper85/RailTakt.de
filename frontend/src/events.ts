@@ -1,12 +1,14 @@
 // Push-Kanal vom Server (Server-Sent Events, GET /api/events, cmd/server/events.go): Stand der Fahrten
-// als Änderungen, Wartende, Hinweise auf neuen Kontostand und neue Nachrichten. Solange keine Verbindung
-// steht (connected = false), fragt main.ts wie früher selbst ab.
+// als Änderungen, Wartende, Einnahmen der eigenen Fahrten, Hinweise auf neuen Kontostand und neue
+// Nachrichten. Solange keine Verbindung steht (connected = false), fragt main.ts wie früher selbst ab.
 
 import type { RunStatus, WaitingAt } from './api';
 
 export interface EventHandlers {
   runs(status: RunStatus[]): void;
   waiting(list: WaitingAt[]): void;
+  /** Einnahmen eigener Fahrten (Fahrt-Nummer → Cent), nur Änderungen. */
+  revenue(byRun: Record<string, number>): void;
   me(): void;
   news(): void;
 }
@@ -64,6 +66,7 @@ export class ServerEvents {
       const list = this.waiting.apply(JSON.parse((e as MessageEvent).data) as DiffEvent<WaitingAt>);
       if (list) this.h.waiting(list);
     });
+    es.addEventListener('revenue', (e) => this.h.revenue(JSON.parse((e as MessageEvent).data) as Record<string, number>));
     es.addEventListener('me', () => this.h.me());
     es.addEventListener('news', () => this.h.news());
     es.onerror = () => {
