@@ -2410,7 +2410,13 @@ Umsetzung:
   lokal und bis zur Umstellung in der Produktion.
 - Test `TestWorldsPortalFlow` spielt Portal und Welt gegen einen nachgebauten Anbieter durch.
 
-Offen (spätere Stufen): zweite Welt in Betrieb nehmen, Ranglisten, Weltauswahl auf der Startseite zeigen.
+Stufe 2 (21. 12. 2026, umgesetzt): Betrieb – Portal und zweite Deutschland-Welt `de2` als Dienste in
+`docker-compose.prod.yaml` (beide nur auf Zuruf, `de2` vorerst deaktiviert bzw. geschlossen),
+`scripts/world-db.sh` legt Welt-Datenbanken an und kopiert das Netz, Anleitung in `docs/installation.md` 13.
+
+Offen (spätere Stufen): Spielgebiet außerhalb Deutschlands (Kartenstart aus den Netzgrenzen statt fest
+auf Thüringen, Fernfähren, Korridore, Ersatz für die DB-Preisklasse), Ranglisten, Weltauswahl auf der
+Startseite zeigen.
 
 ## 12. Fahrplan der Entwicklung
 

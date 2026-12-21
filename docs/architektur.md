@@ -336,6 +336,13 @@ Alle Skripte lesen `REGION` (`thueringen` Standard, `germany` Spielwelt Deutschl
 Reihenfolge für einen vollständigen Import: `prepare-data` → `prepare-context` → `prepare-freight` →
 `prepare-bus` (osm, gtfs) → `cmd/importer`.
 
+**Welten anlegen** (`scripts/world-db.sh`, läuft auf dem Host, spricht per `docker compose exec` mit dem
+Dienst `db`): `accounts` legt das Kontenverzeichnis an, `create <welt>` eine Welt-Datenbank
+`railtakt_<welt>` mit PostGIS samt Kopie von `net` und `custom` aus der Quelle (zweite Welt auf demselben
+Netz), `empty <welt>` nur die Datenbank (anderes Gebiet, danach importieren). Immer mit `template0`,
+wiederholbar. Umgebung `COMPOSE`, `DB_USER`, `SRC_DB`, `DB_PREFIX`; lokal z. B.
+`COMPOSE="docker compose" DB_USER=train SRC_DB=train scripts/world-db.sh create test`.
+
 ### 8.2 Go-Werkzeuge (`cmd/`)
 
 Analysewerkzeuge zum Abstimmen, nicht Teil des Spiels. Aufruf jeweils mit
@@ -372,7 +379,10 @@ Fahrten aus.
 | `go` (Profil `tools`) | Go-Werkzeuge: Tests, Importer, Hilfsprogramme |
 | `osmium` (Profil `tools`) | osmium-tool für die Datenaufbereitung (mountet `./data`) |
 
-Produktion: `docker-compose.prod.yaml` und [installation.md](installation.md).
+Produktion: `docker-compose.prod.yaml` und [installation.md](installation.md) – Dienste `db`, `server`
+(Welt de), `portal` (Profil `worlds`) und `world-de2` (Profil `de2`); Welt-Dienste teilen die Einstellungen
+aus `x-world`. Feste Umgebung je Dienst eingecheckt in `docker/worlds/<welt>.env` bzw.
+`docker/portal.env`, Zugangsdaten und Abweichungen in `/etc/railtakt/*.env` (gewinnt).
 
 ## 9. Entwickeln und Prüfen
 

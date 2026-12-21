@@ -3,8 +3,49 @@
 #
 #   docker compose -f docker-compose.prod.yaml build --pull server
 #   docker compose -f docker-compose.prod.yaml up -d
+#
+# Mehrere Welten (Abschnitt 13): Portal und weitere Welten haben ein Profil und starten nur, wenn man sie
+# nennt – `up -d` allein startet wie bisher nur db und server (Welt de):
+#
+#   docker compose -f docker-compose.prod.yaml up -d portal       # Portal unter railtakt.de
+#   docker compose -f docker-compose.prod.yaml up -d world-de2    # zweite Deutschland-Welt
+#
+# Feste Angaben je Dienst stehen in docker/worlds/<welt>.env bzw. docker/portal.env, Zugangsdaten und
+# Abweichungen in /etc/railtakt/*.env (zuletzt gelesen, gewinnt).
 
 name: railtakt
+
+# Gemeinsame Einstellungen aller Welt-Server (Spielbetrieb mit Netz im Speicher)
+x-world: &world
+  image: railtakt-server:${RAILTAKT_VERSION:-latest}
+  restart: unless-stopped
+  networks: [backend]
+  depends_on:
+    db: { condition: service_healthy }
+  stop_grace_period: 60s                    # Zeit, das Fahrgastmodell beim Beenden zu sichern
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 3g
+  pids_limit: 256
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/auth/providers"]
+    interval: 30s
+    timeout: 5s
+    start_period: 120s                      # Netz laden dauert beim Start etwas
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+x-world-env: &world-env
+  LISTEN_ADDR: ":8080"
+  # DEV_MODE NICHT setzen (Entwicklerfunktionen, Profiler auf :6060)
+  # Speicherbereinigung seltener: Das Netz hält ~1 GB dauerhaft im Speicher, bei GOGC=100 lief die
+  # Bereinigung so oft, dass sie fast die Hälfte der Rechenzeit kostete. GOMEMLIMIT bleibt unter
+  # mem_limit, damit es vorher eng bereinigt statt abzustürzen.
+  GOGC: "200"
+  GOMEMLIMIT: 2200MiB
 
 services:
   db:
@@ -26,37 +67,54 @@ services:
       retries: 30
     shm_size: 256m
 
+  # Welt "de" (bisherige Welt). Ohne ACCOUNTS_DATABASE_URL eine einzelne Welt unter railtakt.de.
   server:
-    image: railtakt-server:${RAILTAKT_VERSION:-latest}
+    <<: *world
     build: { context: ., dockerfile: docker/server/Dockerfile }
-    restart: unless-stopped
-    env_file: /etc/railtakt/server.env       # Zugangsdaten, siehe Abschnitt 5
-    environment:
-      LISTEN_ADDR: ":8080"
-      PUBLIC_URL: https://railtakt.de
-      # DEV_MODE NICHT setzen (Entwicklerfunktionen, Profiler auf :6060)
-      # Speicherbereinigung seltener: Das Netz hält ~1 GB dauerhaft im Speicher, bei GOGC=100 lief die
-      # Bereinigung so oft, dass sie fast die Hälfte der Rechenzeit kostete. GOMEMLIMIT bleibt unter
-      # mem_limit, damit es vorher eng bereinigt statt abzustürzen.
-      GOGC: "200"
-      GOMEMLIMIT: 2200MiB
+    env_file:
+      - docker/worlds/de.env                 # feste Angaben (PUBLIC_URL, WORLD_*)
+      - /etc/railtakt/server.env             # Zugangsdaten, siehe Abschnitt 5 – gewinnt
+    environment: *world-env
     ports:
       - "127.0.0.1:8080:8080"                # nur für nginx auf dem Host
+
+  # Zweite Deutschland-Welt – startet nur mit `up -d world-de2` (Abschnitt 13.5/13.6)
+  world-de2:
+    <<: *world
+    profiles: [de2]
+    env_file:
+      - docker/worlds/de2.env
+      - /etc/railtakt/world-de2.env          # DATABASE_URL (railtakt_de2), ACCOUNTS_DATABASE_URL, OAUTH_*_ID, WORLD_OPEN
+    environment: *world-env
+    ports:
+      - "127.0.0.1:8082:8080"
+
+  # Portal unter railtakt.de – startet nur mit `up -d portal` (Abschnitt 13). Kein Netz, kein Spielbetrieb.
+  portal:
+    image: railtakt-server:${RAILTAKT_VERSION:-latest}
+    profiles: [worlds]
+    restart: unless-stopped
+    env_file:
+      - docker/portal.env
+      - /etc/railtakt/portal.env             # ACCOUNTS_DATABASE_URL, OAUTH_*_ID und _SECRET
+    environment:
+      LISTEN_ADDR: ":8080"
+    ports:
+      - "127.0.0.1:8081:8080"
     networks: [backend]
     depends_on:
       db: { condition: service_healthy }
-    stop_grace_period: 60s                    # Zeit, das Fahrgastmodell beim Beenden zu sichern
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 3g
-    pids_limit: 256
+    mem_limit: 256m
+    pids_limit: 128
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/auth/providers"]
       interval: 30s
       timeout: 5s
-      start_period: 120s                      # Netz laden dauert beim Start etwas
+      start_period: 10s
     logging:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }

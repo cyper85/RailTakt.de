@@ -63,7 +63,7 @@ Tests Frontend (Vitest, Graph und Planer): `docker compose run --rm --no-deps fr
 | `internal/store`     | Datenbankschemata (`net`, `custom`, `game`) und Zugriff |
 | `frontend/`          | Spiel und Netz-Inspektor (TypeScript + Vite + MapLibre), Build nach `web/play/` (Inspektor: `web/play/inspector/`) |
 | `web/`               | Startseite, Impressum, Datenschutz; `web/play/` = gebautes Frontend |
-| `scripts/`           | Datenaufbereitung mit osmium |
+| `scripts/`           | Datenaufbereitung mit osmium; `world-db.sh` legt Datenbanken für weitere Welten an |
 
 ## Netzmodell
 
