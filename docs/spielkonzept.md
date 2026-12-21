@@ -129,7 +129,9 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   man in der Liste („Halten an … Gleis 2“) oder mit „festes Gleis“ – etwa, wenn das Gleis die Weiterfahrt
   bestimmt (z. B. Jena-Göschwitz). Bestehende Zugläufe wurden nicht umgestellt.
 - ✅ **„Gleis egal“ (dynamisches Gleis)** an Start, Ziel und Halten im Bahnhofsbereich, sofern
-  die Station dort mehrere Gleise hat. Umschalten in der Stationsliste des Planers („Gleis egal“
+  die Station dort mehrere Gleise hat. Die Stationsliste des Planers zeigt wie das Bearbeiten auch die
+  im Bereich nur durchfahrenen Stationen (je Station und Durchfahrt ein Eintrag, der gewählte Halt hat
+  Vorrang), damit man dort nachträglich einen Halt setzen kann. Umschalten in der Stationsliste des Planers („Gleis egal“
   bzw. „festes Gleis“) oder beim Halt über „beliebiges Gleis“. Der Plan merkt es sich, auch am
   Start, damit es einen Neuimport übersteht. Im Betrieb (`network.TrackVariants`; Einzelfahrten:
   `planTracks` bei der Abfahrt, Umläufe: einmal beim Speichern im Umlaufplan, siehe 3 – dann gegen den

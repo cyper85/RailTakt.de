@@ -70,6 +70,19 @@ describe('Planer', () => {
     expect(p.stopsAlong().map((s) => `${s.stop.station}${s.stop.trackRef ?? ''}`)).toEqual(['A', 'B2', 'C']);
   });
 
+  it('listet Stationen im Bahnhofsbereich auch ohne Halt – und behält sie nach dem Abwählen', () => {
+    const p = toZoneB();
+    const v = p.view()!;
+    p.chooseLine(v.lines.find((l) => l.track === 'über Gleis 2')!);
+    const names = () => p.stopsAlong().map((s) => `${s.stop.station}${s.stop.trackRef ?? ''}`);
+    expect(names()).toEqual(['A', 'B2', 'C']);
+    const b = p.stopsAlong().find((s) => s.stop.station === 'B')!;
+    p.toggleHalt(b.pos);
+    expect(p.halts.has(b.pos)).toBe(true);
+    p.toggleHalt(b.pos);
+    expect(names()).toEqual(['A', 'B2', 'C']);
+  });
+
   it('merkt sich „Gleis egal“ bei der Durchfahrt', () => {
     const p = toZoneB();
     const v = p.view()!;

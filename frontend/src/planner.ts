@@ -491,17 +491,29 @@ export class Planner {
     return out;
   }
 
-  /** Haltepositionen entlang des Zuglaufs. In Zonen nur die, an denen gehalten wird –
-   *  wo der Zug dort langfährt, bestimmt ohnehin der Betrieb. */
+  /** Haltepositionen entlang des Zuglaufs – auch in Bahnhofsbereichen ohne Halt, wie beim Bearbeiten
+   *  (route-edit.ts stopsOnRoute), damit man dort einen Halt setzen kann. Liegen in einem Bereich mehrere
+   *  Haltepositionen derselben Station hintereinander (mehrere am selben Gleis), steht sie nur einmal da:
+   *  mit dem gewählten Halt, sonst die erste. */
   stopsAlong(): StopAlong[] {
     if (this.startNode === null) return [];
     const out: StopAlong[] = [];
+    const keep = (pos: number) => pos === 0 || pos === this.steps.length || this.halts.has(pos);
     for (let pos = 0; pos <= this.steps.length; pos++) {
       const node = this.nodeAt(pos);
       const stop = this.graph.stopAt(node);
+      if (!stop) continue;
       const zone = this.graph.zoneOf(node);
-      const inZone = zone !== undefined;
-      if (stop && (!inZone || this.halts.has(pos) || this.manualZones.has(zone.id))) out.push({ pos, stop, inZone });
+      const item = { pos, stop, inZone: zone !== undefined };
+      const prev = out.at(-1);
+      if (zone && prev?.inZone && prev.stop.station === stop.station && this.graph.zoneOf(this.nodeAt(prev.pos)) === zone) {
+        if (!keep(pos)) continue;
+        if (!keep(prev.pos)) {
+          out[out.length - 1] = item;
+          continue;
+        }
+      }
+      out.push(item);
     }
     return out;
   }
