@@ -130,12 +130,28 @@ func Occupy(g *network.Graph, r network.Route, prof Profile, length, start float
 		}
 		ref := g.BlockOf(s.Path)
 		dir := s.Dir * ref.Sign
-		sub := subBlockLength(g, ref.Block)
+		info := g.Block(ref.Block)
+		// Unterblöcke: Grenze k (0 … n) liegt bei bound(k) ab Blockanfang
+		n, bound := len(info.Cuts)+1, func(k int) float64 {
+			switch {
+			case k <= 0:
+				return 0
+			case k >= len(info.Cuts)+1:
+				return info.Length
+			}
+			return info.Cuts[k-1]
+		}
+		split := n > 1
 		if tram {
-			sub = tramSightLength(g, ref.Block)
+			// Straßenbahnen fahren auf Sicht: mehrere in derselben Richtung dürfen sich einen Block teilen,
+			// aber nicht ineinander fahren. Dafür ist jeder Block in Sichtabschnitte von etwa tramSight
+			// geteilt (auch wenn es nur einer ist): In einen Abschnitt fährt eine Bahn erst ein, wenn das
+			// Ende der vorderen ihn geräumt hat. Gegenverkehr sperrt weiterhin den ganzen Block.
+			m := math.Max(1, math.Round(info.Length/tramSight))
+			n, bound, split = int(m), func(k int) float64 { return float64(k) * info.Length / m }, true
 		}
 		o := Occupation{Res: Resource{Block: ref.Block}, Dir: dir, From: start + tl.enter(d-half),
-			To: start + tl.leave(d+p.Length+half), Tram: tram, RunID: runID, D: d, Split: sub > 0}
+			To: start + tl.leave(d+p.Length+half), Tram: tram, RunID: runID, D: d, Split: split}
 		add := func(o Occupation) {
 			// Aufeinanderfolgende Stücke derselben Ressource zusammenfassen
 			// (rückwärts suchen, solange wir im selben Block in derselben Richtung sind)
@@ -148,21 +164,24 @@ func Occupy(g *network.Graph, r network.Route, prof Profile, length, start float
 			out = append(out, o)
 		}
 		add(o)
-		if sub > 0 {
-			// Unterblöcke (selbsttätiger Streckenblock), die dieser Pfad berührt – in Fahrtrichtung
-			first, last := int(ref.Offset/sub), int(math.Ceil((ref.Offset+p.Length)/sub))-1
+		if split {
+			// Unterblöcke (selbsttätiger Streckenblock bzw. Sichtabschnitte), die dieser Pfad berührt – in Fahrtrichtung
+			lo, hi := ref.Offset, ref.Offset+p.Length
+			first := sort.Search(n, func(k int) bool { return bound(k+1) > lo })
+			last := sort.Search(n, func(k int) bool { return bound(k+1) >= hi })
+			last = min(last, n-1)
 			for i := 0; i <= last-first; i++ {
 				k := first + i
 				if dir < 0 {
 					k = last - i
 				}
-				x0, x1 := math.Max(float64(k)*sub, ref.Offset), math.Min(float64(k+1)*sub, ref.Offset+p.Length)
+				x0, x1 := math.Max(bound(k), lo), math.Min(bound(k+1), hi)
 				if x1-x0 < 0.5 {
 					continue
 				}
 				a, b := d+x0-ref.Offset, d+x1-ref.Offset // Strecke ab Start
 				if dir < 0 {
-					a, b = d+ref.Offset+p.Length-x1, d+ref.Offset+p.Length-x0
+					a, b = d+hi-x1, d+hi-x0
 				}
 				add(Occupation{Res: Resource{Block: ref.Block, Sub: k + 1}, Dir: dir, From: start + tl.enter(a-half),
 					To: start + tl.leave(b+half), Tram: tram, RunID: runID, D: a, Split: true})
@@ -171,31 +190,6 @@ func Occupy(g *network.Graph, r network.Route, prof Profile, length, start float
 		d += p.Length
 	}
 	return out
-}
-
-// Selbsttätiger Streckenblock: Lange Blöcke werden für Folgezüge der Eisenbahn in Unterblöcke
-// geteilt – so lang wie etwa 1,5 Bremswege bei der mittleren erlaubten Geschwindigkeit,
-// mindestens 1 km. Die Richtungssperre gilt weiter für den ganzen Block.
-const (
-	subBlockDecel  = 0.7
-	subBlockFactor = 1.5
-	minSubBlock    = 1000.0
-)
-
-// subBlockLength liefert die Länge der Unterblöcke eines Blocks (0 = nicht geteilt).
-func subBlockLength(g *network.Graph, block int) float64 {
-	info := g.Block(block)
-	kmh := 100.0
-	if info.SpeedLength > 0 {
-		kmh = info.SpeedSum / info.SpeedLength
-	}
-	v := kmh / 3.6
-	l := math.Max(minSubBlock, subBlockFactor*v*v/(2*subBlockDecel))
-	n := math.Floor(info.Length / l)
-	if n < 2 {
-		return 0
-	}
-	return info.Length / n
 }
 
 // shift: Um wie viel Spielsekunden muss o später kommen, damit es mit b verträglich ist?
@@ -551,17 +545,6 @@ func book(g *network.Graph, r network.Route, t Train, revs []Reversal, booked []
 		}
 	}
 	return Booking{}, ErrTrackBlocked
-}
-
-// tramSightLength: Straßenbahnen fahren auf Sicht – mehrere in derselben Richtung dürfen sich einen
-// Block teilen, aber nicht ineinander fahren. Dafür ist jeder Block in Sichtabschnitte von etwa
-// tramSight Metern geteilt: In einen Abschnitt fährt eine Bahn erst ein, wenn das Ende der vorderen
-// ihn geräumt hat (hält die vordere an einer Haltestelle, wartet die hintere davor).
-// Gegenverkehr sperrt weiterhin den ganzen Block.
-func tramSightLength(g *network.Graph, block int) float64 {
-	l := g.Block(block).Length
-	n := math.Max(1, math.Round(l/tramSight))
-	return l / n
 }
 
 // Shareable: Dürfen sich zwei Belegungen desselben Blocks überlappen, weil sie in gleicher Richtung

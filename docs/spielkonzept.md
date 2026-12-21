@@ -1684,12 +1684,24 @@ Getreidewagen über 44 km brachte 174 € (so viel wie vier Fahrgäste), der Zug
   Mehr als 2 Spielstunden Warten: „Strecke belegt – später versuchen“.
 - Vor dem Losschicken zeigt der Planer Wartezeit bzw. spätere Abfahrt an; unterwegs steht
   „wartet auf freie Strecke“ am Zug.
-- ✅ **Selbsttätiger Streckenblock:** Lange Abschnitte der Eisenbahn werden für Folgezüge in
-  Unterblöcke geteilt – je etwa 1,5 Bremswege bei der mittleren erlaubten Geschwindigkeit
-  (1,5 · v² / (2 · 0,7 m/s²)), mindestens 1 km; geteilt wird nur, was für zwei Unterblöcke reicht.
-  Bei 160 km/h rund 2 km, bei 100 km/h 1 km. Folgezüge brauchen nur einen freien Unterblock und
-  können an dessen Grenze warten; die Richtungssperre gilt weiter für den ganzen Abschnitt.
-  In Thüringen: 867 Abschnitte → 4.852 Unterblöcke, im Mittel 1,2 km.
+- ✅ **Selbsttätiger Streckenblock** (`network.BlockInfo.Cuts`): Abschnitte werden für Folgezüge in
+  Unterblöcke geteilt (Eisenbahn-Regeln, also auch U-Bahn und Stadtbahn auf eigenem Gleis). Folgezüge
+  brauchen nur einen freien Unterblock und können an dessen Grenze warten; die Richtungssperre gilt
+  weiter für den ganzen Abschnitt.
+  - **An Halten (21. 12. 2026):** Grenzen vor und hinter jedem Bahnsteigbereich, also Halteposition
+    ± 200 m bei Eisenbahn und Schmalspur, ± 100 m sonst (die Zugmitte steht am Halt; eine U-Bahn mit
+    115 m passt hinein). Das wirkt wie Ein- und Ausfahrsignale. Grenzen außerhalb des Abschnitts oder
+    weniger als 50 m von der nächsten entfernt entfallen. Anlass: Bei der U-Bahn liegen oft mehrere
+    Halte zwischen zwei Weichen, in München etwa Münchner Freiheit – Giselastraße – Universität –
+    Odeonsplatz (1,85 km, ein Block). Ein Folgezug wartete an der Münchner Freiheit, bis der vordere
+    hinter der Weiche vor dem Odeonsplatz war. Gemessen mit U3 und U6 auf der Stammstrecke, Folgezug
+    in 20-s-Schritten über ±30 min gestartet: Vorher warteten 25 von 181 Starts, zusammen 6.033 s
+    und höchstens 482 s. Danach waren es 9 Starts, zusammen 753 s und höchstens 163 s. Im ganzen
+    Netz gibt es jetzt rund 62.000 statt 31.000 Grenzen.
+  - **Lange Stücke** zwischen diesen Grenzen bzw. ohne Halt: je etwa 1,5 Bremswege bei der mittleren
+    erlaubten Geschwindigkeit (1,5 · v² / (2 · 0,7 m/s²)), mindestens 1 km; geteilt wird nur, was für
+    zwei solche Stücke reicht. Bei 160 km/h rund 2 km, bei 100 km/h 1 km. Thüringen vor der Teilung an
+    Halten: 867 Abschnitte → 4.852 Unterblöcke, im Mittel 1,2 km.
 - ✅ **Gleiswechsel bei Konflikten** (Dez. 2026, `cmd/server/trackswitch.go`, `Graph.SwitchPositions`):
   An Halten und Durchfahrten in Bahnhofsbereichen weicht die Buchung auf ein anderes Gleis aus –
   gleiche Station, gleiche Einfahrt, gleiche Ausfahrt, keine zusätzliche Wende (siehe Abschnitt 3).
@@ -2185,6 +2197,7 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Bildfahrplan | time-distance graph |
 | Planungsansicht, Live-Ansicht | planning view, live view |
 | Abschnitt (Bildfahrplan) | section |
+| Block, Blockabschnitt; Abschnitt (Trassenbuchung) | block, block section; section |
 | Aufenthalt (vor einem Zuglauf) | layover |
 | Wartung, Wartungsfenster | servicing, servicing window |
 | Schwebebahn, Träger | suspended railway, girder |

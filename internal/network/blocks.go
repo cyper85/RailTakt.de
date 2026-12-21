@@ -1,5 +1,10 @@
 package network
 
+import (
+	"math"
+	"slices"
+)
+
 // Blöcke für die Trassenbuchung: Ein Block ist ein Gleisstück zwischen zwei Weichen,
 // Kreuzungen oder Gleisenden – Haltepositionen, Spurwechsel o. Ä. unterbrechen ihn nicht.
 // Ein Bahnsteiggleis von Weiche zu Weiche ist also ein Block, eine eingleisige Strecke zwischen
@@ -102,6 +107,66 @@ type BlockInfo struct {
 	// bekannt ist – daraus ergibt sich die mittlere erlaubte Geschwindigkeit.
 	SpeedSum, SpeedLength float64
 	Railway               string // Gleisart des ersten Pfades
+	// Cuts: Grenzen der Unterblöcke (selbsttätiger Streckenblock, nur Eisenbahn-Regeln), aufsteigend in
+	// Blockrichtung ab Blockanfang (m), ohne 0 und Length; leer = ungeteilt. Siehe subBlockCuts.
+	Cuts []float64
+}
+
+// Selbsttätiger Streckenblock: Blöcke werden für Folgezüge in Unterblöcke geteilt. Die
+// Richtungssperre gilt weiter für den ganzen Block.
+//   - An jedem Halt im Block: Grenzen vor und hinter dem Bahnsteigbereich (Halteposition ± platformHalf),
+//     wie Ein- und Ausfahrsignale. Ein Folgezug rückt so bis vor den Bahnsteig auf, an dem der vordere
+//     steht, statt hinter der letzten Weiche zu warten – bei der U-Bahn liegen oft mehrere Halte
+//     zwischen zwei Weichen.
+//   - Lange Stücke dazwischen: so lang wie etwa 1,5 Bremswege bei der mittleren erlaubten Geschwindigkeit,
+//     mindestens 1 km; geteilt wird nur, was für zwei solche Stücke reicht.
+const (
+	SubBlockDecel     = 0.7    // m/s² Bremsverzögerung für die Länge der Unterblöcke
+	SubBlockFactor    = 1.5    // so viele Bremswege
+	MinSubBlock       = 1000.0 // m
+	platformHalfRail  = 200.0  // m: Bahnsteigbereich je Seite der Halteposition (Eisenbahn, Schmalspur)
+	platformHalfOther = 100.0  // m: U-Bahn, Stadtbahn, …
+	minSubPiece       = 50.0   // m: kürzere Unterblöcke entstehen nicht
+)
+
+// subBlockCuts: Grenzen der Unterblöcke eines Blocks aus seinen Halten (Lage ab Blockanfang).
+func subBlockCuts(info BlockInfo, stops []float64) []float64 {
+	half := platformHalfOther
+	if info.Railway == "rail" || info.Railway == "narrow_gauge" {
+		half = platformHalfRail
+	}
+	var marks []float64
+	for _, s := range stops {
+		marks = append(marks, s-half, s+half)
+	}
+	slices.Sort(marks)
+	bounds := []float64{0}
+	for _, m := range marks {
+		if m-bounds[len(bounds)-1] >= minSubPiece && info.Length-m >= minSubPiece {
+			bounds = append(bounds, m)
+		}
+	}
+	bounds = append(bounds, info.Length)
+	// lange Stücke nach Bremsweg teilen
+	kmh := 100.0
+	if info.SpeedLength > 0 {
+		kmh = info.SpeedSum / info.SpeedLength
+	}
+	v := kmh / 3.6
+	l := math.Max(MinSubBlock, SubBlockFactor*v*v/(2*SubBlockDecel))
+	var cuts []float64
+	for i := 1; i < len(bounds); i++ {
+		a, b := bounds[i-1], bounds[i]
+		if n := math.Floor((b - a) / l); n >= 2 {
+			for k := 1.0; k < n; k++ {
+				cuts = append(cuts, a+k*(b-a)/n)
+			}
+		}
+		if i < len(bounds)-1 {
+			cuts = append(cuts, b)
+		}
+	}
+	return cuts
 }
 
 // Block liefert die Angaben zu einem Block.
@@ -139,11 +204,15 @@ func (g *Graph) layoutBlock(id int, paths []int) {
 	}
 	info := BlockInfo{Railway: g.Paths[first].Railway}
 	seen := map[int]bool{}
+	var stops []float64 // Halte im Block (Lage ab Blockanfang)
 	for p, ok := first, true; ok && !seen[p]; p, ok = byStart[end(p)] {
 		seen[p] = true
 		ref := g.blocks[p]
 		ref.Offset = info.Length
 		g.blocks[p] = ref
+		if n := g.Nodes[start(p)]; n != nil && n.Kind == "stop" && info.Length > 0 {
+			stops = append(stops, info.Length)
+		}
 		path := g.Paths[p]
 		info.Length += path.Length
 		if path.Maxspeed > 0 {
@@ -151,6 +220,7 @@ func (g *Graph) layoutBlock(id int, paths []int) {
 			info.SpeedLength += path.Length
 		}
 	}
+	info.Cuts = subBlockCuts(info, stops)
 	g.blockInfo[id] = info
 }
 

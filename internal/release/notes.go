@@ -3,6 +3,15 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.14",
+		Date:    "2026-12-21",
+		Title:   "Kürzere Abstände an Halten",
+		TitleEn: "Shorter gaps at stops",
+		Items: []Item{
+			{Changed, "Züge im Block (Eisenbahn, U-Bahn, Stadtbahn) fahren jetzt dichter hintereinander: Vor und hinter jedem Halt beginnt ein neuer Abschnitt. Ein Folgezug rückt bis vor den Bahnsteig auf, an dem der vordere Zug steht. Bisher wartete er oft hinter der letzten Weiche, auch wenn dazwischen mehrere Halte lagen – bei der Münchner U-Bahn etwa an der Münchner Freiheit, bis der vordere Zug am Odeonsplatz war. Dadurch entstehen weniger Trassenkonflikte.", "Trains on the block system (railway, metro, light rail) now run closer behind each other: a new section begins before and after every stop. A following train moves up to just before the platform where the train ahead is standing. Until now it often waited behind the last switch, even if there were several stops in between – on the Munich U-Bahn, for example, at Münchner Freiheit until the train ahead had reached Odeonsplatz. This means fewer path conflicts."},
+		},
+	},
+	{
 		Version: "2026.12.13",
 		Date:    "2026-12-20",
 		Title:   "Trassenkonflikte: Hinweis, Frist und Startminute per Klick",

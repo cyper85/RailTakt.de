@@ -187,8 +187,8 @@ func TestRailSubBlocks(t *testing.T) {
 		{ID: 4, From: 4, To: 5, Length: 300, Railway: "rail"},
 	}
 	g := network.New("t", nodes, paths, nil, nil, nil)
-	if sub := subBlockLength(g, g.BlockOf(2).Block); sub < 1000 || sub > 2000 {
-		t.Fatalf("Unterblock %.0f m", sub)
+	if cuts := g.Block(g.BlockOf(2).Block).Cuts; len(cuts) < 3 || cuts[0] < 1000 || cuts[0] > 2000 {
+		t.Fatalf("Unterblöcke %v", cuts)
 	}
 	ab := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}, {Path: 3, Dir: -1}, {Path: 4, Dir: 1}}, Halts: []int{0, 4}}
 	ba := network.Route{Steps: []network.Step{{Path: 4, Dir: -1}, {Path: 3, Dir: 1}, {Path: 2, Dir: -1}, {Path: 1, Dir: -1}}, Halts: []int{0, 4}}
@@ -219,6 +219,41 @@ func TestRailSubBlocks(t *testing.T) {
 	c := blockOcc(third.Occupied, g, 2)
 	if c.From < blockOcc(second.Occupied, g, 2).To {
 		t.Error("Gegenzug fährt in den belegten Abschnitt")
+	}
+}
+
+// U-Bahn mit zwei Halten zwischen zwei Weichen (1,8 km, zu kurz für den Streckenblock nach Bremsweg):
+// Der Folgezug wartet nicht, bis der vordere den ganzen Abschnitt geräumt hat, sondern nur auf den
+// nächsten Bahnsteigbereich – geteilt wird vor und hinter jedem Halt.
+func TestRailSubBlocksAtStops(t *testing.T) {
+	nodes := []*network.Node{{ID: 1, Kind: "stop"}, {ID: 2, Kind: "switch"}, {ID: 3, Kind: "stop"}, {ID: 4, Kind: "stop"},
+		{ID: 5, Kind: "switch"}, {ID: 6, Kind: "stop"}}
+	paths := []*network.Path{
+		{ID: 1, From: 1, To: 2, Length: 300, Railway: "rail"},
+		{ID: 2, From: 2, To: 3, Length: 600, Railway: "rail"},
+		{ID: 3, From: 3, To: 4, Length: 700, Railway: "rail"},
+		{ID: 4, From: 4, To: 5, Length: 500, Railway: "rail"},
+		{ID: 5, From: 5, To: 6, Length: 300, Railway: "rail"},
+	}
+	g := network.New("t", nodes, paths, nil, nil, nil)
+	if cuts := g.Block(g.BlockOf(2).Block).Cuts; len(cuts) != 4 {
+		t.Fatalf("Unterblöcke %v – erwartet vor und hinter beiden Halten", cuts)
+	}
+	ab := network.Route{Steps: []network.Step{{Path: 1, Dir: 1}, {Path: 2, Dir: 1}, {Path: 3, Dir: 1}, {Path: 4, Dir: 1}, {Path: 5, Dir: 1}},
+		Halts: []int{0, 2, 3, 5}}
+	bus, _ := NewTrain([]string{"ferkeltaxi"}, "1435")
+	first := mustBook(t, g, ab, bus, 0, nil)
+	second := mustBook(t, g, ab, bus, 0, first.Occupied)
+	a, b := blockOcc(first.Occupied, g, 2), blockOcc(second.Occupied, g, 2)
+	if b.From >= a.To {
+		t.Errorf("Folgezug wartet auf den ganzen Abschnitt (%.0f ≥ %.0f)", b.From, a.To)
+	}
+	for _, x := range first.Occupied {
+		for _, y := range second.Occupied {
+			if x.Res.Sub > 0 && x.Res == y.Res && y.From < x.To {
+				t.Errorf("Unterblock %+v doppelt belegt: %.0f–%.0f / %.0f–%.0f", x.Res, x.From, x.To, y.From, y.To)
+			}
+		}
 	}
 }
 
