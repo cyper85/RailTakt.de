@@ -138,3 +138,31 @@ func TestStationNameMarkerIssue(t *testing.T) {
 		t.Errorf("keine Auffälligkeit station_name_marker: %+v", net.Issues)
 	}
 }
+
+// Stadtbahnstation mit tram=yes: Straßenbahn nur, wenn auch eine Halteposition es sagt (Bonn, Köln);
+// mit Haltepositionen nur light_rail=yes richtet sie sich nach dem Gleis (Stuttgart Hölderlinplatz).
+func TestLightRailStationTramTag(t *testing.T) {
+	for _, c := range []struct {
+		stopTags []string
+		want     string
+	}{
+		{[]string{"light_rail", "yes"}, "rail"},
+		{[]string{"tram", "yes", "light_rail", "yes"}, "tram"},
+	} {
+		td := newTestData()
+		td.node(1, 10.990, 51.0)
+		td.node(2, 11.000, 51.0, append([]string{"public_transport", "stop_position", "railway", "stop", "name", "Hölderlinplatz"}, c.stopTags...)...)
+		td.node(3, 11.010, 51.0)
+		td.way(10, []int64{1, 2, 3}, "railway", "light_rail")
+		td.node(40, 11.000, 51.0001, "railway", "halt", "public_transport", "station", "station", "light_rail",
+			"light_rail", "yes", "tram", "yes", "name", "Hölderlinplatz")
+		td.d.Relations[50] = &osmdata.Relation{ID: 50,
+			Tags:    map[string]string{"public_transport": "stop_area", "name": "Hölderlinplatz"},
+			Members: []osmdata.Member{{Type: "node", Ref: 2, Role: "stop"}, {Type: "node", Ref: 40}},
+		}
+		net := build(t, td)
+		if st := stationNamed(net, "Hölderlinplatz"); st == nil || st.Mode != c.want {
+			t.Errorf("Haltepositionen %v: Station %+v, erwartet %s", c.stopTags, st, c.want)
+		}
+	}
+}

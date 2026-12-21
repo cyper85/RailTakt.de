@@ -637,6 +637,8 @@ func (e *Engine) LoadByDestination(load []Group) []WaitingDest {
 // sondern steigt beim nächsten Durchgang ein bzw. um). Halte im selben Umsteigeknoten
 // direkt danach (Wendeschleife neben der Endhaltestelle) zählen noch nicht als Wiederkehr – erst,
 // wenn der Zug den Knoten zwischendurch verlassen hat. Ziele im eigenen Knoten gibt es nicht.
+// Direkt aufeinanderfolgende Halte an derselben Station (zweite Halteposition, etwa „Brühler Garten“
+// je Bahnsteigkante) sind ein Halt, keine Wiederkehr.
 func (e *Engine) destinations(halts []string, i int) []string {
 	if i >= len(halts) {
 		return nil
@@ -649,7 +651,12 @@ func (e *Engine) destinations(halts []string, i int) []string {
 	var out []string
 	left := false
 	seen := map[string]bool{}
+	prev := key
 	for _, h := range halts[i+1:] {
+		if h == prev { // dieselbe Station gleich noch einmal
+			continue
+		}
+		prev = h
 		n := e.nodes[h]
 		if h == key || (n != nil && n.cluster == a.cluster) {
 			if left || h == key {

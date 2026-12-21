@@ -88,7 +88,11 @@ einem gemeinsamen, öffentlichen Netz. Inspiriert vom Genre von TrainLord, aber 
   Jena-Göschwitz, Jena Paradies, Augsburg Haunstetterstraße und Reinhardsbrunn-Friedrichroda waren
   Straßenbahn-Stationen. Haltepositionen an Straßenbahngleisen eines Bahnhofs bilden eine eigene,
   gleichnamige bzw. nach ihren Haltepositionen benannte Straßenbahn-Station (im Netz 60 Fälle).
-  Straßenbahnhalte an Eisenbahngleisen (Kölner Rheinuferbahn) bleiben Straßenbahn.
+  Straßenbahnhalte an Eisenbahngleisen (Kölner Rheinuferbahn) bleiben Straßenbahn. Eine Stadtbahnstation
+  (`station=light_rail`) mit `tram=yes` ist nur dann Straßenbahn, wenn auch eine ihrer Haltepositionen es
+  sagt (Bonn, Köln); sonst richtet sie sich nach dem Gleis wie ihre Nachbarn (Dez. 2026: Stuttgart
+  Hölderlinplatz und Plieningen waren als einzige Straßenbahnhalte zwischen lauter Stadtbahn-Bahnhöfen
+  eingestuft, bekamen so das Einzugsgebiet für sich allein und Hölderlinplatz Klasse 1).
 - ✅ **Gleisnummern** der Haltepositionen aus `railway:track_ref` oder `local_ref`; steht sie nur in
   `ref` (sieht aus wie ein Gleis: „2“, „12a“), wird sie übernommen – das betrifft gut 800 Bahn-
   Haltepositionen (z. B. Jena West Gleis 2). Der Netz-Inspektor meldet das als Auffälligkeit
@@ -1305,7 +1309,9 @@ auf eine Halteposition Größe, Takt je Ziel, Anbindung, Kapazität und Wartende
   Einstiegsstation vorbei (Rundfahrt, Hin- und Rückfahrt in einem Zuglauf), steigt niemand jetzt ein,
   sondern erst beim späteren Durchgang. Als dieselbe Station zählt auch der Umsteigeknoten (300 m),
   weil Bahnsteige beider Richtungen in OSM manchmal getrennte Stationen sind. Solche „Umweg“-Paare
-  erzeugen auch keine Nachfrage.
+  erzeugen auch keine Nachfrage. Zwei Halte direkt hintereinander an derselben Station (zwei
+  Haltepositionen, Erfurt „Brühler Garten“) sind ein Halt, keine Wiederkehr – bis Dez. 2026 fuhr dahinter
+  niemand mehr mit.
 - ✅ **Konkurrenz:** Wartende sind gemeinsam für alle Spieler – wer zuerst kommt, nimmt sie mit.
 - ✅ **Umsteigen, auch zwischen Bahn und Straßenbahn:** Stationen im Umkreis von 300 m bilden einen
   Umsteigeknoten. Von den Ankommenden steigen 50 % (ein mögliches Ziel) bis 70 % (zehn und mehr) um

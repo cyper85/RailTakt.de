@@ -292,6 +292,14 @@ func (b *builder) finishGroup(g *stationGroup) {
 	if g.station != nil {
 		g.center = g.station.center
 		g.mode = modeFromTags(g.station.tags)
+		// Stadtbahnstation mit tram=yes: Straßenbahn nur, wenn auch eine Halteposition es sagt (Bonn,
+		// Köln). In Stuttgart tragen einzelne Stationen tram=yes (Hölderlinplatz, Plieningen), ihre
+		// Haltepositionen und alle Nachbarn aber nur light_rail=yes – sie richten sich nach dem Gleis wie
+		// die Nachbarn, sonst bekämen sie als einzige Straßenbahn das ganze Einzugsgebiet für sich.
+		if g.mode == "tram" && g.station.tags["station"] == "light_rail" && len(g.stops) > 0 &&
+			!slices.ContainsFunc(g.stops, func(id int64) bool { return modeFromTags(b.data.Nodes[id].Tags) == "tram" }) {
+			g.mode = ""
+		}
 	} else if len(g.stops) > 0 {
 		g.center = b.point(g.stops[0])
 	} else {

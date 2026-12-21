@@ -328,3 +328,24 @@ func TestBusBonus(t *testing.T) {
 		t.Errorf("Bus-Zubringer ohne Wirkung: %.1f → %.1f", a, b)
 	}
 }
+
+// Zwei Halte hintereinander an derselben Station (zwei Haltepositionen, Erfurt „Brühler Garten“):
+// ein Halt, keine Wiederkehr – Fahrgäste von vorher fahren darüber hinaus, und an beiden steigt man ein.
+func TestRepeatedStationIsOneStop(t *testing.T) {
+	e := NewEngine()
+	e.SetStations(branchLine())
+	halts := keys("dorf1", "dorf2", "dorf2", "dorf3", "stadt")
+	e.SetRoutes(0, [][]string{halts})
+	for _, d := range []string{"dorf2", "dorf3", "stadt"} {
+		if e.reach["dorf1"][d] == nil {
+			t.Errorf("Dorf 1 → %s fehlt: %v", d, e.reach["dorf1"])
+		}
+	}
+	if got := e.destinations(halts, 1); len(got) != 2 || got[0] != "dorf3" || got[1] != "stadt" {
+		t.Errorf("Ziele am ersten der beiden Halte: %v", got)
+	}
+	// Wiederkehr nach einem anderen Halt bleibt Wiederkehr
+	if got := e.destinations(keys("dorf1", "dorf2", "dorf3", "dorf2", "stadt"), 0); len(got) != 2 {
+		t.Errorf("Umweg über Dorf 2 nicht abgeschnitten: %v", got)
+	}
+}

@@ -3,6 +3,16 @@ package release
 // Notes: alle Auslieferungen, neueste zuerst. Neue Einträge oben einfügen (siehe release.go).
 var Notes = []Note{
 	{
+		Version: "2026.12.16",
+		Date:    "2026-12-22",
+		Title:   "Zwei Halte an derselben Station, Stuttgarter Stadtbahn",
+		TitleEn: "Two stops at the same station, Stuttgart Stadtbahn",
+		Items: []Item{
+			{Fixed, "Hält ein Zuglauf zweimal direkt hintereinander an derselben Station, etwa an zwei Bahnsteigkanten von Brühler Garten, war der Zug danach leer: Die Fahrgäste von vorher fuhren nur bis dorthin, und am ersten der beiden Halte stieg niemand ein. Jetzt zählen beide als ein Halt.", "If a route stopped twice in a row at the same station, for example at two platform edges of Brühler Garten, the train was empty afterwards: passengers from earlier stops only travelled as far as that station, and nobody boarded at the first of the two stops. Both now count as one stop."},
+			{Fixed, "Stuttgart Hölderlinplatz und Plieningen galten als einzige Straßenbahnhalte zwischen lauter Stadtbahnhalten. Hölderlinplatz bekam so das ganze Einzugsgebiet für sich und Größenklasse 1. Jetzt zählen beide wie die übrigen Stadtbahnhalte. Nach dem nächsten Netz-Update.", "Stuttgart Hölderlinplatz and Plieningen counted as the only tram stops among Stadtbahn stops. Hölderlinplatz therefore got the whole catchment area to itself and size class 1. Both now count like the other Stadtbahn stops. After the next network update."},
+		},
+	},
+	{
 		Version: "2026.12.15",
 		Date:    "2026-12-21",
 		Title:   "Zuschauen ohne Anmeldung, Rangliste",
