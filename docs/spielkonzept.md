@@ -2227,6 +2227,7 @@ Spielbegriffe wie Takt und Umlauf werden übersetzt. Verbindliches Glossar (Engl
 | Doppeltraktion, Wendezug | in multiple, push-pull |
 | E-Lok, Diesellok, Zweikraftlok, Mehrsystem | electric loco, diesel loco, bi-mode loco, multi-system |
 | Meterspur, Schmalspur | metre gauge, narrow gauge |
+| Welt, Weltauswahl | world, world choice |
 
 Neue Fachbegriffe kommen in diese Tabelle, bevor sie übersetzt werden.
 
@@ -2362,6 +2363,54 @@ kuratierte Liste, keine Saison, Fernfähren ins Ausland vorerst nicht.
   Veranstaltungskalender und nicht in den Neuigkeiten, sondern als feste Zeile im Stationsfenster.
   Nicht dabei: Rostock Überseehafen (Gedser, Trelleborg; nächster Bahnhof 2,5 km jenseits der Warnow)
   und Puttgarden (Rødby; Bahnhof stillgelegt).
+
+## 11i. Mehrere Welten auf einem Server (21. 12. 2026, Stufe 1 umgesetzt)
+
+Auf einer PostgreSQL-Instanz laufen mehrere **Welten** nebeneinander: eine zweite Deutschland-Welt auf
+demselben Netz ebenso wie eine Welt mit anderem Spielgebiet (z. B. Benelux, nach 11a-2). Jede Welt ist ein
+eigener Spielserver mit **eigener Datenbank** (Schemas `net`, `custom`, `game` wie bisher) – Takt-Schleife,
+Trassen, Fahrgäste und Nachrichten bleiben je Welt getrennt, am Datenmodell der Welt ändert sich nichts.
+
+Entscheidungen (mit dem Nutzer abgestimmt):
+
+- **Ein Spieler, eine Welt.** Wechseln heißt: Konto löschen (Basen, Züge, Zugläufe, Umläufe, Guthaben,
+  Freischaltungen) und neu anmelden. Kein eigener Wechsel-Knopf.
+- **Spielernamen sind weltweit eindeutig** – über alle Welten. Löschen gibt den Namen frei.
+- **Eigene Subdomain je Welt** (`de.railtakt.de`); railtakt.de wird zum **Portal**: Startseite, Hilfe,
+  Neuigkeiten, zentrale Anmeldung. Die Rücksprungadressen der Anmeldeanbieter bleiben auf railtakt.de –
+  bei Google & Co. ändert sich nichts, und neue Welten brauchen dort keinen Eintrag. (Geprüft: Googles
+  Grenze von 10 autorisierten Domains zählt die Hauptdomain, Subdomains kosten nichts; die 100-Nutzer-Grenze
+  gilt nur für sensible Berechtigungen, wir fragen nur `openid`.)
+- **Ablauf:** Anmelden auf dem Portal → bekannte Kennung: sofort weiter in die eigene Welt. Neue Kennung:
+  **Weltauswahl** (`/welt.html`, englisch `/en/world.html`) mit Name, Spielgebiet, Spielerzahl und
+  offen/geschlossen, dazu der Spielername → Konto entsteht, weiter in die Welt. `railtakt.de/play` führt in
+  die zuletzt betretene Welt (Cookie `rt_world`, nur die Welt-ID), sonst in die Standardwelt.
+- **Geschlossene Welten** (`WORLD_OPEN=0`) nehmen keine neuen Spieler auf; wer dort schon spielt, kommt
+  weiter hinein.
+- **Neuigkeiten** (Versionshinweise) gelten für alle Welten; die Nachrichten im Spiel bleiben je Welt.
+  **Ranglisten** über alle Welten später – das Kontenverzeichnis kennt dafür schon Spieler und Welt.
+
+Umsetzung:
+
+- **Kontenverzeichnis** (eigene Datenbank, Schema `accounts`): Welten (`world`, meldet jede Welt beim Start
+  selbst an), Konten (`account`: Name eindeutig, Welt, Spieler-ID dort), Anbieter-Kennungen (`identity`),
+  Erstanmeldungen (`pending`) und Übergabescheine (`ticket`). Wie bisher nur Anbieter + feste Kennung,
+  kein Name, keine E-Mail.
+- **Übergabe** Portal → Welt: einmaliger Zufallsschein in der Adresse (`/auth/handoff?t=…`), gespeichert
+  nur sein SHA-256, gültig 2 Minuten (Verknüpfen 10 Minuten), an eine Welt gebunden. Die Welt legt daraufhin
+  ihre eigene Sitzung an; Sitzungen bleiben je Welt.
+- **Weiteren Anbieter verknüpfen** aus der Welt heraus: Welt stellt einen Verknüpfungsschein aus → Portal
+  meldet beim Anbieter an und trägt die Kennung ins Verzeichnis → Schein zurück, die Welt verknüpft sie
+  auch bei sich.
+- **Bestand:** Beim Start trägt die Welt ihre Spieler samt Anbieter-Kennungen ins Verzeichnis ein. Bei der
+  ersten Welt sind alle Namen frei. Ist ein Name schon vergeben (nur bei einer später hinzukommenden Welt
+  mit eigenem Bestand), steht ein Hinweis im Log; meldet sich der Spieler an, wählt er auf dem Portal einen
+  Namen fürs Verzeichnis und kommt über seine Kennung wieder an seinen Spielstand.
+- **Ohne `ACCOUNTS_DATABASE_URL`** läuft der Server wie bisher als einzelne Welt mit eigener Anmeldung –
+  lokal und bis zur Umstellung in der Produktion.
+- Test `TestWorldsPortalFlow` spielt Portal und Welt gegen einen nachgebauten Anbieter durch.
+
+Offen (spätere Stufen): zweite Welt in Betrieb nehmen, Ranglisten, Weltauswahl auf der Startseite zeigen.
 
 ## 12. Fahrplan der Entwicklung
 

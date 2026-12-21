@@ -34,6 +34,10 @@ import (
 // Konfiguration über Umgebungsvariablen: PUBLIC_URL (z. B. https://railtakt.de) und je Anbieter
 // OAUTH_<ANBIETER>_ID und OAUTH_<ANBIETER>_SECRET (OSM, GOOGLE, GITHUB, DISCORD). Anbieter ohne
 // Zugangsdaten werden nicht angeboten.
+//
+// Mehrere Welten (ACCOUNTS_DATABASE_URL gesetzt, siehe worlds.go): Angemeldet wird nur im Portal; eine
+// Welt schickt den Browser dorthin und bekommt ihn mit einem einmaligen Schlüssel zurück
+// (/auth/handoff). Sie braucht dann von den Anbietern nur die IDs (für die Knöpfe), keine Geheimnisse.
 
 const (
 	sessionCookie = "rt_session"
@@ -105,7 +109,9 @@ func loadAuthConfig() *authConfig {
 	for _, p := range all {
 		env := "OAUTH_" + strings.ToUpper(p.Key)
 		p.cfg.ClientID, p.cfg.ClientSecret = os.Getenv(env+"_ID"), os.Getenv(env+"_SECRET")
-		if p.cfg.ClientID == "" || p.cfg.ClientSecret == "" {
+		// Welt mit Portal: angemeldet wird dort, hier nur die Liste der Knöpfe
+		needSecret := os.Getenv("ACCOUNTS_DATABASE_URL") == "" || serverRole() == rolePortal
+		if p.cfg.ClientID == "" || needSecret && p.cfg.ClientSecret == "" {
 			continue
 		}
 		c.add(p)
@@ -134,7 +140,8 @@ type oauthState struct {
 	State    string `json:"s"`
 	Verifier string `json:"v"`
 	Provider string `json:"p"`
-	Link     bool   `json:"l"` // weiteren Anbieter mit dem angemeldeten Spieler verknüpfen
+	Link     bool   `json:"l"`           // weiteren Anbieter mit dem angemeldeten Spieler verknüpfen
+	Ticket   string `json:"t,omitempty"` // Portal: Schlüssel der Welt, deren Konto verknüpfen will
 }
 
 // currentPlayer: angemeldeter Spieler (Sitzungs-Cookie).
@@ -199,30 +206,41 @@ func (p *oauthProvider) fetchSubject(ctx context.Context, tok *oauth2.Token) (st
 	return sub, nil
 }
 
-func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
-	if len(auth.order) == 0 {
-		log.Print("Anmeldung: kein Anbieter konfiguriert (OAUTH_<ANBIETER>_ID/_SECRET)")
-	} else {
-		log.Printf("Anmeldung: %s über %s", strings.Join(auth.order, ", "), auth.base)
-	}
+type providerView struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
 
-	type providerView struct {
-		Key   string `json:"key"`
-		Label string `json:"label"`
+func providerList() []providerView {
+	out := []providerView{}
+	for _, k := range auth.order {
+		out = append(out, providerView{k, auth.providers[k].Label})
 	}
-	providerList := func() []providerView {
-		out := []providerView{}
-		for _, k := range auth.order {
-			out = append(out, providerView{k, auth.providers[k].Label})
-		}
-		return out
+	return out
+}
+
+func providerLabel(key string) string {
+	if p := auth.providers[key]; p != nil {
+		return p.Label
 	}
+	return key
+}
 
-	mux.HandleFunc("GET /api/auth/providers", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, providerList())
-	})
+// playerName prüft einen gewählten Spielernamen.
+func playerName(raw string) (string, *msg.Msg) {
+	name := strings.TrimSpace(raw)
+	if name == "" || utf8.RuneCountInString(name) > 40 {
+		return "", msg.New("err.playerName", "max", 40)
+	}
+	return name, nil
+}
 
-	// Zum Anbieter. ?link=1: einen weiteren Anbieter mit dem angemeldeten Spieler verknüpfen.
+// registerOAuth: Weg zum Anbieter und zurück (/auth/login/{anbieter}, /auth/callback/{anbieter}).
+// done bekommt die bestätigte Kennung; fail einen Code der Meldung (auth.*).
+func registerOAuth(mux *http.ServeMux, done func(w http.ResponseWriter, r *http.Request, st oauthState, p *oauthProvider, sub string),
+	fail func(w http.ResponseWriter, r *http.Request, code string)) {
+	// Zum Anbieter. ?link=1: einen weiteren Anbieter mit dem angemeldeten Spieler verknüpfen
+	// (im Portal: ?link=<Schlüssel der Welt>).
 	mux.HandleFunc("GET /auth/login/{provider}", func(w http.ResponseWriter, r *http.Request) {
 		p := auth.providers[r.PathValue("provider")]
 		if p == nil {
@@ -235,7 +253,14 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			http.Redirect(w, r, auth.base+r.URL.RequestURI(), http.StatusFound)
 			return
 		}
-		st := oauthState{Provider: p.Key, Link: r.URL.Query().Get("link") == "1"}
+		st := oauthState{Provider: p.Key}
+		switch link := r.URL.Query().Get("link"); link {
+		case "":
+		case "1":
+			st.Link = true
+		default:
+			st.Ticket = link
+		}
 		st.State, _ = store.NewToken()
 		var opts []oauth2.AuthCodeOption
 		if p.pkce {
@@ -249,14 +274,6 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 
 	// Rückkehr vom Anbieter.
 	mux.HandleFunc("GET /auth/callback/{provider}", func(w http.ResponseWriter, r *http.Request) {
-		// Fehler beim Anmelden: zurück ins Spiel mit dem Code der Meldung (Text im Wörterbuch des Frontends)
-		fail := func(code string) {
-			label := r.PathValue("provider")
-			if pp := auth.providers[label]; pp != nil {
-				label = pp.Label
-			}
-			http.Redirect(w, r, "/play/?auth_error="+url.QueryEscape(code)+"&provider="+url.QueryEscape(label), http.StatusFound)
-		}
 		p := auth.providers[r.PathValue("provider")]
 		if p == nil {
 			http.NotFound(w, r)
@@ -271,11 +288,11 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		auth.clearCookie(w, oauthCookie, "/auth/")
 		q := r.URL.Query()
 		if q.Get("error") != "" {
-			fail("auth.cancelled")
+			fail(w, r, "auth.cancelled")
 			return
 		}
 		if err != nil || st.Provider != p.Key || st.State == "" || q.Get("state") != st.State {
-			fail("auth.expired")
+			fail(w, r, "auth.expired")
 			return
 		}
 		var opts []oauth2.AuthCodeOption
@@ -287,16 +304,46 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		tok, err := p.cfg.Exchange(ctx, q.Get("code"), opts...)
 		if err != nil {
 			log.Printf("Anmeldung %s: %v", p.Key, err)
-			fail("auth.notConfirmed")
+			fail(w, r, "auth.notConfirmed")
 			return
 		}
 		sub, err := p.fetchSubject(ctx, tok)
 		if err != nil {
 			log.Printf("Anmeldung %s: %v", p.Key, err)
-			fail("auth.noSubject")
+			fail(w, r, "auth.noSubject")
 			return
 		}
+		done(w, r, st, p, sub)
+	})
+}
 
+// authFailURL: zurück ins Spiel (base = Adresse der Welt, leer = diese) mit dem Code der Meldung
+// (Text im Wörterbuch des Frontends) und dem Anbieter.
+func authFailURL(base string, r *http.Request, code string) string {
+	return base + "/play/?auth_error=" + url.QueryEscape(code) + "&provider=" + url.QueryEscape(providerLabel(r.PathValue("provider")))
+}
+
+func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
+	switch {
+	case directory != nil:
+		log.Printf("Anmeldung über das Portal %s (Welt %s)", directory.portal, directory.world.ID)
+	case len(auth.order) == 0:
+		log.Print("Anmeldung: kein Anbieter konfiguriert (OAUTH_<ANBIETER>_ID/_SECRET)")
+	default:
+		log.Printf("Anmeldung: %s über %s", strings.Join(auth.order, ", "), auth.base)
+	}
+
+	mux.HandleFunc("GET /api/auth/providers", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, providerList())
+	})
+	registerSessionAPI(mux, pool)
+	if directory != nil {
+		registerHandoff(mux, pool)
+		return
+	}
+
+	registerOAuth(mux, func(w http.ResponseWriter, r *http.Request, st oauthState, p *oauthProvider, sub string) {
+		fail := func(code string) { http.Redirect(w, r, authFailURL("", r, code), http.StatusFound) }
 		if st.Link {
 			me, err := currentPlayer(r, pool)
 			if err != nil {
@@ -334,6 +381,8 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			}
 			http.Redirect(w, r, "/play/", http.StatusFound)
 		}
+	}, func(w http.ResponseWriter, r *http.Request, code string) {
+		http.Redirect(w, r, authFailURL("", r, code), http.StatusFound)
 	})
 
 	// Angefangene Erstanmeldung (für das Namensformular).
@@ -348,11 +397,7 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": msg.New("err.signupExpired")})
 			return
 		}
-		label := prov
-		if p := auth.providers[prov]; p != nil {
-			label = p.Label
-		}
-		writeJSON(w, http.StatusOK, providerView{prov, label})
+		writeJSON(w, http.StatusOK, providerView{prov, providerLabel(prov)})
 	})
 
 	// Erstanmeldung abschließen: Spielernamen wählen, Konto anlegen, anmelden.
@@ -368,9 +413,9 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			clientError(w, msg.New("err.signupExpired"))
 			return
 		}
-		name := strings.TrimSpace(req.Name)
-		if name == "" || utf8.RuneCountInString(name) > 40 {
-			clientError(w, msg.New("err.playerName", "max", 40))
+		name, bad := playerName(req.Name)
+		if bad != nil {
+			clientError(w, bad)
 			return
 		}
 		var p *store.Player
@@ -397,7 +442,10 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 			writeJSON(w, http.StatusOK, p)
 		}
 	})
+}
 
+// registerSessionAPI: abmelden und verknüpfte Anbieter (mit und ohne Portal).
+func registerSessionAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 	mux.HandleFunc("POST /api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(sessionCookie); err == nil {
 			if err := store.DeleteSession(r.Context(), pool, c.Value); err != nil {
@@ -428,6 +476,11 @@ func registerAuthAPI(mux *http.ServeMux, pool *pgxpool.Pool) {
 		if !ok {
 			clientError(w, msg.New("err.lastIdentity"))
 			return
+		}
+		if directory != nil {
+			if err := store.RemoveAccountIdentity(r.Context(), directory.pool, directory.world.ID, p.ID, r.PathValue("provider")); err != nil {
+				log.Printf("Kontenverzeichnis: Anbieter lösen: %v", err)
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))

@@ -13,7 +13,7 @@
 threagile_version: 1.0.0
 
 title: RailTakt
-date: 2026-12-14
+date: 2026-12-21
 
 author:
   name: RailTakt
@@ -23,6 +23,8 @@ management_summary_comment: >
   Browserspiel auf dem Gleisnetz aus OpenStreetMap. Ein Go-Prozess (API und Spielbetrieb) hinter nginx,
   PostgreSQL/PostGIS im internen Docker-Netz. Anmeldung ausschließlich über OAuth-Anbieter, keine
   eigenen Passwörter. Gespeichert werden Spielername, Anbieterkennung und Spielstand – keine E-Mail-Adressen.
+  Mit mehreren Welten meldet ein Portal (dasselbe Binary, ROLE=portal) unter railtakt.de zentral an und
+  übergibt den Spieler mit einem einmaligen Schein an seine Welt (Subdomain, eigene Datenbank).
 
 business_criticality: important # archive, operational, important, critical, mission-critical
 
@@ -51,12 +53,17 @@ abuse_cases:
     Viele teure Anfragen (Routenplanung, Statistik, Kacheln) bremsen den gemeinsamen Spielbetrieb für alle.
   Manipulierte Netzdaten: >
     Bewusst falsche OSM-Daten oder manipulierte Aufbereitungsdateien verfälschen das Netz beim nächsten Import.
+  Untergeschobene Anmeldung: >
+    Ein Angreifer schickt einem Opfer seine eigene Übergabe-Adresse (/auth/handoff?t=…), das Opfer spielt
+    danach unbemerkt im Konto des Angreifers. Begrenzt durch einmalige Scheine mit 2 Minuten Gültigkeit;
+    Schaden gering (kein Echtgeld, keine Daten des Opfers fließen ab).
   Abfluss personenbezogener Daten: >
     Datenbank, Sicherungen oder nginx-Protokolle (IP-Adressen) gelangen nach außen.
 
 security_requirements:
   Keine eigenen Passwörter: Anmeldung nur über OAuth-Anbieter (Authorization Code, PKCE wo möglich).
   Sitzungen: Zufallsschlüssel im Cookie (HttpOnly, Secure, SameSite), in der Datenbank nur als SHA-256.
+  Übergabe zwischen Portal und Welt: Zufallsschein, in der Datenbank nur als SHA-256, einmalig, an eine Welt gebunden, 2 bzw. 10 Minuten gültig.
   Datenbank intern: Kein veröffentlichter Port; nur über das Docker-Netz backend erreichbar.
   Geheimnisse: OAuth-Secrets und DB-Passwort nur in /etc/railtakt (Rechte 600) bzw. Docker-Secrets, nie im Repo oder Image.
   Datensparsamkeit: Keine E-Mail-Adressen; Sicherungen und Protokolle mit Löschfristen (Datenschutzerklärung).
@@ -99,6 +106,38 @@ data_assets:
     integrity: critical
     availability: operational
     justification_cia_rating: Wer ein Cookie besitzt, handelt als der Spieler.
+
+  Kontenverzeichnis:
+    id: account-directory
+    description: >
+      Bei mehreren Welten (Datenbank railtakt_accounts, Schema accounts): Spielername (weltweit eindeutig),
+      Welt, Spieler-ID dort, Anbieterkennungen, Erstanmeldungen (30 min) und Welten-Liste.
+    usage: business
+    tags: [postgres, oauth]
+    origin: Portal und Welten
+    owner: Betreiber
+    quantity: many
+    confidentiality: confidential
+    integrity: critical
+    availability: important
+    justification_cia_rating: >
+      Personenbezogen wie das Spielerkonto; ohne Verzeichnis kann sich niemand anmelden, ein verfälschter
+      Eintrag führt in ein fremdes Konto.
+
+  Übergabeschein:
+    id: handoff-ticket
+    description: >
+      Einmaliger Zufallsschein des Portals in der Adresse /auth/handoff?t=… (Anmelden 2 min, Anbieter
+      verknüpfen 10 min), im Verzeichnis nur SHA-256; dazu Cookie rt_world (nur die Welt-ID, 400 Tage).
+    usage: business
+    tags: [oauth]
+    origin: Portal
+    owner: Betreiber
+    quantity: many
+    confidentiality: confidential
+    integrity: critical
+    availability: operational
+    justification_cia_rating: Wer einen gültigen Schein einlöst, wird als der Spieler angemeldet.
 
   Spielstand:
     id: game-state
@@ -245,7 +284,7 @@ data_assets:
 
   Sicherungen:
     id: backups
-    description: Tägliche pg_dump-Sicherung der Schemata game und custom (14 Tage).
+    description: Tägliche pg_dump-Sicherung der Schemata game und custom jeder Welt sowie des Kontenverzeichnisses (14 Tage).
     usage: devops
     tags: [postgres]
     origin: Datenbank
@@ -293,8 +332,8 @@ technical_assets:
     multi_tenant: false
     redundant: false
     custom_developed_parts: true
-    data_assets_processed: [player-account, session-token, game-state, network-data, map-tiles, web-content]
-    data_assets_stored: [session-token]
+    data_assets_processed: [player-account, session-token, handoff-ticket, game-state, network-data, map-tiles, web-content]
+    data_assets_stored: [session-token, handoff-ticket]
     data_formats_accepted: [json, file]
     communication_links:
       Spiel-API:
@@ -308,8 +347,8 @@ technical_assets:
         ip_filtered: false
         readonly: false
         usage: business
-        data_assets_sent: [session-token, game-state]
-        data_assets_received: [game-state, network-data, map-tiles, web-content, player-account]
+        data_assets_sent: [session-token, handoff-ticket, game-state]
+        data_assets_received: [game-state, network-data, map-tiles, web-content, player-account, handoff-ticket]
         diagram_tweak_weight: 1
         diagram_tweak_constraint: true
       Push-Kanal:
@@ -383,7 +422,7 @@ technical_assets:
     multi_tenant: false
     redundant: false
     custom_developed_parts: false
-    data_assets_processed: [session-token, game-state, network-data, map-tiles, web-content, player-account]
+    data_assets_processed: [session-token, handoff-ticket, game-state, network-data, map-tiles, web-content, player-account]
     data_assets_stored: [access-logs]
     data_formats_accepted: [json, file]
     communication_links:
@@ -398,8 +437,83 @@ technical_assets:
         ip_filtered: true
         readonly: false
         usage: business
-        data_assets_sent: [session-token, game-state]
+        data_assets_sent: [session-token, handoff-ticket, game-state]
         data_assets_received: [game-state, network-data, map-tiles, web-content, player-account]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Weiterleitung an das Portal:
+        target: portal
+        description: HTTP an 127.0.0.1:8081 (nur lokal) für railtakt.de, sobald mehrere Welten laufen.
+        protocol: http
+        authentication: none
+        authorization: none
+        tags: []
+        vpn: false
+        ip_filtered: true
+        readonly: false
+        usage: business
+        data_assets_sent: [player-account]
+        data_assets_received: [web-content, handoff-ticket]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+
+  Portal:
+    id: portal
+    description: >
+      Go-Prozess (cmd/server mit ROLE=portal) unter railtakt.de: Startseite, Hilfe, Neuigkeiten, zentrale
+      OAuth-Anmeldung, Weltauswahl und Kontenverzeichnis; stellt Übergabescheine für die Welten aus. Kein
+      Spielbetrieb. Container wie der Server gehärtet.
+    type: process
+    usage: business
+    used_as_client_by_human: false
+    out_of_scope: false
+    justification_out_of_scope:
+    size: application
+    technology: application-server
+    tags: [go, docker, oauth]
+    internet: false
+    machine: container
+    encryption: none
+    owner: Betreiber
+    confidentiality: confidential
+    integrity: critical
+    availability: important
+    justification_cia_rating: Entscheidet, wer in welches Konto kommt; ohne Portal keine Anmeldung.
+    multi_tenant: true
+    redundant: false
+    custom_developed_parts: true
+    data_assets_processed: [player-account, account-directory, handoff-ticket, web-content, oauth-secrets, db-credentials]
+    data_assets_stored: [web-content]
+    data_formats_accepted: [json]
+    communication_links:
+      Kontenverzeichnis:
+        target: database
+        description: pgx auf die Datenbank railtakt_accounts über das interne Docker-Netz backend.
+        protocol: sql-access-protocol
+        authentication: credentials
+        authorization: technical-user
+        tags: [postgres]
+        vpn: false
+        ip_filtered: true
+        readonly: false
+        usage: business
+        data_assets_sent: [account-directory, handoff-ticket]
+        data_assets_received: [account-directory]
+        diagram_tweak_weight: 1
+        diagram_tweak_constraint: true
+      Token-Abruf beim Anbieter:
+        target: oauth-provider
+        description: Code gegen Token tauschen und Kennung abfragen (Client-Secret, Scope nur openid bzw. identify).
+        protocol: https
+        authentication: credentials
+        authorization: technical-user
+        tags: [oauth]
+        vpn: false
+        ip_filtered: false
+        readonly: true
+        usage: business
+        data_assets_sent: [oauth-secrets]
+        data_assets_received: [player-account]
         diagram_tweak_weight: 1
         diagram_tweak_constraint: true
 
@@ -407,7 +521,9 @@ technical_assets:
     id: railtakt-server
     description: >
       Go-Prozess (cmd/server): HTTP-API, Vektorkacheln, statische Seiten, OAuth-Anmeldung und Spielbetrieb
-      im 2-s-Takt mit Fahrgast- und Gütermodell im Speicher. Container read_only, cap_drop ALL.
+      im 2-s-Takt mit Fahrgast- und Gütermodell im Speicher. Container read_only, cap_drop ALL. Bei mehreren
+      Welten je Welt ein solcher Prozess; er meldet nicht selbst an, sondern löst Übergabescheine des
+      Portals ein und gleicht seine Spieler mit dem Kontenverzeichnis ab.
     type: process
     usage: business
     used_as_client_by_human: false
@@ -427,7 +543,7 @@ technical_assets:
     multi_tenant: true
     redundant: false
     custom_developed_parts: true
-    data_assets_processed: [player-account, session-token, game-state, traffic-state, network-data, map-tiles, web-content, oauth-secrets, db-credentials]
+    data_assets_processed: [player-account, account-directory, session-token, handoff-ticket, game-state, traffic-state, network-data, map-tiles, web-content, oauth-secrets, db-credentials]
     data_assets_stored: [web-content, access-logs]
     data_formats_accepted: [json]
     communication_links:
@@ -442,8 +558,8 @@ technical_assets:
         ip_filtered: true
         readonly: false
         usage: business
-        data_assets_sent: [player-account, session-token, game-state, traffic-state]
-        data_assets_received: [player-account, game-state, traffic-state, network-data, custom-corrections]
+        data_assets_sent: [player-account, account-directory, session-token, game-state, traffic-state]
+        data_assets_received: [player-account, account-directory, handoff-ticket, game-state, traffic-state, network-data, custom-corrections]
         diagram_tweak_weight: 1
         diagram_tweak_constraint: true
       Token-Abruf beim Anbieter:
@@ -464,7 +580,9 @@ technical_assets:
 
   Datenbank:
     id: database
-    description: PostgreSQL 17 mit PostGIS; Schemata net, custom, game. Nur im Docker-Netz backend erreichbar.
+    description: >
+      PostgreSQL 17 mit PostGIS; je Welt eine Datenbank mit den Schemata net, custom, game, bei mehreren
+      Welten dazu railtakt_accounts (Schema accounts). Nur im Docker-Netz backend erreichbar.
     type: datastore
     usage: business
     used_as_client_by_human: false
@@ -484,13 +602,13 @@ technical_assets:
     multi_tenant: false
     redundant: false
     custom_developed_parts: false
-    data_assets_processed: [player-account, session-token, game-state, traffic-state, network-data, custom-corrections]
-    data_assets_stored: [player-account, session-token, game-state, traffic-state, network-data, custom-corrections]
+    data_assets_processed: [player-account, account-directory, handoff-ticket, session-token, game-state, traffic-state, network-data, custom-corrections]
+    data_assets_stored: [player-account, account-directory, handoff-ticket, session-token, game-state, traffic-state, network-data, custom-corrections]
     data_formats_accepted: []
     communication_links:
       Sicherung:
         target: backup-storage
-        description: Täglicher pg_dump der Schemata game und custom, verschlüsselt außer Haus.
+        description: Täglicher pg_dump der Schemata game und custom jeder Welt und des Kontenverzeichnisses, verschlüsselt außer Haus.
         protocol: ssh
         authentication: credentials
         authorization: technical-user
@@ -906,19 +1024,19 @@ trust_boundaries:
 
   Docker-Netz backend:
     id: backend-net
-    description: Internes Docker-Netz; die Datenbank hat keinen veröffentlichten Port, der Server nur 127.0.0.1:8080.
+    description: Internes Docker-Netz; die Datenbank hat keinen veröffentlichten Port, Server und Portal nur 127.0.0.1.
     type: network-virtual-lan
     tags: [docker]
-    technical_assets_inside: [railtakt-server, database]
+    technical_assets_inside: [railtakt-server, portal, database]
     trust_boundaries_nested: []
 
 shared_runtimes:
 
   Docker auf dem Spielserver:
     id: docker-runtime
-    description: Docker Engine mit Compose; Server, Datenbank, Importer und osmium als Container.
+    description: Docker Engine mit Compose; Server, Portal, Datenbank, Importer und osmium als Container.
     tags: [docker]
-    technical_assets_running: [railtakt-server, database, importer, data-prep]
+    technical_assets_running: [railtakt-server, portal, database, importer, data-prep]
 
 individual_risk_categories: {}
 

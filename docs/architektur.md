@@ -109,6 +109,10 @@ Goroutine → HTTP-Server auf `LISTEN_ADDR` (Standard `:8080`). Beim Beenden (SI
 Fahrgastmodell gesichert. `DEV_MODE=1` schaltet Entwicklerfunktionen (`dev.go`) und den Profiler
 (Port 6060) ein.
 
+Mit `ACCOUNTS_DATABASE_URL` ist der Server eine **Welt** neben anderen (Abschnitt 4.4): Nach den Migrationen
+verbindet er sich mit dem Kontenverzeichnis (`connectDirectory`), meldet die Welt an und gleicht seine
+Spieler ab. `ROLE=portal` startet statt einer Welt das **Portal** (`runPortal`): kein Netz, keine Takt-Schleife.
+
 ### 4.2 Spielbetrieb (`economy.go`, `economy.run`)
 
 Alle 2 Sekunden (`tickInterval`):
@@ -167,7 +171,7 @@ Go-Standardrouter (`http.ServeMux` mit Methoden und Platzhaltern), gzip, Same-Or
 | `freight.go`, `hubs.go`, `corridors.go` | Güterkunden; Umschlagplätze (gepflegte Liste plus große Rangierbahnhöfe); Übergabebahnhöfe als Fahrgast- und Güterquelle (Korridore) |
 | `player.go`, `stats.go`, `infra.go`, `news.go`, `charters.go` | Konto und Kontoauszug, Statistik, Infrastrukturkasse, Nachrichten, Sonderzüge |
 | `events.go` | Push-Kanal `GET /api/events` (Server-Sent Events): eigene Schleife alle 2 s, einmal für alle Verbindungen – Stand der Fahrten und Wartenden nur als Änderungen (`set`/`del`, beim Verbinden `reset`), an Spieler nur Hinweise (`me`, `news`) ohne Daten; Lebenszeichen alle 15 s, höchstens 2.000 Verbindungen, wer nicht nachkommt, wird getrennt |
-| `auth.go`, `account.go`, `tutorial.go`, `releases.go` | OAuth-Anmeldung, Nutzerkonto (mit Spielersprache `PUT /api/account/lang`), Tutorial und Hinweise, Neuigkeiten |
+| `auth.go`, `account.go`, `tutorial.go`, `releases.go` | OAuth-Anmeldung (bzw. Übergabe vom Portal, Abschnitt 4.4), Nutzerkonto (mit Spielersprache `PUT /api/account/lang`), Tutorial und Hinweise, Neuigkeiten |
 | `httpx.go` | Helfer: JSON, Fehler, angemeldeter Spieler, Transaktionen |
 
 Alles andere unter `/` liefert `web/` aus.
@@ -193,6 +197,27 @@ Hilfe `web/en/help.html` hat dieselben Anker wie `web/hilfe.html`; `TestHelpTran
 (`cmd/server/helpsync_test.go`) vergleicht Prüfsummen der deutschen Abschnitte mit den Vermerken in der
 Übersetzung (`HELP_SYNC=1` setzt sie neu).
 
+### 4.4 Welten und Portal (`worlds.go`, `portal.go`)
+
+Mehrere Welten teilen sich eine PostgreSQL-Instanz, jede mit eigener Datenbank; dazu kommt das
+Kontenverzeichnis (eigene Datenbank, Schema `accounts`, `internal/store/accounts.sql`/`accounts.go`).
+Konzept: `docs/spielkonzept.md` 11i.
+
+- **Portal** (`ROLE=portal`, `cmd/server/portal.go`) unter railtakt.de: liefert `web/` (Startseite, Hilfe,
+  Rechtliches, Weltauswahl `welt.html`/`en/world.html` mit `world.js`), `/api/releases`,
+  `/api/auth/providers`, die OAuth-Anmeldung (`registerOAuth` aus `auth.go`) und `/api/portal/worlds`,
+  `/api/portal/pending`, `/api/portal/signup`. `/play/` leitet in die Welt aus Cookie `rt_world`, sonst
+  `PORTAL_DEFAULT_WORLD`, sonst die erste offene. Stündlich räumt es abgelaufene Erstanmeldungen und Scheine.
+- **Welt** (`cmd/server/worlds.go`): Welt-Angaben aus `WORLD_ID`, `WORLD_NAME`, `WORLD_NAME_EN`,
+  `WORLD_REGION`, `WORLD_REGION_EN`, `WORLD_OPEN`, `PUBLIC_URL`; Portal unter `PORTAL_URL`. Statt eigener
+  OAuth leitet `/auth/login/{anbieter}` zum Portal; `/auth/handoff?t=…` löst einen Schein ein und legt die
+  Sitzung an (`worldPlayer`: vorhandenen Spieler nehmen oder anlegen). `/` leitet nach `/play/`. Konto
+  löschen und Anbieter lösen ziehen das Verzeichnis nach, `/api/me` nennt die Welt (`world`).
+- **Scheine** (`accounts.ticket`): Zufallswert, gespeichert nur SHA-256, einmalig (`TakeTicket` löscht beim
+  Einlösen), an eine Welt gebunden; `login` 2 min, `link`/`linked` (Anbieter verknüpfen über das Portal)
+  10 min.
+- Ohne `ACCOUNTS_DATABASE_URL` bleibt alles wie zuvor: eine Welt mit eigener Anmeldung (`registerAuthAPI`).
+
 ## 5. Bibliotheken (`internal/`)
 
 | Paket | Aufgabe |
@@ -204,7 +229,7 @@ Hilfe `web/en/help.html` hat dieselben Anker wie `web/hilfe.html`; `TestHelpTran
 | `demand` | Bahnhofsgröße: Einwohner, Arbeitsplätze, Freizeit, Größenklasse (nur Importer) |
 | `busfeed` | Bus-Zubringer aus GTFS und OSM, Binnenfähren eingeschlossen (nur Importer) |
 | `ferry` | Fährhäfen: Fährlinien, Inseln und ihre Einwohner, Zuordnung Insel → Bahnhof am Anleger (nur Importer) |
-| `store` | alle Datenbankzugriffe: Netz schreiben, Spielstand lesen/schreiben, Schemata (`schema.sql`, `game.sql`) |
+| `store` | alle Datenbankzugriffe: Netz schreiben, Spielstand lesen/schreiben, Kontenverzeichnis (`accounts.go`), Schemata (`schema.sql`, `game.sql`, `accounts.sql`) |
 | `network` | das Netz als Graph im Server: Fortsetzungen, Prüfung und Verankerung von Zugläufen, Blöcke, Güternetze, Strom, Profile |
 | `game` | Spielregeln: Fahrzeugkatalog und Zugbildung (`units.go`, `modules.go`, `historic.go`), Fahrzeitrechnung (`timing.go`), Signale und Blöcke, Ausfälle, Wartung, Wirtschaft, Freischaltungen, Zufriedenheit |
 | `traffic` | Fahrgastmodell: Nachfrage (Gravitationsmodell), Wartende, Ein-/Aus-/Umsteigen, Takt, Ausflüge, Veranstaltungen, Korridore |
@@ -241,7 +266,11 @@ für alte Einträge) sowie als JSON-Text in den bisherigen Textspalten `game.rou
 deutschem Klartext eine Meldung `err.text`. Sonderzüge speichern als Besteller den Schlüssel
 (`client.*`).
 
-Gesichert werden müssen nur `custom` und `game`. Migrationen laufen beim Serverstart (`game.sql` ist
+**Kontenverzeichnis** (nur mit mehreren Welten, eigene Datenbank, Schema `accounts`): `world` (Welten,
+meldet jede beim Start an), `account` (Spielername weltweit eindeutig, Welt, Spieler-ID dort),
+`identity` (Anbieter + Kennung → Konto), `pending` (Erstanmeldung, 30 min), `ticket` (Übergabescheine).
+
+Gesichert werden müssen nur `custom` und `game` jeder Welt und das Kontenverzeichnis. Migrationen laufen beim Serverstart (`game.sql` ist
 idempotent: `CREATE … IF NOT EXISTS`, `ALTER … ADD COLUMN IF NOT EXISTS`).
 
 ## 7. Frontend (`frontend/src`)
@@ -522,6 +551,41 @@ sequenceDiagram
     end
 ```
 
+Mit mehreren Welten (Abschnitt 4.4) läuft die Anmeldung über das Portal:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor S as Spieler
+    participant B as Browser
+    participant P as Portal (railtakt.de)
+    participant A as OAuth-Anbieter
+    participant K as Kontenverzeichnis
+    participant W as Welt (de.railtakt.de)
+    S->>B: Anmelden
+    B->>W: GET /auth/login/{anbieter}
+    W-->>B: Weiterleitung zum Portal
+    B->>P: GET /auth/login/{anbieter}
+    P-->>B: Cookie rt_oauth, Weiterleitung
+    B->>A: Anmeldung beim Anbieter
+    A-->>B: Weiterleitung mit Code
+    B->>P: GET /auth/callback/{anbieter}
+    P->>A: Code tauschen, Kennung abfragen
+    P->>K: Konto zur Kennung?
+    alt bekannt
+        P->>K: Schein (nur SHA-256, 2 min)
+    else neu
+        P-->>B: Cookie rt_signup, Weltauswahl
+        B->>P: POST /api/portal/signup (Welt, Name)
+        P->>K: Konto anlegen, Schein
+    end
+    P-->>B: Cookie rt_world, Weiterleitung /auth/handoff?t=…
+    B->>W: GET /auth/handoff?t=…
+    W->>K: Schein einlösen (einmalig)
+    W->>W: Spieler nehmen oder anlegen, Sitzung
+    W-->>B: Cookie rt_session
+```
+
 ### 10.7 Laufzeitsicht: Netz-Update
 
 ```mermaid
@@ -551,7 +615,8 @@ flowchart TB
         nginx["nginx auf dem Host<br/>TLS, Header, Ratenbegrenzung<br/>:443"]
         subgraph backend["Docker-Netz backend"]
             server["railtakt-server<br/>Go-Binary, read_only, cap_drop ALL<br/>127.0.0.1:8080"]
-            db[("db: postgis/postgis:17<br/>kein veröffentlichter Port")]
+            portal["Portal (bei mehreren Welten)<br/>dasselbe Binary, ROLE=portal"]
+            db[("db: postgis/postgis:17<br/>je Welt eine Datenbank + Kontenverzeichnis<br/>kein veröffentlichter Port")]
         end
         tools["Werkzeug-Container bei Bedarf<br/>Importer, osmium"]
         etc["/etc/railtakt<br/>server.env, db_password"]
@@ -560,6 +625,7 @@ flowchart TB
     tilesrv["Kachelserver<br/>getrennt betrieben"]
 
     internet --> nginx --> server --> db
+    nginx --> portal --> db
     tools --> db
     etc -.-> server
     db -. "pg_dump täglich" .-> backup

@@ -538,6 +538,8 @@ export const en: Record<Key, Msg> = {
   'acct.deleteNote': "Deletes your account and everything that belongs to it: depots, trains (including those running), routes, diagrams, unlocks and transactions. This cannot be undone.",
   'acct.deleteConfirm': "Enter your player name to confirm:",
   'acct.deleteFinal': "Delete account permanently",
+  'acct.world': "World: {name}",
+  'acct.deleteWorld': "Afterwards you can sign in again and choose a world – a different one too.",
   'app.netFailed': "The network could not be loaded: {err}",
 
   // Spiel (main.ts): Anmeldung, Tutorial, Zug-Popup, Verfolgen
@@ -1006,6 +1008,8 @@ export const en: Record<Key, Msg> = {
   'auth.notConfirmed': "{provider} did not confirm the sign-in.",
   'auth.noSubject': "{provider} did not provide a user ID.",
   'auth.linkSignIn': "Please sign in first to link an account.",
+  'auth.handoffFailed': "Signing in to this world didn't work – please try again.",
+  'err.worldClosed': "This world isn't taking new players at the moment – please choose another one.",
   'auth.linkTaken': "This {provider} account already belongs to another player, or you have already linked a different one.",
   'err.charterExpired': "The request has already expired.",
   'err.charterClosed': "The request is no longer open.",

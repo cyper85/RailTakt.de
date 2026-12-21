@@ -66,6 +66,10 @@ var layers = map[string]string{
 
 func main() {
 	ctx := context.Background()
+	if serverRole() == rolePortal { // Anmeldung und Startseite für mehrere Welten (portal.go)
+		runPortal(ctx)
+		return
+	}
 	cfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)
@@ -85,6 +89,10 @@ func main() {
 		log.Fatalf("Zusammenstellungen umstellen: %v", err)
 	} else if n > 0 {
 		log.Printf("%d Zusammenstellungen auf Gelenkfahrzeug-Teile umgestellt", n)
+	}
+	// Mehrere Welten: Kontenverzeichnis (worlds.go); ohne ACCOUNTS_DATABASE_URL eine einzelne Welt
+	if directory, err = connectDirectory(ctx, pool); err != nil {
+		log.Fatalf("Kontenverzeichnis: %v", err)
 	}
 
 	mux := http.NewServeMux()
@@ -163,6 +171,10 @@ func main() {
 	mux.Handle("GET /inspector/", http.RedirectHandler("/play/inspector/", http.StatusMovedPermanently))
 	// Das Alpine-Image hat keine /etc/mime.types; ohne diese Zeile käme das PWA-Manifest als text/plain.
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	if directory != nil {
+		// Startseite, Neuigkeiten und Anmeldung liefert das Portal; hier gleich ins Spiel
+		mux.Handle("GET /{$}", http.RedirectHandler("/play/", http.StatusFound))
+	}
 	mux.Handle("GET /", http.FileServer(http.Dir("web")))
 
 	addr := os.Getenv("LISTEN_ADDR")

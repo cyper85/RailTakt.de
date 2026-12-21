@@ -223,6 +223,7 @@ export interface Me {
   suspended?: SuspendedSchedule[];
   /** Trassenkonflikte, die der Spieler lösen muss (Frist ab der ersten Anzeige) */
   conflicts?: ScheduleConflict[];
+  world?: { id: string; name: string; name_en: string; portal: string } | null; // mehrere Welten: diese hier
 }
 
 /** Trassenkonflikt: Ein Zuglauf wartet beim Reservieren der Takttrassen mindestens 5 Spielminuten. */

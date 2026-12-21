@@ -49,7 +49,10 @@
       <b>language</b> and your <b>game state</b> (money, vehicles, depots, routes, intervals, journeys and
       bookings). Legal basis: providing the game you want to use (Art. 6(1)(b) GDPR). Other players see
       your trains on the map together with your player name – so please don't choose your real name if
-      you don't want that.</li>
+      you don't want that. RailTakt can run on several <b>worlds</b>; you play on exactly one, and your
+      game state is stored only there. A shared <b>account directory</b> holds your player name, your
+      world and your sign-in identifiers, so that signing in takes you to your world and each player
+      name exists only once.</li>
     <li><b>Sign-in via an external provider</b> (OpenStreetMap, Google, GitHub or Discord): there are no
       passwords of our own. The provider tells us a <b>fixed identifier</b> for you; we store only this,
       together with the provider's name. <b>We don't request or store your name, e-mail address or
@@ -57,7 +60,9 @@
       (Art. 6(1)(b) GDPR).</li>
     <li><b>Cookies:</b> one cookie <code>rt_session</code> keeps you signed in (the session ends after
       30 days without use or when you sign out). During sign-in, two short-lived cookies are added
-      (<code>rt_oauth</code>, at most 10 minutes; <code>rt_signup</code>, at most 30 minutes). The game also
+      (<code>rt_oauth</code>, at most 10 minutes; <code>rt_signup</code>, at most 30 minutes). If there are
+      several worlds, the home page remembers in a cookie <code>rt_world</code> only the ID of the world you
+      last signed in to (e.g. <code>de</code>), at most 400 days. The game also
       remembers settings you choose yourself – the language and the map filters – in your browser's
       storage; they don't leave your browser. All of this is strictly necessary for the service you
       requested (§ 25(2) no. 2 TDDDG).</li>
@@ -70,7 +75,7 @@
   <h2>How long</h2>
   <p>Account data is kept as long as your account exists. You can delete your account in the game at any
     time (<b>Account → Delete account permanently</b>); your player name and game state are then removed
-    immediately and completely. They disappear from backups when these expire: backups are deleted after
+    immediately and completely, including the entry in the account directory. They disappear from backups when these expire: backups are deleted after
     <b>14 days</b>.</p>
 
   <h2>Your rights</h2>

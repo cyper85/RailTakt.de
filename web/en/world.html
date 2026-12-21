@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose your world – RailTakt</title>
+  <meta name="robots" content="noindex">
+  <link rel="alternate" hreflang="de" href="https://railtakt.de/welt.html">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#1e3a8a">
+  <link rel="stylesheet" href="/legal.css">
+  <style>
+    .world { display: block; margin: 8px 0; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; cursor: pointer; }
+    .world span { color: var(--muted); font-size: 14px; }
+    .world.closed { opacity: .55; cursor: default; }
+    #signup input[type=text] { font: inherit; padding: 6px 8px; width: 260px; max-width: 100%; }
+    #signup button { font: inherit; padding: 6px 14px; }
+    #error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="nav"><a href="/en/">RailTakt</a> · <a href="/en/help.html">Help</a> · <a href="/welt.html" hreflang="de" lang="de">Deutsch</a></p>
+
+  <h1>Choose your world</h1>
+  <p id="intro">Loading …</p>
+  <p>RailTakt runs on several worlds. Each world has its own game area, its own passengers and its own
+    fellow players. You play on exactly one world. If you want to switch later, delete your account in
+    the world (under Account) and choose again the next time you sign in – your game then starts from scratch.</p>
+  <form id="signup" hidden>
+    <div id="worlds"></div>
+    <p><label>Player name (for all worlds) <br><input type="text" id="name" required maxlength="40" autocomplete="nickname"></label></p>
+    <p><button type="submit" id="submit">Create account and start playing</button></p>
+    <p id="error" role="alert"></p>
+  </form>
+  <p><a id="again" href="/play/" hidden>Sign in again</a></p>
+</main>
+<script src="/world.js" defer></script>
+</body>
+</html>

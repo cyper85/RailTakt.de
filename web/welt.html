@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welt wählen – RailTakt</title>
+  <meta name="robots" content="noindex">
+  <link rel="alternate" hreflang="en" href="https://railtakt.de/en/world.html">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="theme-color" content="#1e3a8a">
+  <link rel="stylesheet" href="/legal.css">
+  <style>
+    .world { display: block; margin: 8px 0; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 8px; cursor: pointer; }
+    .world span { color: var(--muted); font-size: 14px; }
+    .world.closed { opacity: .55; cursor: default; }
+    #signup input[type=text] { font: inherit; padding: 6px 8px; width: 260px; max-width: 100%; }
+    #signup button { font: inherit; padding: 6px 14px; }
+    #error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="nav"><a href="/">RailTakt</a> · <a href="/hilfe.html">Hilfe</a> · <a href="/en/world.html" hreflang="en" lang="en">English</a></p>
+
+  <h1>Welt wählen</h1>
+  <p id="intro">Lade …</p>
+  <p>RailTakt läuft auf mehreren Welten. Jede Welt hat ihr eigenes Spielgebiet, eigene Fahrgäste und
+    eigene Mitspieler. Du spielst auf genau einer Welt. Willst du später wechseln, löschst du dein Konto
+    in der Welt (unter Konto) und wählst beim nächsten Anmelden neu – dein Spielstand fängt dann von vorn an.</p>
+  <form id="signup" hidden>
+    <div id="worlds"></div>
+    <p><label>Spielername (für alle Welten) <br><input type="text" id="name" required maxlength="40" autocomplete="nickname"></label></p>
+    <p><button type="submit" id="submit">Konto anlegen und losspielen</button></p>
+    <p id="error" role="alert"></p>
+  </form>
+  <p><a id="again" href="/play/" hidden>Noch einmal anmelden</a></p>
+</main>
+<script src="/world.js" defer></script>
+</body>
+</html>

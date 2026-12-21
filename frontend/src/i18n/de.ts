@@ -543,6 +543,8 @@ export const de = {
   'acct.deleteNote': "Löscht dein Konto mit allem, was dazugehört: Basen, Züge, auch fahrende, Zugläufe, Umläufe, Freischaltungen und Buchungen. Das lässt sich nicht rückgängig machen.",
   'acct.deleteConfirm': "Zur Bestätigung deinen Spielernamen eingeben:",
   'acct.deleteFinal': "Konto endgültig löschen",
+  'acct.world': "Welt: {name}",
+  'acct.deleteWorld': "Danach kannst du dich wieder anmelden und eine Welt wählen – auch eine andere.",
   'app.netFailed': "Netz konnte nicht geladen werden: {err}",
 
   // Spiel (main.ts): Anmeldung, Tutorial, Zug-Popup, Verfolgen
@@ -1011,6 +1013,8 @@ export const de = {
   'auth.notConfirmed': "{provider} hat die Anmeldung nicht bestätigt.",
   'auth.noSubject': "{provider} hat keine Nutzerkennung geliefert.",
   'auth.linkSignIn': "Zum Verknüpfen bitte zuerst anmelden.",
+  'auth.handoffFailed': "Die Anmeldung in dieser Welt hat nicht geklappt – bitte noch einmal versuchen.",
+  'err.worldClosed': "Diese Welt nimmt gerade keine neuen Spieler auf – bitte wähle eine andere.",
   'auth.linkTaken': "Dieses {provider}-Konto gehört schon zu einem anderen Spieler, oder du hast bereits ein anderes verknüpft.",
   'err.charterExpired': "Die Anfrage ist schon abgelaufen.",
   'err.charterClosed': "Die Anfrage ist nicht mehr offen.",

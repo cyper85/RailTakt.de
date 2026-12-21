@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"math"
 	"net/http"
 	"strings"
@@ -75,6 +76,11 @@ func registerAccountAPI(mux *http.ServeMux, pool *pgxpool.Pool, econ *economy) {
 		if err != nil {
 			serverError(w, err)
 			return
+		}
+		if directory != nil { // Name wird frei, beim nächsten Anmelden wählt er wieder eine Welt
+			if err := store.DeleteAccountOf(r.Context(), directory.pool, directory.world.ID, p.ID); err != nil {
+				log.Printf("Kontenverzeichnis: Konto löschen: %v", err)
+			}
 		}
 		auth.clearCookie(w, sessionCookie, "/")     // Sitzungen sind mit dem Spieler gelöscht
 		go econ.routesChanged(context.Background()) // seine Zugläufe erzeugen keine Fahrgäste mehr

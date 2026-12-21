@@ -5,9 +5,10 @@ var Notes = []Note{
 	{
 		Version: "2026.12.14",
 		Date:    "2026-12-21",
-		Title:   "Kürzere Abstände an Halten",
-		TitleEn: "Shorter gaps at stops",
+		Title:   "Kürzere Abstände an Halten, Vorbereitung für mehrere Welten",
+		TitleEn: "Shorter gaps at stops, groundwork for several worlds",
 		Items: []Item{
+			{New, "Vorbereitung für mehrere Welten: RailTakt kann künftig auf mehreren Welten mit eigenem Spielgebiet und eigenen Mitspielern laufen. Beim ersten Anmelden wählst du dann deine Welt und deinen Spielernamen, der für alle Welten gilt. Danach bringt dich jede Anmeldung direkt in deine Welt. Wer wechseln will, löscht sein Konto und wählt beim nächsten Anmelden neu. Bestehende Konten spielen weiter in der Welt Deutschland.", "Groundwork for several worlds: RailTakt will be able to run on several worlds, each with its own game area and fellow players. The first time you sign in, you then choose your world and your player name, which applies to all worlds. After that, every sign-in takes you straight to your world. If you want to switch, delete your account and choose again the next time you sign in. Existing accounts keep playing in the world Germany."},
 			{Changed, "Züge im Block (Eisenbahn, U-Bahn, Stadtbahn) fahren jetzt dichter hintereinander: Vor und hinter jedem Halt beginnt ein neuer Abschnitt. Ein Folgezug rückt bis vor den Bahnsteig auf, an dem der vordere Zug steht. Bisher wartete er oft hinter der letzten Weiche, auch wenn dazwischen mehrere Halte lagen – bei der Münchner U-Bahn etwa an der Münchner Freiheit, bis der vordere Zug am Odeonsplatz war. Dadurch entstehen weniger Trassenkonflikte.", "Trains on the block system (railway, metro, light rail) now run closer behind each other: a new section begins before and after every stop. A following train moves up to just before the platform where the train ahead is standing. Until now it often waited behind the last switch, even if there were several stops in between – on the Munich U-Bahn, for example, at Münchner Freiheit until the train ahead had reached Odeonsplatz. This means fewer path conflicts."},
 		},
 	},

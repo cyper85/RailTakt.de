@@ -490,7 +490,9 @@ function accountPageHTML(): string {
   const s = account.stats;
   const since = new Date(p.created_at).toLocaleDateString(locale(), { day: '2-digit', month: 'long', year: 'numeric' });
   return `${head}
-    <p><b>${esc(p.name)}</b><br><span class="muted">${t('acct.since', { date: since })}</span></p>
+    <p><b>${esc(p.name)}</b><br><span class="muted">${t('acct.since', { date: since })}</span>${
+       me?.world ? `<br><span class="muted">${t('acct.world', { name: esc(lang() === 'en' && me.world.name_en ? me.world.name_en : me.world.name) })}</span>` : ''
+     }</p>
     <table class="stats">
       <tr><td>${t('acct.balance')}</td><td>${eur(p.money)}</td></tr>
       <tr><td>${t('acct.runs')}</td><td>${num(s.runs)}</td></tr>
@@ -517,7 +519,7 @@ function accountPageHTML(): string {
     <div class="row">${me?.tutorial?.state ? `<button data-tut-restart>${t('acct.tutRestart')}</button>` : ''}
       ${me?.tutorial?.hints?.length ? `<button data-hints-reset title="${t('acct.hintsResetTip')}">${t('acct.hintsReset')}</button>` : ''}</div>
     <h2>${t('acct.delete')}</h2>
-    <p class="muted">${t('acct.deleteNote')}</p>
+    <p class="muted">${t('acct.deleteNote')}${me?.world ? ` ${t('acct.deleteWorld')}` : ''}</p>
     <label class="check">${t('acct.deleteConfirm')}
       <input data-delete-confirm autocomplete="off" placeholder="${esc(p.name)}"></label>
     <div class="row"><button class="danger" data-account-delete disabled>${t('acct.deleteFinal')}</button></div>`;

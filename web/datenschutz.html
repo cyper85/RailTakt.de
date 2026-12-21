@@ -72,9 +72,13 @@
   <p>Das Spiel ist ein Mehrspielerspiel: Andere Spielerinnen und Spieler sehen deine Züge auf der
     Karte zusammen mit deinem <b>Spielernamen</b>, dem Zugnamen und dem Namen des Zuglaufs. Wähle
     daher bitte keinen Klarnamen, wenn du das nicht möchtest.</p>
+  <p>RailTakt kann auf mehreren <b>Welten</b> laufen (eigene Spielgebiete mit eigenen Mitspielern). Du spielst
+    auf genau einer davon; dein Spielstand liegt nur dort. Damit die Anmeldung dich zu deiner Welt bringt
+    und jeder Spielername nur einmal vorkommt, führen wir ein gemeinsames <b>Kontenverzeichnis</b> mit
+    deinem Spielernamen, deiner Welt und den Kennungen deiner Anmeldung (Abschnitt 4a).</p>
   <p>Die Daten bleiben gespeichert, solange dein Konto besteht. Du kannst dein Konto jederzeit im
     Spiel unter <b>Konto → Konto löschen</b> löschen; dann werden Spielername und Spielstand sofort
-    und vollständig entfernt. Aus den Datensicherungen verschwinden sie mit deren Ablauf:
+    und vollständig entfernt, auch der Eintrag im Kontenverzeichnis. Aus den Datensicherungen verschwinden sie mit deren Ablauf:
     Sicherungen werden nach <b>14 Tagen</b> gelöscht.</p>
 
   <h2>4a. Anmeldung über einen externen Anbieter</h2>
@@ -97,8 +101,11 @@
     Sitzung endet nach 30 Tagen ohne Nutzung oder beim Abmelden. Während der Anmeldung kommen zwei
     kurzlebige Cookies hinzu: <code>rt_oauth</code> (Schutz gegen gefälschte Rückleitungen, höchstens
     10 Minuten) und bei der ersten Anmeldung <code>rt_signup</code> (bis du einen Spielernamen gewählt hast,
-    höchstens 30 Minuten). Alle drei sind für den von dir gewünschten Dienst unbedingt erforderlich
-    (§ 25 Abs. 2 Nr. 2 TDDDG) und werden nicht für andere Zwecke verwendet.</p>
+    höchstens 30 Minuten). Gibt es mehrere Welten, merkt sich die Startseite in einem Cookie
+    <code>rt_world</code> nur die Kennung der Welt, auf der du zuletzt angemeldet warst (z. B.
+    <code>de</code>), damit „Jetzt spielen“ dich dorthin bringt (höchstens 400 Tage). Alle diese Cookies
+    sind für den von dir gewünschten Dienst unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG) und werden
+    nicht für andere Zwecke verwendet.</p>
   <p>Außerdem merkt sich das Spiel im Speicher deines Browsers (<code>localStorage</code>) Einstellungen, die
     du selbst wählst – die Sprache und die Filter der Karte. Sie verlassen deinen Browser nicht und dienen nur
     dazu, die Einstellung beim nächsten Besuch beizubehalten (§ 25 Abs. 2 Nr. 2 TDDDG).</p>

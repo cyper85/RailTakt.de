@@ -170,6 +170,7 @@ func registerPlayerAPI(mux *http.ServeMux, pool *pgxpool.Pool, cache *graphCache
 			"release":      map[string]any{"current": release.Current(), "unseen": release.Since(seen)},
 			"suspended":    suspended,
 			"conflicts":    conflicts,
+			"world":        meWorld(),
 		})
 	}))
 

@@ -578,3 +578,135 @@ docker compose -f docker-compose.prod.yaml logs -f server   # bis "Server läuft
   Repo kennen (Liste `repositories` oder `autodiscover`). Läuft montags früh, höchstens 5 offene PRs, Go-Version
   (go.mod + golang-Images) und Vite/Vitest jeweils gebündelt; neue Hauptversionen von PostGIS (Dump/Restore!)
   und MapLibre erst nach Freigabe im Dependency Dashboard (Issue im Repo). Nichts wird automatisch gemergt.
+
+## 13. Mehrere Welten (Portal und Subdomains)
+
+Konzept: `docs/spielkonzept.md` 11i, Aufbau: `docs/architektur.md` 4.4. Ohne `ACCOUNTS_DATABASE_URL` läuft
+der Server wie bisher als einzelne Welt unter railtakt.de – die Umstellung ist erst nötig, wenn eine zweite
+Welt dazukommt.
+
+Zielbild: **railtakt.de** = Portal (Startseite, Hilfe, Neuigkeiten, zentrale Anmeldung, Weltauswahl),
+**de.railtakt.de** = bisherige Welt, weitere Welten als eigene Subdomains. Alle in derselben
+PostgreSQL-Instanz, jede Welt mit eigener Datenbank, dazu die Datenbank des Kontenverzeichnisses.
+
+### 13.1 Kontenverzeichnis anlegen
+
+```sh
+# template0: template1 kann eine veraltete Collation-Version tragen ("collation version mismatch")
+docker compose -f docker-compose.prod.yaml exec -T db \
+  createdb -U railtakt -T template0 railtakt_accounts
+```
+
+Das Schema `accounts` legen Portal und Welten beim Start selbst an.
+
+### 13.2 Dienste
+
+Dasselbe Image, je Dienst eigene Umgebung. Geheimnisse wie in Abschnitt 5 in `/etc/railtakt/*.env`:
+
+| | Portal (`portal.env`) | Welt de (`server.env`) |
+|---|---|---|
+| Rolle | `ROLE=portal` | – |
+| Datenbanken | `ACCOUNTS_DATABASE_URL=…/railtakt_accounts` | `DATABASE_URL=…/railtakt`, `ACCOUNTS_DATABASE_URL=…/railtakt_accounts` |
+| Adressen | `PUBLIC_URL=https://railtakt.de`, `PORTAL_DEFAULT_WORLD=de` | `PUBLIC_URL=https://de.railtakt.de`, `PORTAL_URL=https://railtakt.de` |
+| Welt | – | `WORLD_ID=de`, `WORLD_NAME=Deutschland`, `WORLD_NAME_EN=Germany`, `WORLD_REGION=…`, `WORLD_REGION_EN=…`, `WORLD_OPEN=1` (0 = keine neuen Spieler) |
+| Anbieter | `OAUTH_<ANBIETER>_ID` **und** `_SECRET` | nur `OAUTH_<ANBIETER>_ID` (welche Knöpfe erscheinen); keine Secrets |
+
+In `docker-compose.prod.yaml` einen zweiten Dienst `portal` nach dem Muster von `server` ergänzen:
+`env_file: /etc/railtakt/portal.env`, Port `127.0.0.1:8081:8080`, `mem_limit: 256m`, kein
+`stop_grace_period` nötig (kein Spielbetrieb), Healthcheck wie beim Server. Weitere Welten: je ein Dienst
+mit eigener Datenbank, eigener `WORLD_ID`, eigenem Port.
+
+### 13.3 nginx
+
+- `railtakt.de` → Portal (`127.0.0.1:8081`), `de.railtakt.de` → Welt (`127.0.0.1:8080`); die Blöcke aus
+  Abschnitt 6.2 je Name übernehmen (Upstream anpassen). Zertifikat um `de.railtakt.de` erweitern (oder
+  ein Wildcard-Zertifikat per DNS-Challenge, dann brauchen neue Welten kein neues Zertifikat).
+- `proxy_set_header Host $host` bleibt Pflicht – Portal und Welt prüfen die Herkunft gegen den Host.
+- Die Rücksprungadressen der Anbieter bleiben `https://railtakt.de/auth/callback/<anbieter>` – bei den
+  Anbietern ändert sich nichts; neue Welten brauchen dort keinen Eintrag.
+- Protokoll wie Abschnitt 6.4 ohne Abfrageteil: Die Übergabe `/auth/handoff?t=…` trägt einen (einmaligen,
+  2 Minuten gültigen) Schein in der Adresse.
+
+### 13.4 Bestehende Welt umstellen
+
+1. Sichern (Abschnitt 8), Verzeichnis anlegen (13.1).
+2. `server.env` um die Welt-Angaben ergänzen, `PUBLIC_URL=https://de.railtakt.de`; Portal-Dienst starten,
+   nginx umstellen, dann die Welt neu starten. Im Log: `Kontenverzeichnis: n Spieler eingetragen`.
+3. Sitzungs-Cookies gelten je Rechnername: Alle Spieler melden sich einmal neu an; die Anmeldung führt sie
+   direkt in ihre Welt. Alte Lesezeichen auf `railtakt.de/play` leitet das Portal weiter.
+
+### 13.5 Zweite Welt
+
+- Neue Datenbank mit PostGIS (das Image richtet die Erweiterung nur in der ersten Datenbank ein):
+  `createdb -U railtakt -T template0 railtakt_de2`, dann
+  `psql -U railtakt -d railtakt_de2 -c 'CREATE EXTENSION postgis'`.
+- **Gleiches Netz** (zweite Deutschland-Welt): Netz und Korrekturen übernehmen wie in Abschnitt 4.1, nur
+  mit `-n net -n custom` und `-d railtakt_de2`; den Spielstand (`game`) legt der Server leer an.
+- **Anderes Gebiet:** Daten aufbereiten und importieren wie in Abschnitt 4 mit
+  `DATABASE_URL` auf die neue Datenbank.
+- Dienst, nginx-Block und DNS-Eintrag ergänzen; die Welt meldet sich beim Start im Verzeichnis an und
+  erscheint in der Weltauswahl. Zum Ausprobieren erst mit `WORLD_OPEN=0` starten (13.6).
+
+### 13.6 Welt aktivieren und deaktivieren
+
+Eine Welt hat drei Zustände. Maßgeblich ist der Eintrag in `accounts.world`, den die Welt bei **jedem
+Start** aus ihrer Umgebung neu schreibt (Name, Adresse, `open`). Eine Änderung an `WORLD_*` wirkt also
+erst nach dem Neustart der Welt; das Portal muss nicht neu starten.
+
+| Zustand | Weltauswahl im Portal | Neue Spieler | Wer dort spielt |
+|---|---|---|---|
+| **Inaktiv** (Dienst nie gestartet) | nicht sichtbar | nein | – |
+| **Geschlossen** (`WORLD_OPEN=0`) | sichtbar, grau, „geschlossen“ | nein | meldet sich normal an |
+| **Offen** (`WORLD_OPEN=1` oder nicht gesetzt) | sichtbar, wählbar | ja | meldet sich normal an |
+
+**Vorbereiten, aber noch nicht anbieten** (z. B. die zweite Deutschland-Welt): Datenbank, Dienst,
+nginx und DNS einrichten (13.5), aber den Dienst **nicht starten** – solange er nie lief, kennt das
+Verzeichnis die Welt nicht. Soll sie schon laufen (zum Prüfen unter ihrer Subdomain), mit `WORLD_OPEN=0`
+starten: Sie steht dann als „geschlossen“ in der Auswahl, niemand kann sie wählen.
+
+**Aktivieren (öffnen):**
+
+```sh
+# in der env-Datei der Welt (z. B. /etc/railtakt/world-de2.env): WORLD_OPEN=1
+docker compose -f docker-compose.prod.yaml up -d world-de2      # startet bzw. startet neu
+docker compose -f docker-compose.prod.yaml logs world-de2 | grep -i kontenverzeichnis
+# prüfen: erscheint mit "open": true
+curl -s https://railtakt.de/api/portal/worlds
+```
+
+**Für neue Spieler schließen** (Bestand spielt weiter): `WORLD_OPEN=0` setzen und die Welt neu starten.
+
+**Ganz abschalten** (Dienst aus):
+
+1. Erst schließen (`WORLD_OPEN=0`, Neustart) – sonst bietet das Portal die Welt weiter an und schickt
+   neue Spieler auf einen Server, der nicht antwortet.
+2. Dienst anhalten: `docker compose -f docker-compose.prod.yaml stop world-de2` (sichert das Fahrgastmodell).
+3. Hat die Welt **keine Spieler**, den Eintrag löschen – dann verschwindet sie aus der Auswahl:
+
+   ```sh
+   docker compose -f docker-compose.prod.yaml exec -T db psql -U railtakt -d railtakt_accounts -c \
+     "DELETE FROM accounts.world w WHERE id = 'de2' AND NOT EXISTS (SELECT 1 FROM accounts.account a WHERE a.world_id = w.id)"
+   ```
+
+   Hat sie Spieler, lässt die Datenbank das Löschen nicht zu (Fremdschlüssel): Die Welt bleibt als
+   „geschlossen“ sichtbar, und ihre Spieler landen nach der Anmeldung auf der abgeschalteten Subdomain
+   (nginx 502, besser eine Wartungsseite, 9.). Eine Welt mit Spielern daher nur kurz abschalten oder
+   die Spieler vorher informieren.
+
+Ist die Welt schon gelaufen und der Dienst gestoppt, lässt sie sich auch ohne Neustart schließen:
+`UPDATE accounts.world SET open = false WHERE id = 'de2'` – beim nächsten Start gilt wieder `WORLD_OPEN`.
+
+`PORTAL_DEFAULT_WORLD` (Ziel von `railtakt.de/play` ohne vorherigen Besuch) muss auf eine laufende Welt
+zeigen, normalerweise `de`.
+
+### 13.7 Sicherung
+
+Zusätzlich zu `game` und `custom` jeder Welt die Datenbank des Kontenverzeichnisses sichern:
+
+```sh
+docker compose -f docker-compose.prod.yaml exec -T db \
+  pg_dump -U railtakt -d railtakt_accounts -n accounts -Fc > /srv/backup/railtakt-accounts-$(date +%F).dump
+```
+
+Verzeichnis und Welten nach Möglichkeit zusammen zurückspielen; ein älteres Verzeichnis gleicht die Welt
+beim Start mit ihren Spielern ab, nur in der Zwischenzeit verknüpfte Anbieter fehlen dann.
