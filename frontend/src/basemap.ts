@@ -106,9 +106,13 @@ export async function addBasemap(map: maplibregl.Map): Promise<void> {
   }
 }
 
+/** Adresse beim Laden der Seite – vor dem Anlegen der Karte gelesen: Mit `hash: true` schreibt MapLibre
+ *  schon im Konstruktor den Start-Ausschnitt (Erfurt) in die Adresse. */
+const initialHash = location.hash;
+
 /** Beim ersten Aufruf (ohne Ausschnitt in der Adresse) zum Kartenstart der Welt springen. */
 export function jumpToWorldStart(map: maplibregl.Map) {
-  if (location.hash) return; // Ausschnitt aus der Adresse (Lesezeichen, Neuladen) hat Vorrang
+  if (initialHash) return; // Ausschnitt aus der Adresse (Lesezeichen, Neuladen) hat Vorrang
   let moved = false; // hat der Spieler die Karte inzwischen selbst bewegt?
   map.once('movestart', (e) => {
     if ((e as { originalEvent?: Event }).originalEvent) moved = true;

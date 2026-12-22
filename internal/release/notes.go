@@ -8,6 +8,7 @@ var Notes = []Note{
 		Title:   "Durchfahrene Bahnhöfe in der Stationsliste",
 		TitleEn: "Stations passed through in the station list",
 		Items: []Item{
+			{Fixed, "Die Karte öffnet beim ersten Aufruf im Gebiet der Welt – in Benelux also über den Niederlanden und Belgien statt bei Erfurt.", "On your first visit the map now opens over the world's area – in Benelux over the Netherlands and Belgium instead of Erfurt."},
 			{Fixed, "Beim Planen eines Zuglaufs fehlten in der Stationsliste die Bahnhöfe mit Bahnhofsbereich, durch die der Zug nur durchfährt – man konnte dort keinen Halt anklicken. Nahm man einen Halt dort wieder heraus, verschwand die Station ganz aus der Liste. Jetzt steht jeder durchfahrene Bahnhof in der Liste, wie beim Bearbeiten über den Stift.", "When planning a route, the station list left out stations with a station area that the train only passed through, so you couldn't tick a stop there. If you removed a stop there, the station disappeared from the list completely. Every station passed through is now listed, as when editing with the pencil."},
 		},
 	},
