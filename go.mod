@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/paulmach/orb v0.14.0
+	github.com/paulmach/orb v0.15.0
 	github.com/paulmach/osm v0.9.0
 	golang.org/x/oauth2 v0.38.0
 )
